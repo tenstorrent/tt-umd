@@ -118,7 +118,8 @@ std::shared_ptr<CoordinateManager> CoordinateManager::create_coordinate_manager(
     const std::vector<tt_xy_pair>& l2cpu_cores,
     const std::vector<tt_xy_pair>& dispatch_cores,
     const std::vector<uint32_t>& noc0_x_to_noc1_x,
-    const std::vector<uint32_t>& noc0_y_to_noc1_y) {
+    const std::vector<uint32_t>& noc0_y_to_noc1_y,
+    const std::vector<tt_xy_pair>& smc_cores) {
     switch (arch) {
         case tt::ARCH::WORMHOLE_B0:
             return std::make_shared<WormholeCoordinateManager>(
@@ -138,7 +139,9 @@ std::shared_ptr<CoordinateManager> CoordinateManager::create_coordinate_manager(
                 l2cpu_cores,
                 dispatch_cores,
                 noc0_x_to_noc1_x,
-                noc0_y_to_noc1_y);
+                noc0_y_to_noc1_y,
+                smc_cores);
+        case tt::ARCH::GRENDEL:
         case tt::ARCH::QUASAR:
             // TODO (#2494): QuasarCoordinateManager currently maps NOC0 -> TRANSLATED as identity.
             // Replace with real Quasar NOC translation tables once the hardware spec is finalized.
@@ -159,7 +162,8 @@ std::shared_ptr<CoordinateManager> CoordinateManager::create_coordinate_manager(
                 l2cpu_cores,
                 dispatch_cores,
                 noc0_x_to_noc1_x,
-                noc0_y_to_noc1_y);
+                noc0_y_to_noc1_y,
+                smc_cores);
         case tt::ARCH::BLACKHOLE:
             return std::make_shared<BlackholeCoordinateManager>(
                 noc_translation_enabled,
@@ -178,7 +182,8 @@ std::shared_ptr<CoordinateManager> CoordinateManager::create_coordinate_manager(
                 l2cpu_cores,
                 dispatch_cores,
                 noc0_x_to_noc1_x,
-                noc0_y_to_noc1_y);
+                noc0_y_to_noc1_y,
+                smc_cores);
         default:
             UMD_THROW(
                 error::RuntimeError, fmt::format("Unexpected architecture: {} ({})", arch_to_str(arch), (int)arch));

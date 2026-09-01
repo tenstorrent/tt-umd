@@ -31,6 +31,9 @@ enum class CoreType {
     SECURITY,
     L2CPU,
     DISPATCH,
+    // System Management Complex: the on-die management CPU of a Grendel chiplet, and the surface a
+    // JTAG bring-up client reaches first.
+    SMC,
     // TODO: this keeps compatibility with existing code in SocDescriptor
     // but it won't be needed later on
     HARVESTED,
@@ -77,6 +80,8 @@ static inline std::string to_str(const CoreType core_type) {
             return "L2CPU";
         case CoreType::DISPATCH:
             return "DISPATCH";
+        case CoreType::SMC:
+            return "SMC";
         case CoreType::HARVESTED:
             return "HARVESTED";
         case CoreType::ETH:
@@ -116,6 +121,8 @@ static inline char type_shorthand(const CoreType type) {
             return 'l';
         case CoreType::L3:
             return 'm';
+        case CoreType::SMC:
+            return 'c';
         case CoreType::UNSPECIFIED:
             return '\0';
         default:

@@ -90,6 +90,8 @@ void SimulationTTDevice::install_backend(std::unique_ptr<BackendProtocol> backen
     simulation_model_->set_device_protocol(std::move(backend));
 }
 
+SimulationTTDevice::SimulationTTDevice(std::unique_ptr<TTDeviceModel> model) : TTDevice(std::move(model)) {}
+
 SimulationTTDevice::~SimulationTTDevice() = default;
 
 void SimulationTTDevice::attach_client() { backend_->attach_client(); }

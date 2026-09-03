@@ -72,6 +72,8 @@ SimulationTTDevice::SimulationTTDevice(ModelHandle model, std::unique_ptr<Simula
     simulation_model_->set_io_window_factory(std::make_unique<TlbWindowFactory>(*this));
 }
 
+SimulationTTDevice::SimulationTTDevice(std::unique_ptr<TTDeviceModel> model) : TTDevice(std::move(model)) {}
+
 SimulationTTDevice::~SimulationTTDevice() = default;
 
 void SimulationTTDevice::attach_client() { client_->attach(); }

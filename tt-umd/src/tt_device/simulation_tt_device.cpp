@@ -180,6 +180,14 @@ void SimulationTTDevice::write_data(
     size_t size,
     NocId noc_id,
     [[maybe_unused]] IoOrdering ordering) {
+    // This override replaces TTDevice::write_data wholesale, so the CCE reset-vector redirect
+    // that lives there has to be repeated. Without it a vector write reaches the CCE's SRAM as
+    // ordinary data and the harts keep booting from whatever the simulator's own bring-up left in
+    // the SMC. The redirected write below targets the SMC core, which is not a DRAM core, so it
+    // falls through here rather than recursing.
+    if (apply_cce_reset_vector_write(mem_ptr, core, addr, size)) {
+        return;
+    }
     // Client and host are disjoint paths with nothing shared; dispatch on the named role rather
     // than a bare client_ null-check. Each helper takes device_lock itself (the client path always;
     // the host path after its is_device_closed() gate), so the lock is never dropped on either.

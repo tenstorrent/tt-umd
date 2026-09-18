@@ -114,6 +114,14 @@ const std::shared_ptr<SimulationTlbAllocator>& SimulationTTDevice::tlb_allocator
 
 void SimulationTTDevice::write_data(
     const void* mem_ptr, CoreCoord core, uint64_t addr, size_t size, NocId noc_id, IoOrdering ordering) {
+    // This override replaces TTDevice::write_data wholesale, so the CCE reset-vector redirect
+    // that lives there has to be repeated. Without it a vector write reaches the CCE's SRAM as
+    // ordinary data and the harts keep booting from whatever the simulator's own bring-up left in
+    // the SMC. The redirected write below targets the SMC core, which is not a DRAM core, so it
+    // falls through here rather than recursing.
+    if (apply_cce_reset_vector_write(mem_ptr, core, addr, size)) {
+        return;
+    }
     backend_->write_data(
         mem_ptr,
         get_soc_descriptor().translate_chip_coord_to_translated(core, get_selected_noc_id()),

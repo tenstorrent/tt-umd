@@ -271,9 +271,6 @@ RtlSimulationTTDevice::RtlSimulationTTDevice(
         ModelHandle(std::make_unique<SimulationTTDeviceModel>(soc_descriptor, /*sysmem_manager=*/nullptr)),
         std::move(client)) {
     set_soc_descriptor(soc_descriptor);
-    // Deliberately no flat-address resolver in client mode: the client sends the translated
-    // coordinate plus the core-local address, and the host resolves it in host_write/host_read.
-    // Installing one here would flatten an address the host then flattens again.
     // A client-mode device drives no backend of its own, so it has no communicator to reset through.
     get_simulation_model()->set_risc_reset(
         std::make_unique<RtlSimRiscReset>(/*communicator=*/nullptr, soc_descriptor.get_arch(), device_lock));
@@ -291,6 +288,7 @@ void RtlSimulationTTDevice::setup_noc_address_resolver() {
     if (!map_name.has_value()) {
         return;
     }
+
     const auto* const known = std::find_if(
         std::begin(ATT_MAPS), std::end(ATT_MAPS), [&](const NamedAttMap& map) { return *map_name == map.name; });
     std::vector<std::string> names;

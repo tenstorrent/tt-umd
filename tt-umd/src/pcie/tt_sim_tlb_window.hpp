@@ -46,6 +46,8 @@ public:
     HostMemoryCaching get_memory_caching_type() const override;
 
 private:
+    bool is_mapped_through_bar() const;
+
     /**
      * Get the physical address for a TLB window offset.
      * This combines the TLB's base address with the given offset.

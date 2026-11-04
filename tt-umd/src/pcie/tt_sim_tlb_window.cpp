@@ -14,7 +14,6 @@
 #include "tt-umd/pcie/tlb_handle.hpp"
 #include "tt-umd/simulation/tt_sim_communicator.hpp"
 #include "tt-umd/tt_device/tt_device.hpp"
-#include "tt-umd/types/arch.hpp"
 #include "tt-umd/types/tlb.hpp"
 
 namespace tt::umd {
@@ -60,13 +59,7 @@ void TTSimTlbWindow::read_aligned(uint64_t offset, void* data, size_t size) {
 
 void TTSimTlbWindow::write_block(uint64_t offset, const void* data, size_t size) {
     validate_tlb_window_range(offset, size, get_size());
-    // Quasar's TLB handle programs no TLB registers and is left without a base address, so a
-    // physical address derived from it carries no identity for the core this window was created
-    // for. Name the core explicitly. Wormhole and Blackhole keep the physical-address path.
-    //
-    // This is an arch check rather than a capability check because the simulator does not model
-    // Quasar TLBs at all. If it ever does, this needs to become a capability check.
-    if (tlb_handle_->get_arch() != tt::ARCH::QUASAR) {
+    if (is_mapped_through_bar()) {
         sim_communicator_->pci_mem_write_bytes(get_physical_address(offset), data, static_cast<uint32_t>(size));
         return;
     }
@@ -82,7 +75,7 @@ void TTSimTlbWindow::write_block(uint64_t offset, const void* data, size_t size)
 
 void TTSimTlbWindow::read_block(uint64_t offset, void* data, size_t size) {
     validate_tlb_window_range(offset, size, get_size());
-    if (tlb_handle_->get_arch() != tt::ARCH::QUASAR) {
+    if (is_mapped_through_bar()) {
         sim_communicator_->pci_mem_read_bytes(get_physical_address(offset), data, static_cast<uint32_t>(size));
         return;
     }
@@ -121,6 +114,10 @@ size_t TTSimTlbWindow::get_size() const { return tlb_handle_->get_size() - offse
 
 HostMemoryCaching TTSimTlbWindow::get_memory_caching_type() const {
     return get_tlb_memory_caching(tlb_handle_->get_tlb_mapping());
+}
+
+bool TTSimTlbWindow::is_mapped_through_bar() const {
+    return static_cast<const TTSimTlbHandle&>(*tlb_handle_).is_mapped_through_bar();
 }
 
 uint64_t TTSimTlbWindow::get_physical_address(uint64_t offset) const {

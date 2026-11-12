@@ -18,8 +18,13 @@
 
 namespace tt::umd {
 
-TTSimTlbWindow::TTSimTlbWindow(std::unique_ptr<TlbHandle> handle, TTSimCommunicator* communicator) :
-    tlb_handle_(std::move(handle)), sim_communicator_(communicator) {
+TTSimTlbWindow::TTSimTlbWindow(std::unique_ptr<TTSimTlbHandle> handle, TTSimCommunicator* communicator) :
+    TTSimTlbWindow(handle.get(), std::move(handle), communicator) {}
+
+// handle is taken by rvalue reference so it is only moved from after sim_tlb_handle was read from it.
+TTSimTlbWindow::TTSimTlbWindow(
+    TTSimTlbHandle* sim_tlb_handle, std::unique_ptr<TTSimTlbHandle>&& handle, TTSimCommunicator* communicator) :
+    tlb_handle_(std::move(handle)), sim_communicator_(communicator), sim_tlb_handle_(sim_tlb_handle) {
     offset_from_aligned_addr_ = configure_tlb_aligned(*tlb_handle_, tlb_data{});
 }
 
@@ -116,9 +121,7 @@ HostMemoryCaching TTSimTlbWindow::get_memory_caching_type() const {
     return get_tlb_memory_caching(tlb_handle_->get_tlb_mapping());
 }
 
-bool TTSimTlbWindow::is_mapped_through_bar() const {
-    return static_cast<const TTSimTlbHandle&>(*tlb_handle_).is_mapped_through_bar();
-}
+bool TTSimTlbWindow::is_mapped_through_bar() const { return sim_tlb_handle_->is_mapped_through_bar(); }
 
 uint64_t TTSimTlbWindow::get_physical_address(uint64_t offset) const {
     // Get the base address from the TLB handle and add the offset

@@ -16,6 +16,7 @@ namespace tt::umd {
 
 // Forward declaration.
 class TTSimCommunicator;
+class TTSimTlbHandle;
 
 /**
  * IoWindow over a simulated TLB that uses TTSimCommunicator for memory access instead of direct pointer
@@ -26,7 +27,7 @@ class TTSimCommunicator;
  */
 class TTSimTlbWindow : public IoWindow {
 public:
-    TTSimTlbWindow(std::unique_ptr<TlbHandle> handle, TTSimCommunicator* communicator);
+    TTSimTlbWindow(std::unique_ptr<TTSimTlbHandle> handle, TTSimCommunicator* communicator);
 
     void write16(uint64_t offset, uint16_t value) override;
     uint16_t read16(uint64_t offset) override;
@@ -46,6 +47,9 @@ public:
     HostMemoryCaching get_memory_caching_type() const override;
 
 private:
+    TTSimTlbWindow(
+        TTSimTlbHandle* sim_tlb_handle, std::unique_ptr<TTSimTlbHandle>&& handle, TTSimCommunicator* communicator);
+
     bool is_mapped_through_bar() const;
 
     /**
@@ -61,6 +65,8 @@ private:
     // ordering is honored; the window reports the one it was configured with.
     IoOrdering ordering_ = IoOrdering::STRICT;
     TTSimCommunicator* sim_communicator_;
+    // The handle tlb_handle_ owns, as its concrete type.
+    TTSimTlbHandle* sim_tlb_handle_;
 };
 
 }  // namespace tt::umd

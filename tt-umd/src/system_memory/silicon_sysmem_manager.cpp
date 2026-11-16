@@ -12,6 +12,7 @@
 #include <sys/stat.h>    // for fstat
 #include <unistd.h>
 
+#include <algorithm>
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
@@ -117,6 +118,13 @@ static void *mmap_with_hugepage_fallback(size_t size, size_t &mapping_size) {
 
 namespace {
 
+// The KMD caps one DMA buffer at 256 MiB (MAX_DMA_BUF_SIZE_LOG2 = 28).
+constexpr size_t KMD_DMA_CHANNEL_SIZE = size_t(1) << 28;
+
+// Buffer index of the uncached channel buffer, clear of the indices other users pick from 0 upwards (e.g. the PCIe
+// DMA buffer).
+constexpr uint8_t KMD_DMA_CHANNEL_BUF_INDEX = 255;
+
 // The page-aligned extent covering a buffer. Pinning works on whole pages, so an unaligned start is
 // rounded down and the size grown to cover the user's whole range.
 struct AlignedRange {
@@ -180,8 +188,18 @@ bool SiliconSysmemManager::is_read_only_page_pinning_supported() const {
     return pci_device_->is_read_only_page_pinning_supported();
 }
 
+SiliconSysmemManager::~SiliconSysmemManager() {
+    if (kmd_dma_mapping_ != nullptr) {
+        // Only drops our view: the KMD frees the buffer and its NOC window when the device fd closes.
+        TracyFreeN(kmd_dma_mapping_, "Sysmem");
+        munmap(kmd_dma_mapping_, KMD_DMA_CHANNEL_SIZE);
+    }
+}
+
 // Without an IOMMU the device sees physical addresses, so scattered user pages cannot be presented as one buffer.
 bool SiliconSysmemManager::is_user_buffer_mapping_supported() const { return pci_device_->is_iommu_enabled(); }
+
+bool SiliconSysmemManager::uses_uncached_memory() const { return pci_device_->uses_uncached_sysmem(); }
 
 std::optional<size_t> SiliconSysmemManager::get_max_buffer_count(size_t size) const {
     // With an IOMMU buffers are ordinary memory, so any number fits.
@@ -336,8 +354,58 @@ std::unique_ptr<SystemMemoryBuffer> SiliconSysmemManager::allocate_buffer(size_t
     }
 }
 
+std::unique_ptr<SystemMemoryBuffer> SiliconSysmemManager::allocate_kmd_dma_channel(uint32_t channel, size_t size) {
+    UMD_ASSERT(
+        channel == 0,
+        error::RuntimeError,
+        fmt::format(
+            "Non-coherent host DMA: only host memory channel 0 has memory (one uncached KMD DMA buffer); channel {} "
+            "requested.",
+            channel));
+    if (kmd_dma_mapping_ == nullptr) {
+        auto [mapping, dma_address, noc_address] =
+            pci_device_->allocate_noc_dma_buffer(KMD_DMA_CHANNEL_SIZE, KMD_DMA_CHANNEL_BUF_INDEX);
+        if (noc_address != pcie_base_) {
+            // Only drops our view: the buffer stays allocated until the device fd closes (see the header).
+            munmap(mapping, KMD_DMA_CHANNEL_SIZE);
+            UMD_THROW(
+                error::RuntimeError,
+                fmt::format(
+                    "Non-coherent host DMA: sysmem buffer mapped at NOC address {:#x}, expected {:#x}. This needs KMD "
+                    ">= 2.13 (ALLOCATE_DMA_BUF_NOC_BOTTOM_UP) and no other process holding the sysmem NOC window.",
+                    noc_address,
+                    pcie_base_));
+        }
+        kmd_dma_mapping_ = mapping;
+        kmd_dma_address_ = dma_address;
+        log_info(
+            LogUMD,
+            "Sysmem: {:#x}-byte uncached KMD DMA buffer (host DMA is not cache-coherent; IOMMU {}), DMA address {:#x}, "
+            "NOC address {:#x}",
+            KMD_DMA_CHANNEL_SIZE,
+            pci_device_->is_iommu_enabled() ? "on" : "off",
+            dma_address,
+            noc_address);
+        TracyAllocN(mapping, KMD_DMA_CHANNEL_SIZE, "Sysmem");
+    }
+    // The manager keeps the mapping for the next start (see the header), so the buffer releases nothing.
+    return create_buffer(
+        kmd_dma_mapping_,
+        std::min(size, KMD_DMA_CHANNEL_SIZE),
+        kmd_dma_address_,
+        communication_id_,
+        [](void*) {},
+        pcie_base_,
+        DeviceBufferAccess::READ_WRITE,
+        SystemMemoryBuffer::NocBinder{});
+}
+
 std::unique_ptr<SystemMemoryBuffer> SiliconSysmemManager::allocate_channel_buffer(uint32_t channel, size_t size) {
     ZoneScopedC(tracy::Color::Yellow);
+    // Checked before the IOMMU: translation does not make DMA cache-coherent.
+    if (pci_device_->uses_uncached_sysmem()) {
+        return allocate_kmd_dma_channel(channel, size);
+    }
     if (pci_device_->is_iommu_enabled()) {
         return allocate_buffer(size, /*bind_to_noc=*/true);
     }

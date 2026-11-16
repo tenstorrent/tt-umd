@@ -23,6 +23,8 @@ public:
      */
     SiliconSysmemManager(PCIDevice* pci_device, int communication_id);
 
+    ~SiliconSysmemManager() override;
+
     // Without an IOMMU each buffer is one 1 GB hugepage, so the size must be at most 1 GB.
     std::unique_ptr<SysmemBuffer> allocate_sysmem_buffer(
         size_t sysmem_buffer_size, const bool map_to_noc = false) override;
@@ -37,10 +39,15 @@ public:
 
     bool is_user_buffer_mapping_supported() const override;
 
+    // PCIDevice::uses_uncached_sysmem(): on DMA-non-coherent hosts channel memory is one uncached KMD DMA buffer.
+    bool uses_uncached_memory() const override;
+
     /**
      * Allocates the memory of host memory channel `channel`, bound to the NOC. With an IOMMU, size may also cover the
      * channels after it, so one buffer can back several channels. Without an IOMMU it is the device's hugepage for
      * that channel, the same page every process using the device maps for that channel, so size must be at most 1 GB.
+     * With uncached memory only channel 0 exists, and its buffer may be smaller than size (see
+     * allocate_kmd_dma_channel()).
      */
     std::unique_ptr<SysmemBuffer> allocate_channel_buffer(uint32_t channel, size_t size);
 
@@ -59,6 +66,26 @@ private:
         DeviceBufferAccess device_access,
         SysmemBuffer::Deleter release_backing_memory,
         const bool hugepage = false);
+
+    /**
+     * Channel memory for DMA-non-coherent hosts (uses_uncached_memory()): hugepages and IOMMU-pinned pages are
+     * cacheable, so the device and host would see stale data. Channel 0 is instead one uncached KMD DMA buffer
+     * (MAX_DMA_BUF_SIZE, 256 MiB, or size if smaller), mapped into the NOC window bottom-up at pcie_base_. There is no
+     * memory for channels >= 1.
+     *
+     * Because it is uncached, host reads of device-written sysmem (completion queue, readback) are much slower than
+     * on x86. This is expected until host cache maintenance (#3860) lands.
+     *
+     * The KMD cannot free a DMA buffer yet (FREE_DMA_BUF returns -EINVAL) or allocate the same index twice, so the
+     * buffer (index 255) and its NOC window at pcie_base_ stay allocated until the device fd is closed. This manager
+     * therefore allocates it once, on the first call, and hands the same memory out on later calls, so a chip can
+     * be closed and started again. The returned SysmemBuffer does not own it; the manager unmaps its view when
+     * destroyed. A second SiliconSysmemManager on the same PCIDevice fails, on the allocation or on the pcie_base_
+     * check.
+     */
+    std::unique_ptr<SysmemBuffer> allocate_kmd_dma_channel(uint32_t channel, size_t size);
+    void* kmd_dma_mapping_ = nullptr;
+    uint64_t kmd_dma_address_ = 0;
 
     void print_file_contents(const std::string& filename, const std::string& hint = "");
 };

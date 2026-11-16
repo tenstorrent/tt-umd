@@ -82,6 +82,20 @@ HostMemChannelPlan plan_host_mem_channels(
     if (requested_channels == 0) {
         return {};
     }
+    if (allocator.uses_uncached_memory()) {
+        // DMA-non-coherent host: channel 0 is one uncached KMD DMA buffer, smaller than a channel stride, and the
+        // channels after it have no memory (SiliconSysmemManager::allocate_channel_buffer()).
+        if (requested_channels > 1) {
+            log_warning(
+                LogUMD,
+                "Non-coherent host DMA: device {} gets 1 host memory channel; {} requested. Channels 1-{} have no "
+                "memory, and accessing them fails with \"Hugepages are not allocated\".",
+                device_id,
+                requested_channels,
+                requested_channels - 1);
+        }
+        return {1, /*single_buffer=*/false};
+    }
     const size_t span = get_host_mem_channels_span(arch, requested_channels);
     const std::optional<size_t> max_spanning_buffers = allocator.get_max_buffer_count(span);
     if (!max_spanning_buffers.has_value() || *max_spanning_buffers > 0) {
@@ -381,7 +395,8 @@ void LocalChip::map_host_mem_channels() {
             channel,
             1,
             device_id);
-        host_mem_channels_.map_channel(channel, buffer->get_va(), channel_size);
+        // Usually channel_size, but uncached channel memory can be smaller.
+        host_mem_channels_.map_channel(channel, buffer->get_va(), buffer->get_size());
         host_mem_channel_buffers_.push_back(std::move(buffer));
     }
 }

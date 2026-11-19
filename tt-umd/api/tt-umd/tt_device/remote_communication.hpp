@@ -29,11 +29,20 @@ class TTDevice;
 
 class RemoteCommunication {
 public:
-    RemoteCommunication(TTDevice* local_tt_device, const HostMemChannels* host_mem_channels = nullptr);
+    // shared_across_processes is whether other processes can reach the chips behind local_tt_device, and so have to
+    // be locked out of its non-MMIO traffic. The creator knows: on silicon they can, which is the default; a
+    // simulated chip lives in this process only, so its creator passes false.
+    RemoteCommunication(
+        TTDevice* local_tt_device,
+        const HostMemChannels* host_mem_channels = nullptr,
+        bool shared_across_processes = true);
     virtual ~RemoteCommunication() = default;
 
     static std::unique_ptr<RemoteCommunication> create_remote_communication(
-        TTDevice* local_tt_device, EthCoord target_chip, const HostMemChannels* host_mem_channels = nullptr);
+        TTDevice* local_tt_device,
+        EthCoord target_chip,
+        const HostMemChannels* host_mem_channels = nullptr,
+        bool shared_across_processes = true);
 
     // Target core should be in translated coords.
     // transport_noc is the NOC the host uses to talk to the local ethernet core. target_noc is the NOC the ethernet
@@ -91,6 +100,9 @@ public:
 
     bool has_host_mem_channels() const;
 
+    // Whether other processes can reach the remote chip, so locks guarding its traffic must exclude them too.
+    bool is_shared_across_processes() const;
+
 protected:
     void update_active_eth_core_idx();
 
@@ -101,6 +113,8 @@ protected:
     TTDevice* local_tt_device_;
 
     const HostMemChannels* host_mem_channels_;
+
+    bool shared_across_processes_;
 };
 
 }  // namespace tt::umd

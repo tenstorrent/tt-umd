@@ -35,6 +35,8 @@ public:
     ~GrendelJtagTTDevice() override;
 
 private:
+    friend struct GrendelJtagTTDeviceFactory;
+
     GrendelJtagTTDevice(
         const SocDescriptor& soc_descriptor,
         std::unique_ptr<GrendelJtagProtocol> protocol,

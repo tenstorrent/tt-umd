@@ -5,13 +5,16 @@
 #include "tt-umd/tt_device/grendel_jtag_tt_device.hpp"
 
 #include <fmt/format.h>
+#include <fmt/ranges.h>
 
 #include <memory>
 #include <string>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
 #include "grendel_flat_address.hpp"
+#include "grendel_jtag_tt_device_impl.hpp"
 #include "protocol/grendel_jtag_protocol_impl.hpp"
 #include "tt-umd/soc_descriptor.hpp"
 #include "tt-umd/utils/error.hpp"
@@ -24,6 +27,13 @@ std::unique_ptr<GrendelJtagTTDevice> GrendelJtagTTDevice::create(
     uint16_t port,
     uint32_t chiplet_number,
     GrendelJtagTransportVersion version) {
+    return GrendelJtagTTDeviceFactory::create(soc_descriptor, chiplet_number, [&](uint32_t tap) {
+        return make_grendel_jtag_transport(host, port, tap, version);
+    });
+}
+
+std::unique_ptr<GrendelJtagTTDevice> GrendelJtagTTDeviceFactory::create(
+    const SocDescriptor& soc_descriptor, uint32_t chiplet_number, const GrendelJtagTransportFactory& open_tap) {
     UMD_ASSERT(
         soc_descriptor.arch == tt::ARCH::QUASAR || soc_descriptor.arch == tt::ARCH::GRENDEL,
         error::RuntimeError,
@@ -45,29 +55,35 @@ std::unique_ptr<GrendelJtagTTDevice> GrendelJtagTTDevice::create(
         error::RuntimeError,
         "GrendelJtagTTDevice talks to a chiplet-local AXI map. The descriptor must set address_space: mimir_local.");
 
-    // One attached chiplet keeps the caller's TAP index. A second chiplet in the descriptor is
-    // attached at the TAP number in its chiplet id, so m1 opens chiplet 1 rather than being refused.
-    const KeraunosChiplet& keraunos = soc_descriptor.get_arch_descriptor().get_keraunos();
-    std::vector<std::shared_ptr<chippy::transport::TransportInterface>> transports;
-    transports.reserve(channels.size() + (keraunos.chiplet.empty() ? 0 : 1));
-    uint32_t first_tap = chiplet_number;
+    std::vector<uint32_t> taps;
     for (const auto& channel : channels) {
-        const uint32_t tap =
-            channels.size() == 1 ? chiplet_number : static_cast<uint32_t>(std::stoul(channel.chiplet.substr(1)));
-        if (transports.empty()) {
-            first_tap = tap;
-        }
-        transports.push_back(make_grendel_jtag_transport(host, port, tap, version));
+        UMD_ASSERT(
+            channel.tap.has_value() || channels.size() == 1,
+            error::RuntimeError,
+            fmt::format("GrendelJtagTTDevice needs a tap on Mimir {}: the package has more than one.", channel.chiplet));
+        taps.push_back(channel.tap.value_or(chiplet_number));
     }
+    const KeraunosChiplet& keraunos = soc_descriptor.get_arch_descriptor().get_keraunos();
     if (!keraunos.chiplet.empty()) {
-        // The TAP is the descriptor field. The digits of "k0" are not a chain index. This socket
-        // is for the flat-address map. The protocol below still returns the first Mimir transport.
         UMD_ASSERT(
             keraunos.tap.has_value(), error::RuntimeError, "Keraunos JTAG needs the tap field from the descriptor.");
-        transports.push_back(make_grendel_jtag_transport(host, port, *keraunos.tap, version));
+        taps.push_back(*keraunos.tap);
     }
+    // The descriptor rejects duplicate taps it lists. This catches a chiplet_number fallback on the Keraunos tap.
+    UMD_ASSERT(
+        std::unordered_set<uint32_t>(taps.begin(), taps.end()).size() == taps.size(),
+        error::RuntimeError,
+        fmt::format("GrendelJtagTTDevice opens two chiplets on one tap: {}.", fmt::join(taps, ", ")));
+
+    std::vector<std::shared_ptr<chippy::transport::TransportInterface>> transports;
+    transports.reserve(taps.size());
+    for (const uint32_t tap : taps) {
+        transports.push_back(open_tap(tap));
+    }
+    // Core accesses go through the flat-address map, which routes each chiplet to its own
+    // transport. The protocol carries only the mmio id, so its provider never selects a chiplet.
     auto protocol = make_grendel_jtag_protocol(
-        [transports](tt_xy_pair) { return transports.front(); }, static_cast<int>(first_tap));
+        [first = transports.front()](tt_xy_pair) { return first; }, static_cast<int>(chiplet_number));
     auto address_transport =
         make_grendel_flat_address_transport(soc_descriptor, std::move(transports), "GrendelJtagTTDevice");
     return std::unique_ptr<GrendelJtagTTDevice>(

@@ -29,7 +29,7 @@ if(TT_UMD_BUILD_SIMULATION)
 endif()
 
 if(TT_UMD_BUILD_GRENDEL_JTAG)
-    set(GRENDEL_CHIPPY_TEST_SRCS test_grendel_jtag_protocol.cpp test_grendel_flat_address.cpp test_emu_tt_device.cpp)
+    set(GRENDEL_CHIPPY_TEST_SRCS test_grendel_jtag_protocol.cpp test_grendel_flat_address.cpp)
     list(APPEND API_TESTS_SRCS ${GRENDEL_CHIPPY_TEST_SRCS})
 endif()
 

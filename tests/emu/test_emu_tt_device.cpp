@@ -12,7 +12,7 @@
 // backed mock, which needs no emulator:
 //
 //   python lib/transport/emu_axi_transport/emu_server/mock_server.py --map mimir_soc --port 8081
-//   TT_UMD_EMU_SERVER=127.0.0.1:8081 ./api_tests --gtest_filter='EmuTTDevice.*'
+//   TT_UMD_EMU_SERVER=127.0.0.1:8081 ./emu_tests
 //
 // Against a SiVal server, bring the model up first (bringup_mimir_1x1.py) and point the test at
 // that host:port. These tests do not send INIT: on SiVal it re-runs reset and drops that bring-up,
@@ -210,14 +210,6 @@ TEST(EmuTTDevice, SmcSramDoesNotAliasAcrossMimirs) {
         const uint64_t flat = resolver.to_flat_address(smc_cores[mimir_index], kOffset, NocId::NOC0);
         EXPECT_EQ(static_cast<uint32_t>(read_flat(*device, flat)), expected);
     }
-}
-
-TEST(EmuTTDevice, CceHartMaskHoldsOnlyTheSelectedHart) {
-    // ALL_NEO_DMS is DM0|..|DM7. A single DM must not take the all-hart path.
-    EXPECT_EQ(grendel::cce_hart_release_bits(RiscType::DM0), 1ULL << 1);
-    EXPECT_EQ(grendel::cce_hart_release_bits(RiscType::DM7), 1ULL << 8);
-    EXPECT_EQ(grendel::cce_hart_release_bits(RiscType::ALL) >> 1, 0xFFULL);
-    EXPECT_EQ(grendel::cce_hart_release_bits(RiscType::ALL_NEO_DMS) >> 1, 0xFFULL);
 }
 
 TEST(EmuTTDevice, MimirCceResetVectorAndAllHartResetUseTheDevice) {

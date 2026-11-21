@@ -121,6 +121,53 @@ properties:
       pattern: ^[0-9]+-[0-9]+$
       description: Coordinate in format "x-y"
 
+  mimir_channels:
+    type: array
+    description: >
+      One entry per DRAM channel on a Grendel package, each naming the Mimir behind it.
+      tap is set on every entry or on none. Mimir and Keraunos taps are unique within the package.
+      A JTAG device with one Mimir and no tap uses the caller's chiplet number.
+    items:
+      type: object
+      required:
+        - channel
+        - instance
+        - chiplet
+      properties:
+        channel:
+          type: integer
+          minimum: 0
+          description: UMD DRAM channel.
+        instance:
+          type: integer
+          minimum: 0
+          description: SPA Mimir number.
+        chiplet:
+          type: string
+          pattern: ^m[0-9]+$
+          description: chippy chiplet id.
+        tap:
+          type: integer
+          minimum: 0
+          description: JTAG chain index. Not the digits of the chiplet id.
+        routes:
+          type: array
+          description: D2D ports that reach another Mimir in this descriptor.
+          items:
+            type: object
+            required:
+              - peer
+              - d2d
+            properties:
+              peer:
+                type: integer
+                minimum: 0
+                description: instance of the peer Mimir.
+              d2d:
+                type: integer
+                minimum: 0
+                description: D2D port on this Mimir.
+
   keraunos:
     type: object
     description: >

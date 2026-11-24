@@ -117,7 +117,9 @@ HostMemoryCaching TTSimTlbWindow::get_memory_caching_type() const {
 }
 
 bool TTSimTlbWindow::is_mapped_through_bar() const {
-    // The constructor only accepts a TTSimTlbHandle.
+    // The only constructor takes a std::unique_ptr<TTSimTlbHandle>, so tlb_handle_ always holds one. This runs on
+    // every read and write, so avoid dynamic_cast.
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-static-cast-downcast)
     return static_cast<const TTSimTlbHandle&>(*tlb_handle_).is_mapped_through_bar();
 }
 

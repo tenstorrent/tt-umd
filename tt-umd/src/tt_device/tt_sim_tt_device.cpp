@@ -174,7 +174,8 @@ void TTSimTTDevice::initialize_backend() {
         }
     }
 
-    init_tlb_allocator(bar0_base, bar4_base, bar2_base);
+    // BAR2 configures the Quasar windows; without it Quasar has none.
+    tlb_allocator_ = std::make_shared<SimulationTlbAllocator>(bar0_base, get_arch(), bar4_base, bar2_base);
     setup_cached_tlb_window();
 
     // The protocol is now usable: the backend is up, BAR bases are known, and the TLB window the

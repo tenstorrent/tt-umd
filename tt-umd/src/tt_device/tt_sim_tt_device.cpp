@@ -350,8 +350,11 @@ std::optional<uint64_t> TTSimTTDevice::get_quasar_inbound_address(tt_xy_pair cor
         // There is no outbound iATU to add the chip's host base, so it goes into the APP_IN0 address.
         const auto* sysmem = dynamic_cast<const SimulationSysmemManager*>(sysmem_manager_);
         const uint64_t sysmem_window_base = sysmem->get_noc_base();
+        if (addr < sysmem_window_base) {
+            return std::nullopt;
+        }
         const uint64_t host_address = sysmem->get_host_base() + (addr - sysmem_window_base);
-        if (addr < sysmem_window_base || host_address >= grendel::APP_OUT0_ENTRY_SIZE) {
+        if (host_address >= grendel::APP_OUT0_ENTRY_SIZE) {
             return std::nullopt;
         }
         return grendel::KERAUNOS_IO_BASE + host_address;

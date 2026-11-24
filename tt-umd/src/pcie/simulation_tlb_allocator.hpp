@@ -82,6 +82,7 @@ private:
     };
 
     void initialize_architecture_config(uint64_t bar2_base);
+    void add_pool(const TlbSizeClass& size_class);
 
     // Returns the pool that owns `tlb_index`, or nullptr if no pool covers it
     // (including for negative indices).

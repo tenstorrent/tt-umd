@@ -47,9 +47,6 @@ public:
     HostMemoryCaching get_memory_caching_type() const override;
 
 private:
-    TTSimTlbWindow(
-        TTSimTlbHandle* sim_tlb_handle, std::unique_ptr<TTSimTlbHandle>&& handle, TTSimCommunicator* communicator);
-
     bool is_mapped_through_bar() const;
 
     /**
@@ -65,8 +62,6 @@ private:
     // ordering is honored; the window reports the one it was configured with.
     IoOrdering ordering_ = IoOrdering::STRICT;
     TTSimCommunicator* sim_communicator_;
-    // The handle tlb_handle_ owns, as its concrete type.
-    TTSimTlbHandle* sim_tlb_handle_;
 };
 
 }  // namespace tt::umd

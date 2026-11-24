@@ -369,7 +369,8 @@ std::unique_ptr<IoWindow> SimulationTTDevice::allocate_tlb_window(size_t size, T
         UMD_THROW(error::RuntimeError, "No available TLB of requested size.");
     }
     // A bypass index has no pool for get_tlb_size_from_index to look up; pass the requested size through.
-    size_t actual_size = tlb_allocator_->is_bypassed() ? size : tlb_allocator_->get_tlb_size_from_index(tlb_index);
+    const bool bypassed = tlb_allocator_->is_bypassed();
+    size_t actual_size = bypassed ? size : tlb_allocator_->get_tlb_size_from_index(tlb_index);
     return create_tlb_window(tlb_index, actual_size, mapping);
 }
 

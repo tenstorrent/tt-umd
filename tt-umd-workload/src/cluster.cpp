@@ -50,6 +50,7 @@
 #include "io_window/io_window_target.hpp"
 #include "tt-umd-workload/chip/sw_emule_chip.hpp"  // IWYU pragma: keep
 #include "tt-umd-workload/simulation/simulation_chip.hpp"
+#include "tt-umd/arch/grendel_implementation.hpp"
 #include "tt-umd/cluster_descriptor.hpp"
 #include "tt-umd/io_window/io_window.hpp"
 #include "tt-umd/simulation/simulation_connector.hpp"
@@ -1389,7 +1390,7 @@ std::uint64_t Cluster::get_sysmem_window_noc_base(const ChipId chip_id) const {
         // Enable 4th ATU window.
         return 1ULL << 60;
     } else if (arch == tt::ARCH::QUASAR) {
-        return 2ULL << 48;
+        return grendel::SYSMEM_WINDOW_NOC_BASE;
     } else {
         return 0;
     }

@@ -10,30 +10,10 @@
 
 #include "tt-umd-utils/internal/tracy.hpp"
 #include "tt-umd/arch/architecture_tlbs.hpp"
+#include "tt-umd/arch/grendel_implementation.hpp"
 #include "tt-umd/utils/error.hpp"
 
 namespace tt::umd {
-
-namespace {
-
-// Quasar's TLB_APP_IN0 entries 164-255, which boot firmware leaves unprogrammed. Entry k is the
-// 16 MiB at BAR0 + (k << 24), and its config qword is at BAR2 + 0x8000 + 0x40 * k, where boot
-// TLB_SYS_IN0 entry 2 maps the APP_IN0 config registers.
-constexpr TlbSizeClass QUASAR_APP_IN0_WINDOWS = {
-    .size = 16 << 20,
-    .count = 92,
-    .base_index = 164,
-    .bar_offset = 164ULL << 24,
-    .in_bar4 = false,
-    .register_layout = {},
-};
-constexpr uint64_t QUASAR_APP_IN0_CFG_BAR2_OFFSET = 0x8000;
-constexpr size_t QUASAR_APP_IN0_CFG_SIZE = 0x40;
-
-// Wormhole and Blackhole TLB configuration registers start at this offset from BAR0 base.
-constexpr uint64_t TLB_CONFIG_REG_BASE_OFFSET = 0x1fc00000;
-
-}  // namespace
 
 SimulationTlbAllocator::SimulationTlbAllocator(
     uint64_t bar0_base, tt::ARCH arch, uint64_t bar4_base, uint64_t bar2_base) :
@@ -130,13 +110,9 @@ SimulationTlbAllocator::TlbPool* SimulationTlbAllocator::find_pool_for_index(int
 }
 
 void SimulationTlbAllocator::initialize_architecture_config(uint64_t bar2_base) {
-    if (architecture_ == tt::ARCH::QUASAR && bar2_base != 0) {
-        pools_.push_back({QUASAR_APP_IN0_WINDOWS, std::vector<bool>(QUASAR_APP_IN0_WINDOWS.count, false)});
-        tlb_reg_base_ = bar2_base + QUASAR_APP_IN0_CFG_BAR2_OFFSET;
-        tlb_reg_size_bytes_ = QUASAR_APP_IN0_CFG_SIZE;
-        return;
-    }
-    if (architecture_ != tt::ARCH::WORMHOLE_B0 && architecture_ != tt::ARCH::BLACKHOLE) {
+    const bool has_windows = architecture_ == tt::ARCH::WORMHOLE_B0 || architecture_ == tt::ARCH::BLACKHOLE ||
+                             (architecture_ == tt::ARCH::QUASAR && bar2_base != 0);
+    if (!has_windows) {
         // Leaving every pool empty is the signal that allocator-driven addressing is not in use.
         log_debug(
             LogUMD,
@@ -147,16 +123,35 @@ void SimulationTlbAllocator::initialize_architecture_config(uint64_t bar2_base) 
         return;
     }
 
-    const ArchitectureTlbs& tlbs = get_architecture_tlbs(architecture_);
-    tlb_reg_base_ = bar0_base_ + TLB_CONFIG_REG_BASE_OFFSET;
-    tlb_reg_size_bytes_ = tlbs.cfg_reg_size_bytes;
-
-    for (const TlbSizeClass& size_class : tlbs.size_classes) {
-        TlbPool pool;
-        pool.layout = size_class;
-        pool.allocated.resize(size_class.count, false);
-        pools_.push_back(std::move(pool));
+    if (architecture_ == tt::ARCH::QUASAR) {
+        // The architecture table describes the whole TLBAppIn0 bank as the driver sees it; TTSim stands in for the
+        // driver, so it pools only the entries the driver would hand out.
+        add_pool({
+            .size = grendel::TLB_16M_SIZE,
+            .count = grendel::TLB_APP_IN0_COUNT,
+            .base_index = grendel::TLB_APP_IN0_BASE_INDEX,
+            .bar_offset = grendel::TLB_APP_IN0_BAR0_OFFSET,
+            .in_bar4 = false,
+            .register_layout = {},
+        });
+        tlb_reg_base_ = bar2_base + grendel::TLB_APP_IN0_CFG_BAR2_OFFSET;
+        tlb_reg_size_bytes_ = grendel::TLB_APP_IN0_CFG_REG_SIZE_BYTES;
+        return;
     }
+
+    const ArchitectureTlbs& tlbs = get_architecture_tlbs(architecture_);
+    tlb_reg_base_ = bar0_base_ + tlbs.static_cfg_addr;
+    tlb_reg_size_bytes_ = tlbs.cfg_reg_size_bytes;
+    for (const TlbSizeClass& size_class : tlbs.size_classes) {
+        add_pool(size_class);
+    }
+}
+
+void SimulationTlbAllocator::add_pool(const TlbSizeClass& size_class) {
+    TlbPool pool;
+    pool.layout = size_class;
+    pool.allocated.resize(size_class.count, false);
+    pools_.push_back(std::move(pool));
 }
 
 }  // namespace tt::umd

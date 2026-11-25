@@ -299,7 +299,8 @@ void bind_tt_device(nb::module_ &m) {
             "Which simulator backs this device, whether it runs in this process or in a simulation server the device "
             "is attached to; a remote device is backed by whatever backs the device it is reached through. None for a "
             "device no simulator backs, such as silicon reached through the KMD, and for every device when UMD was "
-            "built without simulation support.")
+            "built without simulation support. A device attached to a simulation server that serves a device no "
+            "simulator backs answers TTSIM, because the server protocol has no other kind.")
         .def(
             "get_noc_translation_enabled",
             &TTDevice::get_noc_translation_enabled,

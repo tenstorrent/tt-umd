@@ -18,7 +18,6 @@
 #include "pcie/simulation_tlb_allocator.hpp"
 #include "pcie/tt_sim_tlb_handle.hpp"
 #include "pcie/tt_sim_tlb_window.hpp"
-#include "simulation/simulation_server_socket.hpp"
 #include "simulation/simulator_paths.hpp"
 #include "system_memory/simulation_sysmem_manager.hpp"
 #include "tt-kmd-lib/pci_ids.h"
@@ -266,8 +265,6 @@ std::unique_ptr<IoWindow> TTSimTTDevice::create_tlb_window(int tlb_index, size_t
 }
 
 TTSimTTDevice::~TTSimTTDevice() {
-    // Stop serving (and remove the socket) before tearing the backend down.
-    socket_.reset();
     // teardown_ is communicator_->shutdown() (host) or client_->detach() (client). The
     // destructor is implicitly noexcept, so this is best-effort -- a throw here would call
     // std::terminate during unwinding.

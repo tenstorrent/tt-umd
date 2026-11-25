@@ -21,7 +21,6 @@
 #include "pcie/rtl_sim_tlb_handle.hpp"
 #include "pcie/rtl_sim_tlb_window.hpp"
 #include "pcie/simulation_tlb_allocator.hpp"
-#include "simulation/simulation_server_socket.hpp"
 #include "simulation/simulator_paths.hpp"
 #include "simulation/word_access.hpp"
 #include "system_memory/simulation_sysmem_manager.hpp"
@@ -473,8 +472,6 @@ std::unique_ptr<IoWindow> RtlSimulationTTDevice::create_tlb_window(int tlb_index
 }
 
 RtlSimulationTTDevice::~RtlSimulationTTDevice() {
-    // Stop serving (and remove the socket) before tearing the backend down.
-    socket_.reset();
     // teardown_ is communicator_->shutdown() (host) or client_->detach() (client). The
     // destructor is implicitly noexcept, so this is best-effort.
     if (teardown_) {

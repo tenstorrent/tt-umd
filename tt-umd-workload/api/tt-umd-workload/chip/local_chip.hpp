@@ -17,15 +17,15 @@
 #include "tt-umd-workload/chip/chip.hpp"
 #include "tt-umd/system_memory/host_mem_channels.hpp"
 #include "tt-umd/system_memory/sysmem_buffer.hpp"
-#include "tt-umd/system_memory/sysmem_manager.hpp"
+#include "tt-umd/system_memory/system_memory_allocator.hpp"
 #include "tt-umd/tt_device/tt_device.hpp"
+#include "tt-umd/types/arch.hpp"
 #include "tt-umd/types/communication_protocol.hpp"
 #include "tt-umd/types/core_coordinates.hpp"
 #include "tt-umd/utils/lock_manager.hpp"
 
 namespace tt::umd {
 class SocDescriptor;
-class SysmemManager;
 class SystemMemoryAllocator;
 
 class LocalChip : public Chip {

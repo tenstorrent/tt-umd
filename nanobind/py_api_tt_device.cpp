@@ -293,6 +293,14 @@ void bind_tt_device(nb::module_ &m) {
         .def("get_communication_device_type", &TTDevice::get_communication_device_type, release_gil())
         .def("get_communication_device_id", &TTDevice::get_communication_device_id, release_gil())
         .def(
+            "get_simulation_backend",
+            &TTDevice::get_simulation_backend,
+            release_gil(),
+            "Which simulator backs this device, whether it runs in this process or in a simulation server the device "
+            "is attached to; a remote device is backed by whatever backs the device it is reached through. None for a "
+            "device no simulator backs, such as silicon reached through the KMD, and for every device when UMD was "
+            "built without simulation support.")
+        .def(
             "get_noc_translation_enabled",
             &TTDevice::get_noc_translation_enabled,
             nb::arg("noc_id") = NocId::DEFAULT_NOC,

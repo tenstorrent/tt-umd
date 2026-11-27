@@ -9,10 +9,21 @@
 #include <cstdint>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 #include "tt-umd-utils/error.hpp"
 
 namespace tt::umd::error {
+
+namespace detail {
+// The device (and NOC) of the MMIO op that the current thread is about to abort with DeviceTimeoutError. The per-op
+// timeout guard has no device context, so the device's hang check records it here right before it confirms the hang;
+// the guard throws on the same thread immediately after, and DeviceTimeoutError takes (and clears) it.
+inline thread_local std::string mmio_timeout_device;
+}  // namespace detail
+
+// Called by a device's hang check when it confirms a hang, e.g. "PCIe device ID 17, NOC0".
+inline void set_mmio_timeout_device(std::string device) { detail::mmio_timeout_device = std::move(device); }
 
 /**
  * @brief Exception thrown when a SIGBUS signal is intercepted.
@@ -71,9 +82,11 @@ private:
         // Report in microseconds: the budget is in whole ms but a sub-ms overrun (or a 0 ms budget)
         // would otherwise truncate to "took 0 ms", under-reporting the elapsed time for diagnostics.
         const auto delta_us = std::chrono::duration_cast<std::chrono::microseconds>(delta).count();
-        return "MMIO per-op timeout: " + std::to_string(op_bytes) + "B " + operation + " took " +
-               std::to_string(delta_us) + " us (budget=" + std::to_string(budget.count()) + " ms), " +
-               std::to_string(bytes_remaining) + " of " + std::to_string(total_bytes) + " bytes remaining.";
+        std::string device = std::exchange(detail::mmio_timeout_device, std::string());
+        return "MMIO per-op timeout" + (device.empty() ? std::string() : " on " + device) + ": " +
+               std::to_string(op_bytes) + "B " + operation + " took " + std::to_string(delta_us) +
+               " us (budget=" + std::to_string(budget.count()) + " ms), " + std::to_string(bytes_remaining) + " of " +
+               std::to_string(total_bytes) + " bytes remaining.";
     }
 };
 

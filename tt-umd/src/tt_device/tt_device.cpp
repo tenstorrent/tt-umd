@@ -220,7 +220,18 @@ bool TTDevice::is_noc_hung(NocId noc, TTDevice::HangAction action) {
 }
 
 std::function<bool(NocId)> TTDevice::make_io_timeout_hang_check() {
-    return [this](NocId noc) -> bool { return is_noc_hung(noc, HangAction::RETURN); };
+    return [this](NocId noc) -> bool {
+        const bool hung = is_noc_hung(noc, HangAction::RETURN);
+        if (hung) {
+            // The timed-out op is aborted with DeviceTimeoutError right after this returns; name the device in it.
+            error::set_mmio_timeout_device(fmt::format(
+                "{} device ID {}, {}",
+                DeviceTypeToString.at(get_communication_device_type()),
+                get_communication_device_id(),
+                noc_to_str(noc)));
+        }
+        return hung;
+    };
 }
 
 void TTDevice::wire_hang_detector() {

@@ -39,7 +39,7 @@ protected:
         }
         pci_device_id_ = pci_device_ids[0];
         tt_device_ = create_tt_device(pci_device_id_);
-        tt_device_->set_power_state(TTDevice::PowerState::BUSY);
+        tt_device_->set_power_state(PowerState::HIGH);
         tt_device_->init_tt_device();
         core_ = tt_device_->get_soc_descriptor().get_cores(CoreType::TENSIX, CoordSystem::TRANSLATED)[0];
     }
@@ -50,7 +50,7 @@ protected:
 
     void reopen_device() {
         tt_device_ = create_tt_device(pci_device_id_);
-        tt_device_->set_power_state(TTDevice::PowerState::BUSY);
+        tt_device_->set_power_state(PowerState::HIGH);
         tt_device_->init_tt_device();
     }
 

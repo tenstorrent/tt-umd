@@ -12,8 +12,8 @@
 #include <utility>
 
 #include "tt-umd-utils/internal/tracy.hpp"
-#include "tt-umd/chip_helpers/sysmem_manager.hpp"
 #include "tt-umd/soc_descriptor.hpp"
+#include "tt-umd/system_memory/sysmem_manager.hpp"
 #include "tt-umd/tt_device/remote_communication.hpp"
 #include "tt-umd/tt_device/tt_device.hpp"
 #include "tt-umd/types/cluster_descriptor_types.hpp"
@@ -118,7 +118,7 @@ void RemoteChip::dma_multicast_write(void* src, size_t size, CoreCoord core_star
     UMD_THROW(error::RuntimeError, "DMA operations are not available on remote chips.");
 }
 
-void RemoteChip::wait_for_non_mmio_flush() { remote_communication_->wait_for_non_mmio_flush(); }
+void RemoteChip::wait_for_non_mmio_flush() { remote_communication_->wait_for_non_mmio_flush(get_selected_noc_id()); }
 
 void RemoteChip::l1_membar(const std::unordered_set<CoreCoord>& cores) { wait_for_non_mmio_flush(); }
 

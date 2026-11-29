@@ -62,9 +62,11 @@ protected:
 
         // Galaxy (UBB) boards are reset over IPMI, not by the PCIe-level warm_reset() that
         // recover_device() drives on TearDown. On these boards that reset doesn't clear the hang, so
-        // the board stays wedged for the rest of the test binary.
+        // the board stays wedged for the rest of the test binary. Galaxy 2 is skipped as well until a warm reset
+        // is shown to clear the hang on it.
         const BoardType board_type = tt_device_->get_board_type();
-        if (board_type == tt::BoardType::UBB_WORMHOLE || board_type == tt::BoardType::UBB_BLACKHOLE) {
+        if (board_type == tt::BoardType::UBB_WORMHOLE || board_type == tt::BoardType::UBB_BLACKHOLE ||
+            board_type == tt::BoardType::UBB_BLACKHOLE_2) {
             GTEST_SKIP() << "Skipping test that hangs the NOC on Galaxy configurations.";
         }
     }
@@ -77,7 +79,7 @@ protected:
 
     void init_device(int pci_device_id) {
         tt_device_ = create_tt_device(pci_device_id);
-        tt_device_->set_power_state(TTDevice::PowerState::BUSY);
+        tt_device_->set_power_state(PowerState::HIGH);
         tt_device_->init_tt_device();
         soc_desc_ = std::make_unique<SocDescriptor>(tt_device_->get_soc_descriptor());
     }
@@ -163,7 +165,7 @@ TEST_P(NocHangDetectionTest, ReadNodeIdViaBar) {
     NocId noc = GetParam();
     tt::ARCH arch = tt_device_->get_arch();
 
-    uint32_t bar_raw = tt_device_->bar_read32(get_bar_node_id_offset(arch, noc));
+    uint32_t bar_raw = tt_device_->get_pcie_interface()->bar_read32(get_bar_node_id_offset(arch, noc));
     tt_xy_pair bar_node_id = extract_node_id(bar_raw);
 
     log_info(

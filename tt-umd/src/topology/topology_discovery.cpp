@@ -26,9 +26,9 @@
 #include "topology/topology_discovery_base.hpp"
 #include "topology/topology_discovery_blackhole.hpp"
 #include "topology/topology_discovery_wormhole.hpp"
-#include "topology/topology_utils.hpp"
 #include "tt-umd-utils/internal/polling.hpp"
 #include "tt-umd-utils/internal/tracy.hpp"
+#include "tt-umd/arch/blackhole_implementation.hpp"
 #include "tt-umd/cluster_description.hpp"
 #include "tt-umd/cluster_descriptor.hpp"
 #include "tt-umd/firmware/firmware_info_provider.hpp"
@@ -38,16 +38,17 @@
 #include "tt-umd/soc_descriptor.hpp"
 #include "tt-umd/topology/topology_discovery_error.hpp"
 #include "tt-umd/topology/topology_discovery_options.hpp"
-#include "tt-umd/tt_device/protocol/pcie_interface.hpp"
 #include "tt-umd/tt_device/remote_communication.hpp"
 #include "tt-umd/tt_device/simulation_device_factory.hpp"
 #include "tt-umd/tt_device/tt_device.hpp"
+#include "tt-umd/tt_device/tt_device_error.hpp"
 #include "tt-umd/tt_device/tt_device_factory.hpp"
 #include "tt-umd/types/arch.hpp"
 #include "tt-umd/types/cluster_descriptor_types.hpp"
 #include "tt-umd/types/communication_protocol.hpp"
 #include "tt-umd/types/core_coordinates.hpp"
 #include "tt-umd/types/noc_id.hpp"
+#include "tt-umd/types/wormhole_eth.hpp"
 #include "tt-umd/utils/error.hpp"
 #include "tt-umd/utils/semver.hpp"
 #include "tt-umd/utils/timeouts.hpp"
@@ -60,6 +61,21 @@
 namespace tt::umd {
 
 namespace {
+
+// Converts a device initialization exception into a structured health error, if it is one of the
+// recoverable hardware errors tracked in the cluster descriptor. Returns std::nullopt otherwise.
+std::optional<ClusterDescriptor::DeviceHealthError> determine_device_init_error(error::UmdBaseException& err) {
+    if (auto* fw_err = dynamic_cast<error::UmdException<error::FirmwareStartupError>*>(&err)) {
+        return fw_err->error();
+    }
+    if (auto* noc_err = dynamic_cast<error::UmdException<error::NocHangError>*>(&err)) {
+        return noc_err->error();
+    }
+    if (auto* pcie_err = dynamic_cast<error::UmdException<error::PcieHangError>*>(&err)) {
+        return pcie_err->error();
+    }
+    return std::nullopt;
+}
 
 // A simulated device has no PCIDevice behind it; the BDF it answers at is the endpoint its
 // simulator image enumerated, which the device carries itself.
@@ -155,8 +171,12 @@ std::unique_ptr<ClusterDescriptor> TopologyDiscoveryBase::create_ethernet_map() 
 std::pair<std::unique_ptr<ClusterDescriptor>, std::map<ChipId, std::unique_ptr<TTDevice>>> TopologyDiscoveryBase::run(
     const TopologyDiscoveryOptions& options) {
     ZoneScopedC(tracy::Color::DarkGreen);
+
+    TopologyDiscoveryOptions options_stateful_noc = options;
+    options_stateful_noc.noc = get_selected_noc_id();
+
     std::map<ChipId, std::unique_ptr<TTDevice>> devices;
-    std::unique_ptr<TopologyDiscoveryBase> td = TopologyDiscoveryBase::create_topology_discovery(options);
+    std::unique_ptr<TopologyDiscoveryBase> td = TopologyDiscoveryBase::create_topology_discovery(options_stateful_noc);
     if (td == nullptr) {
         // No PCI/JTAG devices: still stamp cluster_id (and throw on an illegal supplied id).
         // Callers and the Python bindings go through discover() even on an empty machine.
@@ -180,7 +200,7 @@ std::pair<std::unique_ptr<ClusterDescriptor>, std::map<ChipId, std::unique_ptr<T
 
 bool TopologyDiscoveryBase::init_device(TTDevice* tt_device, ChipId chip_id, const std::chrono::milliseconds timeout) {
     try {
-        tt_device->init_tt_device(timeout);
+        tt_device->init_tt_device(timeout, options.noc);
     } catch (error::UmdBaseException& err) {
         if (options.device_init_failure_action == TopologyDiscoveryOptions::Action::THROW) {
             throw;
@@ -286,7 +306,7 @@ void TopologyDiscoveryBase::get_connected_devices() {
         std::unique_ptr<TTDevice> tt_device =
             create_tt_device(device_id, options.io_device_type, options.use_safe_api, soc_arch_descriptor_);
         if (!options.low_power) {
-            tt_device->set_power_state(TTDevice::PowerState::BUSY);
+            tt_device->set_power_state(PowerState::HIGH, options.noc);
         }
         if (tt_device->get_arch() != get_topology_arch()) {
             log_warning(
@@ -396,7 +416,7 @@ void TopologyDiscoveryBase::discover_remote_devices() {
                 }
             }
 
-            if (!is_eth_trained(tt_device, eth_core)) {
+            if (get_eth_training_status(tt_device, eth_core) != EthTrainingStatus::SUCCESS) {
                 continue;
             }
 
@@ -528,11 +548,12 @@ std::unique_ptr<ClusterDescriptor> TopologyDiscoveryBase::fill_cluster_descripto
         ChipDescription& chip = description.chips[chip_id];
         chip.arch = tt_device->get_arch();
         chip.unique_id = current_device_asic_id;
-        chip.board_type = tt_device->get_chip_info().board_type;
-        chip.board_id = tt_device->get_chip_info().board_id;
-        chip.noc_translation_enabled = tt_device->get_chip_info().noc_translation_enabled;
-        chip.harvesting_masks = tt_device->get_chip_info().harvesting_masks;
-        chip.asic_location = tt_device->get_chip_info().asic_location;
+        ChipInfo chip_info = tt_device->get_chip_info(options.noc);
+        chip.board_type = chip_info.board_type;
+        chip.board_id = chip_info.board_id;
+        chip.noc_translation_enabled = chip_info.noc_translation_enabled;
+        chip.harvesting_masks = chip_info.harvesting_masks;
+        chip.asic_location = chip_info.asic_location;
 
         if (!tt_device->is_remote()) {
             chip.mmio_device_id = tt_device->get_communication_device_id();
@@ -551,9 +572,7 @@ std::unique_ptr<ClusterDescriptor> TopologyDiscoveryBase::fill_cluster_descripto
         if (options.io_device_type == IODeviceType::PCIe && !tt_device->is_remote()) {
             if (const PciDeviceInfo* pci_info = local_pci_info(tt_device.get())) {
                 chip.pci_bdf = pci_info->pci_bdf;
-                // Grendel has no PcieInterface to report its lane count.
-                PcieInterface* pcie_interface = tt_device->get_pcie_interface();
-                chip.pcie_lane_count = pcie_interface != nullptr ? pcie_interface->get_lane_count() : std::nullopt;
+                chip.pcie_lane_count = pci_info->get_current_link_width();
             } else if (const std::optional<uint32_t> bdf = simulated_pci_bdf(tt_device.get())) {
                 // A simulated link has no trained lane count.
                 chip.pci_bdf =
@@ -631,7 +650,7 @@ uint64_t TopologyDiscoveryBase::get_asic_id(TTDevice* tt_device) {
     std::vector<CoreCoord> eth_cores = soc_desc.get_cores(CoreType::ETH);
 
     for (const CoreCoord& eth_core : eth_cores) {
-        if (!is_eth_trained(tt_device, eth_core)) {
+        if (get_eth_training_status(tt_device, eth_core) != EthTrainingStatus::SUCCESS) {
             continue;
         }
 
@@ -644,7 +663,8 @@ uint64_t TopologyDiscoveryBase::get_asic_id(TTDevice* tt_device) {
 void TopologyDiscoveryBase::patch_eth_connections() {}
 
 void TopologyDiscoveryBase::verify_fw_bundle_version(TTDevice* tt_device, uint64_t asic_id) {
-    FirmwareBundleVersion fw_bundle_version = tt_device->get_firmware_version();
+    FirmwareBundleVersion fw_bundle_version =
+        tt_device->get_firmware_info_provider()->get_firmware_version(options.noc);
 
     if (first_fw_bundle_version.has_value()) {
         if (fw_bundle_version != first_fw_bundle_version.value()) {
@@ -700,9 +720,8 @@ void TopologyDiscoveryBase::wait_eth_cores_training(TTDevice* tt_device, const s
     const SocDescriptor& soc_desc = tt_device->get_soc_descriptor();
     const std::vector<CoreCoord> eth_cores = soc_desc.get_cores(CoreType::ETH);
     for (const CoreCoord& eth_core : eth_cores) {
-        tt_xy_pair actual_eth_core = soc_desc.translate_chip_coord_to_translated(eth_core, get_selected_noc_id());
         const auto start = std::chrono::steady_clock::now();
-        tt_device->wait_eth_core_training(actual_eth_core, timeout_left);
+        tt_device->wait_eth_core_training(eth_core, timeout_left, options.noc);
         timeout_left -= std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start);
     }
     log_debug(
@@ -717,11 +736,11 @@ bool TopologyDiscoveryBase::is_board_id_included(uint64_t board_id) const {
 }
 
 bool TopologyDiscoveryBase::verify_eth_core_fw_version(TTDevice* tt_device, uint64_t asic_id, CoreCoord eth_core) {
-    SemVer eth_fw_version = get_eth_fw_version(tt_device, eth_core);
+    SemVer eth_fw_version = get_eth_fw_version_from_core(tt_device, eth_core);
 
     bool eth_fw_problem = false;
     if (!expected_eth_fw_version.has_value()) {
-        expected_eth_fw_version = tt_device->get_firmware_info_provider()->get_eth_fw_version_semver();
+        expected_eth_fw_version = tt_device->get_firmware_info_provider()->get_eth_fw_version_semver(options.noc);
         if (expected_eth_fw_version.has_value()) {
             log_debug(LogUMD, "Expected ETH FW version from telemetry: {}", expected_eth_fw_version->to_string());
         } else {
@@ -820,8 +839,9 @@ bool TopologyDiscoveryBase::eth_heartbeat_running(TTDevice* tt_device, uint64_t 
     }
 }
 
-bool TopologyDiscoveryBase::is_eth_trained(TTDevice* tt_device, const CoreCoord eth_core) {
-    return tt_device->read_eth_core_training_status(eth_core) == EthTrainingStatus::SUCCESS;
+EthTrainingStatus TopologyDiscoveryBase::get_eth_training_status(TTDevice* tt_device, const CoreCoord eth_core) {
+    return tt_device->get_device_firmware()->get_eth_core_training_status(
+        tt_device->get_soc_descriptor().translate_chip_coord_to_translated(eth_core, options.noc), options.noc);
 }
 
 }  // namespace tt::umd

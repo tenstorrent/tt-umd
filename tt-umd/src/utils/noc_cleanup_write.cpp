@@ -9,6 +9,7 @@
 #include <cstring>
 #include <tt-logger/tt-logger.hpp>
 
+#include "pcie/power_state.hpp"
 #include "tt-kmd-lib/tt_kmd_lib.h"
 #include "tt-umd/pcie/pci_device.hpp"
 #include "tt-umd/utils/error.hpp"
@@ -16,8 +17,12 @@
 
 namespace tt::umd {
 
-NocCleanupWrite::NocCleanupWrite(int pci_device_num, uint8_t x, uint8_t y, uint8_t noc, uint64_t addr, uint32_t data) :
+NocCleanupWrite::NocCleanupWrite(int pci_device_num, const CoreCoord& core, uint8_t noc, uint64_t addr, uint32_t data) :
     device_path_(fmt::format("/dev/tenstorrent/{}", pci_device_num)) {
+    UMD_ASSERT(
+        core.coord_system == CoordSystem::TRANSLATED,
+        error::RuntimeError,
+        fmt::format("NOC cleanup writes take TRANSLATED coordinates, but got {}.", to_str(core.coord_system)));
     const SemVer kmd_version = PCIDevice::read_kmd_version();
     UMD_ASSERT(
         kmd_version >= KMD_NOC_CLEANUP,
@@ -26,13 +31,25 @@ NocCleanupWrite::NocCleanupWrite(int pci_device_num, uint8_t x, uint8_t y, uint8
             "NOC cleanup writes require KMD {} or newer, but this system runs KMD {}.",
             KMD_NOC_CLEANUP.str(),
             kmd_version.str()));
-    // Not O_APPEND, which would leave the handle without the power vote tt_device_set_noc_cleanup() needs.
-    int result = tt_device_open(device_path_.c_str(), &device_, 0);
+    const int open_flags = power_aware_open_flags(PCIDevice::read_device_info(device_path_).get_arch(), kmd_version);
+    int result = tt_device_open(device_path_.c_str(), &device_, open_flags);
     UMD_ASSERT(
         result == 0,
         error::RuntimeError,
         fmt::format("tt_device_open() failed for NOC cleanup device {}: {}", device_path_, strerror(-result)));
-    result = tt_device_set_noc_cleanup(device_, x, y, noc, addr, data);
+    // A DRAM core's L1 stays reachable when the device is idle, so only other cores need a vote.
+    if ((open_flags & O_APPEND) != 0 && core.core_type != CoreType::DRAM) {
+        result = tt_device_set_power_state(device_, busy_power_flags);
+        if (result != 0) {
+            tt_device_close(device_);
+            device_ = nullptr;
+            UMD_THROW(
+                error::RuntimeError,
+                fmt::format("tt_device_set_power_state() failed on {}: {}", device_path_, strerror(-result)));
+        }
+    }
+    result =
+        tt_device_set_noc_cleanup(device_, static_cast<uint8_t>(core.x), static_cast<uint8_t>(core.y), noc, addr, data);
     if (result != 0) {
         tt_device_close(device_);
         device_ = nullptr;

@@ -829,6 +829,21 @@ int tt_device_set_noc_cleanup(tt_device_t* dev, uint8_t x, uint8_t y, uint8_t no
     return 0;
 }
 
+int tt_device_clear_noc_cleanup(tt_device_t* dev) {
+    if (dev == NULL) {
+        return -EINVAL;
+    }
+
+    struct tenstorrent_set_noc_cleanup cleanup = {0};
+    cleanup.argsz = sizeof(cleanup);
+
+    if (ioctl(dev->fd, TENSTORRENT_IOCTL_SET_NOC_CLEANUP, &cleanup) != 0) {
+        return -errno;
+    }
+
+    return 0;
+}
+
 int tt_device_reset(tt_device_t* dev, uint32_t reset_flags) {
     struct tenstorrent_reset_device reset_info = {0};
 

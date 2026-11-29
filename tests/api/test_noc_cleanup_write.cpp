@@ -2,15 +2,18 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+#include <fmt/format.h>
 #include <gtest/gtest.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdlib>
 #include <memory>
 #include <vector>
 
 #include "tests/test_utils/test_api_common.hpp"
+#include "tt-kmd-lib/tt_kmd_lib.h"
 #include "tt-umd/pcie/pci_device.hpp"
 #include "tt-umd/soc_descriptor.hpp"
 #include "tt-umd/tt_device/tt_device.hpp"
@@ -42,13 +45,13 @@ protected:
     }
 
     NocCleanupWrite make_cleanup_write(uint8_t noc, uint32_t data) {
-        return NocCleanupWrite(
-            pci_device_id_,
-            static_cast<uint8_t>(core_.x),
-            static_cast<uint8_t>(core_.y),
-            noc,
-            SAFE_IO_L1_ADDRESS,
-            data);
+        return NocCleanupWrite(pci_device_id_, core_, noc, SAFE_IO_L1_ADDRESS, data);
+    }
+
+    void reopen_device() {
+        tt_device_ = create_tt_device(pci_device_id_);
+        tt_device_->set_power_state(TTDevice::PowerState::BUSY);
+        tt_device_->init_tt_device();
     }
 
     int pci_device_id_ = 0;
@@ -77,11 +80,52 @@ TEST_F(ApiNocCleanupWriteTest, WritesAfterTheClientDropsItsPowerVote) {
         NocCleanupWrite cleanup_write = make_cleanup_write(0, 0xc1ea4);
         tt_device_.reset();
     }
-    tt_device_ = create_tt_device(pci_device_id_);
-    tt_device_->set_power_state(TTDevice::PowerState::BUSY);
-    tt_device_->init_tt_device();
+    reopen_device();
     tt_device_->read_from_device(&value, core_, SAFE_IO_L1_ADDRESS, sizeof(value));
     EXPECT_EQ(value, 0xc1ea4);
+}
+
+// The handle votes for no power domain for a DRAM core, so the device is idle when this write goes out.
+TEST_F(ApiNocCleanupWriteTest, DramCoreWriteLandsWhenTheDeviceIsIdle) {
+    if (tt_device_->get_arch() != tt::ARCH::BLACKHOLE) {
+        GTEST_SKIP() << "DRISC L1 is a Blackhole DRAM core feature.";
+    }
+    // Channel 0, subchannel 1: MRISC, the GDDR firmware, runs on another of the channel's DRISCs.
+    const CoreCoord noc0_core(0, 1, CoreType::DRAM, CoordSystem::NOC0);
+    const std::vector<CoreCoord> dram_cores =
+        tt_device_->get_soc_descriptor().get_cores(CoreType::DRAM, CoordSystem::NOC0);
+    if (std::find(dram_cores.begin(), dram_cores.end(), noc0_core) == dram_cores.end()) {
+        GTEST_SKIP() << "DRAM channel 0 is harvested.";
+    }
+    const CoreCoord core = tt_device_->get_soc_descriptor().translate_coord_to(noc0_core, CoordSystem::TRANSLATED);
+    // A word near the top of the DRISC's L1, through the DRAM core's NOC window onto it.
+    constexpr uint64_t drisc_l1_word = 0x2000000000ULL + 0x1F000;
+    for (uint8_t noc : {uint8_t{0}, uint8_t{1}}) {
+        uint32_t value = 0;
+        tt_device_->write_to_device(&value, core, drisc_l1_word, sizeof(value));
+        {
+            NocCleanupWrite cleanup_write(pci_device_id_, core, noc, drisc_l1_word, 0xc1ea4);
+            tt_device_.reset();
+        }
+        reopen_device();
+        tt_device_->read_from_device(&value, core, drisc_l1_word, sizeof(value));
+        EXPECT_EQ(value, 0xc1ea4) << "NOC " << int{noc};
+    }
+}
+
+TEST_F(ApiNocCleanupWriteTest, ClearedWriteIsNotSent) {
+    uint32_t value = 0;
+    tt_device_->write_to_device(&value, core_, SAFE_IO_L1_ADDRESS, sizeof(value));
+    tt_device_t* device = nullptr;
+    ASSERT_EQ(tt_device_open(fmt::format("/dev/tenstorrent/{}", pci_device_id_).c_str(), &device, 0), 0);
+    ASSERT_EQ(
+        tt_device_set_noc_cleanup(
+            device, static_cast<uint8_t>(core_.x), static_cast<uint8_t>(core_.y), 0, SAFE_IO_L1_ADDRESS, 0xc1ea4),
+        0);
+    EXPECT_EQ(tt_device_clear_noc_cleanup(device), 0);
+    ASSERT_EQ(tt_device_close(device), 0);
+    tt_device_->read_from_device(&value, core_, SAFE_IO_L1_ADDRESS, sizeof(value));
+    EXPECT_EQ(value, 0);
 }
 
 TEST_F(ApiNocCleanupWriteTest, PinReturnsDmaAddress) {
@@ -103,9 +147,13 @@ TEST_F(ApiNocCleanupWriteTest, RefusedPinThrows) {
 }
 
 TEST_F(ApiNocCleanupWriteTest, MissingDeviceThrows) {
+    EXPECT_THROW(NocCleanupWrite(255, core_, 0, SAFE_IO_L1_ADDRESS, 0), error::UmdException<error::RuntimeError>);
+}
+
+TEST_F(ApiNocCleanupWriteTest, NonTranslatedCoreThrows) {
+    const CoreCoord noc0_core = tt_device_->get_soc_descriptor().translate_coord_to(core_, CoordSystem::NOC0);
     EXPECT_THROW(
-        NocCleanupWrite(255, static_cast<uint8_t>(core_.x), static_cast<uint8_t>(core_.y), 0, SAFE_IO_L1_ADDRESS, 0),
-        error::UmdException<error::RuntimeError>);
+        NocCleanupWrite(pci_device_id_, noc0_core, 0, SAFE_IO_L1_ADDRESS, 0), error::UmdException<error::RuntimeError>);
 }
 
 TEST_F(ApiNocCleanupWriteTest, InvalidNocThrows) {

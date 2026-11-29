@@ -77,3 +77,5 @@ TEST(KmdLibNocIo, QuasarArchIsDistinctFromUnknown) { EXPECT_NE(TT_DEVICE_ARCH_QU
 TEST(KmdLibNocIo, NocCleanupNullDeviceIsRejected) {
     EXPECT_EQ(tt_device_set_noc_cleanup(nullptr, 0, 0, 0, 0, 0), -EINVAL);
 }
+
+TEST(KmdLibNocIo, NocCleanupClearNullDeviceIsRejected) { EXPECT_EQ(tt_device_clear_noc_cleanup(nullptr), -EINVAL); }

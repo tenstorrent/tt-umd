@@ -8,6 +8,8 @@
 #include <cstdint>
 #include <string>
 
+#include "tt-umd/types/core_coordinates.hpp"
+
 struct tt_device_t;
 
 namespace tt::umd {
@@ -16,16 +18,16 @@ namespace tt::umd {
 // when the process dies without destroying it. Lets device-side software learn that its host client
 // is gone, even after a crash.
 //
+// KMD keeps one cleanup write per handle, so each independent client needs its own instance and its own target.
 // Owns a dedicated, close-on-exec device handle. A child forked without exec shares it, and then KMD
-// writes only once the child has closed it too. The handle holds a power vote, so the device stays powered
-// for the write even when the client's other handles close first.
+// writes only once the child has closed it too. The target stays reachable for the write even when the client's
+// other handles close first.
 class NocCleanupWrite {
 public:
-    // Registers a write of `data` to `addr` on tile (x, y) of NOC `noc` (0 or 1) of
-    // /dev/tenstorrent/<pci_device_num>. (x, y) are TRANSLATED coordinates on either NOC, as for a TLB window.
-    // `addr` must be 4-byte aligned. Throws when the device cannot be opened, KMD is older than 2.2.0, or KMD
-    // rejects the action.
-    NocCleanupWrite(int pci_device_num, uint8_t x, uint8_t y, uint8_t noc, uint64_t addr, uint32_t data);
+    // Registers a write of `data` to `addr` on `core` over NOC `noc` (0 or 1) of /dev/tenstorrent/<pci_device_num>.
+    // `core` is in TRANSLATED coordinates on either NOC, as for a TLB window. `addr` must be 4-byte aligned. Throws
+    // when `core` is not TRANSLATED, the device cannot be opened, KMD is older than 2.2.0, or KMD rejects the action.
+    NocCleanupWrite(int pci_device_num, const CoreCoord& core, uint8_t noc, uint64_t addr, uint32_t data);
     ~NocCleanupWrite() noexcept;
 
     // Pins `size` bytes at page-aligned `addr` on this object's device handle and returns their DMA address. KMD

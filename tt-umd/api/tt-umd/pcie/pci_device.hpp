@@ -245,7 +245,7 @@ public:
     /**
      * Whether device DMA is coherent with host CPU caches. False on e.g. SpacemiT K3 (RISC-V), where pinned
      * cacheable host memory reads stale device writes even through an IOMMU; host<->device data must then live in
-     * uncached KMD DMA buffers. TT_UMD_DMA_NONCOHERENT=1/0 overrides what the KMD reports.
+     * uncached KMD DMA buffers. This is what the KMD reports (KMD >= 2.13); with an older KMD it is always true.
      */
     bool is_dma_coherent() const;
 
@@ -254,6 +254,9 @@ public:
      * shares other cacheable host memory with the device (pinned buffers, sockets) should treat that memory as unsafe
      * when this is true. Today this is exactly !is_dma_coherent(); once host cache maintenance is available it is true
      * only on non-coherent hosts that cannot maintain caches from user space.
+     *
+     * Uncached sysmem is much slower to read from the host than cached memory on x86: host reads of device-written
+     * data (completion queue, readback) cost far more. This is expected until host cache maintenance (#3860) lands.
      */
     bool uses_uncached_sysmem() const;
 

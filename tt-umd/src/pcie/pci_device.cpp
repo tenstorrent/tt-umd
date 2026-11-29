@@ -11,6 +11,7 @@
 #include <unistd.h>       // for ::close
 
 #include <array>
+#include <atomic>
 #include <cerrno>
 #include <cstdint>
 #include <cstdlib>
@@ -463,6 +464,22 @@ void PCIDevice::construct_resources() {
         iommu_enabled ? "enabled" : "disabled",
         is_dma_coherent() ? "coherent" : "non-coherent");
 
+    if (!info.dma_noncoherent && kmd_version < KMD_DMA_COHERENCE_INFO) {
+        // Older KMDs don't report coherence; keep assuming coherent DMA, as before. That is always right on x86_64,
+        // so only warn where a non-coherent platform is possible.
+        const std::string msg = fmt::format(
+            "PCI device {}: KMD {} does not report whether device DMA is cache-coherent; assuming it is. Hosts with "
+            "non-coherent PCIe DMA need KMD {} or newer for correct sysmem.",
+            pci_device_num,
+            kmd_version.to_string(),
+            KMD_DMA_COHERENCE_INFO.to_string());
+#if defined(__x86_64__)
+        log_debug(LogUMD, "{}", msg);
+#else
+        log_warning(LogUMD, "{}", msg);
+#endif
+    }
+
     UMD_ASSERT(
         arch != tt::ARCH::WORMHOLE_B0 || revision == 0x01, error::RuntimeError, "Wormhole B0 must have revision 0x01");
 
@@ -662,6 +679,20 @@ std::pair<uint64_t, uint64_t> PCIDevice::map_buffer_to_noc(
 
     if (size > page_size && !is_iommu_enabled()) {
         UMD_THROW(error::RuntimeError, fmt::format("Cannot map buffer of size {} to NOC with IOMMU disabled.", size));
+    }
+
+    if (!is_dma_coherent()) {
+        // Pinned pages stay cacheable, and this host's PCIe DMA does not snoop CPU caches: unless the caller does its
+        // own cache maintenance, the device reads stale host data and the host reads stale device data. Callers
+        // should check uses_uncached_sysmem() first; warn once in case one doesn't.
+        static std::atomic<bool> warned{false};
+        if (!warned.exchange(true)) {
+            log_warning(
+                LogUMD,
+                "Pinning cacheable host memory for device {} on a host whose PCIe DMA is not cache-coherent: device "
+                "and host may see stale data unless the caller maintains caches.",
+                pci_device_num);
+        }
     }
 
     int flags = TT_DMA_FLAG_NOC;
@@ -1119,9 +1150,8 @@ bool PCIDevice::try_allocate_pcie_dma_buffer_iommu(const size_t dma_buf_size) {
 }
 
 bool PCIDevice::is_dma_coherent() const {
-    if (const char *env = std::getenv("TT_UMD_DMA_NONCOHERENT"); env != nullptr && env[0] != '\0') {
-        return env[0] == '0';
-    }
+    // The KMD is the single source of truth: it reports the platform's description of the device (DT dma-coherent /
+    // ACPI _CCA). Nothing in user space can override it.
     return !info.dma_noncoherent;
 }
 

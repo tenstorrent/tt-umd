@@ -324,8 +324,9 @@ jobs:
       matrix:
         arch: [x86_64, aarch64, riscv64]
     # aarch64 wheels build natively on an arm runner (no QEMU emulation needed).
-    # GitHub has no riscv64 runners: riscv64 wheels build on x86_64 under QEMU.
-    runs-on: ${{ matrix.arch == 'aarch64' && 'ubuntu-24.04-arm' || 'ubuntu-22.04' }}
+    # GitHub has no riscv64 runners: riscv64 wheels build on x86_64 under QEMU, on the large
+    # self-hosted runner (same as build-riscv-emulated in build-device.yml) to cut emulation time.
+    runs-on: ${{ matrix.arch == 'aarch64' && 'ubuntu-24.04-arm' || matrix.arch == 'riscv64' && 'tt-ubuntu-2204-large-stable' || 'ubuntu-22.04' }}
 
     steps:
       - uses: actions/checkout@v6
@@ -485,8 +486,9 @@ jobs:
             - Includes: `umd-runtime`, `umd-dev` and `umd-python` packages
 
             ### Python Wheels
-            - **manylinux_2_28 wheels** for Python 3.9-3.13 (x86_64 and aarch64)
-            - Compatible with Ubuntu 20.04+, RHEL 8+, and other modern Linux distributions
+            - **manylinux_2_28 wheels** for Python 3.9-3.14 (x86_64 and aarch64), compatible with Ubuntu 20.04+, RHEL 8+, and other modern Linux distributions
+            - **manylinux_2_39 wheels** for Python 3.9-3.14 (riscv64), compatible with Ubuntu 24.04+
+            - **Source distribution** (`tt_umd-*.tar.gz`) for other platforms and Python versions
             - Includes Python bindings for tt-umd
             - PyPI: https://pypi.org/project/tt-umd/
 

@@ -172,14 +172,14 @@ inline constexpr unsigned int MEM_LARGE_WRITE_TLB = TLB_BASE_INDEX_2M + 181;
 inline constexpr unsigned int MEM_LARGE_READ_TLB = TLB_BASE_INDEX_2M + 182;
 inline constexpr unsigned int MEM_SMALL_READ_WRITE_TLB = TLB_BASE_INDEX_2M + 183;
 
-// TLB_APP_IN0 entries 164-255, which boot firmware leaves unprogrammed for UMD. Entry k is the 16 MiB at
-// BAR0 + (k << 24). Its config qword is at BAR2 + TLB_APP_IN0_CFG_BAR2_OFFSET + k * TLB_APP_IN0_CFG_REG_SIZE_BYTES,
-// where boot TLB_SYS_IN0 entry 2 maps the APP_IN0 config registers. An entry's config is the physical address
-// the window reaches, with the valid bit in bit 0.
-inline constexpr uint32_t TLB_APP_IN0_BASE_INDEX = 164;
-inline constexpr uint32_t TLB_APP_IN0_COUNT = 92;
-inline constexpr uint64_t TLB_APP_IN0_SIZE = 1ULL << 24;
-inline constexpr uint64_t TLB_APP_IN0_BAR0_OFFSET = TLB_APP_IN0_BASE_INDEX * TLB_APP_IN0_SIZE;
+// TTSim plays the kernel driver's role on Quasar, so it hands out the TLBAppIn0 entries the driver would. Entry k is
+// the 16 MiB at BAR0 + (k << 24). Its config qword is at BAR2 + TLB_APP_IN0_CFG_BAR2_OFFSET + k *
+// TLB_APP_IN0_CFG_REG_SIZE_BYTES, where boot TLB_SYS_IN0 entry 2 maps the APP_IN0 config registers. An entry's config
+// is the physical address the window reaches, with the valid bit in bit 0.
+// Entry 164 stays the driver's own window, so the first entry handed out is 165.
+inline constexpr uint32_t TLB_APP_IN0_BASE_INDEX = 165;
+inline constexpr uint32_t TLB_APP_IN0_COUNT = TLB_COUNT_16M - TLB_APP_IN0_BASE_INDEX;
+inline constexpr uint64_t TLB_APP_IN0_BAR0_OFFSET = TLB_APP_IN0_BASE_INDEX * TLB_16M_SIZE;
 inline constexpr uint32_t TLB_APP_IN0_CFG_BAR2_OFFSET = 0x8000;
 inline constexpr uint32_t TLB_APP_IN0_CFG_REG_SIZE_BYTES = 0x40;
 

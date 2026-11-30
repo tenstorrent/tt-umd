@@ -184,7 +184,8 @@ inline constexpr uint32_t TLB_APP_IN0_CFG_BAR2_OFFSET = 0x8000;
 inline constexpr uint32_t TLB_APP_IN0_CFG_REG_SIZE_BYTES = 0x40;
 
 // Boot firmware's inbound routes. TLB_APP_IN0 physical address NEO_WINDOWS_BASE + (k << 24) is the first
-// NEO_WINDOW_SIZE bytes of Tensix k in row-major order. D2D0's Keraunos IO ATT set sends physical address
+// NEO_WINDOW_SIZE bytes of Tensix k. ttsim's boot model numbers k row-major over the unharvested Tensix grid, so
+// this route does not support Tensix harvesting. D2D0's Keraunos IO ATT set sends physical address
 // KERAUNOS_IO_BASE + off to PCIe tile address SYSMEM_WINDOW_NOC_BASE + off, and TLB_APP_OUT0 entry 0 sends
 // that out to host address off, for off below APP_OUT0_ENTRY_SIZE.
 inline constexpr uint64_t NEO_WINDOWS_BASE = 0x100'0000'0000ULL;

@@ -121,7 +121,7 @@ public:
     };
 
     /**
-     * Check if the PCIe communication is hung.
+     * Check if the bus communication is hung.
      *
      * Reads a known register over BAR and compares the result against the hang
      * signature. If the device is not locally accessible (e.g. JTAG or remote),
@@ -131,8 +131,8 @@ public:
      *                   HANG_READ_VALUE so callers can simply invoke is_bus_hung()
      *                   after any BAR read that returned a suspicious value.
      * @param action     What to do when a hang is confirmed. Defaults to Throw.
-     * @return true if the PCIe communication appears hung (only reachable with ReturnValue).
-     * @throws std::runtime_error if a confirmed hang is detected and action is Throw.
+     * @return true if the bus communication appears hung (only reachable with ReturnValue).
+     * @throws BusHangError if a confirmed hang is detected and action is Throw.
      */
     bool is_bus_hung(uint32_t data_read = HANG_READ_VALUE, HangAction action = HangAction::THROW);
 
@@ -146,7 +146,7 @@ public:
      * @param noc     NOC to check (NOC0 or NOC1).
      * @param action  What to do when a hang is confirmed. Defaults to Throw.
      * @return true if the NOC appears hung (only reachable with ReturnValue).
-     * @throws std::runtime_error if a confirmed hang is detected and action is Throw.
+     * @throws NocHangError if a confirmed hang is detected and action is Throw.
      */
     bool is_noc_hung(NocId noc, HangAction action = HangAction::THROW);
 
@@ -406,7 +406,7 @@ public:
      *
      * Claims or releases full power domains. No-op for remote devices.
      *
-     * @param state The requested power state (BUSY or IDLE).
+     * @param state The requested power state (HIGH or LOW).
      * @param noc NOC to route through (if the feature is routed through NOC).
      */
     virtual void set_power_state(PowerState state, NocId noc = NocId::DEFAULT_NOC);

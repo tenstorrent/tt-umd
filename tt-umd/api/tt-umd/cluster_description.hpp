@@ -25,7 +25,7 @@ namespace tt::umd {
 using DeviceHealthError = std::variant<
     error::FirmwareStartupError,
     error::NocHangError,
-    error::PcieHangError,
+    error::BusHangError,
     error::UnsupportedCMFWError,
     error::CMFWMismatchError,
     error::UnexpectedRoutingFirmwareConfigError,

@@ -175,7 +175,7 @@ bool TTDevice::is_bus_hung(std::uint32_t data_read, TTDevice::HangAction action)
     }
     if (result.value()) {
         if (action == TTDevice::HangAction::THROW) {
-            UMD_THROW(error::PcieHangError, *this, data_read);
+            UMD_THROW(error::BusHangError, *this, data_read);
         }
         return true;
     }
@@ -194,9 +194,7 @@ bool TTDevice::is_noc_hung(NocId noc, TTDevice::HangAction action) {
     }
     if (result.value()) {
         if (action == TTDevice::HangAction::THROW) {
-            UMD_THROW(
-                error::RuntimeError,
-                fmt::format("NOC{} appears hung: you should reset the board.", static_cast<int>(noc)));
+            UMD_THROW(error::NocHangError, *this, noc);
         }
         return true;
     }

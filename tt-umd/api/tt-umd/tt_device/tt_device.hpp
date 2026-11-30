@@ -481,6 +481,12 @@ public:
     IODeviceType get_communication_device_type() const;
 
     /**
+     * @brief Returns the NUMA node associated with this device.
+     * @return int NUMA node ID, or -1 if the device is not PCIe-connected or the system is non-NUMA.
+     */
+    int get_numa_node() const;
+
+    /**
      * @brief Returns which baby RISCs are currently held in soft reset.
      * @param core Target core coordinates.
      * @return Bitmask of RISCs currently in reset.

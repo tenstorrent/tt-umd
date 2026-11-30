@@ -26,6 +26,7 @@
 #include "tt-umd/soc_arch_descriptor.hpp"
 #include "tt-umd/soc_descriptor.hpp"
 #include "tt-umd/topology/ip_block_layout.hpp"
+#include "tt-umd/tt_device/dma_queue.hpp"
 #include "tt-umd/tt_device/firmware/device_firmware.hpp"
 #include "tt-umd/tt_device/hang_detection/hang_detector.hpp"
 #include "tt-umd/tt_device/protocol/device_protocol.hpp"
@@ -315,6 +316,17 @@ public:
      * @param device_addr Address on the device core the transfer starts at.
      */
     [[nodiscard]] size_t dma_zero_copy_max_size(uint64_t device_addr) const;
+
+    /**
+     * @brief Creates a queue that runs Host-to-Device DMA writes in the kernel driver.
+     *
+     * The device has one set of DMA windows, shared by all its queues, and the queue created last decides it. Create
+     * the queues of a device with traffic that describes all of them.
+     *
+     * @param traffic Description of the writes the queue will be given, from which UMD chooses the DMA windows.
+     * @throws error::RuntimeError if the device or the driver can't run DMA in the kernel.
+     */
+    [[nodiscard]] std::unique_ptr<DmaQueue> create_dma_queue(const DmaTraffic &traffic);
 
     /**
      * NOC multicast write function that will write data to multiple cores on NOC grid. Multicast writes data to a grid

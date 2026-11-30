@@ -54,13 +54,13 @@ public:
     bool get_noc_translation_enabled([[maybe_unused]] NocId noc_id = NocId::DEFAULT_NOC) override { return false; }
 
     // There is no FirmwareInfoProvider on a simulator, so this reports defaults. A Blackhole
-    // SocDescriptor needs exactly 2 or 14 ETH channels harvested, so the default is what a healthy
-    // chip's firmware reports: channels 5 and 8 off. A device that publishes its own harvesting is
-    // read through its architecture's firmware instead.
+    // SocDescriptor needs exactly 2 or 14 ETH channels harvested, so a value has to be assumed; this
+    // one serves simulators that can't report their own harvesting (RTL simulation). TTSim reads its
+    // harvesting through the architecture's firmware once its backend is up.
     ChipInfo get_chip_info([[maybe_unused]] NocId noc_id = NocId::DEFAULT_NOC) override {
         ChipInfo chip_info{};
         if (arch_ == tt::ARCH::BLACKHOLE) {
-            chip_info.harvesting_masks.eth_harvesting_mask = 0x120;
+            chip_info.harvesting_masks.eth_harvesting_mask = 0x3000;
         }
         return chip_info;
     }

@@ -101,7 +101,7 @@ protected:
             static_cast<ArcMessageType>(blackhole::ArcMessageType::AICLK_GO_BUSY),
             return_values,
             args,
-            timeout::ARC_MESSAGE_TIMEOUT,
+            timeout::FIRMWARE_MESSAGE_TIMEOUT,
             noc());
     }
 
@@ -239,7 +239,7 @@ TEST_P(BlackholeArcMessageQueueTest, FactoryDecodesTheQueueDescriptor) {
         static_cast<ArcMessageType>(blackhole::ArcMessageType::AICLK_GO_BUSY),
         return_values,
         {},
-        timeout::ARC_MESSAGE_TIMEOUT,
+        timeout::FIRMWARE_MESSAGE_TIMEOUT,
         noc());
 }
 

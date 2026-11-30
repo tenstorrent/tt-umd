@@ -32,14 +32,14 @@ inline constexpr auto MMIO_OP_TIMEOUT = std::chrono::milliseconds(2);
 
 inline constexpr auto DMA_TIMEOUT = std::chrono::seconds(10);
 
-inline constexpr auto ARC_MESSAGE_TIMEOUT = std::chrono::milliseconds(1'000);
+inline constexpr auto FIRMWARE_MESSAGE_TIMEOUT = std::chrono::milliseconds(1'000);
 // ARC clears the interrupt trigger bit quickly; this just guards against concurrent
 // processes/threads opening clusters, which causes KMD to send ARC messages that
 // may leave the trigger bit set momentarily.
-inline constexpr auto ARC_TRIGGER_CLEAR_TIMEOUT = std::chrono::milliseconds(5);
-inline constexpr auto ARC_STARTUP_TIMEOUT = std::chrono::milliseconds(300'000);
-inline constexpr auto ARC_POST_RESET_TIMEOUT = std::chrono::milliseconds(1'000);
-inline constexpr auto ARC_LONG_POST_RESET_TIMEOUT = std::chrono::milliseconds(300'000);
+inline constexpr auto FIRMWARE_TRIGGER_CLEAR_TIMEOUT = std::chrono::milliseconds(5);
+inline constexpr auto FIRMWARE_STARTUP_TIMEOUT = std::chrono::milliseconds(300'000);
+inline constexpr auto FIRMWARE_POST_RESET_TIMEOUT = std::chrono::milliseconds(1'000);
+inline constexpr auto FIRMWARE_LONG_POST_RESET_TIMEOUT = std::chrono::milliseconds(300'000);
 
 inline constexpr auto DRAM_TRAINING_TIMEOUT = std::chrono::milliseconds(300'000);
 // A working core echoes the barrier value back in well under a millisecond, so 1 s is enough even on
@@ -64,7 +64,7 @@ inline constexpr auto WARM_RESET_DEVICES_REAPPEAR_TIMEOUT = std::chrono::millise
 inline constexpr auto UBB_WARM_RESET_TIMEOUT = std::chrono::milliseconds(100'000);
 inline constexpr auto BH_WARM_RESET_TIMEOUT = std::chrono::milliseconds(2'000);
 
-// Poll cadence for the firmware waits (ARC ready, ETH and DRAM training). These can take seconds,
+// Poll cadence for the firmware waits (firmware ready, ETH and DRAM training). These can take seconds,
 // so spin only during the first millisecond in case the firmware is already done, otherwise poll.
 inline constexpr auto FIRMWARE_BUSY_POLL_WINDOW = std::chrono::microseconds(1'000);
 inline constexpr auto FIRMWARE_POLL_INTERVAL = std::chrono::microseconds(10);

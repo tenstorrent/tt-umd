@@ -402,7 +402,7 @@ uint64_t WormholeDeviceFirmware::get_legacy_telemetry_noc_addr(NocId noc_id) {
     const DeviceCommandResult result = send_device_command(
         wormhole::ARC_MSG_COMMON_PREFIX | static_cast<uint32_t>(wormhole::arc_message_type::GET_SMBUS_TELEMETRY_ADDR),
         {0, 0},
-        timeout::ARC_MESSAGE_TIMEOUT,
+        timeout::FIRMWARE_MESSAGE_TIMEOUT,
         noc_id);
 
     // Firmware that does not recognize the message leaves no answer behind, so there is nothing to
@@ -446,7 +446,7 @@ void WormholeDeviceFirmware::set_clock_state(ClockState state, NocId noc_id) {
             UMD_THROW(error::RuntimeError, "Unrecognized clock state.");
     }
 
-    DeviceCommandResult result = send_device_command(msg_code, {0, 0}, timeout::ARC_MESSAGE_TIMEOUT, noc_id);
+    DeviceCommandResult result = send_device_command(msg_code, {0, 0}, timeout::FIRMWARE_MESSAGE_TIMEOUT, noc_id);
     UMD_ASSERT(
         result.exit_code == 0,
         error::RuntimeError,
@@ -547,7 +547,7 @@ ChipInfo WormholeDeviceFirmware::get_chip_info(NocId noc_id) {
     DeviceCommandResult result = send_device_command(
         wormhole::ARC_MSG_COMMON_PREFIX | static_cast<uint32_t>(wormhole::arc_message_type::ARC_GET_HARVESTING),
         {0, 0},
-        timeout::ARC_MESSAGE_TIMEOUT,
+        timeout::FIRMWARE_MESSAGE_TIMEOUT,
         noc_id);
     if (result.exit_code != 0) {
         UMD_THROW(

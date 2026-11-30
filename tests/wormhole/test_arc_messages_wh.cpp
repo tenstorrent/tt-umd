@@ -39,7 +39,7 @@ TEST(WormholeArcMessages, WormholeArcMessagesHarvesting) {
         DeviceCommandResult result = tt_device->get_device_firmware()->send_device_command(
             wormhole::ARC_MSG_COMMON_PREFIX | static_cast<uint32_t>(wormhole::arc_message_type::ARC_GET_HARVESTING),
             {0, 0},
-            timeout::ARC_MESSAGE_TIMEOUT);
+            timeout::FIRMWARE_MESSAGE_TIMEOUT);
 
         EXPECT_EQ(result.exit_code, 0u);
         EXPECT_EQ(
@@ -64,7 +64,7 @@ TEST(WormholeArcMessages, WormholeFirmwareInfoProviderAiclkParity) {
             DeviceCommandResult result = tt_device->get_device_firmware()->send_device_command(
                 wormhole::ARC_MSG_COMMON_PREFIX | static_cast<uint32_t>(wormhole::arc_message_type::GET_AICLK),
                 {0xFFFF, 0xFFFF},
-                timeout::ARC_MESSAGE_TIMEOUT);
+                timeout::FIRMWARE_MESSAGE_TIMEOUT);
             EXPECT_EQ(result.exit_code, 0u);
             return result.return_values.at(0);
         };
@@ -111,7 +111,7 @@ TEST(WormholeArcMessages, WormholeArcMessagesAICLK) {
             wormhole::ARC_MSG_COMMON_PREFIX |
                 tt_device->get_architecture_implementation()->get_firmware_message_go_busy(),
             {0, 0},
-            timeout::ARC_MESSAGE_TIMEOUT);
+            timeout::FIRMWARE_MESSAGE_TIMEOUT);
     }
 
     std::this_thread::sleep_for(std::chrono::milliseconds(ms_sleep));
@@ -127,7 +127,7 @@ TEST(WormholeArcMessages, WormholeArcMessagesAICLK) {
             wormhole::ARC_MSG_COMMON_PREFIX |
                 tt_device->get_architecture_implementation()->get_firmware_message_go_idle(),
             {0, 0},
-            timeout::ARC_MESSAGE_TIMEOUT);
+            timeout::FIRMWARE_MESSAGE_TIMEOUT);
     }
 
     std::this_thread::sleep_for(std::chrono::milliseconds(ms_sleep));
@@ -157,7 +157,7 @@ TEST(WormholeArcMessages, MultipleThreadsArcMessages) {
                     wormhole::ARC_MSG_COMMON_PREFIX |
                         static_cast<uint32_t>(wormhole::arc_message_type::ARC_GET_HARVESTING),
                     {0, 0},
-                    timeout::ARC_MESSAGE_TIMEOUT);
+                    timeout::FIRMWARE_MESSAGE_TIMEOUT);
 
                 EXPECT_EQ(
                     CoordinateManager::shuffle_tensix_harvesting_mask(

@@ -178,7 +178,7 @@ void BlackholeDeviceFirmware::set_clock_state(ClockState state, NocId noc_id) {
             UMD_THROW(error::RuntimeError, "Unrecognized clock state.");
     }
 
-    DeviceCommandResult result = send_device_command(msg_code, {}, timeout::ARC_MESSAGE_TIMEOUT, noc_id);
+    DeviceCommandResult result = send_device_command(msg_code, {}, timeout::FIRMWARE_MESSAGE_TIMEOUT, noc_id);
     UMD_ASSERT(
         result.exit_code == 0,
         error::RuntimeError,
@@ -471,7 +471,7 @@ void BlackholeDeviceFirmware::retrain_dram_core(uint32_t dram_channel, NocId noc
     DeviceCommandResult result = send_device_command(
         static_cast<uint32_t>(blackhole::ArcMessageType::TOGGLE_GDDR_RESET),
         {dram_channel},
-        timeout::ARC_MESSAGE_TIMEOUT,
+        timeout::FIRMWARE_MESSAGE_TIMEOUT,
         noc_id);
     if (result.exit_code != 0) {
         UMD_THROW(

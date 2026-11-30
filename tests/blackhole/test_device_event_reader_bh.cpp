@@ -12,8 +12,8 @@
 #include <vector>
 
 #include "tests/test_utils/device_event_test_utils.hpp"
+#include "tt-umd/device_events/device_event_reader.hpp"
 #include "tt-umd/pcie/pci_device.hpp"
-#include "tt-umd/tt_device/device_event_reader.hpp"
 #include "tt-umd/tt_device/firmware/device_firmware.hpp"
 #include "tt-umd/tt_device/tt_device.hpp"
 #include "tt-umd/utils/kmd_versions.hpp"

@@ -8,8 +8,8 @@
 
 // Complete type, not a forward declaration: unique_ptr<IoWindow> is the public return type, so
 // every implementer and caller needs the definition that instantiates its deleter.
+#include "tt-umd/device_events/device_event_reader.hpp"
 #include "tt-umd/io_window/io_window.hpp"
-#include "tt-umd/tt_device/device_event_reader.hpp"
 #include "tt-umd/tt_device/protocol/device_protocol.hpp"
 #include "tt-umd/types/io_window_config.hpp"
 

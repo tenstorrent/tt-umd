@@ -18,6 +18,7 @@
 
 #include "tt-umd/arch/architecture_implementation.hpp"
 #include "tt-umd/arch/architecture_registers.hpp"
+#include "tt-umd/device_events/device_event_reader.hpp"
 #include "tt-umd/firmware/firmware_info_provider.hpp"
 #include "tt-umd/firmware_telemetry/arc_telemetry_reader.hpp"
 #include "tt-umd/firmware_telemetry/firmware_telemetry_reader.hpp"
@@ -26,7 +27,6 @@
 #include "tt-umd/soc_arch_descriptor.hpp"
 #include "tt-umd/soc_descriptor.hpp"
 #include "tt-umd/topology/ip_block_layout.hpp"
-#include "tt-umd/tt_device/device_event_reader.hpp"
 #include "tt-umd/tt_device/firmware/device_firmware.hpp"
 #include "tt-umd/tt_device/hang_detection/hang_detector.hpp"
 #include "tt-umd/tt_device/protocol/device_protocol.hpp"

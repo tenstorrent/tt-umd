@@ -8,7 +8,7 @@
 #include <cstddef>
 #include <string>
 
-#include "tt-umd/tt_device/device_event_reader.hpp"
+#include "tt-umd/device_events/device_event_reader.hpp"
 
 struct tt_device_t;
 

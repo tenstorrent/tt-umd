@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-#include "pcie/kmd_device_event_reader.hpp"
+#include "device_events/kmd_device_event_reader.hpp"
 
 #include <fcntl.h>  // O_APPEND
 #include <fmt/format.h>

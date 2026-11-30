@@ -121,7 +121,7 @@ public:
     };
 
     /**
-     * Check if the PCIe communication is hung.
+     * Check if the bus communication is hung.
      *
      * Reads a known register over BAR and compares the result against the hang
      * signature. If the device is not locally accessible (e.g. JTAG or remote),
@@ -131,8 +131,8 @@ public:
      *                   HANG_READ_VALUE so callers can simply invoke is_bus_hung()
      *                   after any BAR read that returned a suspicious value.
      * @param action     What to do when a hang is confirmed. Defaults to Throw.
-     * @return true if the PCIe communication appears hung (only reachable with ReturnValue).
-     * @throws std::runtime_error if a confirmed hang is detected and action is Throw.
+     * @return true if the bus communication appears hung (only reachable with ReturnValue).
+     * @throws BusHangError if a confirmed hang is detected and action is Throw.
      */
     bool is_bus_hung(uint32_t data_read = HANG_READ_VALUE, HangAction action = HangAction::THROW);
 

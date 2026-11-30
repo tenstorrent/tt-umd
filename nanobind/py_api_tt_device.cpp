@@ -487,7 +487,7 @@ void bind_tt_device(nb::module_ &m) {
             nb::arg("data_read") = HANG_READ_VALUE,
             nb::arg("action") = TTDevice::HangAction::THROW,
             release_gil(),
-            "Check if the PCIe communication is hung.")
+            "Check if the bus communication is hung.")
         .def(
             "is_noc_hung",
             &TTDevice::is_noc_hung,

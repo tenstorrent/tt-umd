@@ -71,8 +71,8 @@ std::optional<ClusterDescriptor::DeviceHealthError> determine_device_init_error(
     if (auto* noc_err = dynamic_cast<error::UmdException<error::NocHangError>*>(&err)) {
         return noc_err->error();
     }
-    if (auto* pcie_err = dynamic_cast<error::UmdException<error::PcieHangError>*>(&err)) {
-        return pcie_err->error();
+    if (auto* bus_err = dynamic_cast<error::UmdException<error::BusHangError>*>(&err)) {
+        return bus_err->error();
     }
     return std::nullopt;
 }

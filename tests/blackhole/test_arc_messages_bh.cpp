@@ -37,7 +37,7 @@ TEST(BlackholeArcMessages, BlackholeArcMessagesBasic) {
 
         constexpr uint32_t num_loops = 100;
         for (int i = 0; i < num_loops; i++) {
-            DeviceCommandResult result = tt_device->get_device_firmware()->send_device_command(
+            DeviceCommandResult result = tt_device->send_device_command(
                 (uint32_t)blackhole::ArcMessageType::TEST, {}, timeout::FIRMWARE_MESSAGE_TIMEOUT);
             ASSERT_EQ(result.exit_code, 0u);
         }
@@ -56,7 +56,7 @@ TEST(BlackholeArcMessages, BlackholeArcMessageArgPassing) {
 
         // TEST (0x90) increments the argument and returns it in word[1] of the response.
         unsigned int random_arg = 42;
-        DeviceCommandResult result = tt_device->get_device_firmware()->send_device_command(
+        DeviceCommandResult result = tt_device->send_device_command(
             (uint32_t)blackhole::ArcMessageType::TEST, {random_arg}, timeout::FIRMWARE_MESSAGE_TIMEOUT);
 
         EXPECT_EQ(result.exit_code, 0u);
@@ -75,7 +75,7 @@ TEST(BlackholeArcMessages, BlackholeArcMessageReturnValues) {
         tt_device->set_power_state(PowerState::HIGH);
         tt_device->get_device_firmware()->init_firmware(timeout::FIRMWARE_STARTUP_TIMEOUT);
 
-        DeviceCommandResult result = tt_device->get_device_firmware()->send_device_command(
+        DeviceCommandResult result = tt_device->send_device_command(
             (uint32_t)blackhole::ArcMessageType::READ_TS, {}, timeout::FIRMWARE_MESSAGE_TIMEOUT);
 
         EXPECT_EQ(result.exit_code, 0u);
@@ -102,7 +102,7 @@ TEST(BlackholeArcMessages, BlackholeArcMessageHigherAIClock) {
     // The AICLK wait is what dominates this test, so drive every device through a clock state
     // together and wait once per state instead of once per device.
     for (const std::unique_ptr<TTDevice>& tt_device : tt_devices) {
-        [[maybe_unused]] DeviceCommandResult result = tt_device->get_device_firmware()->send_device_command(
+        [[maybe_unused]] DeviceCommandResult result = tt_device->send_device_command(
             (uint32_t)blackhole::ArcMessageType::AICLK_GO_BUSY, {}, timeout::FIRMWARE_MESSAGE_TIMEOUT);
     }
 
@@ -113,7 +113,7 @@ TEST(BlackholeArcMessages, BlackholeArcMessageHigherAIClock) {
         // TODO #781: For now expect only that busy val is something larger than idle val.
         EXPECT_GT(tt_device->get_clock(), blackhole::AICLK_IDLE_VAL);
 
-        [[maybe_unused]] DeviceCommandResult result = tt_device->get_device_firmware()->send_device_command(
+        [[maybe_unused]] DeviceCommandResult result = tt_device->send_device_command(
             (uint32_t)blackhole::ArcMessageType::AICLK_GO_LONG_IDLE, {}, timeout::FIRMWARE_MESSAGE_TIMEOUT);
     }
 
@@ -141,7 +141,7 @@ TEST(BlackholeArcMessages, MultipleThreadsArcMessages) {
         // exactly as it serialized the per-thread ArcMessenger instances this test used to create.
         auto message_loop = [&]() {
             for (uint32_t loop = 0; loop < num_loops; loop++) {
-                DeviceCommandResult result = tt_device->get_device_firmware()->send_device_command(
+                DeviceCommandResult result = tt_device->send_device_command(
                     (uint32_t)blackhole::ArcMessageType::TEST, {}, timeout::FIRMWARE_MESSAGE_TIMEOUT);
                 ASSERT_EQ(result.exit_code, 0u);
             }

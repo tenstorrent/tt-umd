@@ -87,6 +87,11 @@ void TTDevice::init_firmware(const std::chrono::milliseconds timeout_ms, [[maybe
     get_device_firmware()->init_firmware(timeout_ms, get_selected_noc_id());
 }
 
+DeviceCommandResult TTDevice::send_device_command(
+    uint32_t msg_code, const std::vector<uint32_t> &args, std::chrono::milliseconds timeout, NocId noc) {
+    return get_device_firmware()->send_device_command(msg_code, args, timeout, noc);
+}
+
 /* static */ std::unique_ptr<TTDevice> TTDevice::create(
     int device_number,
     IODeviceType device_type,

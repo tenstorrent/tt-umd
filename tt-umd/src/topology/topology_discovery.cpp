@@ -218,7 +218,7 @@ void TopologyDiscoveryBase::add_local_device(std::unique_ptr<TTDevice> tt_device
     ChipId chip_id = get_next_chip_id();
 
     // When coming out of reset, devices can take on the order of minutes to become ready.
-    if (!init_device(tt_device.get(), chip_id, timeout::ARC_LONG_POST_RESET_TIMEOUT)) {
+    if (!init_device(tt_device.get(), chip_id, timeout::FIRMWARE_LONG_POST_RESET_TIMEOUT)) {
         uint64_t asic_id = generate_unhealthy_asic_id(chip_id);
         devices_to_discover.emplace(asic_id, std::move(tt_device));
         asic_id_to_chip_id.emplace(asic_id, chip_id);

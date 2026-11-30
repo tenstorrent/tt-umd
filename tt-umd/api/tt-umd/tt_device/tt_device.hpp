@@ -368,6 +368,21 @@ public:
         const std::chrono::milliseconds timeout_ms = timeout::FIRMWARE_STARTUP_TIMEOUT, NocId noc = NocId::DEFAULT_NOC);
 
     /**
+     * @brief Sends a command to the device's management firmware and waits for the result.
+     *
+     * @param msg_code Command identifier understood by the firmware.
+     * @param args Arguments for the command (device-specific limits apply).
+     * @param timeout Timeout for the command to complete.
+     * @param noc Physical network to route the transaction over. Defaults to NocId::DEFAULT_NOC.
+     * @return DeviceCommandResult The exit code and any return values from the firmware.
+     */
+    DeviceCommandResult send_device_command(
+        uint32_t msg_code,
+        const std::vector<uint32_t> &args = {},
+        std::chrono::milliseconds timeout = timeout::FIRMWARE_MESSAGE_TIMEOUT,
+        NocId noc = NocId::DEFAULT_NOC);
+
+    /**
      * @brief Waits for the specified Ethernet core to complete its link training sequence.
      * @param eth_core Target Ethernet core coordinates.
      * @param timeout_ms Maximum duration to wait for training completion.

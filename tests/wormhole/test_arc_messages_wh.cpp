@@ -36,7 +36,7 @@ TEST(WormholeArcMessages, WormholeArcMessagesHarvesting) {
 
         auto harvesting_mask_cluster_desc = cluster->get_cluster_description()->get_harvesting_masks(chip_id);
 
-        DeviceCommandResult result = tt_device->get_device_firmware()->send_device_command(
+        DeviceCommandResult result = tt_device->send_device_command(
             wormhole::ARC_MSG_COMMON_PREFIX | static_cast<uint32_t>(wormhole::arc_message_type::ARC_GET_HARVESTING),
             {0, 0},
             timeout::FIRMWARE_MESSAGE_TIMEOUT);
@@ -61,7 +61,7 @@ TEST(WormholeArcMessages, WormholeFirmwareInfoProviderAiclkParity) {
         TTDevice* tt_device = cluster->get_tt_device(chip_id);
 
         auto read_aiclk_via_command = [&tt_device]() {
-            DeviceCommandResult result = tt_device->get_device_firmware()->send_device_command(
+            DeviceCommandResult result = tt_device->send_device_command(
                 wormhole::ARC_MSG_COMMON_PREFIX | static_cast<uint32_t>(wormhole::arc_message_type::GET_AICLK),
                 {0xFFFF, 0xFFFF},
                 timeout::FIRMWARE_MESSAGE_TIMEOUT);
@@ -107,7 +107,7 @@ TEST(WormholeArcMessages, WormholeArcMessagesAICLK) {
 
     for (uint32_t chip_id : target_chips) {
         TTDevice* tt_device = tt_devices.at(chip_id);
-        [[maybe_unused]] DeviceCommandResult result = tt_device->get_device_firmware()->send_device_command(
+        [[maybe_unused]] DeviceCommandResult result = tt_device->send_device_command(
             wormhole::ARC_MSG_COMMON_PREFIX |
                 tt_device->get_architecture_implementation()->get_firmware_message_go_busy(),
             {0, 0},
@@ -123,7 +123,7 @@ TEST(WormholeArcMessages, WormholeArcMessagesAICLK) {
         // TODO #781: For now expect only that busy val is something larger than idle val.
         EXPECT_GT(aiclk, wormhole::AICLK_IDLE_VAL);
 
-        [[maybe_unused]] DeviceCommandResult result = tt_device->get_device_firmware()->send_device_command(
+        [[maybe_unused]] DeviceCommandResult result = tt_device->send_device_command(
             wormhole::ARC_MSG_COMMON_PREFIX |
                 tt_device->get_architecture_implementation()->get_firmware_message_go_idle(),
             {0, 0},
@@ -153,7 +153,7 @@ TEST(WormholeArcMessages, MultipleThreadsArcMessages) {
         // exactly as they serialized the per-thread ArcMessenger instances this test used to create.
         auto harvesting_loop = [&]() {
             for (uint32_t loop = 0; loop < num_loops; loop++) {
-                DeviceCommandResult result = tt_device->get_device_firmware()->send_device_command(
+                DeviceCommandResult result = tt_device->send_device_command(
                     wormhole::ARC_MSG_COMMON_PREFIX |
                         static_cast<uint32_t>(wormhole::arc_message_type::ARC_GET_HARVESTING),
                     {0, 0},

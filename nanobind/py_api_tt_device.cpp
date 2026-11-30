@@ -613,7 +613,7 @@ void bind_tt_device(nb::module_ &m) {
                 DeviceCommandResult result;
                 {
                     nb::gil_scoped_release release;
-                    result = self.get_device_firmware()->send_device_command(
+                    result = self.send_device_command(
                         msg_code, args, std::chrono::milliseconds(timeout_ms), get_selected_noc_id());
                 }
                 return std::make_tuple(

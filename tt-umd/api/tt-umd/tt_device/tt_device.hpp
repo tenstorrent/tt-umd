@@ -619,10 +619,6 @@ protected:
     void construct_soc_descriptor(const std::shared_ptr<SocArchDescriptor> &soc_arch_descriptor, NocId noc);
     void set_soc_descriptor(const SocDescriptor &soc_descriptor);
 
-    // False until the descriptor is set or built, e.g. while a device that builds it from what the
-    // device reports is still bringing itself up.
-    bool has_soc_descriptor() const { return soc_descriptor_.has_value(); }
-
 private:
     xy_pair resolve_coordinate(CoreCoord core, NocId noc) const;
 

@@ -67,7 +67,7 @@ DeviceFirmware *TTDevice::get_device_firmware() const { return model_->get_devic
 void TTDevice::init_tt_device(const std::chrono::milliseconds timeout_ms, NocId noc) {
     ZoneScopedC(tracy::Color::DarkGreen);
     if (model_->get_pcie_interface() != nullptr) {
-        is_pcie_hung();
+        is_bus_hung();
     }
     // The hang detector is an optional component, so a model that provides none simply skips the check.
     // Going through is_noc_hung() rather than the detector directly picks up its warning for a
@@ -76,10 +76,15 @@ void TTDevice::init_tt_device(const std::chrono::milliseconds timeout_ms, NocId 
     if (model_->get_hang_detector() != nullptr && is_noc_hung(hang_check_noc, HangAction::RETURN)) {
         UMD_THROW(error::NocHangError, *this, hang_check_noc);
     }
-    // Waits for the firmware and builds the components that read what it publishes; the model's
-    // firmware owns them, and the accessors below lend them onward.
-    get_device_firmware()->init_firmware(timeout_ms, get_selected_noc_id());
+    init_firmware(timeout_ms, noc);
     construct_soc_descriptor(model_->get_shared_soc_arch_descriptor(), get_selected_noc_id());
+}
+
+void TTDevice::init_firmware(const std::chrono::milliseconds timeout_ms, [[maybe_unused]] NocId noc) {
+    ZoneScopedC(tracy::Color::DarkGreen);
+    // Waits for the firmware and builds the components that read what it publishes; the model's
+    // firmware owns them, and the accessors lend them onward.
+    get_device_firmware()->init_firmware(timeout_ms, get_selected_noc_id());
 }
 
 /* static */ std::unique_ptr<TTDevice> TTDevice::create(
@@ -114,13 +119,7 @@ RemoteCommunication *TTDevice::get_remote_communication() {
     return remote_interface == nullptr ? nullptr : remote_interface->get_remote_communication();
 }
 
-void TTDevice::set_power_state(TTDevice::PowerState state, NocId noc) {
-    // TTDevice::PowerState is BUSY/IDLE and the firmware's is HIGH/LOW; converting here rather than
-    // at every call site keeps the ~90 existing TTDevice::PowerState uses compiling while the two
-    // enums are collapsed separately.
-    get_device_firmware()->set_power_state(
-        state == TTDevice::PowerState::BUSY ? tt::umd::PowerState::HIGH : tt::umd::PowerState::LOW, noc);
-}
+void TTDevice::set_power_state(PowerState state, NocId noc) { get_device_firmware()->set_power_state(state, noc); }
 
 void TTDevice::set_clock_state(ClockState state, NocId /*noc*/) {
     // The per-arch overrides this replaces ignored the parameter and let ArcMessenger route on the
@@ -138,7 +137,7 @@ DeviceProtocol *TTDevice::get_device_protocol() { return model_->get_device_prot
 
 PcieInterface *TTDevice::get_pcie_interface() { return model_->get_pcie_interface(); }
 
-DmaInterface *TTDevice::get_dma_interface() {
+DmaInterface *TTDevice::get_dma_interface() const {
     DmaInterface *dma_interface = model_->get_dma_interface();
     if (!dma_interface) {
         UMD_THROW(error::RuntimeError, "DMA interface is not available for this device.");
@@ -164,7 +163,7 @@ RemoteInterface *TTDevice::get_remote_interface() {
 
 tt::ARCH TTDevice::get_arch() const { return model_->get_architecture_impl()->get_architecture(); }
 
-bool TTDevice::is_pcie_hung(std::uint32_t data_read, TTDevice::HangAction action) {
+bool TTDevice::is_bus_hung(std::uint32_t data_read, TTDevice::HangAction action) {
     HangDetector *hang_detector = model_->get_hang_detector();
     if (hang_detector == nullptr) {
         UMD_THROW(error::RuntimeError, "HangDetector is not available for this device.");
@@ -206,10 +205,6 @@ bool TTDevice::is_noc_hung(NocId noc, TTDevice::HangAction action) {
 
 std::unique_ptr<TlbWindow> TTDevice::get_io_window(tlb_data config, TlbMapping mapping, size_t size) {
     UMD_THROW(error::RuntimeError, "I/O windows are not supported on this device.");
-}
-
-std::unique_ptr<IoWindow> TTDevice::create_io_window(TargetIoWindowConfig target, HostIoWindowConfig host) {
-    return create_io_window(target, host, IoOrdering::STRICT);
 }
 
 // Non-virtual by design: the spec surface takes config structs and hands back an IoWindow, while the
@@ -285,11 +280,6 @@ bool TTDevice::wait_eth_core_training(CoreCoord eth_core, const std::chrono::mil
     return get_device_firmware()->wait_eth_core_training(resolve_coordinate(eth_core, tls_noc), timeout_ms, tls_noc);
 }
 
-EthTrainingStatus TTDevice::read_eth_core_training_status(CoreCoord eth_core, NocId noc) {
-    const NocId tls_noc = get_selected_noc_id();
-    return get_device_firmware()->get_eth_core_training_status(resolve_coordinate(eth_core, tls_noc), tls_noc);
-}
-
 FirmwareTelemetryReader *TTDevice::get_firmware_telemetry_reader() const {
     FirmwareTelemetryReader *telemetry_reader = model_->get_firmware_telemetry_reader();
     if (telemetry_reader == nullptr) {
@@ -314,7 +304,7 @@ void TTDevice::wait_for_non_mmio_flush(NocId noc) {
     if (model_->get_remote_interface() == nullptr) {
         return;
     }
-    get_remote_interface()->get_remote_communication()->wait_for_non_mmio_flush();
+    get_remote_interface()->get_remote_communication()->wait_for_non_mmio_flush(get_selected_noc_id());
 }
 
 bool TTDevice::is_remote() const { return model_->get_remote_interface() != nullptr; }
@@ -439,7 +429,7 @@ void TTDevice::noc_multicast_write(
 
     // We need to flush the writes in case of remote communication.
     if (multicast_success && is_remote()) {
-        get_remote_communication()->wait_for_non_mmio_flush();
+        get_remote_communication()->wait_for_non_mmio_flush(get_selected_noc_id());
     }
 
     if (multicast_success) {
@@ -448,7 +438,7 @@ void TTDevice::noc_multicast_write(
 
     multicast_write_via_unicast(src, size, core_start, core_end, addr, noc);
     if (is_remote()) {
-        get_remote_communication()->wait_for_non_mmio_flush();
+        get_remote_communication()->wait_for_non_mmio_flush(get_selected_noc_id());
     }
 }
 
@@ -589,7 +579,7 @@ DmaTransferState TTDevice::dma_write_zero_copy_check() { return get_dma_interfac
 
 DmaTransferState TTDevice::dma_read_zero_copy_check() { return get_dma_interface()->dma_read_zero_copy_check(); }
 
-size_t TTDevice::dma_zero_copy_max_size(uint64_t device_addr) {
+size_t TTDevice::dma_zero_copy_max_size(uint64_t device_addr) const {
     return get_dma_interface()->dma_zero_copy_max_size(device_addr);
 }
 

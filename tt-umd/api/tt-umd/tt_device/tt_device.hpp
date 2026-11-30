@@ -40,7 +40,9 @@
 #include "tt-umd/types/core_coordinates.hpp"
 #include "tt-umd/types/dma.hpp"
 #include "tt-umd/types/eth_training_status.hpp"
+#include "tt-umd/types/io_window_config.hpp"
 #include "tt-umd/types/noc_id.hpp"
+#include "tt-umd/types/power_state.hpp"
 #include "tt-umd/types/register_access_width.hpp"
 #include "tt-umd/types/risc_type.hpp"
 #include "tt-umd/types/xy_pair.hpp"
@@ -120,14 +122,6 @@ public:
     };
 
     /**
-     * @brief Defines the requested power domain state for the device.
-     */
-    enum class PowerState {
-        BUSY,  ///< Claims all power domains, requesting maximum performance.
-        IDLE,  ///< Releases power domains, allowing the device to enter lower power states.
-    };
-
-    /**
      * Check if the PCIe communication is hung.
      *
      * Reads a known register over BAR and compares the result against the hang
@@ -135,13 +129,13 @@ public:
      * the check is skipped and false is returned.
      *
      * @param data_read  Value to compare against the hang signature. Defaults to
-     *                   HANG_READ_VALUE so callers can simply invoke is_pcie_hung()
+     *                   HANG_READ_VALUE so callers can simply invoke is_bus_hung()
      *                   after any BAR read that returned a suspicious value.
      * @param action     What to do when a hang is confirmed. Defaults to Throw.
      * @return true if the PCIe communication appears hung (only reachable with ReturnValue).
      * @throws std::runtime_error if a confirmed hang is detected and action is Throw.
      */
-    bool is_pcie_hung(uint32_t data_read = HANG_READ_VALUE, HangAction action = HangAction::THROW);
+    bool is_bus_hung(uint32_t data_read = HANG_READ_VALUE, HangAction action = HangAction::THROW);
 
     /**
      * Check if NOC traffic to the device is hung.
@@ -321,7 +315,7 @@ public:
      *
      * @param device_addr Address on the device core the transfer starts at.
      */
-    [[nodiscard]] size_t dma_zero_copy_max_size(uint64_t device_addr);
+    [[nodiscard]] size_t dma_zero_copy_max_size(uint64_t device_addr) const;
 
     /**
      * NOC multicast write function that will write data to multiple cores on NOC grid. Multicast writes data to a grid
@@ -360,6 +354,19 @@ public:
      * with the device, initialized by init_tt_device() through DeviceFirmware::init_firmware().
      */
     DeviceFirmware *get_device_firmware() const;
+
+    /**
+     * @brief Waits for the device's management firmware to signal that it is fully initialized and operational.
+     *
+     * Part of init_tt_device(), which also builds the SocDescriptor; call this alone only when the firmware
+     * has to be up before the rest of the initialization.
+     *
+     * @param timeout_ms Maximum duration to wait for the firmware startup sequence.
+     * Defaults to @ref timeout::ARC_STARTUP_TIMEOUT.
+     * @param noc Physical network to route the transaction over. Defaults to NocId::DEFAULT_NOC.
+     */
+    void init_firmware(
+        const std::chrono::milliseconds timeout_ms = timeout::ARC_STARTUP_TIMEOUT, NocId noc = NocId::DEFAULT_NOC);
 
     /**
      * @brief Waits for the specified Ethernet core to complete its link training sequence.
@@ -544,18 +551,11 @@ public:
      * See @ref TargetIoWindowConfig.
      * @param host Host-side properties (caching strategy and requested size).
      * See @ref HostIoWindowConfig.
+     * @param ordering Transaction ordering mode to apply to the mapping.
      * @return An exclusively owned handle to the newly created @ref IoWindow.
      */
-    std::unique_ptr<IoWindow> create_io_window(TargetIoWindowConfig target, HostIoWindowConfig host);
-
-    /**
-     * Same as the overload above, with the transaction ordering mode applied to the mapping made
-     * explicit instead of defaulting to @ref IoOrdering::STRICT.
-     *
-     * @param ordering Transaction ordering mode to apply to the mapping.
-     */
     std::unique_ptr<IoWindow> create_io_window(
-        TargetIoWindowConfig target, HostIoWindowConfig host, IoOrdering ordering);
+        TargetIoWindowConfig target, HostIoWindowConfig host, IoOrdering ordering = IoOrdering::STRICT);
 
     /**
      * The access points this device owns: their ordinals in its IP's layout (docs/IP_LAYOUT.md).
@@ -618,15 +618,6 @@ public:
 
     static void set_sigbus_safe_handler(bool set_safe_handler);
 
-    /**
-     * Read the training status of the given ETH core.
-     *
-     * @param eth_core ETH core to read the training status for.
-     * @return Training status
-     */
-    EthTrainingStatus read_eth_core_training_status(
-        CoreCoord eth_core, [[maybe_unused]] NocId noc = NocId::DEFAULT_NOC);
-
     const SocDescriptor &get_soc_descriptor() const;
 
 protected:
@@ -650,7 +641,7 @@ private:
     /** The (coordinate, address) pair to put on the wire for @p core at @p addr. */
     std::pair<xy_pair, uint64_t> resolve_target(CoreCoord core, uint64_t addr, size_t size, NocId noc) const;
 
-    DmaInterface *get_dma_interface();
+    DmaInterface *get_dma_interface() const;
 
     RiscReset *get_risc_reset();
 

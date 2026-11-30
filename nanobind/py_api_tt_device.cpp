@@ -247,9 +247,7 @@ void bind_tt_device(nb::module_ &m) {
         .value("Throw", TTDevice::HangAction::THROW)
         .value("ReturnValue", TTDevice::HangAction::RETURN);
 
-    nb::enum_<TTDevice::PowerState>(tt_device_class, "PowerState")
-        .value("BUSY", TTDevice::PowerState::BUSY)
-        .value("IDLE", TTDevice::PowerState::IDLE);
+    nb::enum_<PowerState>(tt_device_class, "PowerState").value("HIGH", PowerState::HIGH).value("LOW", PowerState::LOW);
 
     tt_device_class
         .def_static(
@@ -484,8 +482,8 @@ void bind_tt_device(nb::module_ &m) {
             release_gil(),
             "Write a 32-bit value to the specified address on bar0")
         .def(
-            "is_pcie_hung",
-            &TTDevice::is_pcie_hung,
+            "is_bus_hung",
+            &TTDevice::is_bus_hung,
             nb::arg("data_read") = HANG_READ_VALUE,
             nb::arg("action") = TTDevice::HangAction::THROW,
             release_gil(),

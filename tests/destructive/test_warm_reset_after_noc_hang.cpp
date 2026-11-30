@@ -69,7 +69,7 @@ TEST_F(WarmResetAfterNocHangTest, TTDeviceWarmResetAfterNocHang) {
     std::vector<uint8_t> readback_data(data.size(), 0);
 
     std::unique_ptr<TTDevice> tt_device = create_tt_device(pci_device_ids.at(0));
-    tt_device->set_power_state(TTDevice::PowerState::BUSY);
+    tt_device->set_power_state(PowerState::HIGH);
     tt_device->init_tt_device();
 
     const SocDescriptor& soc_desc = tt_device->get_soc_descriptor();
@@ -82,7 +82,7 @@ TEST_F(WarmResetAfterNocHangTest, TTDeviceWarmResetAfterNocHang) {
 
     // TODO: Remove this check when it is figured out why there is no hang detected on Blackhole.
     if (tt_device->get_arch() == tt::ARCH::WORMHOLE_B0) {
-        EXPECT_THROW(tt_device->is_pcie_hung(), std::runtime_error);
+        EXPECT_THROW(tt_device->is_bus_hung(), std::runtime_error);
     }
 
     WarmResetWithRecovery::warm_reset();
@@ -96,12 +96,12 @@ TEST_F(WarmResetAfterNocHangTest, TTDeviceWarmResetAfterNocHang) {
     EXPECT_FALSE(cluster->get_target_device_ids().empty()) << "No chips present after reset.";
 
     // TODO: Comment this out after finding out how to detect hang reads on BH.
-    // EXPECT_NO_THROW(cluster->get_chip(0)->get_tt_device()->is_pcie_hung());.
+    // EXPECT_NO_THROW(cluster->get_chip(0)->get_tt_device()->is_bus_hung());.
 
     tt_device.reset();
 
     tt_device = create_tt_device(pci_device_ids.at(0));
-    tt_device->set_power_state(TTDevice::PowerState::BUSY);
+    tt_device->set_power_state(PowerState::HIGH);
     tt_device->init_tt_device();
 
     tt_device->write_to_device(zero_data.data(), tensix_core, SAFE_IO_L1_ADDRESS, zero_data.size());
@@ -112,5 +112,5 @@ TEST_F(WarmResetAfterNocHangTest, TTDeviceWarmResetAfterNocHang) {
 
     ASSERT_EQ(data, readback_data);
 
-    tt_device->set_power_state(TTDevice::PowerState::IDLE);
+    tt_device->set_power_state(PowerState::LOW);
 }

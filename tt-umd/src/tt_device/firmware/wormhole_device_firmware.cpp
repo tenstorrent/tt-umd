@@ -343,10 +343,10 @@ DeviceCommandResult WormholeDeviceFirmware::send_device_command(
     while (misc & (1 << 16)) {
         utils::check_timeout(
             trigger_start,
-            timeout::ARC_TRIGGER_CLEAR_TIMEOUT,
+            timeout::FIRMWARE_TRIGGER_CLEAR_TIMEOUT,
             fmt::format(
                 "Timed out after waiting {} ms for ARC to clear trigger bit on device {}",
-                timeout::ARC_TRIGGER_CLEAR_TIMEOUT.count(),
+                timeout::FIRMWARE_TRIGGER_CLEAR_TIMEOUT.count(),
                 device_id_));
         read_from_arc_apb(&misc, wormhole::ARC_RESET_ARC_MISC_CNTL_OFFSET, sizeof(uint32_t), noc_id);
     }

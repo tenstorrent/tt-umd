@@ -46,6 +46,7 @@ private:
 
     // timeout_ms is in tt_device_wait_events() terms: negative for no limit.
     std::vector<KeyedDeviceEventBatch> read_events(size_t max_events_per_device, int timeout_ms);
+    void drop_lost_entries();
 
     std::vector<Entry> entries_;  // Lost devices are dropped.
     int wake_fd_ = -1;            // eventfd that cancel() makes readable to end a wait.

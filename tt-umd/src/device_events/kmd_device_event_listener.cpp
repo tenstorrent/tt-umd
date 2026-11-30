@@ -73,12 +73,22 @@ std::vector<KeyedDeviceEventBatch> KmdDeviceEventListener::read_events(size_t ma
             max_events_per_device,
             UINT32_MAX));
 
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(std::max(timeout_ms, 0));
+    // A read that threw after finding a device lost has left it here unreported, so report it with the others.
     std::vector<KeyedDeviceEventBatch> batches;
+    for (const Entry& entry : entries_) {
+        if (entry.reader->kmd_handle() == nullptr) {
+            batches.push_back(KeyedDeviceEventBatch{entry.key, DeviceEventBatch{.device_lost = true}});
+        }
+    }
+    drop_lost_entries();
+
+    // Having something to report already, the read only collects what the other devices have available.
+    const bool may_wait = (timeout_ms != 0) && batches.empty();
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(std::max(timeout_ms, 0));
 
     while (true) {
-        int wait_ms = timeout_ms;
-        if (timeout_ms > 0) {
+        int wait_ms = may_wait ? timeout_ms : 0;
+        if (wait_ms > 0) {
             const auto remaining =
                 std::chrono::duration_cast<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now());
             wait_ms = static_cast<int>(std::max<int64_t>(remaining.count(), 0));
@@ -93,7 +103,7 @@ std::vector<KeyedDeviceEventBatch> KmdDeviceEventListener::read_events(size_t ma
         std::vector<uint8_t> ready(entries_.size());
         uint32_t ready_count = 0;
         // A read that does not wait leaves any cancel for the next wait.
-        const int wake_fd = (timeout_ms == 0) ? -1 : wake_fd_;
+        const int wake_fd = may_wait ? wake_fd_ : -1;
         int result = tt_device_wait_events(
             handles.data(), static_cast<uint32_t>(handles.size()), wait_ms, wake_fd, ready.data(), &ready_count);
 
@@ -119,19 +129,21 @@ std::vector<KeyedDeviceEventBatch> KmdDeviceEventListener::read_events(size_t ma
             }
         }
 
-        entries_.erase(
-            std::remove_if(
-                entries_.begin(),
-                entries_.end(),
-                [](const Entry& entry) { return entry.reader->kmd_handle() == nullptr; }),
-            entries_.end());
+        drop_lost_entries();
 
         // Should the devices reported ready have nothing to read after all, wait again while time remains.
-        if (!batches.empty() || ready_count == 0 || timeout_ms == 0 ||
+        if (!batches.empty() || ready_count == 0 || !may_wait ||
             (timeout_ms > 0 && std::chrono::steady_clock::now() >= deadline)) {
             return batches;
         }
     }
+}
+
+void KmdDeviceEventListener::drop_lost_entries() {
+    entries_.erase(
+        std::remove_if(
+            entries_.begin(), entries_.end(), [](const Entry& entry) { return entry.reader->kmd_handle() == nullptr; }),
+        entries_.end());
 }
 
 void KmdDeviceEventListener::cancel() noexcept {

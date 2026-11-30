@@ -109,6 +109,8 @@ jobs:
              tests: "TestTlb.*:*TestTlbRegisterReconfigure.*"}
           # Grendel wants two things the other cards do not: a BAR0 big enough to hold tt-kmd's own
           # TLB window (entry 164, 2.56 GB in) and a driver that knows Keraunos.
+          # TODO: build the Keraunos module from tt-kmd main once its keraunos branch merges there, and
+          # drop --kmd-module (and the image's second module) once a tt-kmd release supports Keraunos.
           #
           # BAR4 is 32G, not the 512G the model gives Quasar: tt-kmd serves an mmap of BAR4 UC from
           # 4<<36 for the BAR's whole length, so a BAR4 over 64G overlaps BAR4 WC at 5<<36 (and over
@@ -131,10 +133,6 @@ jobs:
       image: ghcr.io/${{ github.repository }}/tt-umd-ci-ttsim-qemu:${{ inputs.image-tag }}
 
     steps:
-      # For run-gtest-checked.sh; the build itself comes from the artifact.
-      - name: Checkout UMD
-        uses: actions/checkout@v6
-
       - name: Use build artifacts
         uses: actions/download-artifact@v8
         with:

@@ -31,6 +31,7 @@
 #include "tt-umd/soc_descriptor.hpp"
 #include "tt-umd/system_memory/simulation_sysmem_manager.hpp"
 #include "tt-umd/tt_device/protocol/tt_sim_protocol.hpp"
+#include "tt-umd/tt_device/tt_device_error.hpp"
 #include "tt-umd/types/arch.hpp"
 #include "tt-umd/types/core_coordinates.hpp"
 #include "tt-umd/types/tlb.hpp"
@@ -375,10 +376,12 @@ bool TTSimTTDevice::handle_special_read(void* mem_ptr, tt_xy_pair core, uint64_t
 // know, or a harvested DRAM core, is simply not DRAM instead of throwing. Before the descriptor is built
 // no core is known to be DRAM; the reads that build it go to the ARC, not DRAM.
 bool TTSimTTDevice::is_dram_core(tt_xy_pair core) const {
-    if (!has_soc_descriptor()) {
+    std::vector<CoreCoord> dram_cores;
+    try {
+        dram_cores = get_soc_descriptor().get_cores(CoreType::DRAM, CoordSystem::TRANSLATED);
+    } catch (const error::UmdException<error::UninitializedDeviceError>&) {
         return false;
     }
-    const std::vector<CoreCoord> dram_cores = get_soc_descriptor().get_cores(CoreType::DRAM, CoordSystem::TRANSLATED);
     return std::any_of(dram_cores.begin(), dram_cores.end(), [&core](const CoreCoord& dram_core) {
         return dram_core.x == core.x && dram_core.y == core.y;
     });

@@ -53,8 +53,8 @@ public:
     // Named distinctly from create() because ChipId is an alias for int, which
     // would otherwise produce a duplicate signature. pci_bdf is the chip's endpoint as
     // TTSimCommunicator::enumerate_mmio_device_bdfs() reported it; unset, the communicator finds it.
-    // A Blackhole device comes back initialized (init_device()), its SoC descriptor built from the
-    // harvesting the device reports, as on silicon.
+    // A Blackhole device comes back initialized (init_device()), with its SoC descriptor built from the
+    // harvesting data the device reports, as on silicon.
     static std::unique_ptr<TTSimTTDevice> create_for_chip(
         const std::filesystem::path &simulator_directory,
         ChipId chip_id,

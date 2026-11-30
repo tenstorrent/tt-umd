@@ -111,7 +111,7 @@ TEST(BlackholeArcMessages, BlackholeArcMessageHigherAIClock) {
 
     for (const std::unique_ptr<TTDevice>& tt_device : tt_devices) {
         // TODO #781: For now expect only that busy val is something larger than idle val.
-        EXPECT_GT(tt_device->get_clock(), blackhole::AICLK_IDLE_VAL);
+        EXPECT_GT(tt_device->get_clock_freq(), blackhole::AICLK_IDLE_VAL);
 
         [[maybe_unused]] DeviceCommandResult result = tt_device->send_device_command(
             (uint32_t)blackhole::ArcMessageType::AICLK_GO_LONG_IDLE, {}, timeout::FIRMWARE_MESSAGE_TIMEOUT);
@@ -121,7 +121,7 @@ TEST(BlackholeArcMessages, BlackholeArcMessageHigherAIClock) {
     std::this_thread::sleep_for(std::chrono::milliseconds(ms_sleep));
 
     for (const std::unique_ptr<TTDevice>& tt_device : tt_devices) {
-        EXPECT_EQ(tt_device->get_clock(), blackhole::AICLK_IDLE_VAL);
+        EXPECT_EQ(tt_device->get_clock_freq(), blackhole::AICLK_IDLE_VAL);
 
         tt_device->set_power_state(PowerState::LOW);
     }

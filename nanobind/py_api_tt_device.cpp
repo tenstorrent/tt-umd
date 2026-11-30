@@ -276,7 +276,7 @@ void bind_tt_device(nb::module_ &m) {
         .def(
             "init_tt_device",
             &TTDevice::init_tt_device,
-            nb::arg("timeout_ms") = timeout::ARC_STARTUP_TIMEOUT,
+            nb::arg("timeout_ms") = timeout::FIRMWARE_STARTUP_TIMEOUT,
             nb::arg("noc_id") = NocId::DEFAULT_NOC,
             release_gil())
         .def("get_soc_descriptor", &TTDevice::get_soc_descriptor, release_gil())

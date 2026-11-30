@@ -365,7 +365,7 @@ public:
      * @param noc Physical network to route the transaction over. Defaults to NocId::DEFAULT_NOC.
      */
     void init_firmware(
-        const std::chrono::milliseconds timeout_ms = timeout::ARC_STARTUP_TIMEOUT, NocId noc = NocId::DEFAULT_NOC);
+        const std::chrono::milliseconds timeout_ms = timeout::FIRMWARE_STARTUP_TIMEOUT, NocId noc = NocId::DEFAULT_NOC);
 
     /**
      * @brief Waits for the specified Ethernet core to complete its link training sequence.
@@ -471,7 +471,7 @@ public:
     bool is_remote() const;
 
     void init_tt_device(
-        std::chrono::milliseconds timeout_ms = timeout::ARC_STARTUP_TIMEOUT,
+        std::chrono::milliseconds timeout_ms = timeout::FIRMWARE_STARTUP_TIMEOUT,
         [[maybe_unused]] NocId noc = NocId::DEFAULT_NOC);
 
     uint64_t get_refclk_counter([[maybe_unused]] NocId noc = NocId::DEFAULT_NOC) const;

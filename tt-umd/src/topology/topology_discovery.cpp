@@ -458,7 +458,7 @@ void TopologyDiscoveryBase::discover_remote_devices() {
                     soc_arch_descriptor_);
                 ChipId chip_id = get_next_chip_id();
 
-                bool device_init_failed = !init_device(remote_device.get(), chip_id, timeout::ARC_STARTUP_TIMEOUT);
+                bool device_init_failed = !init_device(remote_device.get(), chip_id, timeout::FIRMWARE_STARTUP_TIMEOUT);
                 if (device_init_failed) {
                     uint64_t mock_asic_id = generate_unhealthy_asic_id(chip_id);
                     devices_to_discover.emplace(mock_asic_id, std::move(remote_device));

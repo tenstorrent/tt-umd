@@ -361,7 +361,7 @@ public:
      * has to be up before the rest of the initialization.
      *
      * @param timeout_ms Maximum duration to wait for the firmware startup sequence.
-     * Defaults to @ref timeout::ARC_STARTUP_TIMEOUT.
+     * Defaults to @ref timeout::FIRMWARE_STARTUP_TIMEOUT.
      * @param noc Physical network to route the transaction over. Defaults to NocId::DEFAULT_NOC.
      */
     void init_firmware(

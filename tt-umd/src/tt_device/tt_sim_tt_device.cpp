@@ -338,6 +338,15 @@ void TTSimTTDevice::init_quasar_inbound_routes() {
     if (!pcie_cores.empty()) {
         quasar_pcie_core_ = pcie_cores.front();
     }
+    // ttsim's boot model programs NEO window k for Tensix k in row-major order over the unharvested Tensix
+    // grid. With Tensix harvested, the TRANSLATED grid no longer follows that numbering.
+    UMD_ASSERT(
+        soc_descriptor.get_harvesting_masks().tensix_harvesting_mask == 0,
+        error::RuntimeError,
+        fmt::format(
+            "The TTSim Quasar NEO-window route assumes an unharvested, row-major Tensix grid, but the Tensix "
+            "harvesting mask is 0x{:x}.",
+            soc_descriptor.get_harvesting_masks().tensix_harvesting_mask));
     const auto [tensix_first, tensix_last] = soc_descriptor.get_bounding_rectangle();
     const uint64_t columns = tensix_last.x - tensix_first.x + 1;
     for (const CoreCoord& tensix : soc_descriptor.get_cores(CoreType::TENSIX, CoordSystem::TRANSLATED)) {

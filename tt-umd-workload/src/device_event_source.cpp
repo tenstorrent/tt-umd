@@ -15,10 +15,10 @@ namespace tt::umd {
 namespace {
 
 // See device_event_source.hpp.
-constexpr uint8_t SOURCE_TAG_NONE = 0x0;
-constexpr uint8_t SOURCE_TAG_TILE = 0x1;
-constexpr uint8_t SOURCE_TAG_ARC = 0x2;
-constexpr uint8_t SOURCE_TAG_DRAM_CONTROLLER = 0x3;
+constexpr uint8_t SOURCE_TAG_TILE = 0x0;
+constexpr uint8_t SOURCE_TAG_ARC = 0x1;
+constexpr uint8_t SOURCE_TAG_DRAM_CONTROLLER = 0x2;
+constexpr uint8_t SOURCE_TAG_NONE = 0xF;
 
 constexpr uint16_t SOURCE_TAG_SHIFT = 12;
 constexpr uint16_t SOURCE_PAYLOAD_MASK = 0x0FFF;

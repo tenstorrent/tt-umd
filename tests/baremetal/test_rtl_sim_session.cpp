@@ -254,6 +254,20 @@ TEST_F(RtlSimSessionTest, ServesWithoutLaunching) {
     EXPECT_FALSE(std::filesystem::exists(dir_ / "launched_with"));
 }
 
+// A remote simulator reaches the host over whichever interface routes to it, which need not be the one
+// the hostname resolves to locally (127.0.1.1 on a default Ubuntu host), so the host listens on all.
+TEST_F(RtlSimSessionTest, ListensOnEveryInterface) {
+    unsetenv("TT_SIMULATOR_LOCALHOST");
+    const std::string address = add_socket("ut_a");
+    const std::string loopback_address = "tcp://127.0.0.1:" + address.substr(address.rfind(':') + 1);
+    RtlSimSession session(dir_, {"ut_a"}, /*launch_simulator=*/false);
+
+    std::unique_ptr<MockRemote> remote;
+    std::thread dialer([&] { remote = std::make_unique<MockRemote>(loopback_address, DEVICE_COMMAND_EXIT); });
+    EXPECT_NO_THROW(session.start(std::chrono::milliseconds(10'000)));
+    dialer.join();
+}
+
 // The flat-address functions move only what the simulator moves: whole, aligned words.
 TEST_F(RtlSimSessionTest, GlobalAccessRejectsPartialWords) {
     const std::string address = add_socket("ut_a");

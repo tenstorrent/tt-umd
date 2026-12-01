@@ -232,6 +232,10 @@ For developing tt-umd, you can see the full set of dependencies in [docker_insta
 
 After that you can look at the section defined above [Install and use UMD](#install-and-use-umd)
 
+## Architecture
+
+Diagrams of UMD's layers, components and main flows are in [docs/architecture/diagrams](docs/architecture/diagrams/mermaid/README.md).
+
 ## Pre-commit Hook Integration for Formatting and Linting
 
 As part of maintaining consistent code formatting across the project, we have integrated the [pre-commit](https://pre-commit.com/) framework into our workflow. The pre-commit hooks will help automatically check and format code before commits are made, ensuring that we adhere to the project's coding standards.

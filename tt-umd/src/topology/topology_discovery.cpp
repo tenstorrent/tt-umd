@@ -292,17 +292,7 @@ void TopologyDiscoveryBase::get_connected_devices() {
 #endif
     }
 
-    std::vector<int> local_device_ids;
-    switch (options.io_device_type) {
-        case IODeviceType::PCIe: {
-            local_device_ids = PCIDevice::enumerate_devices();
-            break;
-        }
-        default:
-            UMD_THROW(error::RuntimeError, "Unsupported device type.");
-    }
-
-    for (auto& device_id : local_device_ids) {
+    for (int device_id : enumerate_tt_devices(options.io_device_type)) {
         std::unique_ptr<TTDevice> tt_device =
             create_tt_device(device_id, options.io_device_type, options.use_safe_api, soc_arch_descriptor_);
         if (!options.low_power) {

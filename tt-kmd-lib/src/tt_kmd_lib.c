@@ -545,6 +545,23 @@ int tt_unpin_pages(tt_device_t* dev, void* addr, size_t len) {
     return 0;
 }
 
+_Static_assert(TT_DMA_WRITE_URING_CMD_OP == TENSTORRENT_URING_CMD_DMA_WRITE, "DMA write opcode mismatch");
+_Static_assert(TT_DMA_MAX_DESCS == TENSTORRENT_DMA_MAX_DESCS, "DMA descriptor limit mismatch");
+_Static_assert(TT_DMA_WINDOWS == TENSTORRENT_DMA_WINDOWS, "DMA window count mismatch");
+_Static_assert(TT_DMA_WINDOW_SIZE == TENSTORRENT_DMA_WINDOW_SIZE, "DMA window size mismatch");
+_Static_assert(sizeof(tt_dma_write_desc_t) == sizeof(struct tenstorrent_dma_desc), "DMA descriptor size mismatch");
+_Static_assert(sizeof(tt_dma_write_cmd_t) == sizeof(struct tenstorrent_dma_write), "DMA command size mismatch");
+
+int tt_device_get_fd(tt_device_t* dev, int* out_fd) {
+    if (!dev || !out_fd) {
+        return -EINVAL;
+    }
+
+    *out_fd = dev->fd;
+
+    return 0;
+}
+
 int tt_dma_map(tt_device_t* dev, void* addr, size_t len, int flags, tt_dma_t** out_dma) {
     int page_size = getpagesize();
     if (len == 0 || len % page_size != 0 || addr == NULL || (uint64_t)addr % page_size != 0) {

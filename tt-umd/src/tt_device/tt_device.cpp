@@ -27,6 +27,7 @@
 #include "tt-umd/pcie/silicon_tlb_window.hpp"
 #include "tt-umd/soc_arch_descriptor.hpp"
 #include "tt-umd/soc_descriptor.hpp"
+#include "tt-umd/tt_device/dma_queue.hpp"
 #include "tt-umd/tt_device/firmware/device_firmware.hpp"
 #include "tt-umd/tt_device/hang_detection/hang_detector.hpp"
 #include "tt-umd/tt_device/protocol/device_protocol.hpp"
@@ -569,6 +570,15 @@ DmaTransferState TTDevice::dma_read_zero_copy_check() { return get_dma_interface
 
 size_t TTDevice::dma_zero_copy_max_size(uint64_t device_addr) const {
     return get_dma_interface()->dma_zero_copy_max_size(device_addr);
+}
+
+std::unique_ptr<DmaQueue> TTDevice::create_dma_queue() {
+    if (is_remote()) {
+        UMD_THROW(error::RuntimeError, "DMA queue not supported for remote device.");
+    }
+    // The queue must not outlive this device.
+    return get_dma_interface()->create_dma_queue(
+        [this](CoreCoord core, NocId noc) { return resolve_coordinate(core, noc); });
 }
 
 const SocDescriptor &TTDevice::get_soc_descriptor() const {

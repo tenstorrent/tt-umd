@@ -113,6 +113,7 @@ public:
     [[nodiscard]] DmaTransferState dma_write_zero_copy_check() override;
     [[nodiscard]] DmaTransferState dma_read_zero_copy_check() override;
     [[nodiscard]] size_t dma_zero_copy_max_size(uint64_t device_addr) const override;
+    [[nodiscard]] std::unique_ptr<DmaQueue> create_dma_queue(DmaCoreResolver resolve_core) override;
 
     // PeerDmaInterface.
     int export_window(tt_xy_pair core, uint64_t addr, size_t size, IoOrdering ordering, NocId noc_id) override;

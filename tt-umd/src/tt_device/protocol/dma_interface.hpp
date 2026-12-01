@@ -7,12 +7,19 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
+#include <memory>
 
+#include "tt-umd/tt_device/dma_queue.hpp"
+#include "tt-umd/types/core_coordinates.hpp"
 #include "tt-umd/types/dma.hpp"
 #include "tt-umd/types/noc_id.hpp"
 #include "tt-umd/types/xy_pair.hpp"
 
 namespace tt::umd {
+
+/** Turns a caller's core into the coordinates the driver takes. */
+using DmaCoreResolver = std::function<tt_xy_pair(CoreCoord, NocId)>;
 
 /**
  * @brief DMA transfer operations between host and device memory.
@@ -141,6 +148,13 @@ public:
      * @brief Most bytes a single asynchronous zero-copy transfer starting at device_addr can move.
      */
     [[nodiscard]] virtual size_t dma_zero_copy_max_size(uint64_t device_addr) const = 0;
+
+    /**
+     * @brief Creates a queue of Host-to-Device DMA writes run by the kernel driver.
+     * @param resolve_core Turns the cores of the queue's writes into the coordinates the driver takes.
+     * @throws if the device or the driver can't run DMA in the kernel.
+     */
+    [[nodiscard]] virtual std::unique_ptr<DmaQueue> create_dma_queue(DmaCoreResolver resolve_core) = 0;
 };
 
 }  // namespace tt::umd

@@ -489,6 +489,63 @@ int tt_dma_get_dma_addr(tt_dma_t* dma, uint64_t* out_dma_addr);
 int tt_dma_get_noc_addr(tt_dma_t* dma, uint64_t* out_noc_addr);
 
 /**
+ * @brief io_uring command opcode (the SQE's cmd_op) of a Host-to-Device DMA write.
+ *
+ * The command is an IORING_OP_URING_CMD SQE on the fd from `tt_device_get_fd()`, with a
+ * `tt_dma_write_cmd_t` in the SQE's command area. Its CQE result is 0 or a negative errno.
+ */
+#define TT_DMA_WRITE_URING_CMD_OP 0xFA20u
+
+/** Most descriptors one DMA write command takes. */
+#define TT_DMA_MAX_DESCS 1024u
+
+/**
+ * @brief DMA windows the driver holds per device, each TT_DMA_WINDOW_SIZE bytes.
+ *
+ * One DMA write command can touch at most this many regions, where a region is one endpoint
+ * (x, y, noc) and one window-sized, window-aligned address range.
+ */
+#define TT_DMA_WINDOWS 8u
+
+/** Size of a DMA window. No descriptor may cross a multiple of it. */
+#define TT_DMA_WINDOW_SIZE (1u << 21)
+
+/**
+ * @brief One contiguous Host-to-Device copy of a DMA write command.
+ *
+ * [addr, addr + size) must not cross a TT_DMA_WINDOW_SIZE boundary.
+ */
+typedef struct tt_dma_write_desc_t {
+    uint64_t src;        /**< Source address as `tt_pin_pages()` returned it, plus an offset. */
+    uint64_t addr;       /**< Destination address at the NOC endpoint. */
+    uint32_t size;       /**< Bytes to copy, not 0. */
+    uint16_t x;          /**< Destination X coordinate. */
+    uint16_t y;          /**< Destination Y coordinate. */
+    uint8_t noc;         /**< NOC to use. */
+    uint8_t reserved[7]; /**< Must be 0. */
+} tt_dma_write_desc_t;
+
+/**
+ * @brief Payload of a DMA write command. The descriptors must stay valid until its CQE.
+ */
+typedef struct tt_dma_write_cmd_t {
+    uint64_t descs; /**< Pointer to an array of `tt_dma_write_desc_t`. */
+    uint32_t count; /**< Number of descriptors, 1..TT_DMA_MAX_DESCS. */
+    uint32_t flags; /**< Must be 0. */
+} tt_dma_write_cmd_t;
+
+/**
+ * @brief Returns the device's file descriptor, for submitting io_uring commands on it.
+ *
+ * The descriptor stays owned by the handle; do not close it.
+ *
+ * @param dev Device handle
+ * @param out_fd File descriptor
+ * @return 0 on success, error code on failure
+ */
+int tt_device_get_fd(tt_device_t* dev, int* out_fd);
+
+/**
  * @brief Pins a host memory buffer and maps it for device access.
  *
  * This is a lower-level counterpart to `tt_dma_map()`. Unlike `tt_dma_map()`,

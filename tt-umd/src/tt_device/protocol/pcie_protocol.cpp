@@ -38,6 +38,7 @@
 #include "tt-umd/types/tlb.hpp"
 #include "tt-umd/utils/timeouts.hpp"
 #include "tt_device/protocol/pcie_dma/blackhole_dma_transfer.hpp"
+#include "tt_device/protocol/pcie_dma/kmd_dma_queue.hpp"
 #include "tt_device/protocol/pcie_dma/wormhole_dma_transfer.hpp"
 #include "utils.hpp"
 
@@ -375,6 +376,10 @@ DmaTransferState PcieProtocol::dma_read_zero_copy_check() { return dma_zero_copy
 size_t PcieProtocol::dma_zero_copy_max_size(uint64_t device_addr) const {
     const size_t window_size = get_dma_tlb_size(pci_device_->get_arch());
     return window_size - device_addr % window_size;
+}
+
+std::unique_ptr<DmaQueue> PcieProtocol::create_dma_queue(DmaCoreResolver resolve_core) {
+    return std::make_unique<KmdDmaQueue>(pci_device_->get_tt_device_handle(), std::move(resolve_core));
 }
 
 // Creates a TLB config for DMA transfers. Parameters are named core_end/core_start to match

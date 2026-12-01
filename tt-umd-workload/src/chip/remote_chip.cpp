@@ -135,7 +135,7 @@ void RemoteChip::deassert_risc_resets() {
     local_chip_->deassert_risc_resets();
 }
 
-int RemoteChip::get_clock() { return tt_device_->get_clock(); }
+int RemoteChip::get_clock() { return tt_device_->get_clock_freq(); }
 
 size_t RemoteChip::get_num_host_channels() { return 0; }
 

@@ -30,8 +30,8 @@ NocHangError::NocHangError(const TTDevice& tt_device, NocId noc_id) :
     message().append(fmt::format(" on {} device ID {}.", DeviceTypeToString.at(data().io_device_type), data().chip_id));
 }
 
-PcieHangError::PcieHangError(const TTDevice& tt_device, uint32_t data_read) :
-    UmdError<PcieHangData>(
+BusHangError::BusHangError(const TTDevice& tt_device, uint32_t data_read) :
+    UmdError<BusHangData>(
         fmt::format(
             "Read {:#x} over PCIe ID {}: the board should be reset.",
             data_read,
@@ -87,8 +87,8 @@ FirmwareStartupError::FirmwareStartupError(
 TTDeviceData::TTDeviceData(IODeviceType io_device_type, ChipId chip_id, tt::ARCH arch) :
     io_device_type(io_device_type), chip_id(chip_id), arch(arch) {}
 
-PcieHangError::PcieHangError(IODeviceType io_device_type, ChipId chip_id, tt::ARCH arch, uint32_t data_read) :
-    UmdError<PcieHangData>(
+BusHangError::BusHangError(IODeviceType io_device_type, ChipId chip_id, tt::ARCH arch, uint32_t data_read) :
+    UmdError<BusHangData>(
         fmt::format("Read {:#x} over PCIe ID {}: the board should be reset.", data_read, chip_id),
         {TTDeviceData(io_device_type, chip_id, arch), data_read}) {}
 

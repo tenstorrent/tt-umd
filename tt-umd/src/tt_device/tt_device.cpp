@@ -87,6 +87,11 @@ void TTDevice::init_firmware(const std::chrono::milliseconds timeout_ms, [[maybe
     get_device_firmware()->init_firmware(timeout_ms, get_selected_noc_id());
 }
 
+DeviceCommandResult TTDevice::send_device_command(
+    uint32_t msg_code, const std::vector<uint32_t> &args, std::chrono::milliseconds timeout, NocId noc) {
+    return get_device_firmware()->send_device_command(msg_code, args, timeout, noc);
+}
+
 /* static */ std::unique_ptr<TTDevice> TTDevice::create(
     int device_number,
     IODeviceType device_type,
@@ -175,7 +180,7 @@ bool TTDevice::is_bus_hung(std::uint32_t data_read, TTDevice::HangAction action)
     }
     if (result.value()) {
         if (action == TTDevice::HangAction::THROW) {
-            UMD_THROW(error::PcieHangError, *this, data_read);
+            UMD_THROW(error::BusHangError, *this, data_read);
         }
         return true;
     }
@@ -194,9 +199,7 @@ bool TTDevice::is_noc_hung(NocId noc, TTDevice::HangAction action) {
     }
     if (result.value()) {
         if (action == TTDevice::HangAction::THROW) {
-            UMD_THROW(
-                error::RuntimeError,
-                fmt::format("NOC{} appears hung: you should reset the board.", static_cast<int>(noc)));
+            UMD_THROW(error::NocHangError, *this, noc);
         }
         return true;
     }
@@ -296,6 +299,8 @@ FirmwareInfoProvider *TTDevice::get_firmware_info_provider() const {
     return info_provider;
 }
 
+std::unique_ptr<DeviceEventReader> TTDevice::create_event_reader() { return model_->create_event_reader(); }
+
 FirmwareBundleVersion TTDevice::get_firmware_version(NocId noc) {
     return get_firmware_info_provider()->get_firmware_version(noc);
 }
@@ -333,6 +338,11 @@ IODeviceType TTDevice::get_communication_device_type() const {
     return IODeviceType::UNDEFINED;
 }
 
+int TTDevice::get_numa_node() const {
+    const PcieInterface *pcie_interface = model_->get_pcie_interface();
+    return pcie_interface != nullptr ? pcie_interface->get_numa_node() : -1;
+}
+
 BoardType TTDevice::get_board_type() const { return get_board_type_from_board_id(get_board_id()); }
 
 uint64_t TTDevice::get_refclk_counter(NocId noc) const {
@@ -357,7 +367,7 @@ uint32_t TTDevice::get_max_clock_freq(NocId noc) const {
     return get_firmware_info_provider()->get_max_clock_freq().value_or(0);
 }
 
-uint32_t TTDevice::get_clock(NocId noc) const {
+uint32_t TTDevice::get_clock_freq(NocId noc) const {
     const std::optional<uint32_t> aiclk = get_firmware_info_provider()->get_clock_freq(get_selected_noc_id());
     if (!aiclk.has_value()) {
         UMD_THROW(error::RuntimeError, "AICLK telemetry not available for this device.");

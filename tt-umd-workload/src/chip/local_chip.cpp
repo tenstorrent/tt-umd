@@ -723,12 +723,9 @@ void LocalChip::deassert_risc_resets() {
     }
 }
 
-int LocalChip::get_clock() { return tt_device_->get_clock(); }
+int LocalChip::get_clock() { return tt_device_->get_clock_freq(); }
 
-int LocalChip::get_numa_node() {
-    PcieInterface* pcie_interface = tt_device_->get_pcie_interface();
-    return pcie_interface != nullptr ? pcie_interface->get_numa_node() : -1;
-}
+int LocalChip::get_numa_node() { return tt_device_->get_numa_node(); }
 
 std::unique_ptr<IoWindow> LocalChip::create_cached_window(HostMemoryCaching caching) {
     // Every transfer reconfigures the window before using it, so the target it starts out with is never used.

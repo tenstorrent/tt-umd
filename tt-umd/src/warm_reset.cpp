@@ -418,7 +418,7 @@ bool WarmReset::warm_reset_wormhole_legacy(std::vector<int> pci_device_ids, bool
     for (auto& i : pci_device_ids) {
         auto tt_device = create_tt_device(i);
         try {
-            tt_device->get_device_firmware()->init_firmware(timeout::ARC_LONG_POST_RESET_TIMEOUT);
+            tt_device->get_device_firmware()->init_firmware(timeout::FIRMWARE_LONG_POST_RESET_TIMEOUT);
         } catch (error::UmdBaseException& err) {
             // UMD_THROW raises UmdException<E>, which wraps E rather than deriving from it, so a
             // plain catch (error::FirmwareStartupError&) can never match. The catch this replaces
@@ -446,21 +446,23 @@ bool WarmReset::warm_reset_wormhole_legacy(std::vector<int> pci_device_ids, bool
     }
 
     for (const auto& tt_device : tt_devices) {
-        auto* firmware = tt_device->get_device_firmware();
-        firmware->send_device_command(
+        tt_device->send_device_command(
             MSG_TYPE_ARC_STATE3,
             {default_arg_value, default_arg_value},
-            timeout::ARC_MESSAGE_TIMEOUT,
+            timeout::FIRMWARE_MESSAGE_TIMEOUT,
             get_selected_noc_id());
         usleep(30'000);
         if (reset_m3) {
-            firmware->send_device_command(
-                MSG_TYPE_TRIGGER_RESET, {3, default_arg_value}, timeout::ARC_MESSAGE_TIMEOUT, get_selected_noc_id());
+            tt_device->send_device_command(
+                MSG_TYPE_TRIGGER_RESET,
+                {3, default_arg_value},
+                timeout::FIRMWARE_MESSAGE_TIMEOUT,
+                get_selected_noc_id());
         } else {
-            firmware->send_device_command(
+            tt_device->send_device_command(
                 MSG_TYPE_TRIGGER_RESET,
                 {default_arg_value, default_arg_value},
-                timeout::ARC_MESSAGE_TIMEOUT,
+                timeout::FIRMWARE_MESSAGE_TIMEOUT,
                 get_selected_noc_id());
         }
     }

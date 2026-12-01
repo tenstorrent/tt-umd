@@ -417,6 +417,13 @@ public:
     FirmwareInfoProvider *get_firmware_info_provider() const;
 
     /**
+     * @brief Locates the runtime telemetry buffer the management firmware publishes.
+     * @param noc Physical network to route the transaction over. Defaults to NocId::DEFAULT_NOC.
+     * @return The buffer, or std::nullopt if the firmware does not publish one.
+     */
+    std::optional<RuntimeTelemetryBuffer> get_runtime_telemetry_buffer(NocId noc = NocId::DEFAULT_NOC);
+
+    /**
      * @brief Requests a hardware power domain state change.
      *
      * Claims or releases full power domains. No-op for remote devices.

@@ -848,26 +848,19 @@ TEST_F(TestFirmwareInfoProvider, RuntimeTelemetryBufferAddressAndSize) {
         tt_device->set_power_state(PowerState::HIGH);
         tt_device->init_tt_device();
 
-        // These two features were moved from FirmwareInfoProvider to DeviceFirmware.
-        DeviceFirmware* firmware = tt_device->get_device_firmware();
-        const auto size = firmware->get_runtime_telemetry_buffer_size();
-        const auto address = firmware->get_runtime_telemetry_buffer_address();
+        // Older firmware does not publish the buffer.
+        const std::optional<RuntimeTelemetryBuffer> buffer = tt_device->get_runtime_telemetry_buffer();
 
-        // Address and size are published together behind the same firmware-version gate, so they must
-        // be both present or both absent regardless of arch or firmware version.
-        EXPECT_EQ(address.has_value(), size.has_value());
-
-        // When the buffer is published, the locator must point somewhere and describe a non-empty,
-        // word-aligned region.
-        if (address.has_value() && size.has_value()) {
-            EXPECT_NE(address.value(), 0u);
-            EXPECT_NE(size.value(), 0u);
-            EXPECT_EQ(size.value() % sizeof(uint32_t), 0u);
+        // A published buffer is a non-empty, word-aligned region.
+        if (buffer.has_value()) {
+            EXPECT_NE(buffer->address, 0u);
+            EXPECT_NE(buffer->size, 0u);
+            EXPECT_EQ(buffer->size % sizeof(uint32_t), 0u);
 
             // Wormhole firmware publishes an ARC-local address; the API must return it in ARC CSM NOC space,
             // otherwise accesses through the ARC tile land in DRAM.
             if (tt_device->get_arch() == tt::ARCH::WORMHOLE_B0) {
-                EXPECT_GE(address.value(), wormhole::ARC_CSM_NOC_BASE_ADDRESS);
+                EXPECT_GE(buffer->address, wormhole::ARC_CSM_NOC_BASE_ADDRESS);
             }
         }
         tt_device->set_power_state(PowerState::LOW);

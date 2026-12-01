@@ -125,6 +125,13 @@ void expect_window_matches(const att::MapData& map, att::WindowClass window_clas
     }
 }
 
+// @p map with its WORKER window moved to the atomic base: the atomic window it describes.
+att::MapData atomic_window_map(const att::MapData& map) {
+    att::MapData atomic = map;
+    atomic.windows[static_cast<size_t>(att::WindowClass::WORKER)].compare = map.worker_atomic_compare;
+    return atomic;
+}
+
 }  // namespace
 
 // The maps are transcriptions, so they are checked against the tables they were transcribed from:
@@ -143,6 +150,16 @@ INSTANTIATE_TEST_SUITE_P(
     ::testing::Combine(
         ::testing::Values(0, 1, 2, 3), ::testing::Values(att::WindowClass::WORKER, att::WindowClass::FULL_TILE)));
 
+// Each access point's atomic window is the L1 window at the atomic base, in the same tables.
+class HorizonX2AtomicWindow : public ::testing::TestWithParam<size_t> {};
+
+TEST_P(HorizonX2AtomicWindow, MatchesTheTables) {
+    const AccessPointMap& entry = ACCESS_POINT_MAPS[GetParam()];
+    expect_window_matches(atomic_window_map(*entry.map), att::WindowClass::WORKER, device_tables(entry.device));
+}
+
+INSTANTIATE_TEST_SUITE_P(PerAccessPoint, HorizonX2AtomicWindow, ::testing::Values(0, 1, 2, 3));
+
 // The tables hold each DRAM bank as its own pass-through window; the maps fold the two into one
 // window with a one-bit selector, which must give the same addresses and reach the same NOC2AXI tiles.
 class HorizonX2DramBank : public ::testing::TestWithParam<std::tuple<size_t, uint32_t>> {};
@@ -158,6 +175,8 @@ TEST_P(HorizonX2DramBank, MatchesTheTables) {
     ASSERT_TRUE(mask_entry.IsDefined());
     EXPECT_EQ(mask_entry["mask"].as<uint32_t>(), window.endpoint_shift);
     EXPECT_EQ(mask_entry["ep_id_size"].as<uint32_t>(), 0u);
+    // The folded window spans both 1 GB banks.
+    EXPECT_EQ(window.mask_bits, 31u);
     EXPECT_EQ(window.translate_address, mask_entry["translate_addr"].as<int>() == 1);
     EXPECT_EQ(entry.map->endpoint_words[index][bank], row_word(tables, mask_entry["table_offset"].as<uint32_t>()));
 }
@@ -187,16 +206,20 @@ INSTANTIATE_TEST_SUITE_P(
     PerAccessPoint,
     HorizonX2Resolve,
     ::testing::Values(
-        ResolveCase{0, {0, 0}, CoreType::TENSIX, 0x5'0000, 0x10'4025'0000},
-        ResolveCase{1, {0, 0}, CoreType::TENSIX, 0x5'0000, 0x11'4025'0000},
-        ResolveCase{2, {0, 0}, CoreType::TENSIX, 0x5'0000, 0x20'4025'0000},
-        ResolveCase{3, {0, 0}, CoreType::TENSIX, 0x5'0000, 0x21'4025'0000},
+        ResolveCase{0, {0, 0}, CoreType::TENSIX, 0x5'0000, 0x10'4085'0000},
+        ResolveCase{1, {0, 0}, CoreType::TENSIX, 0x5'0000, 0x11'4085'0000},
+        ResolveCase{2, {0, 0}, CoreType::TENSIX, 0x5'0000, 0x20'4085'0000},
+        ResolveCase{3, {0, 0}, CoreType::TENSIX, 0x5'0000, 0x21'4085'0000},
+        // Past the first 1 MB, still in Tensix (1,0)'s L1 slot.
+        ResolveCase{0, {1, 0}, CoreType::TENSIX, 0x20'0000, 0x10'40E0'0000},
+        // The last word of Tensix (1,0)'s L1 slot, and the first byte past it, through its CSR.
+        ResolveCase{0, {1, 0}, CoreType::TENSIX, 0x3F'FFFC, 0x10'40FF'FFFC},
+        ResolveCase{0, {1, 0}, CoreType::TENSIX, 0x40'0000, 0x10'9840'0000},
         // The TSC reset register of Tensix (0,0), past L1, so through its CSR.
         ResolveCase{0, {0, 0}, CoreType::TENSIX, 0x0303'3088, 0x10'9303'3088},
         ResolveCase{1, {0, 0}, CoreType::TENSIX, 0x0303'3088, 0x11'9303'3088},
         ResolveCase{2, {0, 0}, CoreType::TENSIX, 0x0303'3088, 0x20'9303'3088},
         ResolveCase{3, {0, 0}, CoreType::TENSIX, 0x0303'3088, 0x21'9303'3088},
-        ResolveCase{0, {1, 0}, CoreType::TENSIX, 0x10'0000, 0x10'9810'0000},
         ResolveCase{0, {0, 1}, CoreType::DISPATCH, 0, 0x10'8000'0000},
         ResolveCase{3, {1, 1}, CoreType::DISPATCH, 0, 0x21'8800'0000},
         ResolveCase{1, {1, 2}, CoreType::DRAM, 0x100, 0x13'4000'0100},
@@ -217,6 +240,17 @@ INSTANTIATE_TEST_SUITE_P(
     HorizonX2ColumnWindow,
     ::testing::Combine(
         ::testing::Values(0, 1, 2, 3), ::testing::Values(att::WindowClass::WORKER, att::WindowClass::FULL_TILE)));
+
+// Each column's atomic window is its L1 window at the atomic base, in the same NOC2AXI tables.
+class HorizonX2ColumnAtomicWindow : public ::testing::TestWithParam<size_t> {};
+
+TEST_P(HorizonX2ColumnAtomicWindow, MatchesTheNoc2AxiTables) {
+    const ColumnMap& entry = COLUMN_MAPS[GetParam()];
+    expect_window_matches(
+        atomic_window_map(*entry.map), att::WindowClass::WORKER, column_noc2axi_tables(entry.device, entry.column));
+}
+
+INSTANTIATE_TEST_SUITE_P(PerColumn, HorizonX2ColumnAtomicWindow, ::testing::Values(0, 1, 2, 3));
 
 // Each column device's addresses: those aether's AttConfig resolver gives for horizon_x2_columns.yaml
 // through the column's NOC2AXI, and for DRAM the crossbar's dram_P range.
@@ -241,6 +275,10 @@ INSTANTIATE_TEST_SUITE_P(
     HorizonX2ColumnResolve,
     ::testing::Values(
         ColumnResolveCase{&att::HORIZON_X2_DEV0_COLUMN0_MAP, {0, 0}, CoreType::TENSIX, 0x5'0000, 0x10'4005'0000},
+        // Past the first 1 MB, still in Tensix (0,0)'s L1 slot.
+        ColumnResolveCase{&att::HORIZON_X2_DEV0_COLUMN0_MAP, {0, 0}, CoreType::TENSIX, 0x20'0000, 0x10'4020'0000},
+        // The first byte past Tensix (0,0)'s L1 slot, through its CSR.
+        ColumnResolveCase{&att::HORIZON_X2_DEV0_COLUMN0_MAP, {0, 0}, CoreType::TENSIX, 0x40'0000, 0x10'8040'0000},
         // The TSC reset register of Tensix (0,0), past L1, so through its CSR.
         ColumnResolveCase{&att::HORIZON_X2_DEV0_COLUMN0_MAP, {0, 0}, CoreType::TENSIX, 0x0303'3088, 0x10'8303'3088},
         ColumnResolveCase{&att::HORIZON_X2_DEV0_COLUMN0_MAP, {0, 1}, CoreType::DISPATCH, 0, 0x10'8800'0000},

@@ -26,6 +26,7 @@
 #include "tt-umd/utils/semver.hpp"
 
 struct tt_device_t;
+struct tt_tlb_t;
 
 namespace tt::umd {
 
@@ -49,8 +50,11 @@ struct PciDeviceInfo {
     std::optional<int> physical_slot;
 
     tt::ARCH get_arch() const;
-    // TODO: does it make sense to move attributes that we can read from sysfs
-    // onto this struct as methods?  e.g. current_link_width etc.
+
+    /**
+     * @return number of lanes the PCIe link trained to, or nullopt if it can't be determined
+     */
+    std::optional<uint32_t> get_current_link_width() const;
 };
 
 struct DmaBuffer {
@@ -209,11 +213,6 @@ public:
     int get_numa_node() const { return numa_node; }
 
     /**
-     * @return number of lanes the PCIe link trained to, or nullopt if it can't be determined
-     */
-    std::optional<uint32_t> get_current_link_width() const;
-
-    /**
      * @return N in /dev/tenstorrent/N
      * TODO: target for removal; upper layers should not care about this.
      */
@@ -323,17 +322,25 @@ public:
         const size_t tlb_size, const TlbMapping tlb_mapping = TlbMapping::UC, const bool verify_config = false);
 
     /**
-     * Configure TLB register in user space by writing directly to BAR0.
+     * Point a TLB window at the target described by tlb_config.
      *
      * @param tlb_index The TLB index/ID to configure
-     * @param tlb_config The TLB configuration data
+     * @param tlb_handle The window's driver handle. Required on architectures whose windows only
+     *                   the driver can program; may be null on the others.
+     * @param tlb_config The TLB configuration data. local_offset is a byte address aligned to the
+     *                   window's size. On architectures whose windows only the driver can program,
+     *                   the address is flat and already names its target, so a coordinate,
+     *                   multicast, NOC selector, ordering, linking or virtual channel is refused,
+     *                   and a noncacheable value wider than its one-bit field is refused rather
+     *                   than truncated.
      * @param verify Read the register back and wait until it holds the written configuration before
      *               returning. MMIO writes are posted, so without this the mapping is not
      *               guaranteed live on return. Only needed when the next user of the window is not
      *               the host itself -- see TlbHandle's protected verify_config constructor. Costs a
-     *               PCIe round trip.
+     *               PCIe round trip. Ignored where the driver programs the window.
      */
-    void configure_tlb(const uint32_t tlb_index, const tlb_data &tlb_config, const bool verify = false);
+    void configure_tlb(
+        const uint32_t tlb_index, tt_tlb_t *tlb_handle, const tlb_data &tlb_config, const bool verify = false);
 
     /**
      * Read command byte.
@@ -375,6 +382,11 @@ public:
     static bool is_tlb_dmabuf_export_supported();
 
     /**
+     * Checks if reading device events is supported by checking the KMD version which enables this feature.
+     */
+    static bool is_device_events_supported();
+
+    /**
      * Allocate a dedicated TLB window, configure it per @p config, and export a range of it as a
      * dma-buf file descriptor for peer-to-peer PCIe DMA (e.g. import into an RDMA NIC via
      * ibv_reg_dmabuf_mr()). Traffic routes onto the NOC according to @p config.
@@ -392,21 +404,6 @@ public:
      * @param size Page-aligned byte count to export; must be nonzero.
      */
     int export_tlb_dmabuf(size_t window_size, const tlb_data &config, uint64_t offset, uint64_t size);
-
-    /**
-     * Map @p length bytes at @p offset of BAR @p bar of @p peer for this device to reach by
-     * peer-to-peer PCIe DMA. The mapping lasts until this device is closed. Supported only on Blackhole.
-     *
-     * The mapping covers BAR bytes only. Where a write to a TLB window's range lands is set by that
-     * window on @p peer, and nothing ties the window to this mapping: keep the window allocated and
-     * aimed for as long as this device uses the range, or its writes reach the window's next owner.
-     * Re-aiming the window redirects this device's writes without remapping, but writes still in
-     * flight land at whichever target the window has when they arrive, so drain them first.
-     *
-     * @return The address this device uses to reach the range.
-     * @throws error::RuntimeError if this device is not a Blackhole, or KMD refuses the mapping.
-     */
-    uint64_t map_peer_bar(const PCIDevice &peer, uint32_t bar, uint32_t offset, uint32_t length);
 
     /** Widths the scalar NOC path serves. The driver refuses anything wider. */
     static constexpr uint32_t MAX_SCALAR_NOC_WIDTH = 8;

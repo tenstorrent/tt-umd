@@ -30,7 +30,7 @@ int main(int argc, char* argv[]) {
 
         std::unique_ptr<TTDevice> device = create_tt_device(device_id);
         // Tensix is clock gated while the device is idle; request power before touching it.
-        device->set_power_state(TTDevice::PowerState::BUSY);
+        device->set_power_state(PowerState::HIGH);
 
         std::cout << "Architecture: "
                   << (device->get_arch() == tt::ARCH::WORMHOLE_B0 ? "Wormhole B0"
@@ -43,7 +43,7 @@ int main(int argc, char* argv[]) {
         std::cout << "Testing BAR read/write (without init)..." << std::endl;
         // ARC reset unit SCRATCH_0 over BAR0, at the same address on all supported architectures.
         constexpr uint32_t test_addr = 0x1FF30060;
-        uint32_t original_value = device->bar_read32(test_addr);
+        uint32_t original_value = device->get_pcie_interface()->bar_read32(test_addr);
         std::cout << "Original value at 0x" << std::hex << test_addr << ": 0x" << original_value << std::dec
                   << std::endl;
 
@@ -62,7 +62,7 @@ int main(int argc, char* argv[]) {
         std::cout << "\n=== Now calling init_tt_device() ===" << std::endl;
         device->init_tt_device();
 
-        std::cout << "Clock: " << device->get_clock() << " MHz" << std::endl;
+        std::cout << "Clock: " << device->get_clock_freq() << " MHz" << std::endl;
         std::cout << "Board ID: 0x" << std::hex << device->get_board_id() << std::dec << std::endl;
         std::cout << "Temperature: " << device->get_asic_temperature() << "°C" << std::endl;
 

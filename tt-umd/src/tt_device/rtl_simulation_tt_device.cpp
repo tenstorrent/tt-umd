@@ -20,13 +20,12 @@
 #include "noc_access.hpp"
 #include "pcie/rtl_sim_tlb_handle.hpp"
 #include "pcie/rtl_sim_tlb_window.hpp"
+#include "pcie/simulation_tlb_allocator.hpp"
 #include "simulation/simulation_server_socket.hpp"
 #include "simulation/simulator_paths.hpp"
 #include "simulation/word_access.hpp"
 #include "tt-umd-utils/internal/host.hpp"
 #include "tt-umd/arch/architecture_implementation.hpp"
-#include "tt-umd/chip_helpers/simulation_sysmem_manager.hpp"
-#include "tt-umd/chip_helpers/simulation_tlb_allocator.hpp"
 #include "tt-umd/coordinates/att/att_resolver.hpp"
 #include "tt-umd/coordinates/att/configs/grendel_qsr1_att_map.hpp"
 #include "tt-umd/coordinates/att/configs/horizon_2x3_att_map.hpp"
@@ -37,6 +36,7 @@
 #include "tt-umd/simulation/simulation_client.hpp"
 #include "tt-umd/simulation/simulation_device_identity.hpp"
 #include "tt-umd/soc_descriptor.hpp"
+#include "tt-umd/system_memory/simulation_sysmem_manager.hpp"
 #include "tt-umd/types/arch.hpp"
 #include "tt-umd/types/core_coordinates.hpp"
 #include "tt-umd/types/risc_type.hpp"
@@ -247,10 +247,11 @@ RtlSimulationTTDevice::RtlSimulationTTDevice(
     std::optional<RtlSimDeviceAccess> layout_device,
     std::unique_ptr<RtlSimCommunicator> communicator) :
     SimulationTTDevice(
-        ModelHandle(std::make_unique<SimulationTTDeviceModel>(soc_descriptor)),
-        simulator_directory,
-        std::make_unique<SimulationSysmemManager>(
-            num_host_mem_channels, soc_descriptor.arch, static_cast<uint32_t>(chip_id))),
+        ModelHandle(std::make_unique<SimulationTTDeviceModel>(
+            soc_descriptor,
+            std::make_unique<SimulationSysmemManager>(
+                num_host_mem_channels, soc_descriptor.arch, static_cast<uint32_t>(chip_id)))),
+        simulator_directory),
     session_socket_(std::move(socket)),
     communicator_(std::move(communicator)),
     layout_device_(std::move(layout_device)) {
@@ -267,7 +268,9 @@ RtlSimulationTTDevice::RtlSimulationTTDevice(
 
 RtlSimulationTTDevice::RtlSimulationTTDevice(
     const SocDescriptor& soc_descriptor, ChipId chip_id, std::unique_ptr<SimulationClient> client) :
-    SimulationTTDevice(ModelHandle(std::make_unique<SimulationTTDeviceModel>(soc_descriptor)), std::move(client)) {
+    SimulationTTDevice(
+        ModelHandle(std::make_unique<SimulationTTDeviceModel>(soc_descriptor, /*sysmem_manager=*/nullptr)),
+        std::move(client)) {
     set_soc_descriptor(soc_descriptor);
     // A client-mode device drives no backend of its own, so it has no communicator to reset through.
     get_simulation_model()->set_risc_reset(
@@ -410,7 +413,7 @@ bool RtlSimulationTTDevice::should_use_cached_tlb_window() {
 void RtlSimulationTTDevice::initialize_backend(int num_host_mem_channels) {
     // Register sysmem callbacks so the simulator can read/write host memory.
     if (num_host_mem_channels > 0) {
-        SimulationSysmemManager* mgr = sysmem_manager_.get();
+        SimulationSysmemManager* mgr = sysmem_manager_;
         size_t num_channels = mgr->get_num_host_mem_channels();
         communicator_->set_ram_callbacks(
             // Write callback: simulator writes data into host sysmem.

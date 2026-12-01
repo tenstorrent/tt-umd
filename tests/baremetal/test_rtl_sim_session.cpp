@@ -100,8 +100,8 @@ public:
         if (request->command() == DEVICE_COMMAND_EXIT) {
             exits++;
         } else if (request->command() == DEVICE_COMMAND_READ) {
-            const uint32_t x = request->core()->x();
-            const uint32_t y = request->core()->y();
+            const uint32_t x = static_cast<uint32_t>(request->core()->x());
+            const uint32_t y = static_cast<uint32_t>(request->core()->y());
             std::vector<uint32_t> words(request->size() / sizeof(uint32_t));
             for (size_t i = 0; i < words.size(); i++) {
                 words[i] = expected_word(x, y, request->address() + i * sizeof(uint32_t));
@@ -454,10 +454,10 @@ TEST_F(RtlSimSessionTest, AccessPointsOfADeviceHaveTheirOwnFlatAddresses) {
 
     EXPECT_EQ(
         device.get_flat_address(AccessPointId{2}, tensix, WindowFlags::UnicastWrite, IoOrdering::POSTED, 0x100),
-        std::optional<uint64_t>(0x20'4020'0100));
+        std::optional<uint64_t>(0x20'4080'0100));
     EXPECT_EQ(
         device.get_flat_address(AccessPointId{3}, tensix, WindowFlags::UnicastWrite, IoOrdering::POSTED, 0x100),
-        std::optional<uint64_t>(0x21'4020'0100));
+        std::optional<uint64_t>(0x21'4080'0100));
 }
 
 // horizon_x2_columns takes its tables in the order of the column layout's access points

@@ -57,7 +57,7 @@ public:
 
     // Hardware accessors — not applicable.
     TTDevice* get_tt_device() override;
-    SysmemManager* get_sysmem_manager() override;
+    SystemMemoryAllocator* get_system_memory_allocator() override;
 
     const SocDescriptor& get_soc_descriptor() const override { return soc_descriptor_; }
 
@@ -95,7 +95,7 @@ public:
         uint32_t msg_code,
         bool wait_for_done = true,
         const std::vector<uint32_t>& args = {},
-        const std::chrono::milliseconds timeout_ms = timeout::ARC_MESSAGE_TIMEOUT,
+        const std::chrono::milliseconds timeout_ms = timeout::FIRMWARE_MESSAGE_TIMEOUT,
         uint32_t* return_3 = nullptr,
         uint32_t* return_4 = nullptr) override;
     int get_clock() override;

@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "tests/test_utils/device_test_utils.hpp"
+#include "tests/test_utils/setup_risc_cores.hpp"
 #include "tests/test_utils/test_api_common.hpp"
 #include "tt-umd-workload/chip/chip.hpp"
 #include "tt-umd-workload/cluster.hpp"
@@ -23,7 +24,10 @@
 #include "tt-umd/cluster_descriptor.hpp"
 #include "tt-umd/pcie/pci_device.hpp"
 #include "tt-umd/soc_descriptor.hpp"
+#include "tt-umd/system_memory/sysmem_buffer.hpp"
+#include "tt-umd/system_memory/system_memory_allocator.hpp"
 #include "tt-umd/tt_device/firmware/device_firmware.hpp"
+#include "tt-umd/tt_device/protocol/pcie_interface.hpp"
 #include "tt-umd/tt_device/tt_device.hpp"
 #include "tt-umd/tt_device/tt_device_error.hpp"
 #include "tt-umd/tt_device/tt_device_factory.hpp"
@@ -45,7 +49,7 @@ TEST(ApiTTDeviceTest, BasicTTDeviceIO) {
 
     for (int pci_device_id : pci_device_ids) {
         std::unique_ptr<TTDevice> tt_device = create_tt_device(pci_device_id);
-        tt_device->set_power_state(TTDevice::PowerState::BUSY);
+        tt_device->set_power_state(PowerState::HIGH);
         tt_device->init_tt_device();
 
         const SocDescriptor& soc_desc = tt_device->get_soc_descriptor();
@@ -62,7 +66,7 @@ TEST(ApiTTDeviceTest, BasicTTDeviceIO) {
 
         data_read = std::vector<uint32_t>(data_write.size(), 0);
 
-        tt_device->set_power_state(TTDevice::PowerState::IDLE);
+        tt_device->set_power_state(PowerState::LOW);
     }
 }
 
@@ -75,7 +79,7 @@ TEST(ApiTTDeviceTest, TTDeviceRegIO) {
 
     for (int pci_device_id : pci_device_ids) {
         std::unique_ptr<TTDevice> tt_device = create_tt_device(pci_device_id);
-        tt_device->set_power_state(TTDevice::PowerState::BUSY);
+        tt_device->set_power_state(PowerState::HIGH);
         tt_device->init_tt_device();
         uint64_t address = get_architecture_registers(tt_device->get_arch()).riscv_debug_bus_cntl_reg;
 
@@ -93,7 +97,7 @@ TEST(ApiTTDeviceTest, TTDeviceRegIO) {
         ASSERT_EQ(data_write1, data_read);
         data_read = std::vector<uint32_t>(data_write0.size(), 0);
 
-        tt_device->set_power_state(TTDevice::PowerState::IDLE);
+        tt_device->set_power_state(PowerState::LOW);
     }
 }
 
@@ -119,7 +123,7 @@ TEST(ApiTTDeviceTest, TTDeviceRegUnalignedThrows) {
 
     for (int pci_device_id : pci_device_ids) {
         std::unique_ptr<TTDevice> tt_device = create_tt_device(pci_device_id);
-        tt_device->set_power_state(TTDevice::PowerState::BUSY);
+        tt_device->set_power_state(PowerState::HIGH);
         tt_device->init_tt_device();
 
         const SocDescriptor& soc_desc = tt_device->get_soc_descriptor();
@@ -133,7 +137,7 @@ TEST(ApiTTDeviceTest, TTDeviceRegUnalignedThrows) {
         EXPECT_ANY_THROW(tt_device->write_to_device_reg(&buf, tensix_core, SAFE_IO_L1_ADDRESS, 5));
         EXPECT_ANY_THROW(tt_device->read_from_device_reg(&buf, tensix_core, SAFE_IO_L1_ADDRESS, 5));
 
-        tt_device->set_power_state(TTDevice::PowerState::IDLE);
+        tt_device->set_power_state(PowerState::LOW);
     }
 }
 
@@ -141,7 +145,7 @@ TEST(ApiTTDeviceTest, TTDeviceGetBoardType) {
     std::vector<int> pci_device_ids = PCIDevice::enumerate_devices();
     for (int pci_device_id : pci_device_ids) {
         std::unique_ptr<TTDevice> tt_device = create_tt_device(pci_device_id);
-        tt_device->set_power_state(TTDevice::PowerState::BUSY);
+        tt_device->set_power_state(PowerState::HIGH);
         tt_device->init_tt_device();
 
         BoardType board_type = tt_device->get_board_type();
@@ -149,9 +153,21 @@ TEST(ApiTTDeviceTest, TTDeviceGetBoardType) {
         EXPECT_TRUE(
             board_type == BoardType::N150 || board_type == BoardType::N300 || board_type == BoardType::P100 ||
             board_type == BoardType::P150 || board_type == BoardType::P300 || board_type == BoardType::UBB ||
-            board_type == BoardType::UBB_BLACKHOLE || board_type == BoardType::UBB_BLACKHOLE_CF);
+            board_type == BoardType::UBB_BLACKHOLE || board_type == BoardType::UBB_BLACKHOLE_CF ||
+            board_type == BoardType::UBB_BLACKHOLE_2);
 
-        tt_device->set_power_state(TTDevice::PowerState::IDLE);
+        tt_device->set_power_state(PowerState::LOW);
+    }
+}
+
+TEST(ApiTTDeviceTest, PcieInterfacePhysicalSlot) {
+    for (const auto& [pci_device_id, device_info] : PCIDevice::enumerate_devices_info()) {
+        std::unique_ptr<TTDevice> tt_device = TTDevice::create(pci_device_id);
+        PcieInterface* pcie_interface = tt_device->get_pcie_interface();
+        if (pcie_interface == nullptr) {
+            continue;
+        }
+        EXPECT_EQ(pcie_interface->get_physical_slot(), device_info.physical_slot);
     }
 }
 
@@ -166,7 +182,7 @@ TEST(ApiTTDeviceTest, TTDeviceMultipleThreadsIO) {
 
     for (int pci_device_id : pci_device_ids) {
         std::unique_ptr<TTDevice> tt_device = create_tt_device(pci_device_id);
-        tt_device->set_power_state(TTDevice::PowerState::BUSY);
+        tt_device->set_power_state(PowerState::HIGH);
         tt_device->init_tt_device();
         const SocDescriptor& soc_desc = tt_device->get_soc_descriptor();
 
@@ -205,13 +221,15 @@ TEST(ApiTTDeviceTest, TTDeviceMultipleThreadsIO) {
         thread0.join();
         thread1.join();
 
-        tt_device->set_power_state(TTDevice::PowerState::IDLE);
+        tt_device->set_power_state(PowerState::LOW);
     }
 }
 
 TEST(ApiTTDeviceTest, TestRemoteTTDevice) {
     // The test does large transfers to remote chip, so system memory significantly speeds up the tests.
     std::unique_ptr<Cluster> cluster = test_utils::make_default_test_cluster(ClusterOptions{}, /*needs_sysmem=*/true);
+    // Host memory channels are mapped only while the cluster is started.
+    test_utils::safe_test_cluster_start(cluster.get());
 
     ClusterDescriptor* cluster_desc = cluster->get_cluster_description();
 
@@ -248,6 +266,50 @@ TEST(ApiTTDeviceTest, TestRemoteTTDevice) {
             EXPECT_EQ(pattern_buf, readback_buf);
         }
     }
+
+    cluster->close_device();
+}
+
+TEST(ApiTTDeviceTest, RemoteTTDeviceHasNoPcieInterface) {
+    std::unique_ptr<Cluster> cluster = test_utils::make_default_test_cluster();
+    if (cluster->get_target_remote_device_ids().empty()) {
+        GTEST_SKIP() << "No remote devices found in cluster.";
+    }
+    for (ChipId remote_chip_id : cluster->get_target_remote_device_ids()) {
+        EXPECT_EQ(cluster->get_chip(remote_chip_id)->get_tt_device()->get_pcie_interface(), nullptr);
+    }
+}
+
+TEST(ApiTTDeviceTest, SystemMemoryAllocatorPinsForItsDevice) {
+    if (PCIDevice::enumerate_devices().empty()) {
+        GTEST_SKIP() << "No PCI devices found.";
+    }
+    std::unique_ptr<Cluster> cluster = test_utils::make_default_test_cluster();
+
+    for (ChipId chip_id : cluster->get_target_mmio_device_ids()) {
+        TTDevice* tt_device = cluster->get_chip(chip_id)->get_tt_device();
+        const int communication_id = tt_device->get_communication_device_id();
+
+        SystemMemoryAllocator* allocator = tt_device->get_system_memory_allocator();
+        ASSERT_NE(allocator, nullptr);
+        EXPECT_EQ(allocator->get_communication_id(), communication_id);
+
+        std::unique_ptr<SysmemBuffer> buffer = allocator->allocate_buffer(4096);
+        ASSERT_NE(buffer, nullptr);
+        EXPECT_EQ(buffer->get_communication_id(), communication_id);
+    }
+}
+
+// A remote device reaches the host only through its gateway chip, so it has no host memory of its own.
+TEST(ApiTTDeviceTest, RemoteDeviceHasNoSystemMemoryAllocator) {
+    std::unique_ptr<Cluster> cluster = test_utils::make_default_test_cluster();
+    if (cluster->get_target_remote_device_ids().empty()) {
+        GTEST_SKIP() << "No remote chips in the cluster.";
+    }
+
+    for (ChipId chip_id : cluster->get_target_remote_device_ids()) {
+        EXPECT_EQ(cluster->get_chip(chip_id)->get_tt_device()->get_system_memory_allocator(), nullptr);
+    }
 }
 
 TEST(ApiTTDeviceTest, MulticastIO) {
@@ -273,11 +335,11 @@ TEST(ApiTTDeviceTest, MulticastIO) {
 
     for (int pci_device_id : pci_device_ids) {
         std::unique_ptr<TTDevice> tt_device = create_tt_device(pci_device_id);
-        tt_device->set_power_state(TTDevice::PowerState::BUSY);
+        tt_device->set_power_state(PowerState::HIGH);
         tt_device->init_tt_device();
 
-        for (uint32_t x = xy_start.x; x <= xy_end.x; x++) {
-            for (uint32_t y = xy_start.y; y <= xy_end.y; y++) {
+        for (size_t x = xy_start.x; x <= xy_end.x; x++) {
+            for (size_t y = xy_start.y; y <= xy_end.y; y++) {
                 tt_xy_pair tensix_core = {x, y};
 
                 std::vector<uint8_t> zeros(data_write.size(), 0);
@@ -293,8 +355,8 @@ TEST(ApiTTDeviceTest, MulticastIO) {
 
         tt_device->noc_multicast_write(data_write.data(), data_write.size(), xy_start, xy_end, SAFE_IO_L1_ADDRESS);
 
-        for (uint32_t x = xy_start.x; x <= xy_end.x; x++) {
-            for (uint32_t y = xy_start.y; y <= xy_end.y; y++) {
+        for (size_t x = xy_start.x; x <= xy_end.x; x++) {
+            for (size_t y = xy_start.y; y <= xy_end.y; y++) {
                 tt_xy_pair tensix_core = {x, y};
 
                 std::vector<uint8_t> readback(data_write.size());
@@ -304,7 +366,7 @@ TEST(ApiTTDeviceTest, MulticastIO) {
             }
         }
 
-        tt_device->set_power_state(TTDevice::PowerState::IDLE);
+        tt_device->set_power_state(PowerState::LOW);
     }
 }
 
@@ -315,7 +377,7 @@ TEST(ApiTTDeviceTest, BroadcastIO) {
 
     for (int pci_device_id : pci_device_ids) {
         std::unique_ptr<TTDevice> tt_device = create_tt_device(pci_device_id);
-        tt_device->set_power_state(TTDevice::PowerState::BUSY);
+        tt_device->set_power_state(PowerState::HIGH);
         tt_device->init_tt_device();
 
         const SocDescriptor& soc_desc = tt_device->get_soc_descriptor();
@@ -345,7 +407,7 @@ TEST(ApiTTDeviceTest, BroadcastIO) {
                                             << " should have received the broadcast write.";
         }
 
-        tt_device->set_power_state(TTDevice::PowerState::IDLE);
+        tt_device->set_power_state(PowerState::LOW);
     }
 }
 
@@ -353,7 +415,7 @@ TEST(ApiTTDeviceTest, UninitializedError) {
     std::vector<int> pci_device_ids = PCIDevice::enumerate_devices();
     for (int pci_device_id : pci_device_ids) {
         std::unique_ptr<TTDevice> tt_device = create_tt_device(pci_device_id);
-        tt_device->set_power_state(TTDevice::PowerState::BUSY);
+        tt_device->set_power_state(PowerState::HIGH);
 
         // These methods should work without initialization.
         EXPECT_NO_THROW(tt_device->get_arc_core());
@@ -374,7 +436,7 @@ TEST(ApiTTDeviceTest, UninitializedError) {
         EXPECT_THROW(tt_device->get_board_type(), err);
         EXPECT_THROW(tt_device->get_asic_location(), err);
         EXPECT_THROW(tt_device->get_asic_temperature(), err);
-        EXPECT_THROW(tt_device->get_clock(), err);
+        EXPECT_THROW(tt_device->get_clock_freq(), err);
         EXPECT_THROW(tt_device->get_max_clock_freq(), err);
         EXPECT_THROW(tt_device->get_firmware_version(), err);
         EXPECT_THROW(tt_device->get_device_firmware()->get_runtime_telemetry_buffer_size(), err);
@@ -392,7 +454,7 @@ TEST(ApiTTDeviceTest, UninitializedError) {
         EXPECT_NO_THROW(tt_device->get_board_type());
         EXPECT_NO_THROW(tt_device->get_asic_location());
         EXPECT_NO_THROW(tt_device->get_asic_temperature());
-        EXPECT_NO_THROW(tt_device->get_clock());
+        EXPECT_NO_THROW(tt_device->get_clock_freq());
         EXPECT_NO_THROW(tt_device->get_max_clock_freq());
         EXPECT_NO_THROW(tt_device->get_firmware_version());
     }
@@ -402,7 +464,7 @@ TEST(ApiTTDeviceTest, UninitializedIO) {
     std::vector<int> pci_device_ids = PCIDevice::enumerate_devices();
     for (int pci_device_id : pci_device_ids) {
         std::unique_ptr<TTDevice> tt_device = create_tt_device(pci_device_id);
-        tt_device->set_power_state(TTDevice::PowerState::BUSY);
+        tt_device->set_power_state(PowerState::HIGH);
         tt_device->init_tt_device();
 
         CoreCoord tensix_core = tt_device->get_soc_descriptor().get_cores(tt::CoreType::TENSIX).at(0);
@@ -411,7 +473,7 @@ TEST(ApiTTDeviceTest, UninitializedIO) {
         tt_device.reset();
 
         tt_device = create_tt_device(pci_device_id);
-        tt_device->set_power_state(TTDevice::PowerState::BUSY);
+        tt_device->set_power_state(PowerState::HIGH);
         using err = error::UmdException<error::UnresolvableCoordinateError>;
 
         constexpr uint32_t value = 0xAABB;

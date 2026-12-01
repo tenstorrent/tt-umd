@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <initializer_list>
 #include <map>
 #include <memory>
 #include <optional>
@@ -24,11 +25,13 @@
 
 #include "tt-umd-workload/chip/chip.hpp"
 #include "tt-umd-workload/chip/remote_chip.hpp"
+#include "tt-umd-workload/cluster_device_event_listener.hpp"
 #include "tt-umd/cluster_descriptor.hpp"
 #include "tt-umd/soc_descriptor.hpp"
 #ifdef TT_UMD_BUILD_SIMULATION
 #include "tt-umd/simulation/simulation_connector.hpp"
 #endif  // TT_UMD_BUILD_SIMULATION
+#include "tt-umd/device_events/device_event_listener.hpp"
 #include "tt-umd/topology/topology_discovery.hpp"
 #include "tt-umd/topology/topology_discovery_options.hpp"
 #include "tt-umd/tt_device/remote_communication.hpp"
@@ -306,6 +309,9 @@ public:
      * - Set power state to busy (ramp up AICLK)
      *
      * @param device_params Object specifying initialization configuration.
+     * @throws error::RuntimeError if a chip's host memory channels cannot be allocated or are not bound at their
+     * expected NOC addresses. The chip that failed is left as if it was never started; chips started before it stay
+     * started until close_device().
      */
     void start_device(const DeviceParams& device_params);
 
@@ -514,15 +520,19 @@ public:
      *                           @p use_translated_coords is false, or in translated-index space when true.
      * @param use_translated_coords Selects the coordinate space of @p rows_to_exclude and
      *                              @p columns_to_exclude; callers must supply values in the matching space.
+     * @param is_reg_write Write a register: without ethernet broadcast, each core is written through the uncached
+     *                     register path (write_to_device_reg) instead of write_to_device. @p size_in_bytes and
+     *                     @p address must then be multiples of 4. Ignored with ethernet broadcast.
      */
     void broadcast_write_to_cluster(
         const void* mem_ptr,
-        uint32_t size_in_bytes,
+        size_t size_in_bytes,
         uint64_t address,
         const std::set<ChipId>& chips_to_exclude,
-        std::set<uint32_t>& rows_to_exclude,
-        std::set<uint32_t>& columns_to_exclude,
-        bool use_translated_coords);
+        std::set<size_t>& rows_to_exclude,
+        std::set<size_t>& columns_to_exclude,
+        bool use_translated_coords,
+        bool is_reg_write = false);
 
     /**
      * Export the memory at (chip, core, addr) as a dma-buf for peer-to-peer PCIe DMA, and return
@@ -539,7 +549,7 @@ public:
      * @return dma-buf file descriptor; the caller owns it and must close() it when done.
      */
     int export_dmabuf(
-        const ChipId chip, const CoreCoord core, uint64_t addr, size_t size, uint64_t ordering = tlb_data::Relaxed);
+        const ChipId chip, const CoreCoord core, uint64_t addr, size_t size, IoOrdering ordering = IoOrdering::RELAXED);
 
     //---------- Functions for synchronization and memory barriers.
 
@@ -686,7 +696,7 @@ public:
         uint32_t msg_code,
         bool wait_for_done = true,
         const std::vector<uint32_t>& args = {},
-        const std::chrono::milliseconds timeout_ms = timeout::ARC_MESSAGE_TIMEOUT,
+        const std::chrono::milliseconds timeout_ms = timeout::FIRMWARE_MESSAGE_TIMEOUT,
         uint32_t* return_3 = nullptr,
         uint32_t* return_4 = nullptr);
 
@@ -742,11 +752,40 @@ public:
      */
     TTDevice* get_tt_device(ChipId device_id) const;
 
+    //---------- Device events.
+
+    /**
+     * Create a listener for the event records of all the cluster's chips, reporting each by its ChipId. See
+     * ClusterDeviceEventListener. If none of the chips can be read, the listener has nothing to read, and a read()
+     * waits only for cancel() or a signal.
+     *
+     * @param uncovered_chip_ids If not null, receives the listened chips whose events can't be read: chips without a
+     *                           device, chips reached over Ethernet, and chips whose device model or KMD doesn't
+     *                           support device events. If null, they are logged instead.
+     */
+    std::unique_ptr<ClusterDeviceEventListener> create_event_listener(std::set<ChipId>* uncovered_chip_ids = nullptr);
+
+    /**
+     * Like create_event_listener() for all chips, but for the given chips only.
+     *
+     * @param chip_ids Throws if the set is empty or a chip ID isn't in this cluster.
+     */
+    std::unique_ptr<ClusterDeviceEventListener> create_event_listener(
+        const std::set<ChipId>& chip_ids, std::set<ChipId>* uncovered_chip_ids = nullptr);
+
+    // As above. A brace list, including a bare {}, picks this overload rather than the all-chips one, so a bare {}
+    // is an empty set of chips, which throws.
+    std::unique_ptr<ClusterDeviceEventListener> create_event_listener(
+        std::initializer_list<ChipId> chip_ids, std::set<ChipId>* uncovered_chip_ids = nullptr);
+
 private:
     // Helper functions
     // Broadcast.
     void broadcast_tensix_risc_reset_to_cluster(uint32_t reg_value);
     void deassert_resets_and_set_clock_state();
+
+    std::unique_ptr<ClusterDeviceEventListener> create_listener_for_chips(
+        const std::set<ChipId>& chip_ids, std::set<ChipId>* uncovered_chip_ids);
 
     // Test functions.
     void log_device_summary();

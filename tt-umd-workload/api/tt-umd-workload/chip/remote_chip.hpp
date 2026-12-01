@@ -12,7 +12,7 @@
 #include <unordered_set>
 
 #include "tt-umd-workload/chip/chip.hpp"
-#include "tt-umd/chip_helpers/sysmem_manager.hpp"
+#include "tt-umd/system_memory/sysmem_manager.hpp"
 #include "tt-umd/tt_device/remote_communication.hpp"
 #include "tt-umd/tt_device/tt_device.hpp"
 #include "tt-umd/types/core_coordinates.hpp"
@@ -49,7 +49,8 @@ public:
     void close_device() override;
 
     TTDevice* get_tt_device() override;
-    SysmemManager* get_sysmem_manager() override;
+
+    SystemMemoryAllocator* get_system_memory_allocator() override { return nullptr; }
 
     const SocDescriptor& get_soc_descriptor() const override { return tt_device_->get_soc_descriptor(); }
 

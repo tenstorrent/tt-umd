@@ -52,10 +52,12 @@ target_sources(
         src/arch/architecture_implementation.cpp
         src/arch/architecture_registers.cpp
         src/arch/architecture_tlbs.cpp
-        src/chip_helpers/sysmem_manager.cpp
-        src/chip_helpers/simulation_sysmem_manager.cpp
-        src/chip_helpers/silicon_sysmem_manager.cpp
-        src/chip_helpers/sysmem_buffer.cpp
+        src/arch/tlb_window_size.cpp
+        src/system_memory/host_mem_channels.cpp
+        src/system_memory/sysmem_manager.cpp
+        src/system_memory/simulation_sysmem_manager.cpp
+        src/system_memory/silicon_sysmem_manager.cpp
+        src/system_memory/sysmem_buffer.cpp
         src/pcie/tlb_window.cpp
         src/pcie/io_window_reconfigure.cpp
         src/common/noc_address_space.cpp
@@ -111,6 +113,8 @@ target_sources(
         src/firmware_telemetry/wormhole_arc_telemetry_reader.cpp
         src/firmware_telemetry/blackhole_arc_telemetry_reader.cpp
         src/firmware_telemetry/smbus_arc_telemetry_reader.cpp
+        src/device_events/kmd_device_event_listener.cpp
+        src/device_events/kmd_device_event_reader.cpp
         src/noc_access.cpp
         src/warm_reset.cpp
         src/warm_reset_with_recovery.cpp
@@ -154,7 +158,6 @@ if(TT_UMD_BUILD_SIMULATION)
             src/tt_device/reset/rtl_sim_risc_reset.cpp
             src/tt_device/rtl_simulation_tt_device.cpp
             src/tt_device/tt_sim_tt_device.cpp
-            src/chip_helpers/simulation_tlb_allocator.cpp
             src/tt_device/protocol/tt_sim_protocol.cpp
             src/tt_device/protocol/simulation_noc_protocol.cpp
             # Composes the protocol above, so it cannot be built without it. Every user of it is a
@@ -165,6 +168,7 @@ if(TT_UMD_BUILD_SIMULATION)
             src/pcie/tt_sim_tlb_handle.cpp
             src/pcie/rtl_sim_tlb_window.cpp
             src/pcie/rtl_sim_tlb_handle.cpp
+            src/pcie/simulation_tlb_allocator.cpp
             ${FBS_GENERATED_HEADERS}
     )
     target_compile_definitions(tt-umd-base PUBLIC TT_UMD_BUILD_SIMULATION)
@@ -185,6 +189,8 @@ if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.23)
                 api/tt-umd/firmware_telemetry/arc_telemetry_reader.hpp
                 api/tt-umd/firmware_telemetry/firmware_telemetry_reader.hpp
                 api/tt-umd/firmware_telemetry/smbus_arc_telemetry_reader.hpp
+                api/tt-umd/device_events/device_event_listener.hpp
+                api/tt-umd/device_events/device_event_reader.hpp
                 api/tt-umd/coordinates/att/att_map.hpp
                 api/tt-umd/coordinates/att/att_window.hpp
                 api/tt-umd/coordinates/att/att_resolver.hpp
@@ -193,12 +199,12 @@ if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.23)
                 api/tt-umd/coordinates/att/configs/horizon_x2_att_map.hpp
                 api/tt-umd/coordinates/att/configs/horizon_x2_columns_att_map.hpp
                 api/tt-umd/arch/blackhole_implementation.hpp
-                api/tt-umd/chip_helpers/sysmem_manager.hpp
-                api/tt-umd/chip_helpers/simulation_sysmem_manager.hpp
-                api/tt-umd/chip_helpers/silicon_sysmem_manager.hpp
-                api/tt-umd/chip_helpers/system_memory_allocator.hpp
-                api/tt-umd/chip_helpers/sysmem_buffer.hpp
-                api/tt-umd/chip_helpers/simulation_tlb_allocator.hpp
+                api/tt-umd/system_memory/host_mem_channels.hpp
+                api/tt-umd/system_memory/sysmem_manager.hpp
+                api/tt-umd/system_memory/simulation_sysmem_manager.hpp
+                api/tt-umd/system_memory/silicon_sysmem_manager.hpp
+                api/tt-umd/system_memory/system_memory_allocator.hpp
+                api/tt-umd/system_memory/sysmem_buffer.hpp
                 api/tt-umd/coordinates/coordinate_manager.hpp
                 api/tt-umd/logging/config.hpp
                 api/tt-umd/utils/lock_manager.hpp
@@ -233,6 +239,7 @@ if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.23)
                 api/tt-umd/tt_device/simulation_device_factory.hpp
                 api/tt-umd/tt_device/protocol/device_protocol.hpp
                 api/tt-umd/tt_device/protocol/pcie_interface.hpp
+                api/tt-umd/tt_device/protocol/peer_dma_interface.hpp
                 api/tt-umd/tt_device/protocol/jtag_interface.hpp
                 api/tt-umd/tt_device/protocol/remote_interface.hpp
                 api/tt-umd/tt_device/firmware/blackhole_arc_apb.hpp

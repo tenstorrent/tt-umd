@@ -11,6 +11,7 @@
 #include <cstring>
 #include <iterator>
 #include <memory>
+#include <numeric>
 #include <optional>
 #include <set>
 #include <string>
@@ -342,9 +343,7 @@ TEST(TestRiscProgram, StartDeviceWithValidRiscProgram) {
     // Initialize random data.
     size_t data_size = 1024;
     std::vector<uint8_t> data(data_size, 0);
-    for (int i = 0; i < data_size; i++) {
-        data[i] = i % 256;
-    }
+    std::iota(data.begin(), data.end(), uint8_t{0});
 
     for (auto chip_id : cluster->get_target_device_ids()) {
         const SocDescriptor& soc_desc = cluster->get_soc_descriptor(chip_id);
@@ -408,7 +407,7 @@ TEST(TestRiscProgram, ClusterDestructorClosesDevice) {
 
     // init_tt_device() is required: without the SocDescriptor it builds, the device cannot translate tensix_core.
     std::unique_ptr<TTDevice> tt_device = create_tt_device(pci_device_id);
-    tt_device->set_power_state(TTDevice::PowerState::BUSY);
+    tt_device->set_power_state(PowerState::HIGH);
     tt_device->init_tt_device();
 
     const RiscType reset_state = tt_device->get_architecture_implementation()->get_soft_reset_risc_type(

@@ -95,7 +95,7 @@ TEST(WarmResetTest, GalaxyWarmResetScratch) {
 
     for (auto& chip_id : cluster->get_target_mmio_device_ids()) {
         auto tt_device = cluster->get_chip(chip_id)->get_tt_device();
-        tt_device->bar_write32(arc_scratch_2_bar_address(tt_device), write_test_data);
+        tt_device->get_pcie_interface()->bar_write32(arc_scratch_2_bar_address(tt_device), write_test_data);
     }
 
     WarmResetWithRecovery::ubb_warm_reset();
@@ -107,7 +107,7 @@ TEST(WarmResetTest, GalaxyWarmResetScratch) {
     for (auto& chip_id : cluster->get_target_mmio_device_ids()) {
         auto tt_device = cluster->get_chip(chip_id)->get_tt_device();
 
-        auto read_test_data = tt_device->bar_read32(arc_scratch_2_bar_address(tt_device));
+        auto read_test_data = tt_device->get_pcie_interface()->bar_read32(arc_scratch_2_bar_address(tt_device));
 
         EXPECT_NE(write_test_data, read_test_data);
         EXPECT_EQ(DEFAULT_VALUE_IN_SCRATCH_REGISTER, read_test_data);
@@ -144,7 +144,7 @@ TEST(WarmResetTest, ClusterWarmReset) {
 
     // TODO: Remove this check when it is figured out why there is no hang detected on Blackhole.
     if (arch == tt::ARCH::WORMHOLE_B0) {
-        EXPECT_THROW(hanged_tt_device->is_pcie_hung(), std::runtime_error);
+        EXPECT_THROW(hanged_tt_device->is_bus_hung(), std::runtime_error);
     }
 
     WarmResetWithRecovery::warm_reset();
@@ -156,7 +156,7 @@ TEST(WarmResetTest, ClusterWarmReset) {
     EXPECT_FALSE(cluster->get_target_device_ids().empty()) << "No chips present after reset.";
 
     // TODO: Comment this out after finding out how to detect hang reads on
-    // EXPECT_NO_THROW(cluster->get_chip(0)->get_tt_device()->is_pcie_hung());.
+    // EXPECT_NO_THROW(cluster->get_chip(0)->get_tt_device()->is_bus_hung());.
 
     auto chip_ids = cluster->get_target_device_ids();
     for (auto& chip_id : chip_ids) {
@@ -203,7 +203,7 @@ TEST_P(ClusterWarmResetScratchMethodTest, ClusterWarmResetScratch) {
     auto chip_id = *cluster->get_target_mmio_device_ids().begin();
     auto tt_device = cluster->get_chip(chip_id)->get_tt_device();
 
-    tt_device->bar_write32(arc_scratch_2_bar_address(tt_device), write_test_data);
+    tt_device->get_pcie_interface()->bar_write32(arc_scratch_2_bar_address(tt_device), write_test_data);
 
     switch (GetParam()) {
         case WarmResetMethod::PCI_DEVICE_IDS:
@@ -236,7 +236,7 @@ TEST_P(ClusterWarmResetScratchMethodTest, ClusterWarmResetScratch) {
     chip_id = *cluster->get_target_device_ids().begin();
     tt_device = cluster->get_chip(chip_id)->get_tt_device();
 
-    auto read_test_data = tt_device->bar_read32(arc_scratch_2_bar_address(tt_device));
+    auto read_test_data = tt_device->get_pcie_interface()->bar_read32(arc_scratch_2_bar_address(tt_device));
 
     EXPECT_NE(write_test_data, read_test_data);
 }

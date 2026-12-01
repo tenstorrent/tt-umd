@@ -65,7 +65,8 @@ public:
     void read_from_sysmem(uint16_t channel, void* dest, uint64_t sysmem_src, uint32_t size) override;
 
     TTDevice* get_tt_device() override;
-    SysmemManager* get_sysmem_manager() override;
+    SystemMemoryAllocator* get_system_memory_allocator() override;
+    const HostMemChannels* get_host_mem_channels() override;
 
     bool is_mmio_capable() const override { return false; }
 
@@ -93,7 +94,7 @@ public:
         uint32_t msg_code,
         bool wait_for_done = true,
         const std::vector<uint32_t>& args = {},
-        const std::chrono::milliseconds timeout_ms = timeout::ARC_MESSAGE_TIMEOUT,
+        const std::chrono::milliseconds timeout_ms = timeout::FIRMWARE_MESSAGE_TIMEOUT,
         uint32_t* return_3 = nullptr,
         uint32_t* return_4 = nullptr) override;
 

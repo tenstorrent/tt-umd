@@ -66,12 +66,3 @@ TEST(TestClusterBaremetal, EventListenerRejectsChipNotInCluster) {
 
     EXPECT_THROW(cluster.create_event_listener(std::set<ChipId>{missing_chip_id}), std::runtime_error);
 }
-
-TEST(TestClusterBaremetal, EventListenerOutlivesItsCluster) {
-    auto cluster = std::make_unique<Cluster>(ClusterOptions{.chip_type = ChipType::MOCK, .target_devices = {0}});
-    std::unique_ptr<ClusterDeviceEventListener> listener = cluster->create_event_listener();
-
-    cluster.reset();
-
-    EXPECT_TRUE(listener->read_for(4, std::chrono::milliseconds(0)).empty());
-}

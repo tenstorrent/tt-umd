@@ -50,7 +50,7 @@ TEST(WormholeArcMessages, WormholeArcMessagesHarvesting) {
 
 // Verifies the firmware info provider's telemetry-backed AICLK matches the value the GET_AICLK
 // firmware command reports, at both settled clock states. This gates deleting the temporary
-// Wormhole branch in TTDevice::get_clock(): the provider reads the smbus telemetry word, which the
+// Wormhole branch in TTDevice::get_clock_freq(): the provider reads the smbus telemetry word, which the
 // firmware publishes on a refresh interval, so each comparison polls the provider until it
 // converges to the command's value or times out. If this fails, the provider needs per-arch
 // handling for Wormhole instead.
@@ -118,7 +118,7 @@ TEST(WormholeArcMessages, WormholeArcMessagesAICLK) {
 
     for (uint32_t chip_id : target_chips) {
         TTDevice* tt_device = tt_devices.at(chip_id);
-        uint32_t aiclk = tt_device->get_clock();
+        uint32_t aiclk = tt_device->get_clock_freq();
 
         // TODO #781: For now expect only that busy val is something larger than idle val.
         EXPECT_GT(aiclk, wormhole::AICLK_IDLE_VAL);
@@ -133,7 +133,7 @@ TEST(WormholeArcMessages, WormholeArcMessagesAICLK) {
     std::this_thread::sleep_for(std::chrono::milliseconds(ms_sleep));
 
     for (uint32_t chip_id : target_chips) {
-        uint32_t aiclk = tt_devices.at(chip_id)->get_clock();
+        uint32_t aiclk = tt_devices.at(chip_id)->get_clock_freq();
 
         EXPECT_EQ(aiclk, wormhole::AICLK_IDLE_VAL);
     }

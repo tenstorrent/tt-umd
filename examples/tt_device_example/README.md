@@ -43,5 +43,5 @@ uint32_t value = device->get_pcie_interface()->bar_read32(address);
 device->init_tt_device();
 
 // Advanced operations now available
-uint32_t clock = device->get_clock();
+uint32_t clock = device->get_clock_freq();
 ```

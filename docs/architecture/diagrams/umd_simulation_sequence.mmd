@@ -1,0 +1,40 @@
+sequenceDiagram
+  autonumber
+  participant CL as Cluster
+  participant SC as SimulationChip
+  participant SD as SimulationTTDevice
+  participant COM as Communicator
+  participant SIM as Simulator
+  CL->>SD: simulation device factory(TT_UMD_SIMULATOR path)
+  alt path is a .so: TTSimTTDevice
+    SD->>COM: TTSimCommunicator
+    COM->>SIM: dlopen libttsim (shared), dlsym
+    SD->>SIM: libttsim_init, configure iATU + sysmem
+  else directory with run.sh: RtlSimulationTTDevice
+    SD->>COM: RtlSimCommunicator in RtlSimSession
+    COM->>COM: NNG listen, export NNG_SOCKET_ADDR
+    COM->>SIM: spawn run.sh (skipped if TT_UMD_SIMULATOR_LAUNCH=0)
+    SIM-->>COM: ack (EXIT command), wait up to 60 min
+    COM->>COM: start receive thread
+  end
+  CL->>SC: SimulationChip(tt_device)
+  Note over SC: start/close_device are no-ops, TTDevice owns lifecycle
+  SC->>SD: read_from_device(core, addr, size)
+  SD->>SD: noc_read_translated: lock, special read?, ATT resolve
+  SD->>COM: tile_read_bytes (or cached TLB window)
+  alt ttsim
+    COM->>SIM: libttsim_tile_rd_bytes (in process)
+    SD->>SIM: libttsim_clock after read
+  else RTL
+    COM->>SIM: flatbuffer DEVICE_COMMAND_READ over NNG
+    SIM-->>COM: response on receive thread
+    Note over COM: caller blocks on condvar, no timeout
+  end
+  SD-->>SC: data
+  Note over SIM,SD: Sysmem: simulator calls back into UMD<br/>(ttsim DMA callbacks / RTL RAM read+write)
+  CL->>SD: destroy device
+  alt ttsim
+    COM->>SIM: libttsim_exit once, last shared handle
+  else RTL
+    COM->>SIM: last device detaches: DEVICE_COMMAND_EXIT
+  end

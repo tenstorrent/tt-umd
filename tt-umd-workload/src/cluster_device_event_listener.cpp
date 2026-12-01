@@ -8,21 +8,26 @@
 
 namespace tt::umd {
 
-namespace {
+ClusterDeviceEventListener::ClusterDeviceEventListener(
+    std::unique_ptr<DeviceEventListener> listener, std::map<ChipId, SocDescriptor> soc_descriptors) :
+    listener_(std::move(listener)), soc_descriptors_(std::move(soc_descriptors)) {}
 
-std::vector<ChipEventBatch> to_chip_event_batches(std::vector<KeyedDeviceEventBatch> keyed_batches) {
+std::vector<ChipEventBatch> ClusterDeviceEventListener::to_chip_event_batches(
+    std::vector<KeyedDeviceEventBatch> keyed_batches) const {
     std::vector<ChipEventBatch> batches;
     batches.reserve(keyed_batches.size());
     for (KeyedDeviceEventBatch& keyed_batch : keyed_batches) {
-        batches.push_back(ChipEventBatch{static_cast<ChipId>(keyed_batch.key), std::move(keyed_batch.batch)});
+        const auto chip_id = static_cast<ChipId>(keyed_batch.key);
+        const SocDescriptor& soc_descriptor = soc_descriptors_.at(chip_id);
+        std::vector<EventSource> sources;
+        sources.reserve(keyed_batch.batch.events.size());
+        for (const DeviceEvent& event : keyed_batch.batch.events) {
+            sources.push_back(decode_event_source(event.source, soc_descriptor));
+        }
+        batches.push_back(ChipEventBatch{chip_id, std::move(keyed_batch.batch), std::move(sources)});
     }
     return batches;
 }
-
-}  // namespace
-
-ClusterDeviceEventListener::ClusterDeviceEventListener(std::unique_ptr<DeviceEventListener> listener) :
-    listener_(std::move(listener)) {}
 
 std::vector<ChipEventBatch> ClusterDeviceEventListener::read(size_t max_events_per_chip) {
     return to_chip_event_batches(listener_->read(max_events_per_chip));

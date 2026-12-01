@@ -29,6 +29,16 @@ struct DeviceCommandResult {
 };
 
 /**
+ * @brief Where the management firmware publishes its runtime telemetry buffer, a region the host
+ * reads and writes through the device's regular IO.
+ */
+struct RuntimeTelemetryBuffer {
+    tt_xy_pair core;   ///< Core that holds the buffer.
+    uint64_t address;  ///< Address of the buffer on that core.
+    uint32_t size;     ///< Size of the buffer in bytes.
+};
+
+/**
  * @brief Requested clock state for a device.
  */
 enum class ClockState {

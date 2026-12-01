@@ -415,6 +415,17 @@ tt_xy_pair TTDevice::get_arc_core() const { return get_arc_core(is_selected_noc1
 
 tt_xy_pair TTDevice::get_arc_core(const NocId noc) const { return get_device_firmware()->get_firmware_noc_coord(noc); }
 
+std::optional<RuntimeTelemetryBuffer> TTDevice::get_runtime_telemetry_buffer(NocId noc) {
+    DeviceFirmware *firmware = get_device_firmware();
+    const std::optional<uint64_t> address = firmware->get_runtime_telemetry_buffer_address(noc);
+    const std::optional<uint32_t> size = firmware->get_runtime_telemetry_buffer_size(noc);
+    // Firmware leaves both at 0 until it publishes the buffer.
+    if (address.value_or(0) == 0 || size.value_or(0) == 0) {
+        return std::nullopt;
+    }
+    return RuntimeTelemetryBuffer{firmware->get_firmware_noc_coord(noc), address.value(), size.value()};
+}
+
 void TTDevice::noc_multicast_write(
     const void *src, size_t size, CoreCoord core_start, CoreCoord core_end, uint64_t addr, NocId noc) {
     UMD_ASSERT(

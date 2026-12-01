@@ -439,8 +439,7 @@ TEST(ApiTTDeviceTest, UninitializedError) {
         EXPECT_THROW(tt_device->get_clock(), err);
         EXPECT_THROW(tt_device->get_max_clock_freq(), err);
         EXPECT_THROW(tt_device->get_firmware_version(), err);
-        EXPECT_THROW(tt_device->get_device_firmware()->get_runtime_telemetry_buffer_size(), err);
-        EXPECT_THROW(tt_device->get_device_firmware()->get_runtime_telemetry_buffer_address(), err);
+        EXPECT_THROW(tt_device->get_runtime_telemetry_buffer(), err);
 
         // Initialize device.
         ASSERT_NO_THROW(tt_device->init_tt_device());

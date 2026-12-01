@@ -128,7 +128,7 @@ public:
 
     /**
      * Enumerate the host-visible PCI endpoints a simulator image exposes: the counterpart of
-     * PCIDevice::enumerate_devices(), answering how many chips are present before any device object
+     * enumerate_tt_devices(), answering how many chips are present before any device object
      * exists, so a caller can size the cluster from the image itself.
      *
      * The first call for an image MUST come before any simulator is brought up in this process.

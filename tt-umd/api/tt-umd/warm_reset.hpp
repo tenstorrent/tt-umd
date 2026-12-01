@@ -24,7 +24,7 @@ public:
         std::chrono::milliseconds m3_delay = timeout::WARM_RESET_M3_TIMEOUT);
 
     // Resets devices identified by their UMD chip IDs (indices into the list returned by
-    // PCIDevice::enumerate_devices(), corresponding to /dev/tenstorrent/<N> device numbers).
+    // enumerate_tt_devices(), corresponding to /dev/tenstorrent/<N> device numbers).
     // These are equivalent to chip_id values from Cluster::get_target_mmio_device_ids().
     // This differs from warm_reset() which takes raw PCI device IDs directly.
     static bool warm_reset_chip_id(

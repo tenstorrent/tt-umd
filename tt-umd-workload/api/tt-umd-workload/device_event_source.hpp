@@ -19,10 +19,10 @@ class SocDescriptor;
 // the proposal under discussion with firmware and tt-metal and may still change:
 //
 //   Tag  Kind                Payload
-//   0x0  none                0
-//   0x1  a tile              translated NOC coordinates, x | y << 6
-//   0x2  ARC                 0
-//   0x3  a DRAM controller   its index
+//   0x0  a tile              translated NOC coordinates, x | y << 6
+//   0x1  ARC                 0
+//   0x2  a DRAM controller   its index
+//   0xF  none                0
 
 struct EventSourceNone {};
 

@@ -30,21 +30,16 @@ struct DeviceEventBatch {
     bool device_lost = false;         // The device was reset or removed; see DeviceEventReader.
 };
 
-// Pulls the event records of one device. Created by TTDevice::create_event_reader().
+// Reads the event records of one device.
 //
-// Each reader sees the records that arrive after it is created, independently of any other reader
-// or device handle in this or another process: reading does not take records away from anyone else.
-// Only the most recent records are kept, so a reader that falls behind loses the oldest ones and
-// learns how many from DeviceEventBatch::lost.
+// A reader sees the records that arrive after it is created, without taking them from other readers.
+// When it falls behind, the oldest records are dropped and counted in the returned batch.
 //
-// A reset or removal of the device ends the reader. The batch that observes it, and every later one,
-// has DeviceEventBatch::device_lost set and is returned without waiting, so the caller must stop
-// reading once it sees it. To read the device's events after a reset, create a new reader once the
-// device is back.
+// Once the device is reset or removed, every read returns at once with device_lost set; create a new
+// reader when the device is back.
 //
-// cancel() may be called from any thread while another one is inside read(). Every other member must
-// be used by one thread at a time, and the reader must not be destroyed while a read() is in progress:
-// cancel() is the way to make that read() return.
+// Only cancel() is safe to call concurrently with other members. Use it to end a waiting read() before
+// destroying the reader.
 class DeviceEventReader {
 public:
     virtual ~DeviceEventReader() = default;

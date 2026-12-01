@@ -15,16 +15,16 @@
 #include <vector>
 
 #include "tests/test_utils/device_test_utils.hpp"
-#include "tt-umd/chip/chip.hpp"
-#include "tt-umd/chip_helpers/sysmem_buffer.hpp"
-#include "tt-umd/chip_helpers/sysmem_manager.hpp"
-#include "tt-umd/cluster.hpp"
+#include "tt-umd-utils/internal/polling.hpp"
+#include "tt-umd-workload/chip/chip.hpp"
+#include "tt-umd-workload/cluster.hpp"
 #include "tt-umd/pcie/pci_device.hpp"
+#include "tt-umd/system_memory/sysmem_buffer.hpp"
+#include "tt-umd/system_memory/sysmem_manager.hpp"
 #include "tt-umd/tt_device/tt_device.hpp"
 #include "tt-umd/types/arch.hpp"
 #include "tt-umd/types/core_coordinates.hpp"
 #include "tt-umd/types/dma.hpp"
-#include "utils.hpp"
 
 using namespace tt::umd;
 
@@ -75,7 +75,7 @@ protected:
         const ChipId chip = *cluster_->get_target_mmio_device_ids().begin();
         tt_device_ = cluster_->get_chip(chip)->get_tt_device();
         dram_cores_ = cluster_->get_soc_descriptor(chip).get_cores(CoreType::DRAM);
-        buffer_ = cluster_->get_chip(chip)->get_sysmem_manager()->allocate_sysmem_buffer(2 * TRANSFER_SIZE);
+        buffer_ = cluster_->get_chip(chip)->get_system_memory_allocator()->allocate_buffer(2 * TRANSFER_SIZE);
         host_ = static_cast<uint8_t*>(buffer_->get_va());
     }
 

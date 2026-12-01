@@ -13,11 +13,10 @@
 #include <string>
 #include <vector>
 
-#include "tt-umd/chip_helpers/simulation_sysmem_manager.hpp"
-#include "tt-umd/chip_helpers/simulation_tlb_allocator.hpp"
 #include "tt-umd/coordinates/att/att_resolver.hpp"
 #include "tt-umd/pcie/tlb_window.hpp"
 #include "tt-umd/simulation/simulation_server_protocol.hpp"
+#include "tt-umd/system_memory/simulation_sysmem_manager.hpp"
 #include "tt-umd/tt_device/tt_device.hpp"
 #include "tt-umd/types/core_coordinates.hpp"
 #include "tt-umd/types/tlb.hpp"
@@ -61,9 +60,19 @@ public:
 
     // --- TTDevice overrides whose behavior is identical across both simulation backends ---
     void read_from_device(
-        void* mem_ptr, CoreCoord core, uint64_t addr, size_t size, NocId noc_id = NocId::DEFAULT_NOC) override;
+        void* mem_ptr,
+        CoreCoord core,
+        uint64_t addr,
+        size_t size,
+        NocId noc_id = NocId::DEFAULT_NOC,
+        IoOrdering ordering = IoOrdering::STRICT) override;
     void write_to_device(
-        const void* mem_ptr, CoreCoord core, uint64_t addr, size_t size, NocId noc_id = NocId::DEFAULT_NOC) override;
+        const void* mem_ptr,
+        CoreCoord core,
+        uint64_t addr,
+        size_t size,
+        NocId noc_id = NocId::DEFAULT_NOC,
+        IoOrdering ordering = IoOrdering::STRICT) override;
 
     // A simulation backend has no separate ordered-register transport: every access reaches the
     // simulator through the same entry points, clocked synchronously from the calling thread under
@@ -101,7 +110,8 @@ public:
         NocId noc_id = NocId::DEFAULT_NOC) override;
     void noc_multicast_write(const void* src, size_t size, uint64_t addr, NocId noc_id) override;
 
-    SimulationSysmemManager* get_sysmem_manager() override { return sysmem_manager_.get(); }
+    // The model's allocator, so both getters hand out the same host memory.
+    SimulationSysmemManager* get_sysmem_manager() override { return sysmem_manager_; }
 
     SimulationTlbAllocator* get_tlb_allocator() { return tlb_allocator_.get(); }
 
@@ -132,10 +142,7 @@ protected:
         std::unique_ptr<TTDeviceModel> model;
     };
 
-    SimulationTTDevice(
-        ModelHandle model,
-        const std::filesystem::path& simulator_directory,
-        std::unique_ptr<SimulationSysmemManager> sysmem_manager);
+    SimulationTTDevice(ModelHandle model, const std::filesystem::path& simulator_directory);
 
     // Client-mode constructor: the device does not own a local simulator, so it has no simulator
     // directory or sysmem manager -- those live on the remote host reached over the socket. Takes
@@ -191,7 +198,8 @@ protected:
 
     std::recursive_mutex device_lock;
     std::filesystem::path simulator_directory_;
-    std::unique_ptr<SimulationSysmemManager> sysmem_manager_;
+    // Owned by the model, which outlives every member here; null in client mode.
+    SimulationSysmemManager* sysmem_manager_ = nullptr;
     std::shared_ptr<SimulationTlbAllocator> tlb_allocator_;
     std::unique_ptr<TlbWindow> cached_tlb_window_ = nullptr;
 

@@ -11,6 +11,7 @@
 
 #include "tt-umd/pcie/pci_device.hpp"
 #include "tt-umd/tt_device/tt_device.hpp"
+#include "tt-umd/tt_device/tt_device_factory.hpp"
 #include "tt-umd/types/cluster_descriptor_types.hpp"
 
 using namespace tt;
@@ -20,8 +21,8 @@ TEST(BlackholeChipInfo, BasicChipInfo) {
     std::vector<int> pci_device_ids = PCIDevice::enumerate_devices();
 
     for (int pci_device_id : pci_device_ids) {
-        std::unique_ptr<TTDevice> tt_device = TTDevice::create(pci_device_id);
-        tt_device->set_power_state(TTDevice::PowerState::BUSY);
+        std::unique_ptr<TTDevice> tt_device = create_tt_device(pci_device_id);
+        tt_device->set_power_state(PowerState::HIGH);
         tt_device->init_tt_device();
 
         const ChipInfo chip_info = tt_device->get_chip_info();
@@ -29,11 +30,12 @@ TEST(BlackholeChipInfo, BasicChipInfo) {
         EXPECT_TRUE(
             chip_info.board_type == BoardType::P100 || chip_info.board_type == BoardType::P150 ||
             chip_info.board_type == BoardType::P300 || chip_info.board_type == BoardType::UBB_BLACKHOLE ||
-            chip_info.board_type == BoardType::UBB_BLACKHOLE_CF);
+            chip_info.board_type == BoardType::UBB_BLACKHOLE_CF || chip_info.board_type == BoardType::UBB_BLACKHOLE_2);
 
         switch (chip_info.board_type) {
             case BoardType::P100:
-            case BoardType::P150: {
+            case BoardType::P150:
+            case BoardType::UBB_BLACKHOLE_2: {
                 EXPECT_TRUE(chip_info.asic_location == 0);
                 break;
             }
@@ -51,6 +53,6 @@ TEST(BlackholeChipInfo, BasicChipInfo) {
             }
         }
 
-        tt_device->set_power_state(TTDevice::PowerState::IDLE);
+        tt_device->set_power_state(PowerState::LOW);
     }
 }

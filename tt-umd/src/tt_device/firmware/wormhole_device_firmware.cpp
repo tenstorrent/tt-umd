@@ -10,15 +10,16 @@
 #include <tt-logger/tt-logger.hpp>
 #include <utility>
 
-#include "tt-umd/arc/arc_telemetry_reader.hpp"
-#include "tt-umd/arc/firmware_telemetry_reader.hpp"
-#include "tt-umd/arc/smbus_arc_telemetry_reader.hpp"
+#include "tt-umd-utils/internal/polling.hpp"
 #include "tt-umd/arch/architecture_implementation.hpp"
 #include "tt-umd/arch/architecture_registers.hpp"
 #include "tt-umd/arch/wormhole_implementation.hpp"
 #include "tt-umd/coordinates/coordinate_manager.hpp"
 #include "tt-umd/firmware/firmware_info_provider.hpp"
 #include "tt-umd/firmware/firmware_info_provider_implementation.hpp"
+#include "tt-umd/firmware_telemetry/arc_telemetry_reader.hpp"
+#include "tt-umd/firmware_telemetry/firmware_telemetry_reader.hpp"
+#include "tt-umd/firmware_telemetry/smbus_arc_telemetry_reader.hpp"
 #include "tt-umd/tt_device/protocol/device_protocol.hpp"
 #include "tt-umd/tt_device/protocol/jtag_interface.hpp"
 #include "tt-umd/tt_device/protocol/pcie_interface.hpp"
@@ -32,7 +33,6 @@
 #include "tt-umd/utils/error.hpp"
 #include "tt-umd/utils/lock_manager.hpp"
 #include "tt-umd/utils/timeouts.hpp"
-#include "utils.hpp"
 
 namespace tt::umd {
 
@@ -334,7 +334,7 @@ DeviceCommandResult WormholeDeviceFirmware::send_device_command(
     // On a remote device the writes above travel over ethernet; make sure they have landed before the
     // trigger bit is set. A no-op for a local device.
     if (remote_interface_ != nullptr) {
-        remote_interface_->wait_for_non_mmio_flush();
+        remote_interface_->wait_for_non_mmio_flush(noc_id);
     }
 
     uint32_t misc = 0;
@@ -343,10 +343,10 @@ DeviceCommandResult WormholeDeviceFirmware::send_device_command(
     while (misc & (1 << 16)) {
         utils::check_timeout(
             trigger_start,
-            timeout::ARC_TRIGGER_CLEAR_TIMEOUT,
+            timeout::FIRMWARE_TRIGGER_CLEAR_TIMEOUT,
             fmt::format(
                 "Timed out after waiting {} ms for ARC to clear trigger bit on device {}",
-                timeout::ARC_TRIGGER_CLEAR_TIMEOUT.count(),
+                timeout::FIRMWARE_TRIGGER_CLEAR_TIMEOUT.count(),
                 device_id_));
         read_from_arc_apb(&misc, wormhole::ARC_RESET_ARC_MISC_CNTL_OFFSET, sizeof(uint32_t), noc_id);
     }
@@ -377,7 +377,7 @@ DeviceCommandResult WormholeDeviceFirmware::send_device_command(
                 pcie_interface_->bar_read32(get_architecture_registers(tt::ARCH::WORMHOLE_B0).noc_node_id_bar_offset) ==
                     HANG_READ_VALUE) {
                 UMD_THROW(
-                    error::PcieHangError, get_io_device_type(), device_id_, tt::ARCH::WORMHOLE_B0, HANG_READ_VALUE);
+                    error::BusHangError, get_io_device_type(), device_id_, tt::ARCH::WORMHOLE_B0, HANG_READ_VALUE);
             }
             log_warning(LogUMD, "On device {}, message code {:#x} not recognized by FW", device_id_, msg_code);
             exit_code = HANG_READ_VALUE;
@@ -402,7 +402,7 @@ uint64_t WormholeDeviceFirmware::get_legacy_telemetry_noc_addr(NocId noc_id) {
     const DeviceCommandResult result = send_device_command(
         wormhole::ARC_MSG_COMMON_PREFIX | static_cast<uint32_t>(wormhole::arc_message_type::GET_SMBUS_TELEMETRY_ADDR),
         {0, 0},
-        timeout::ARC_MESSAGE_TIMEOUT,
+        timeout::FIRMWARE_MESSAGE_TIMEOUT,
         noc_id);
 
     // Firmware that does not recognize the message leaves no answer behind, so there is nothing to
@@ -446,7 +446,7 @@ void WormholeDeviceFirmware::set_clock_state(ClockState state, NocId noc_id) {
             UMD_THROW(error::RuntimeError, "Unrecognized clock state.");
     }
 
-    DeviceCommandResult result = send_device_command(msg_code, {0, 0}, timeout::ARC_MESSAGE_TIMEOUT, noc_id);
+    DeviceCommandResult result = send_device_command(msg_code, {0, 0}, timeout::FIRMWARE_MESSAGE_TIMEOUT, noc_id);
     UMD_ASSERT(
         result.exit_code == 0,
         error::RuntimeError,
@@ -491,7 +491,7 @@ void WormholeDeviceFirmware::wait_for_aiclk_value(
     constexpr double AICLK_TOLERANCE_PERCENT = 5.0;
 
     // Polls the telemetry copy rather than the live ARC readout: telemetry lags a clock change, so
-    // returning only once it has caught up keeps every later get_clock read consistent with the
+    // returning only once it has caught up keeps every later get_clock_freq read consistent with the
     // state just set. Read through the provider, which maps the tag per firmware version.
     uint32_t aiclk = 0;
     const bool settled = utils::poll_until(
@@ -547,7 +547,7 @@ ChipInfo WormholeDeviceFirmware::get_chip_info(NocId noc_id) {
     DeviceCommandResult result = send_device_command(
         wormhole::ARC_MSG_COMMON_PREFIX | static_cast<uint32_t>(wormhole::arc_message_type::ARC_GET_HARVESTING),
         {0, 0},
-        timeout::ARC_MESSAGE_TIMEOUT,
+        timeout::FIRMWARE_MESSAGE_TIMEOUT,
         noc_id);
     if (result.exit_code != 0) {
         UMD_THROW(
@@ -696,18 +696,21 @@ bool WormholeDeviceFirmware::wait_dram_channel_training(
 }
 
 uint64_t WormholeDeviceFirmware::get_refclk_counter(NocId noc_id) {
-    // Moved verbatim from TTDevice::get_refclk_counter, including its long-standing quirk: high2 is
-    // never read back, so the wrap guard never fires. Kept as-is; fixing it is a behavior change.
-    uint32_t high1_addr = 0;
-    uint32_t high2_addr = 0;
-    uint32_t low_addr = 0;
-    read_from_arc_apb(&high1_addr, architecture_impl_->get_reset_unit_refclk_high_offset(), sizeof(high1_addr), noc_id);
-    read_from_arc_apb(&low_addr, architecture_impl_->get_reset_unit_refclk_low_offset(), sizeof(low_addr), noc_id);
-    read_from_arc_apb(&high1_addr, architecture_impl_->get_reset_unit_refclk_high_offset(), sizeof(high1_addr), noc_id);
-    if (high2_addr > high1_addr) {
-        read_from_arc_apb(&low_addr, architecture_impl_->get_reset_unit_refclk_low_offset(), sizeof(low_addr), noc_id);
+    // The 64-bit counter is read as two 32-bit words, so the low word can wrap between the reads.
+    // Reading high on both sides of low detects that: if it changed, low is re-read to pair with
+    // the newer high word.
+    const uint64_t high_offset = architecture_impl_->get_reset_unit_refclk_high_offset();
+    const uint64_t low_offset = architecture_impl_->get_reset_unit_refclk_low_offset();
+    uint32_t high1 = 0;
+    uint32_t high2 = 0;
+    uint32_t low = 0;
+    read_from_arc_apb(&high1, high_offset, sizeof(high1), noc_id);
+    read_from_arc_apb(&low, low_offset, sizeof(low), noc_id);
+    read_from_arc_apb(&high2, high_offset, sizeof(high2), noc_id);
+    if (high2 != high1) {
+        read_from_arc_apb(&low, low_offset, sizeof(low), noc_id);
     }
-    return (static_cast<uint64_t>(high2_addr) << 32) | low_addr;
+    return (static_cast<uint64_t>(high2) << 32) | low;
 }
 
 void WormholeDeviceFirmware::read_from_arc_apb(void* mem_ptr, uint64_t arc_addr_offset, size_t size, NocId noc_id) {

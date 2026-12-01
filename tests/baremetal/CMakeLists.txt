@@ -1,11 +1,14 @@
 set(BAREMETAL_TESTS_SRCS
     test_architecture_tlbs.cpp
     test_pci_device_arch.cpp
+    test_pci_device_ctor_failure.cpp
     test_kmd_lib_noc_io.cpp
+    test_kmd_lib_events.cpp
     test_att_window.cpp
     test_att_resolver.cpp
     test_grendel_att_map.cpp
-    test_ip_layout.cpp
+    test_horizon_x2_att_map.cpp
+    test_ip_block_layout.cpp
     test_cluster_descriptor_offline.cpp
     test_cluster_descriptor_cluster_id.cpp
     test_core_coord_translation_wh.cpp
@@ -17,7 +20,9 @@ set(BAREMETAL_TESTS_SRCS
     test_notification_mechanism.cpp
     test_blackhole_arc_apb.cpp
     test_risc_reset.cpp
+    test_tsc_risc_reset.cpp
     test_wormhole_arc_window.cpp
+    test_refclk_counter.cpp
     test_blackhole_arc_message_queue.cpp
     test_register_access.cpp
     # SimulationServerSocket and SimulationClient have no simulation deps (always compiled), so
@@ -51,7 +56,7 @@ if(TT_UMD_BUILD_SIMULATION)
         PRIVATE
             test_simulation_tlb_allocator.cpp
             test_rtl_sim_att_program.cpp
-            test_rtl_sim_ip_layout.cpp
+            test_rtl_sim_ip_block_layout.cpp
             test_rtl_sim_session.cpp
             test_rtl_sim_tlb_window.cpp
             test_word_access.cpp

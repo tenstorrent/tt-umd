@@ -36,10 +36,10 @@ TEST(WormholeArcMessages, WormholeArcMessagesHarvesting) {
 
         auto harvesting_mask_cluster_desc = cluster->get_cluster_description()->get_harvesting_masks(chip_id);
 
-        DeviceCommandResult result = tt_device->get_device_firmware()->send_device_command(
+        DeviceCommandResult result = tt_device->send_device_command(
             wormhole::ARC_MSG_COMMON_PREFIX | static_cast<uint32_t>(wormhole::arc_message_type::ARC_GET_HARVESTING),
             {0, 0},
-            timeout::ARC_MESSAGE_TIMEOUT);
+            timeout::FIRMWARE_MESSAGE_TIMEOUT);
 
         EXPECT_EQ(result.exit_code, 0u);
         EXPECT_EQ(
@@ -50,7 +50,7 @@ TEST(WormholeArcMessages, WormholeArcMessagesHarvesting) {
 
 // Verifies the firmware info provider's telemetry-backed AICLK matches the value the GET_AICLK
 // firmware command reports, at both settled clock states. This gates deleting the temporary
-// Wormhole branch in TTDevice::get_clock(): the provider reads the smbus telemetry word, which the
+// Wormhole branch in TTDevice::get_clock_freq(): the provider reads the smbus telemetry word, which the
 // firmware publishes on a refresh interval, so each comparison polls the provider until it
 // converges to the command's value or times out. If this fails, the provider needs per-arch
 // handling for Wormhole instead.
@@ -61,10 +61,10 @@ TEST(WormholeArcMessages, WormholeFirmwareInfoProviderAiclkParity) {
         TTDevice* tt_device = cluster->get_tt_device(chip_id);
 
         auto read_aiclk_via_command = [&tt_device]() {
-            DeviceCommandResult result = tt_device->get_device_firmware()->send_device_command(
+            DeviceCommandResult result = tt_device->send_device_command(
                 wormhole::ARC_MSG_COMMON_PREFIX | static_cast<uint32_t>(wormhole::arc_message_type::GET_AICLK),
                 {0xFFFF, 0xFFFF},
-                timeout::ARC_MESSAGE_TIMEOUT);
+                timeout::FIRMWARE_MESSAGE_TIMEOUT);
             EXPECT_EQ(result.exit_code, 0u);
             return result.return_values.at(0);
         };
@@ -94,7 +94,7 @@ TEST(WormholeArcMessages, WormholeFirmwareInfoProviderAiclkParity) {
 }
 
 TEST(WormholeArcMessages, WormholeArcMessagesAICLK) {
-    const uint32_t ms_sleep = 2000;
+    constexpr uint32_t ms_sleep = 2000;
 
     std::unique_ptr<Cluster> cluster = test_utils::make_default_test_cluster();
 
@@ -107,33 +107,33 @@ TEST(WormholeArcMessages, WormholeArcMessagesAICLK) {
 
     for (uint32_t chip_id : target_chips) {
         TTDevice* tt_device = tt_devices.at(chip_id);
-        [[maybe_unused]] DeviceCommandResult result = tt_device->get_device_firmware()->send_device_command(
+        [[maybe_unused]] DeviceCommandResult result = tt_device->send_device_command(
             wormhole::ARC_MSG_COMMON_PREFIX |
                 tt_device->get_architecture_implementation()->get_firmware_message_go_busy(),
             {0, 0},
-            timeout::ARC_MESSAGE_TIMEOUT);
+            timeout::FIRMWARE_MESSAGE_TIMEOUT);
     }
 
     std::this_thread::sleep_for(std::chrono::milliseconds(ms_sleep));
 
     for (uint32_t chip_id : target_chips) {
         TTDevice* tt_device = tt_devices.at(chip_id);
-        uint32_t aiclk = tt_device->get_clock();
+        uint32_t aiclk = tt_device->get_clock_freq();
 
         // TODO #781: For now expect only that busy val is something larger than idle val.
         EXPECT_GT(aiclk, wormhole::AICLK_IDLE_VAL);
 
-        [[maybe_unused]] DeviceCommandResult result = tt_device->get_device_firmware()->send_device_command(
+        [[maybe_unused]] DeviceCommandResult result = tt_device->send_device_command(
             wormhole::ARC_MSG_COMMON_PREFIX |
                 tt_device->get_architecture_implementation()->get_firmware_message_go_idle(),
             {0, 0},
-            timeout::ARC_MESSAGE_TIMEOUT);
+            timeout::FIRMWARE_MESSAGE_TIMEOUT);
     }
 
     std::this_thread::sleep_for(std::chrono::milliseconds(ms_sleep));
 
     for (uint32_t chip_id : target_chips) {
-        uint32_t aiclk = tt_devices.at(chip_id)->get_clock();
+        uint32_t aiclk = tt_devices.at(chip_id)->get_clock_freq();
 
         EXPECT_EQ(aiclk, wormhole::AICLK_IDLE_VAL);
     }
@@ -142,7 +142,7 @@ TEST(WormholeArcMessages, WormholeArcMessagesAICLK) {
 TEST(WormholeArcMessages, MultipleThreadsArcMessages) {
     std::unique_ptr<Cluster> cluster = test_utils::make_default_test_cluster();
 
-    const uint32_t num_loops = 1000;
+    constexpr uint32_t num_loops = 1000;
 
     for (uint32_t chip_id : cluster->get_target_device_ids()) {
         TTDevice* tt_device = cluster->get_tt_device(chip_id);
@@ -153,11 +153,11 @@ TEST(WormholeArcMessages, MultipleThreadsArcMessages) {
         // exactly as they serialized the per-thread ArcMessenger instances this test used to create.
         auto harvesting_loop = [&]() {
             for (uint32_t loop = 0; loop < num_loops; loop++) {
-                DeviceCommandResult result = tt_device->get_device_firmware()->send_device_command(
+                DeviceCommandResult result = tt_device->send_device_command(
                     wormhole::ARC_MSG_COMMON_PREFIX |
                         static_cast<uint32_t>(wormhole::arc_message_type::ARC_GET_HARVESTING),
                     {0, 0},
-                    timeout::ARC_MESSAGE_TIMEOUT);
+                    timeout::FIRMWARE_MESSAGE_TIMEOUT);
 
                 EXPECT_EQ(
                     CoordinateManager::shuffle_tensix_harvesting_mask(

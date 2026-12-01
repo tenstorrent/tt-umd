@@ -11,9 +11,9 @@
 #include <type_traits>
 #include <utility>
 
-#include "tracy.hpp"
-#include "tt-umd/chip_helpers/sysmem_manager.hpp"
+#include "tt-umd-utils/internal/tracy.hpp"
 #include "tt-umd/soc_descriptor.hpp"
+#include "tt-umd/system_memory/sysmem_manager.hpp"
 #include "tt-umd/tt_device/remote_communication.hpp"
 #include "tt-umd/tt_device/tt_device.hpp"
 #include "tt-umd/types/cluster_descriptor_types.hpp"
@@ -50,7 +50,7 @@ std::unique_ptr<RemoteChip> RemoteChip::create_for_simulation(
         error::RuntimeError,
         "RemoteTTDevice passed to RemoteChip::create_for_simulation must have a RemoteCommunication.");
     // A remote TTDevice that topology discovery reached was initialized there; one built from a declared topology
-    // never runs through init_tt_device(), so its SocDescriptor is supplied to TTDevice::create_simulation_remote()
+    // never runs through init_tt_device(), so its SocDescriptor is supplied to create_simulation_remote_tt_device()
     // instead. Either way the TTDevice carries one, so get_soc_descriptor() can keep delegating to it like every
     // other chip.
     return std::unique_ptr<RemoteChip>(new RemoteChip(local_chip, std::move(remote_tt_device), chip_info));
@@ -118,7 +118,7 @@ void RemoteChip::dma_multicast_write(void* src, size_t size, CoreCoord core_star
     UMD_THROW(error::RuntimeError, "DMA operations are not available on remote chips.");
 }
 
-void RemoteChip::wait_for_non_mmio_flush() { remote_communication_->wait_for_non_mmio_flush(); }
+void RemoteChip::wait_for_non_mmio_flush() { remote_communication_->wait_for_non_mmio_flush(get_selected_noc_id()); }
 
 void RemoteChip::l1_membar(const std::unordered_set<CoreCoord>& cores) { wait_for_non_mmio_flush(); }
 
@@ -135,11 +135,11 @@ void RemoteChip::deassert_risc_resets() {
     local_chip_->deassert_risc_resets();
 }
 
-int RemoteChip::get_clock() { return tt_device_->get_clock(); }
+int RemoteChip::get_clock() { return tt_device_->get_clock_freq(); }
 
-int RemoteChip::get_num_host_channels() { return 0; }
+size_t RemoteChip::get_num_host_channels() { return 0; }
 
-int RemoteChip::get_host_channel_size(std::uint32_t channel) {
+size_t RemoteChip::get_host_channel_size(std::uint32_t channel) {
     UMD_THROW(error::RuntimeError, "There are no host channels available.");
 }
 
@@ -166,10 +166,6 @@ void RemoteChip::set_remote_transfer_ethernet_cores(const std::set<uint32_t>& ch
 }
 
 TTDevice* RemoteChip::get_tt_device() { return tt_device_.get(); }
-
-SysmemManager* RemoteChip::get_sysmem_manager() {
-    UMD_THROW(error::RuntimeError, "RemoteChip::get_sysmem_manager is not available for this chip.");
-}
 
 RemoteCommunication* RemoteChip::get_remote_communication() { return remote_communication_; }
 }  // namespace tt::umd

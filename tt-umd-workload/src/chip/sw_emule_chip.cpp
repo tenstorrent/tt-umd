@@ -15,8 +15,8 @@
 #include <utility>
 #include <vector>
 
-#include "tt-umd/chip_helpers/simulation_sysmem_manager.hpp"
 #include "tt-umd/soc_descriptor.hpp"
+#include "tt-umd/system_memory/simulation_sysmem_manager.hpp"
 #include "tt-umd/types/noc_id.hpp"
 #include "tt-umd/utils/error.hpp"
 #include "tt_emule/device.hpp"
@@ -333,13 +333,13 @@ void SWEmuleChip::close_device() {}
 
 TTDevice* SWEmuleChip::get_tt_device() { return nullptr; }
 
-SysmemManager* SWEmuleChip::get_sysmem_manager() { return sysmem_manager_.get(); }
+SystemMemoryAllocator* SWEmuleChip::get_system_memory_allocator() { return sysmem_manager_.get(); }
 
 // --- Host memory (no-ops) ---
 
-int SWEmuleChip::get_num_host_channels() { return 0; }
+size_t SWEmuleChip::get_num_host_channels() { return 0; }
 
-int SWEmuleChip::get_host_channel_size(std::uint32_t) { return 0; }
+size_t SWEmuleChip::get_host_channel_size(std::uint32_t) { return 0; }
 
 void SWEmuleChip::write_to_sysmem(uint16_t, const void*, uint64_t, uint32_t) {}
 

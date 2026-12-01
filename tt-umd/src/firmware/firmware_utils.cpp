@@ -16,9 +16,9 @@
 #include <tt-logger/tt-logger.hpp>
 #include <unordered_set>
 
-#include "tt-umd/arc/arc_telemetry_reader.hpp"
-#include "tt-umd/arc/smbus_arc_telemetry_reader.hpp"
 #include "tt-umd/arch/blackhole_implementation.hpp"
+#include "tt-umd/firmware_telemetry/arc_telemetry_reader.hpp"
+#include "tt-umd/firmware_telemetry/smbus_arc_telemetry_reader.hpp"
 #include "tt-umd/soc_descriptor.hpp"
 #include "tt-umd/tt_device/firmware/device_firmware.hpp"
 #include "tt-umd/tt_device/tt_device.hpp"
@@ -27,7 +27,6 @@
 #include "tt-umd/types/core_coordinates.hpp"
 #include "tt-umd/types/noc_id.hpp"
 #include "tt-umd/types/telemetry.hpp"
-#include "tt-umd/types/wormhole_eth.hpp"
 #include "tt-umd/types/wormhole_telemetry.hpp"
 #include "tt-umd/utils/error.hpp"
 #include "tt-umd/utils/semver.hpp"
@@ -85,31 +84,6 @@ SemVer get_gddr_fw_version_from_telemetry(const uint32_t telemetry_data, tt::ARC
     return SemVer(0, 0, 0);
 }
 
-SemVer get_eth_fw_version(TTDevice* tt_device, CoreCoord eth_core) {
-    switch (tt_device->get_arch()) {
-        case ARCH::WORMHOLE_B0: {
-            uint32_t eth_fw_version_read;
-            tt_device->read_from_device(
-                &eth_fw_version_read, eth_core, wormhole::ETH_FW_VERSION_ADDR, sizeof(uint32_t), get_selected_noc_id());
-            return SemVer::from_wormhole_eth_firmware_tag(eth_fw_version_read);
-        }
-        case ARCH::BLACKHOLE: {
-            uint8_t major = 0;
-            uint8_t minor = 0;
-            uint8_t patch = 0;
-            tt_device->read_from_device(
-                &major, eth_core, blackhole::ETH_FW_MAJOR_ADDR, sizeof(uint8_t), get_selected_noc_id());
-            tt_device->read_from_device(
-                &minor, eth_core, blackhole::ETH_FW_MINOR_ADDR, sizeof(uint8_t), get_selected_noc_id());
-            tt_device->read_from_device(
-                &patch, eth_core, blackhole::ETH_FW_PATCH_ADDR, sizeof(uint8_t), get_selected_noc_id());
-            return SemVer(major, minor, patch);
-        }
-        default:
-            UMD_THROW(error::RuntimeError, "Getting ETH FW version is not supported for this device.");
-    }
-}
-
 // Range the Blackhole TDP throttler accepts, mirroring throttler_limit_ranges[kThrottlerTDP] in CMFW.
 constexpr uint32_t TDP_LIMIT_MIN_WATTS = 50;
 constexpr uint32_t TDP_LIMIT_MAX_WATTS = 500;
@@ -147,10 +121,10 @@ void set_tdp_limit(TTDevice* tt_device, const uint32_t tdp_limit_watts) {
             tt_device->get_arch(),
             tt_device->get_firmware_info_provider()->get_firmware_version().to_string()));
 
-    tt_device->get_device_firmware()->send_device_command(
+    tt_device->send_device_command(
         static_cast<uint32_t>(blackhole::ArcMessageType::SET_TDP_LIMIT),
         {tdp_limit_watts, TDP_LIMIT_APPLY_REQUESTED},
-        timeout::ARC_MESSAGE_TIMEOUT,
+        timeout::FIRMWARE_MESSAGE_TIMEOUT,
         get_selected_noc_id());
 
     // Firmware refuses a limit above chip_limits.max_tdp_limit through an exit code that send_message drops,
@@ -179,10 +153,10 @@ void restore_default_tdp_limit(TTDevice* tt_device) {
             tt_device->get_firmware_info_provider()->get_firmware_version().to_string()));
 
     // Firmware takes the default from chip_limits.tdp_limit in the SPI firmware table.
-    tt_device->get_device_firmware()->send_device_command(
+    tt_device->send_device_command(
         static_cast<uint32_t>(blackhole::ArcMessageType::SET_TDP_LIMIT),
         {TDP_LIMIT_WATTS_IGNORED, TDP_LIMIT_RESTORE_DEFAULT},
-        timeout::ARC_MESSAGE_TIMEOUT,
+        timeout::FIRMWARE_MESSAGE_TIMEOUT,
         get_selected_noc_id());
 }
 

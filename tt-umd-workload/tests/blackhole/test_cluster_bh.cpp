@@ -564,8 +564,8 @@ TEST(ClusterBH, EventListenerReportsRecordsUnderChipId) {
     }
 
     tt_device->set_power_state(PowerState::HIGH);
-    // Tag 0x1 marks a tile source; translated Tensix (1, 2) exists on every Blackhole.
-    publish_cluster_test_event(*tt_device, 17, 0x1081);
+    // Tag 0x0 marks a tile source; translated Tensix (1, 2) exists on every Blackhole.
+    publish_cluster_test_event(*tt_device, 17, 0x0081);
     std::vector<ChipEventBatch> batches = listener->read_for(4, test_utils::EVENT_READ_TIMEOUT);
     tt_device->set_power_state(PowerState::LOW);
 

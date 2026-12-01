@@ -1304,7 +1304,11 @@ void PCIDevice::noc_write_scalar(
         fmt::format("Writing {} bytes at 0x{:x} failed: {}.", width, addr, strerror(-ret)));
 }
 
-bool PCIDevice::set_power_state(uint16_t power_flags_bitfield, uint8_t power_flags_valid) {
+static_assert(
+    (TT_POWER_FLAG_MRISC_PHY_WAKEUP | TT_POWER_FLAG_TENSIX_ENABLE | TT_POWER_FLAG_L2CPU_ENABLE) == 0b1110,
+    "PCIDevice::power_flags_ default must match the KMD's power domain flags.");
+
+bool PCIDevice::update_power_flags(uint16_t mask, uint16_t value) {
     if (arch != tt::ARCH::BLACKHOLE) {
         return false;
     }
@@ -1314,10 +1318,16 @@ bool PCIDevice::set_power_state(uint16_t power_flags_bitfield, uint8_t power_fla
         return false;
     }
 
-    int ret = tt_device_set_power_state(tt_device_handle, power_flags_bitfield, power_flags_valid);
-    if (ret != 0) {
-        log_warning(LogUMD, "Setting power state failed on device {}: {}", pci_device_num, strerror(-ret));
-    }
+    // Held across the ioctl so concurrent updates reach the KMD in the order they were merged.
+    std::lock_guard<std::mutex> lock(power_flags_mutex_);
+    const uint16_t new_flags = (power_flags_ & ~mask) | (value & mask);
+    constexpr uint8_t defined_flags_count = 4;
+    const int ret = tt_device_set_power_state(tt_device_handle, new_flags, defined_flags_count);
+    UMD_ASSERT(
+        ret == 0,
+        error::RuntimeError,
+        fmt::format("Setting power state failed on device {}: {}", pci_device_num, strerror(-ret)));
+    power_flags_ = new_flags;
     return true;
 }
 

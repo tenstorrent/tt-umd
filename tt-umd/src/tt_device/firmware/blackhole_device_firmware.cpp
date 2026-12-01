@@ -179,11 +179,12 @@ void BlackholeDeviceFirmware::set_clock_state(ClockState state, NocId noc_id) {
             UMD_THROW(error::RuntimeError, "Unrecognized clock state.");
     }
 
-    uint16_t power_flags = (state == ClockState::BUSY) ? 1 : 0;
-    uint8_t validity = 1;
-    bool request_supported = pcie_interface_->set_power_state(power_flags, validity);
+    // Only PCIe devices on a supporting KMD can request the clock through the driver; the message path
+    // is the fallback for everything else.
+    const bool request_made =
+        pcie_interface_ != nullptr && pcie_interface_->request_max_aiclk(state == ClockState::BUSY);
 
-    if (!request_supported) {
+    if (!request_made) {
         DeviceCommandResult result = send_device_command(msg_code, {}, timeout::FIRMWARE_MESSAGE_TIMEOUT, noc_id);
         UMD_ASSERT(
             result.exit_code == 0,
@@ -191,7 +192,11 @@ void BlackholeDeviceFirmware::set_clock_state(ClockState state, NocId noc_id) {
             fmt::format("Failed to set clock state to {} with exit code: {}", (int)state, result.exit_code));
     }
 
-    wait_for_aiclk_value(target_aiclk);
+    // Firmware holds AICLK at max while any other client requests it, so an idle request may legitimately never
+    // reach the idle value; waiting on it would stall and warn spuriously.
+    if (state == ClockState::BUSY) {
+        wait_for_aiclk_value(target_aiclk);
+    }
 }
 
 void BlackholeDeviceFirmware::log_aiclk_timeout_warning(

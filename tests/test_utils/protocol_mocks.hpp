@@ -63,7 +63,7 @@ public:
     MOCK_METHOD(std::optional<uint32_t>, get_lane_count, (), (const, override));
     MOCK_METHOD(std::optional<int>, get_physical_slot, (), (const, override));
     MOCK_METHOD(void, set_power_state, (PowerState), (override));
-    MOCK_METHOD(bool, set_power_state, (uint16_t, uint8_t), (override));
+    MOCK_METHOD(bool, request_max_aiclk, (bool), (override));
 };
 
 class MockJtagInterface : public JtagInterface {

@@ -11,6 +11,7 @@
 #include <iterator>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <unordered_map>
@@ -438,16 +439,20 @@ public:
     void noc_write_scalar(uint64_t addr, uint64_t value, uint32_t width, NocAddressSpace space);
 
     /**
-     * Set the power state of this device via the KMD power API (requires KMD >= 2.6.0).
-     * Flags that are set request the matching power domain; clearing all flags releases them, allowing the device
-     * to enter a low-power idle state.
-     * Has no effect on KMD versions older than 2.6.0. Has no effect on non-Blackhole devices.
+     * Updates the power flags this fd requests from the KMD power API (requires KMD >= 2.6.0).
      *
-     * @param power_flags_bitfield Bitmask of power domain requests (TT_POWER_FLAG_* values).
-     * @param power_flags_valid Number of low-order bits of power_flags_bitfield (0-15) the driver treats as valid.
-     * @returns False if the request is unsupported or malformed, otherwise true.
+     * The KMD keeps one request per fd and each ioctl replaces it, so the full flag set is remembered here and
+     * always sent: only the flags in `mask` change, so independent callers (clock vs. power domains) don't undo
+     * each other regardless of call order. Flags start as all domains on and minimum clock, and are dropped when
+     * the fd closes.
+     *
+     * @param mask TT_POWER_FLAG_* bits to update.
+     * @param value New values for the bits in `mask`.
+     * @returns False if power state management is unsupported (non-Blackhole device or KMD older than 2.6.0), in
+     * which case nothing was requested; true otherwise.
+     * @throws error::RuntimeError if the driver rejects the request; the remembered flags are left as they were.
      */
-    bool set_power_state(uint16_t power_flags_bitfield, uint8_t power_flags_valid);
+    bool update_power_flags(uint16_t mask, uint16_t value);
 
     /**
      * Get the tt_device handle for low-level operations.
@@ -474,6 +479,11 @@ public:
     uint32_t read_checking_offset;
 
 private:
+    // The power flags this fd last requested from the KMD, see update_power_flags(). Starts as all power domains
+    // on and minimum clock (TT_POWER_FLAG_* bits 1-3 set, bit 0 clear).
+    uint16_t power_flags_ = 0b1110;
+    std::mutex power_flags_mutex_;
+
     /**
      * Closes the tt_device handle, the device file descriptor and every BAR mapping. Called by the
      * destructor, and by the constructor when it throws, so a partially constructed device leaks nothing.

@@ -65,15 +65,16 @@ public:
     virtual void set_power_state(PowerState state) = 0;
 
     /**
-     * @brief Requests individual hardware power domains through the kernel driver.
+     * @brief Requests the maximum or minimum AICLK through the kernel driver.
      *
-     * A no-op on architectures or KMD versions without power state management.
+     * Independent of set_power_state(): the driver keeps both requests, whichever order they are made in.
      *
-     * @param power_flags_bitfield Bitmask of power domain requests (TT_POWER_FLAG_* values).
-     * @param power_flags_valid Number of low-order bits of power_flags_bitfield (0-15) the driver treats as valid.
-     * @returns False if the request is unsupported or malformed, otherwise true.
+     * @param max_aiclk True to request the maximum clock, false for the minimum.
+     * @returns False if the driver does not support power state management, in which case nothing was
+     * requested and the caller must use another mechanism.
+     * @throws error::RuntimeError if the driver rejects the request.
      */
-    virtual bool set_power_state(uint16_t power_flags_bitfield, uint8_t power_flags_valid) = 0;
+    virtual bool request_max_aiclk(bool max_aiclk) = 0;
 };
 
 }  // namespace tt::umd

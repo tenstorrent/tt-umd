@@ -144,15 +144,13 @@ bool PcieProtocol::write_to_core_range(
 int PcieProtocol::get_mmio_id() { return pci_device_->get_device_num(); }
 
 void PcieProtocol::set_power_state(PowerState state) {
-    constexpr uint16_t busy_flags =
+    constexpr uint16_t domain_flags =
         TT_POWER_FLAG_MRISC_PHY_WAKEUP | TT_POWER_FLAG_L2CPU_ENABLE | TT_POWER_FLAG_TENSIX_ENABLE;
-    constexpr uint16_t idle_flags = 0;
-    constexpr uint8_t defined_flags_count = 4;
-    set_power_state(state == PowerState::HIGH ? busy_flags : idle_flags, defined_flags_count);
+    pci_device_->update_power_flags(domain_flags, state == PowerState::HIGH ? domain_flags : 0);
 }
 
-bool PcieProtocol::set_power_state(uint16_t power_flags_bitfield, uint8_t power_flags_valid) {
-    return pci_device_->set_power_state(power_flags_bitfield, power_flags_valid);
+bool PcieProtocol::request_max_aiclk(bool max_aiclk) {
+    return pci_device_->update_power_flags(TT_POWER_FLAG_MAX_AI_CLK, max_aiclk ? TT_POWER_FLAG_MAX_AI_CLK : 0);
 }
 
 void PcieProtocol::noc_multicast_write(

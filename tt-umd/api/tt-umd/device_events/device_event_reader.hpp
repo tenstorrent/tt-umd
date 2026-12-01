@@ -18,7 +18,7 @@ struct DeviceEvent {
     uint64_t host_time_ns;         // CLOCK_MONOTONIC when KMD received the record.
     uint64_t device_time;          // ARC reference clock since firmware boot, in 20 ns ticks; 0 for KMD types.
     uint16_t type;                 // Firmware type (below 0x8000) or a KMD type (0x8000 and up).
-    uint16_t source;               // For an event raised by a tile, its translated NOC coordinates x | y << 6.
+    uint16_t source;               // What the event came from or is about: a kind in bits 15:12, its payload below.
     uint32_t cause;                // Type-specific subcode.
     std::array<uint32_t, 4> data;  // Type-specific data; firmware records use data[0..2].
 };

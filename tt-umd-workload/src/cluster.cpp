@@ -1287,13 +1287,16 @@ std::unique_ptr<ClusterDeviceEventListener> Cluster::create_event_listener(
 std::unique_ptr<ClusterDeviceEventListener> Cluster::create_listener_for_chips(
     const std::set<ChipId>& chip_ids, std::set<ChipId>* uncovered_chip_ids) {
     std::map<DeviceEventKey, TTDevice*> devices;
+    std::map<ChipId, SocDescriptor> soc_descriptors;
     std::set<ChipId> uncovered;
     for (const ChipId chip_id : chip_ids) {
-        TTDevice* tt_device = get_chip(chip_id)->get_tt_device();
+        Chip* chip = get_chip(chip_id);
+        TTDevice* tt_device = chip->get_tt_device();
         if (tt_device == nullptr) {
             uncovered.insert(chip_id);
         } else {
             devices.emplace(static_cast<DeviceEventKey>(chip_id), tt_device);
+            soc_descriptors.emplace(chip_id, chip->get_soc_descriptor());
         }
     }
 
@@ -1310,7 +1313,8 @@ std::unique_ptr<ClusterDeviceEventListener> Cluster::create_listener_for_chips(
     }
 
     // The constructor is private to Cluster, so std::make_unique can't call it.
-    return std::unique_ptr<ClusterDeviceEventListener>(new ClusterDeviceEventListener(std::move(listener)));
+    return std::unique_ptr<ClusterDeviceEventListener>(
+        new ClusterDeviceEventListener(std::move(listener), std::move(soc_descriptors)));
 }
 
 TTDevice* Cluster::get_tt_device(ChipId device_id) const {

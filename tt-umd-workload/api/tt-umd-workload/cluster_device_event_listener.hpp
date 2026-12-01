@@ -6,11 +6,14 @@
 
 #include <chrono>
 #include <cstddef>
+#include <map>
 #include <memory>
 #include <vector>
 
+#include "tt-umd-workload/device_event_source.hpp"
 #include "tt-umd/device_events/device_event_listener.hpp"
 #include "tt-umd/device_events/device_event_reader.hpp"
+#include "tt-umd/soc_descriptor.hpp"
 #include "tt-umd/types/cluster_descriptor_types.hpp"
 
 namespace tt::umd {
@@ -21,6 +24,8 @@ class Cluster;
 struct ChipEventBatch {
     ChipId chip_id;          // The chip's ID in the Cluster that created the listener.
     DeviceEventBatch batch;  // As a DeviceEventReader of the chip would have returned it.
+    // sources[i] is batch.events[i].source decoded for this chip.
+    std::vector<EventSource> sources;
 };
 
 // Pulls the event records of a Cluster's chips through one wait, reporting each chip by its ChipId. Created by
@@ -42,9 +47,15 @@ private:
     friend class Cluster;
 
     // @param listener  Keyed by ChipId.
-    explicit ClusterDeviceEventListener(std::unique_ptr<DeviceEventListener> listener);
+    // @param soc_descriptors  Of every chip the listener reads.
+    ClusterDeviceEventListener(
+        std::unique_ptr<DeviceEventListener> listener, std::map<ChipId, SocDescriptor> soc_descriptors);
+
+    std::vector<ChipEventBatch> to_chip_event_batches(std::vector<KeyedDeviceEventBatch> keyed_batches) const;
 
     std::unique_ptr<DeviceEventListener> listener_;
+    // Copies, so that decoding doesn't depend on the Cluster.
+    std::map<ChipId, SocDescriptor> soc_descriptors_;
 };
 
 }  // namespace tt::umd

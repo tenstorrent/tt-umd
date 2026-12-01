@@ -16,6 +16,7 @@
 #include <string>
 #include <thread>
 #include <unordered_set>
+#include <variant>
 #include <vector>
 
 #include "tests/test_utils/device_event_test_utils.hpp"
@@ -23,6 +24,7 @@
 #include "tests/test_utils/setup_risc_cores.hpp"
 #include "tt-umd-workload/cluster.hpp"
 #include "tt-umd-workload/cluster_device_event_listener.hpp"
+#include "tt-umd-workload/device_event_source.hpp"
 #include "tt-umd/cluster_descriptor.hpp"
 #include "tt-umd/device_events/device_event_listener.hpp"
 #include "tt-umd/pcie/pci_device.hpp"
@@ -526,11 +528,11 @@ TEST(ClusterBH, VirtualCoordinateBroadcast) {
 
 namespace {
 
-// Publishes a TEST record, with data[2] set to data2, through the chip's firmware.
-void publish_cluster_test_event(TTDevice& tt_device, uint32_t data2) {
+// Publishes a TEST record, with data[2] set to data2 and the given source, through the chip's firmware.
+void publish_cluster_test_event(TTDevice& tt_device, uint32_t data2, uint16_t source = 0) {
     DeviceCommandResult result = tt_device.get_device_firmware()->send_device_command(
         test_utils::TEST_EVENT_RECORD_MSG,
-        test_utils::test_event_record_args({.data2 = data2}),
+        test_utils::test_event_record_args({.source = source, .data2 = data2}),
         timeout::FIRMWARE_MESSAGE_TIMEOUT);
     ASSERT_EQ(result.exit_code, 0u);
 }
@@ -562,7 +564,8 @@ TEST(ClusterBH, EventListenerReportsRecordsUnderChipId) {
     }
 
     tt_device->set_power_state(PowerState::HIGH);
-    publish_cluster_test_event(*tt_device, 17);
+    // Tag 0x1 marks a tile source; translated Tensix (1, 2) exists on every Blackhole.
+    publish_cluster_test_event(*tt_device, 17, 0x1081);
     std::vector<ChipEventBatch> batches = listener->read_for(4, test_utils::EVENT_READ_TIMEOUT);
     tt_device->set_power_state(PowerState::LOW);
 
@@ -570,6 +573,10 @@ TEST(ClusterBH, EventListenerReportsRecordsUnderChipId) {
     EXPECT_EQ(batches[0].chip_id, chip_id);
     ASSERT_EQ(batches[0].batch.events.size(), 1u);
     EXPECT_EQ(batches[0].batch.events[0].data[2], 17u);
+    ASSERT_EQ(batches[0].sources.size(), 1u);
+    const auto* tile = std::get_if<EventSourceTile>(&batches[0].sources.front());
+    ASSERT_NE(tile, nullptr);
+    EXPECT_EQ(tile->core, CoreCoord(1, 2, CoreType::TENSIX, CoordSystem::TRANSLATED));
 }
 
 TEST(ClusterBH, EventListenerForChipSubsetLeavesOtherChipsOut) {

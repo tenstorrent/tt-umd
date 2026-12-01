@@ -452,7 +452,7 @@ public:
      * @throws error::UninitializedDeviceError before init_tt_device() has run.
      * @throws error::RuntimeError if the firmware publishes no AICLK telemetry.
      */
-    uint32_t get_clock([[maybe_unused]] NocId noc = NocId::DEFAULT_NOC) const;
+    uint32_t get_clock_freq([[maybe_unused]] NocId noc = NocId::DEFAULT_NOC) const;
 
     uint32_t get_max_clock_freq([[maybe_unused]] NocId noc = NocId::DEFAULT_NOC) const;
 

@@ -28,19 +28,14 @@ struct KeyedDeviceEventBatch {
     DeviceEventBatch batch;  // As a DeviceEventReader of the device would have returned it.
 };
 
-// Pulls the event records of several devices through one wait. Created by DeviceEventListener::create().
+// Reads the event records of several devices through one wait.
 //
-// The devices are set at creation. Each is read as by its own DeviceEventReader: the listener sees the
-// records that arrive after it is created, independently of any other reader or device handle, and
-// learns from DeviceEventBatch::lost how many it missed by falling behind.
+// Each device is read as by its own DeviceEventReader. Once a device is reset or removed, its batch with
+// device_lost set is returned once and the listener carries on with the other devices; create a new
+// listener to read that device again when it is back.
 //
-// A reset or removal of a device ends the reading of that device alone. The device's batch with
-// DeviceEventBatch::device_lost set is returned once, after which the listener drops the device and
-// carries on with the others. To read its events after a reset, create a new listener once it is back.
-//
-// cancel() may be called from any thread while another one is inside read(). Every other member must be
-// used by one thread at a time, and the listener must not be destroyed while a read() is in progress:
-// cancel() is the way to make that read() return.
+// Only cancel() is safe to call concurrently with other members. Use it to end a waiting read() before
+// destroying the listener.
 class DeviceEventListener {
 public:
     // Creates a listener for the devices, each reported under the key the caller gives it. A device may

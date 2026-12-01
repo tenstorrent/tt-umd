@@ -15,7 +15,7 @@ flowchart TD
   LU --> Q
   Q --> R["WH galaxy: retrain_eth_cores()"]
   R --> P{queue empty?}
-  P -- yes --> PATCH["BH: patch_eth_connections()<br/>spread tunnels over gateway links"] --> CD([fill ClusterDescriptor])
+  P -- yes --> PATCH["BH: patch_eth_connections()<br/>(remote logical channels)"] --> TUN["tunnel_remote_devices_over_all_gateway_links()"] --> CD([fill ClusterDescriptor])
   P -- no --> POP["pop chip, verify FW bundle version"]
   POP --> UH{unhealthy?}
   UH -- yes --> P

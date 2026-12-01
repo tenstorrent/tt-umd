@@ -14,8 +14,11 @@ flowchart TD
   K -- no --> ARCH{arch of first device}
   ARCH -- WH --> WH["RESET_PCIE_LINK, then ARC messages<br/>ARC_STATE3 + TRIGGER_RESET<br/>(M3 reset if reset_m3)"]
   ARCH -- BH --> BH["ioctl CONFIG_WRITE, poll<br/>PCI command byte reset bit"]
-  WH --> OK
-  BH --> OK
+  WH --> RS["ioctl RESTORE_STATE"]
+  BH --> RS
+  RS --> LOK{"WH: refclk counter reset?<br/>BH: all reset bits set?"}
+  LOK -- yes --> OK
+  LOK -- no --> FAIL
   OK --> POST
   FAIL --> POST
   POST["notify listeners POST_RESET"] --> R([return reset_success])

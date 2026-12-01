@@ -10,7 +10,7 @@ classDiagram
   Chip <|-- SimulationChip
   LocalChip *-- TTDevice : owns
   RemoteChip *-- TTDevice : owns
-  RemoteChip --> LocalChip : gateway (Chip*)
+  RemoteChip --> Chip : gateway (LocalChip or SimulationChip)
 
   class TTDevice {
     read_from_device() / write_to_device()

@@ -33,7 +33,7 @@ TEST(BlackholeArcMessages, BlackholeArcMessagesBasic) {
     for (int pci_device_id : pci_device_ids) {
         std::unique_ptr<TTDevice> tt_device = create_tt_device(pci_device_id);
         tt_device->set_power_state(PowerState::HIGH);
-        tt_device->get_device_firmware()->init_firmware(timeout::FIRMWARE_STARTUP_TIMEOUT);
+        tt_device->init_firmware(timeout::FIRMWARE_STARTUP_TIMEOUT);
 
         constexpr uint32_t num_loops = 100;
         for (int i = 0; i < num_loops; i++) {
@@ -52,7 +52,7 @@ TEST(BlackholeArcMessages, BlackholeArcMessageArgPassing) {
     for (int pci_device_id : pci_device_ids) {
         std::unique_ptr<TTDevice> tt_device = create_tt_device(pci_device_id);
         tt_device->set_power_state(PowerState::HIGH);
-        tt_device->get_device_firmware()->init_firmware(timeout::FIRMWARE_STARTUP_TIMEOUT);
+        tt_device->init_firmware(timeout::FIRMWARE_STARTUP_TIMEOUT);
 
         // TEST (0x90) increments the argument and returns it in word[1] of the response.
         unsigned int random_arg = 42;
@@ -73,7 +73,7 @@ TEST(BlackholeArcMessages, BlackholeArcMessageReturnValues) {
     for (int pci_device_id : pci_device_ids) {
         std::unique_ptr<TTDevice> tt_device = create_tt_device(pci_device_id);
         tt_device->set_power_state(PowerState::HIGH);
-        tt_device->get_device_firmware()->init_firmware(timeout::FIRMWARE_STARTUP_TIMEOUT);
+        tt_device->init_firmware(timeout::FIRMWARE_STARTUP_TIMEOUT);
 
         DeviceCommandResult result = tt_device->send_device_command(
             (uint32_t)blackhole::ArcMessageType::READ_TS, {}, timeout::FIRMWARE_MESSAGE_TIMEOUT);

@@ -418,7 +418,7 @@ bool WarmReset::warm_reset_wormhole_legacy(std::vector<int> pci_device_ids, bool
     for (auto& i : pci_device_ids) {
         auto tt_device = create_tt_device(i);
         try {
-            tt_device->get_device_firmware()->init_firmware(timeout::FIRMWARE_LONG_POST_RESET_TIMEOUT);
+            tt_device->init_tt_device(timeout::FIRMWARE_LONG_POST_RESET_TIMEOUT);
         } catch (error::UmdBaseException& err) {
             // UMD_THROW raises UmdException<E>, which wraps E rather than deriving from it, so a
             // plain catch (error::FirmwareStartupError&) can never match. The catch this replaces
@@ -432,10 +432,6 @@ bool WarmReset::warm_reset_wormhole_legacy(std::vector<int> pci_device_ids, bool
             continue;
         }
         tt_devices.emplace_back(std::move(tt_device));
-    }
-
-    for (auto& tt_device : tt_devices) {
-        tt_device->init_tt_device();
     }
 
     std::vector<uint64_t> refclk_values_old;

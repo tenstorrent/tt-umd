@@ -63,7 +63,7 @@ jobs:
   # Runs on the host (no container) so cpupower can reach cpufreq. A low fixed frequency on the
   # isolated CPUs keeps benchmark results stable.
   pin-cpu-frequency:
-    runs-on: [umd-lab, n300]
+    runs-on: [umd-lab, p150]
     steps:
       - name: Get isolated CPUs
         run: |

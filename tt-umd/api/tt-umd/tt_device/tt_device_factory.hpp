@@ -7,6 +7,7 @@
 #include <memory>
 #include <vector>
 
+#include "tt-umd/types/arch.hpp"
 #include "tt-umd/types/communication_protocol.hpp"
 
 namespace tt::umd {
@@ -25,6 +26,17 @@ class TTDevice;
  * @return Device numbers, each one accepted by create_tt_device() with the same device_type.
  */
 std::vector<int> enumerate_tt_devices(IODeviceType device_type = IODeviceType::PCIe);
+
+/**
+ * @brief Reports the architecture of a locally attached device without initializing it.
+ *
+ * Maps no device memory and talks to no firmware, so it is cheap and safe to call before any
+ * device exists.
+ *
+ * @param device_number A device number from enumerate_tt_devices() with the same device_type.
+ * @param device_type Transport the device is reached over.
+ */
+tt::ARCH get_tt_device_arch(int device_number, IODeviceType device_type = IODeviceType::PCIe);
 
 /**
  * @brief Creates a TTDevice for a locally attached device.

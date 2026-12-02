@@ -35,6 +35,17 @@ std::vector<int> enumerate_tt_devices(IODeviceType device_type) {
     }
 }
 
+tt::ARCH get_tt_device_arch(int device_number, IODeviceType device_type) {
+    switch (device_type) {
+        case IODeviceType::PCIe:
+            return PCIDevice::read_device_info(fmt::format("/dev/tenstorrent/{}", device_number)).get_arch();
+        default:
+            UMD_THROW(
+                error::RuntimeError,
+                fmt::format("Unsupported device type {} for get_tt_device_arch.", DeviceTypeToString.at(device_type)));
+    }
+}
+
 std::unique_ptr<TTDevice> create_tt_device(
     int device_number,
     IODeviceType device_type,

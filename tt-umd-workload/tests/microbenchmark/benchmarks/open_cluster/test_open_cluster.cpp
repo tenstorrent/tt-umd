@@ -6,16 +6,16 @@
 #include <nanobench.h>
 
 #include <chrono>
-#include <map>
 #include <memory>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "common/microbenchmark_utils.hpp"
 #include "test_utils/fetch_local_files.hpp"
 #include "tt-umd-workload/cluster.hpp"
-#include "tt-umd/pcie/pci_device.hpp"
 #include "tt-umd/topology/topology_discovery.hpp"
+#include "tt-umd/tt_device/tt_device_factory.hpp"
 
 namespace tt {
 enum class ARCH;
@@ -26,9 +26,9 @@ using namespace tt::umd::test::utils;
 
 // Measure the time it takes to open/construct a Cluster object with default ClusterOptions.
 TEST(MicrobenchmarkOpenCluster, ClusterConstructor) {
-    auto devices_info = PCIDevice::enumerate_devices_info();
-    ASSERT_FALSE(devices_info.empty());
-    tt::ARCH arch = devices_info.begin()->second.get_arch();
+    const std::vector<int> device_numbers = enumerate_tt_devices();
+    ASSERT_FALSE(device_numbers.empty());
+    const tt::ARCH arch = get_tt_device_arch(device_numbers.front());
 
     ClusterOptions options;
     options.num_host_mem_ch_per_mmio_device = 0;
@@ -64,9 +64,9 @@ TEST(MicrobenchmarkOpenCluster, TopologyDiscovery) {
         ankerl::nanobench::doNotOptimizeAway(devices);
     });
 
-    auto devices_info = PCIDevice::enumerate_devices_info();
-    ASSERT_FALSE(devices_info.empty());
-    tt::ARCH arch = devices_info.begin()->second.get_arch();
+    const std::vector<int> device_numbers = enumerate_tt_devices();
+    ASSERT_FALSE(device_numbers.empty());
+    const tt::ARCH arch = get_tt_device_arch(device_numbers.front());
     std::string sdesc_path = test_utils::get_soc_descriptor_path(arch);
 
     bench.name("default with sdesc_path").run([&] {

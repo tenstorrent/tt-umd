@@ -52,6 +52,16 @@ TEST(ApiTTDeviceTest, EnumerateUnsupportedTransportThrows) {
     EXPECT_THROW(enumerate_tt_devices(IODeviceType::JTAG), error::UmdException<error::RuntimeError>);
 }
 
+TEST(ApiTTDeviceTest, ArchMatchesCreatedDevice) {
+    for (int device_id : enumerate_tt_devices()) {
+        EXPECT_EQ(get_tt_device_arch(device_id), create_tt_device(device_id)->get_arch());
+    }
+}
+
+TEST(ApiTTDeviceTest, ArchUnsupportedTransportThrows) {
+    EXPECT_THROW(get_tt_device_arch(0, IODeviceType::JTAG), error::UmdException<error::RuntimeError>);
+}
+
 TEST(ApiTTDeviceTest, BasicTTDeviceIO) {
     std::vector<int> pci_device_ids = PCIDevice::enumerate_devices();
 
@@ -326,9 +336,7 @@ TEST(ApiTTDeviceTest, RemoteDeviceHasNoSystemMemoryAllocator) {
 TEST(ApiTTDeviceTest, MulticastIO) {
     std::vector<int> pci_device_ids = PCIDevice::enumerate_devices();
 
-    std::map<int, PciDeviceInfo> pci_devices_info = PCIDevice::enumerate_devices_info();
-
-    const tt::ARCH arch = pci_devices_info.at(pci_device_ids[0]).get_arch();
+    const tt::ARCH arch = get_tt_device_arch(pci_device_ids[0]);
 
     tt_xy_pair xy_start;
     tt_xy_pair xy_end;

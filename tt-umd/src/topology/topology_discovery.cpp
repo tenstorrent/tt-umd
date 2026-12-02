@@ -8,6 +8,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <exception>
 #include <map>
 #include <memory>
 #include <optional>
@@ -88,19 +89,17 @@ std::optional<uint32_t> simulated_pci_bdf(TTDevice* tt_device) {
     return std::nullopt;
 }
 
-// Probe the architecture from the host bus. Returns ARCH::Invalid when the bus has no devices.
+// Probe the architecture from the host bus. Returns ARCH::Invalid when no device on it can be read.
 tt::ARCH probe_bus_architecture(IODeviceType io_device_type) {
-    switch (io_device_type) {
-        case IODeviceType::PCIe: {
-            auto pci_devices_info = PCIDevice::enumerate_devices_info();
-            if (pci_devices_info.empty()) {
-                return ARCH::Invalid;
-            }
-            return pci_devices_info.begin()->second.get_arch();
+    for (int device_number : enumerate_tt_devices(io_device_type)) {
+        // A device whose arch cannot be read (e.g. one mid-reset) does not decide the bus; the next one does.
+        try {
+            return get_tt_device_arch(device_number, io_device_type);
+        } catch (const std::exception& e) {
+            log_debug(LogUMD, "Skipping device {} while probing the bus architecture: {}", device_number, e.what());
         }
-        default:
-            UMD_THROW(error::RuntimeError, "Unsupported device type for topology discovery.");
     }
+    return ARCH::Invalid;
 }
 
 }  // namespace

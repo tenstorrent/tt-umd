@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-#include "tt-umd/pcie/silicon_tlb_handle.hpp"
+#include "pcie/silicon_tlb_handle.hpp"
 
 #include <fmt/format.h>
 
@@ -10,9 +10,9 @@
 #include <cstdint>
 #include <string>
 
+#include "pcie/pci_device.hpp"
 #include "tt-kmd-lib/tt_kmd_lib.h"
 #include "tt-umd-utils/internal/tracy.hpp"
-#include "tt-umd/pcie/pci_device.hpp"
 #include "tt-umd/utils/error.hpp"
 
 namespace tt::umd {

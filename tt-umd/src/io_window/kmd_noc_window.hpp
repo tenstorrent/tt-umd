@@ -7,8 +7,8 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "pcie/pci_device.hpp"
 #include "tt-umd/io_window/io_window.hpp"
-#include "tt-umd/pcie/pci_device.hpp"
 #include "tt-umd/types/io_window_config.hpp"
 
 namespace tt::umd {

@@ -13,6 +13,7 @@
 #include <tt-logger/tt-logger.hpp>
 #include <vector>
 
+#include "pcie/pci_device.hpp"
 #include "tests/test_utils/device_test_utils.hpp"
 #include "tt-umd-utils/internal/host.hpp"
 #include "tt-umd-workload/cluster.hpp"
@@ -21,7 +22,6 @@
 #include "tt-umd/arch/blackhole_implementation.hpp"
 #include "tt-umd/arch/wormhole_implementation.hpp"
 #include "tt-umd/cluster_descriptor.hpp"
-#include "tt-umd/pcie/pci_device.hpp"
 #include "tt-umd/soc_descriptor.hpp"
 #include "tt-umd/topology/topology_discovery.hpp"
 #include "tt-umd/topology/topology_discovery_options.hpp"

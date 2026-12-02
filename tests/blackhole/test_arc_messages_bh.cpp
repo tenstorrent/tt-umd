@@ -12,8 +12,8 @@
 #include <utility>
 #include <vector>
 
+#include "pcie/pci_device.hpp"
 #include "tt-umd/arch/blackhole_implementation.hpp"
-#include "tt-umd/pcie/pci_device.hpp"
 #include "tt-umd/tt_device/firmware/device_firmware.hpp"
 #include "tt-umd/tt_device/tt_device.hpp"
 #include "tt-umd/tt_device/tt_device_factory.hpp"

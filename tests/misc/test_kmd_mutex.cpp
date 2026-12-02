@@ -9,7 +9,7 @@
 #include <thread>
 #include <vector>
 
-#include "tt-umd/pcie/pci_device.hpp"
+#include "pcie/pci_device.hpp"
 #include "tt-umd/utils/kmd_mutex.hpp"
 
 using namespace tt::umd;

@@ -17,10 +17,10 @@
 #include <vector>
 
 #include "common/microbenchmark_utils.hpp"
+#include "pcie/pci_device.hpp"
 #include "tt-umd-workload/chip/chip.hpp"
 #include "tt-umd-workload/cluster.hpp"
 #include "tt-umd/cluster_descriptor.hpp"
-#include "tt-umd/pcie/pci_device.hpp"
 #include "tt-umd/soc_descriptor.hpp"
 #include "tt-umd/system_memory/sysmem_buffer.hpp"
 #include "tt-umd/system_memory/sysmem_manager.hpp"

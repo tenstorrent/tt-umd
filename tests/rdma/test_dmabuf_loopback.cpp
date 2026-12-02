@@ -11,11 +11,11 @@
 #include <memory>
 #include <vector>
 
+#include "pcie/pci_device.hpp"
 #include "tests/rdma/rdma_loopback.hpp"
 #include "tests/test_utils/device_test_utils.hpp"
 #include "tt-umd-utils/internal/host.hpp"
 #include "tt-umd-workload/cluster.hpp"
-#include "tt-umd/pcie/pci_device.hpp"
 #include "tt-umd/soc_descriptor.hpp"
 #include "tt-umd/types/cluster_descriptor_types.hpp"
 #include "tt-umd/types/core_coordinates.hpp"

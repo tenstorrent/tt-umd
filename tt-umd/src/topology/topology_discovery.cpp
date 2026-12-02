@@ -23,6 +23,7 @@
 
 #include "common/utils.hpp"
 #include "firmware/erisc_firmware.hpp"
+#include "pcie/pci_device.hpp"
 #include "simulation/simulator_paths.hpp"
 #include "topology/topology_discovery_base.hpp"
 #include "topology/topology_discovery_blackhole.hpp"
@@ -34,7 +35,6 @@
 #include "tt-umd/cluster_descriptor.hpp"
 #include "tt-umd/firmware/firmware_info_provider.hpp"
 #include "tt-umd/firmware/firmware_utils.hpp"
-#include "tt-umd/pcie/pci_device.hpp"
 #include "tt-umd/soc_arch_descriptor.hpp"
 #include "tt-umd/soc_descriptor.hpp"
 #include "tt-umd/topology/topology_discovery_error.hpp"

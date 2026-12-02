@@ -111,12 +111,14 @@ public:
      * Translate core coordinates to target coordinate system. Input coordinates will have both the core type
      * and coordinate system set. Translation has some usecases when the translation is not possible, for example
      * harvested cores don't have logical coordinate system.
+     * Virtual, like get_coord_at and add_core_translation, so an architecture whose cores share NOC locations can
+     * supply its own lookup.
      *
      * @param core_coord Core coordinates to translate.
      * @param coord_system Coordinate system to translate to.
      * @return Translated core coordinates with both core type and coordinate system set.
      */
-    CoreCoord translate_coord_to(const CoreCoord core_coord, const CoordSystem coord_system) const;
+    virtual CoreCoord translate_coord_to(const CoreCoord core_coord, const CoordSystem coord_system) const;
 
     /**
      * Get core coordinates at given pair of coordinates in given coordinate system.
@@ -125,7 +127,7 @@ public:
      * @param coord_system Coordinate system to get core in.
      * @return Core coordinates at given pair of coordinates in given coordinate system.
      */
-    CoreCoord get_coord_at(const tt_xy_pair core, const CoordSystem coord_system) const;
+    virtual CoreCoord get_coord_at(const tt_xy_pair core, const CoordSystem coord_system) const;
 
     /**
      * Translate pair of coordinates from one CoordSystem to another. Returned coordinates will have both the core type
@@ -245,7 +247,7 @@ protected:
     virtual void translate_dispatch_coords();
 
     void identity_map_noc0_cores();
-    void add_core_translation(const CoreCoord& core_coord, const tt_xy_pair& noc0_pair);
+    virtual void add_core_translation(const CoreCoord& core_coord, const tt_xy_pair& noc0_pair);
     void add_noc1_to_noc0_mapping();
 
     virtual std::vector<CoreCoord> get_tensix_cores() const;

@@ -14,6 +14,7 @@
 #include <utility>
 #include <vector>
 
+#include "coordinates/wormhole_coordinate_manager.hpp"
 #include "tt-umd/arch/wormhole_implementation.hpp"
 #include "tt-umd/coordinates/coordinate_manager.hpp"
 #include "tt-umd/types/arch.hpp"
@@ -480,4 +481,41 @@ TEST(CoordinateManager, CoordinateManagerRejectNoc1IndexOutOfRange) {
             noc0_x_to_noc1_x,
             noc0_y_to_noc1_y),
         std::out_of_range);
+}
+
+TEST(CoreType, L3ToStr) { EXPECT_EQ(to_str(CoreType::L3), "L3"); }
+
+// An architecture with an L3 cache sharing the NOC0 location of DRAM core (0, 0) resolves that location itself.
+class SharedLocationCoordinateManager : public WormholeCoordinateManager {
+public:
+    using WormholeCoordinateManager::WormholeCoordinateManager;
+
+    CoreCoord get_coord_at(const tt_xy_pair core, const CoordSystem coord_system) const override {
+        if (core == tt_xy_pair(0, 0) && coord_system == CoordSystem::NOC0) {
+            return CoreCoord(0, 0, CoreType::L3, CoordSystem::NOC0);
+        }
+        return WormholeCoordinateManager::get_coord_at(core, coord_system);
+    }
+};
+
+TEST(CoordinateManager, SubclassOverridesGetCoordAt) {
+    std::unique_ptr<CoordinateManager> coordinate_manager = std::make_unique<SharedLocationCoordinateManager>(
+        false,
+        tt::HarvestingMasks{},
+        wormhole::TENSIX_GRID_SIZE,
+        wormhole::TENSIX_CORES_NOC0,
+        wormhole::DRAM_GRID_SIZE,
+        flatten_vector(wormhole::DRAM_CORES_NOC0),
+        wormhole::ETH_CORES_NOC0,
+        wormhole::ARC_GRID_SIZE,
+        wormhole::ARC_CORES_NOC0,
+        wormhole::PCIE_GRID_SIZE,
+        wormhole::PCIE_CORES_NOC0,
+        wormhole::ROUTER_CORES_NOC0,
+        wormhole::SECURITY_CORES_NOC0,
+        wormhole::L2CPU_CORES_NOC0,
+        std::vector<tt_xy_pair>{});
+
+    EXPECT_EQ(coordinate_manager->get_coord_at({0, 0}, CoordSystem::NOC0).core_type, CoreType::L3);
+    EXPECT_EQ(coordinate_manager->get_coord_at({1, 1}, CoordSystem::NOC0).core_type, CoreType::TENSIX);
 }

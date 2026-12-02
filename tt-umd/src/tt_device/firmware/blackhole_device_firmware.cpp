@@ -195,11 +195,9 @@ void BlackholeDeviceFirmware::set_clock_state(ClockState state, NocId noc_id) {
             fmt::format("Failed to set clock state to {} with exit code: {}", (int)state, result.exit_code));
     }
 
-    // Firmware holds AICLK at max while any other client requests it, so an idle request may legitimately never
-    // reach the idle value; waiting on it would stall and warn spuriously.
-    if (state == ClockState::BUSY) {
-        wait_for_aiclk_value(target_aiclk);
-    }
+    // Only warns on timeout: firmware holds AICLK at max while any other client requests it, so an idle request
+    // may legitimately never reach the idle value.
+    wait_for_aiclk_value(target_aiclk);
 }
 
 void BlackholeDeviceFirmware::log_aiclk_timeout_warning(

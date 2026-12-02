@@ -222,16 +222,21 @@ namespace {
 
 // The chip's NOC naming of a core back to the core: the inverse of the translation the caller ran
 // (SocDescriptor::translate_chip_coord_to_translated), which yields NOC0/NOC1 coordinates when translation is off
-// and for the cores an architecture leaves untranslated. A coordinate the descriptor does not name stays LITERAL.
+// and for the cores an architecture leaves untranslated (Wormhole's DRAM, ARC and PCIe). Translation on alone does
+// not say which, so a candidate is kept only if that translation maps it back to xy. A coordinate the descriptor
+// does not name stays LITERAL.
 CoreCoord core_at_noc_xy(const SocDescriptor& soc, tt_xy_pair xy, NocId noc) {
-    const CoordSystem system = soc.noc_translation_enabled ? CoordSystem::TRANSLATED
-                               : (noc == NocId::NOC1)      ? CoordSystem::NOC1
-                                                           : CoordSystem::NOC0;
-    try {
-        return soc.get_coord_at(xy, system);
-    } catch (const std::exception&) {
-        return CoreCoord(xy, CoreType::TENSIX, CoordSystem::LITERAL);
+    const CoordSystem noc_system = (noc == NocId::NOC1) ? CoordSystem::NOC1 : CoordSystem::NOC0;
+    for (CoordSystem system : {CoordSystem::TRANSLATED, noc_system}) {
+        try {
+            const CoreCoord candidate = soc.get_coord_at(xy, system);
+            if (soc.translate_chip_coord_to_translated(candidate, noc) == xy) {
+                return candidate;
+            }
+        } catch (const std::exception&) {
+        }
     }
+    return CoreCoord(xy, CoreType::TENSIX, CoordSystem::LITERAL);
 }
 
 // A register access is one access per register, never one wide request, as on every other protocol.
@@ -384,8 +389,8 @@ public:
     RiscReset* get_risc_reset() override { return &risc_reset_; }
 
     std::unique_ptr<IoWindow> create_io_window(
-        TargetIoWindowConfig target, HostIoWindowConfig host, IoOrdering) override {
-        return chip_.create_io_window(target, host);
+        TargetIoWindowConfig target, HostIoWindowConfig host, IoOrdering ordering) override {
+        return chip_.create_io_window(target, host, ordering);
     }
 
 private:
@@ -874,14 +879,17 @@ namespace {
 // the core sees it as a host write; there is no mapping to size, so the window spans the request.
 class SWEmuleIoWindow final : public IoWindow {
 public:
-    SWEmuleIoWindow(SWEmuleChip& chip, const TargetIoWindowConfig& target, const HostIoWindowConfig& host) :
+    SWEmuleIoWindow(
+        SWEmuleChip& chip, const TargetIoWindowConfig& target, const HostIoWindowConfig& host, IoOrdering ordering) :
         chip_(chip), host_(host) {
         // A request of 0 leaves the size to the window. Nothing maps behind it, so any span works; a TLB
         // window's common 2 MiB keeps chunked transfers (which step by get_size()) moving.
         if (host_.size == 0) {
             host_.size = DEFAULT_WINDOW_SIZE;
         }
-        configure(target);
+        // Every emulated store is ordered, so a relaxed window is served as a strict one; it still reports the
+        // ordering it was asked for.
+        configure(target, ordering);
     }
 
     void write_block(uint64_t offset, const void* data, size_t size) override { write(offset, data, size); }
@@ -962,8 +970,8 @@ private:
 }  // namespace
 
 std::unique_ptr<IoWindow> SWEmuleChip::create_io_window(
-    const TargetIoWindowConfig& target, const HostIoWindowConfig& host) {
-    return std::make_unique<SWEmuleIoWindow>(*this, target, host);
+    const TargetIoWindowConfig& target, const HostIoWindowConfig& host, IoOrdering ordering) {
+    return std::make_unique<SWEmuleIoWindow>(*this, target, host, ordering);
 }
 
 // --- Chip lifecycle / hardware accessors (no-ops) ---

@@ -11,6 +11,7 @@
 #include <memory>
 #include <optional>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <tt-logger/tt-logger.hpp>
 #include <tt_emule/l1_pool.hpp>
@@ -21,10 +22,12 @@
 #include "tt-umd-workload/chip/sw_emule_chip.hpp"
 #include "tt-umd-workload/cluster.hpp"
 #include "tt-umd/cluster_descriptor.hpp"
+#include "tt-umd/io_window/io_window.hpp"
 #include "tt-umd/system_memory/host_mem_channels.hpp"
 #include "tt-umd/system_memory/sysmem_buffer.hpp"
 #include "tt-umd/system_memory/system_memory_allocator.hpp"
 #include "tt-umd/types/host_memory.hpp"
+#include "tt-umd/types/io_window_config.hpp"
 #include "tt-umd/types/noc_id.hpp"
 
 using namespace tt;
@@ -369,4 +372,100 @@ TEST(ApiEmuleClusterTest, HostMemoryGoesThroughTheChipsAllocator) {
     }
     // A freed buffer's NOC address no longer reaches host memory.
     EXPECT_EQ(chip.get_mapped_host_ptr(noc_addr), nullptr);
+}
+
+namespace {
+// A one-chip emule cluster from the Wormhole N150 descriptor, which has NOC translation on.
+struct WormholeEmuleCluster {
+    std::unique_ptr<ClusterDescriptor> descriptor =
+        ClusterDescriptor::create_from_yaml(test_utils::get_cluster_desc_path("wormhole_N150.yaml"));
+    std::unique_ptr<Cluster> cluster = std::make_unique<Cluster>(
+        ClusterOptions{.chip_type = ChipType::SWEMULE, .cluster_descriptor = descriptor.get()});
+    ChipId chip = *cluster->get_target_device_ids().begin();
+
+    const SocDescriptor& soc() const { return cluster->get_soc_descriptor(chip); }
+};
+}  // namespace
+
+// An IoWindow from Cluster::create_io_window reaches the chip's memory: what it writes the chip reads, and the
+// other way round. A requested size of 0 gives a 2 MiB window, and an access past its end throws.
+TEST(ApiEmuleClusterTest, IoWindowReachesTheCore) {
+    WormholeEmuleCluster wh;
+    const CoreCoord core = wh.soc().get_cores(CoreType::TENSIX)[0];
+    constexpr uint64_t base = 0x1000;
+    std::unique_ptr<IoWindow> window = wh.cluster->create_io_window(wh.chip, core, base);
+    ASSERT_NE(window, nullptr);
+    EXPECT_EQ(window->get_size(), 2ULL << 20);
+
+    window->write32(0x10, 0xDEADBEEF);
+    EXPECT_EQ(window->read32(0x10), 0xDEADBEEF);
+    uint32_t seen = 0;
+    wh.cluster->read_from_device(&seen, wh.chip, core, base + 0x10, sizeof(seen));
+    EXPECT_EQ(seen, 0xDEADBEEF);
+
+    const uint32_t from_chip = 0x12345678;
+    wh.cluster->write_to_device(&from_chip, sizeof(from_chip), wh.chip, core, base + 0x20);
+    EXPECT_EQ(window->read32(0x20), from_chip);
+
+    uint8_t byte = 0;
+    EXPECT_THROW(window->write32(window->get_size() - 2, 0), std::out_of_range);
+    EXPECT_THROW(window->read_block(window->get_size(), &byte, 1), std::out_of_range);
+    EXPECT_NO_THROW(window->read_block(window->get_size(), &byte, 0));
+}
+
+// The window reports the ordering the caller asked for, though every emulated store is ordered.
+TEST(ApiEmuleClusterTest, IoWindowReportsTheRequestedOrdering) {
+    WormholeEmuleCluster wh;
+    const CoreCoord core = wh.soc().get_cores(CoreType::TENSIX)[0];
+    EXPECT_EQ(
+        wh.cluster->create_io_window(wh.chip, core, 0, {}, IoOrdering::RELAXED)->get_io_ordering(),
+        IoOrdering::RELAXED);
+    EXPECT_EQ(
+        wh.cluster->create_io_window(wh.chip, core, 0, {}, IoOrdering::STRICT)->get_io_ordering(), IoOrdering::STRICT);
+}
+
+// Wormhole leaves DRAM untranslated, so over NOC1 a DRAM bank is named by its NOC1 coordinates. A window and the
+// TTDevice over NOC1 must still reach that bank, not a core the TRANSLATED lookup of those coordinates misses.
+TEST(ApiEmuleClusterTest, WormholeDramOverNoc1ReachesTheBank) {
+    WormholeEmuleCluster wh;
+    ASSERT_TRUE(wh.soc().noc_translation_enabled);
+    const CoreCoord dram = wh.soc().get_cores(CoreType::DRAM)[0];
+    constexpr uint64_t base = 0x100;
+
+    for (NocId noc : {NocId::NOC0, NocId::NOC1}) {
+        const uint32_t through_window = noc == NocId::NOC0 ? 0xA0A0A0A0 : 0xA1A1A1A1;
+        std::unique_ptr<IoWindow> window = wh.cluster->create_io_window(
+            wh.chip, dram, base, {}, IoOrdering::STRICT, std::nullopt, WindowFlags::None, noc);
+        window->write32(0, through_window);
+        uint32_t seen = 0;
+        wh.cluster->read_from_device(&seen, wh.chip, dram, base, sizeof(seen));
+        EXPECT_EQ(seen, through_window) << "IoWindow over " << (noc == NocId::NOC0 ? "NOC0" : "NOC1");
+
+        const uint32_t through_device = noc == NocId::NOC0 ? 0xD0D0D0D0 : 0xD1D1D1D1;
+        wh.cluster->get_tt_device(wh.chip)->write_to_device(
+            &through_device, dram, base + 4, sizeof(through_device), noc);
+        wh.cluster->read_from_device(&seen, wh.chip, dram, base + 4, sizeof(seen));
+        EXPECT_EQ(seen, through_device) << "TTDevice over " << (noc == NocId::NOC0 ? "NOC0" : "NOC1");
+    }
+}
+
+// The chip's TTDevice reads and writes the same core memory as the chip, over either NOC.
+TEST(ApiEmuleClusterTest, TTDeviceDataPathReachesTheChip) {
+    WormholeEmuleCluster wh;
+    TTDevice* device = wh.cluster->get_tt_device(wh.chip);
+    ASSERT_NE(device, nullptr);
+    const CoreCoord core = wh.soc().get_cores(CoreType::TENSIX)[1];
+
+    for (NocId noc : {NocId::NOC0, NocId::NOC1}) {
+        const std::vector<uint8_t> pattern = {1, 2, 3, 4, 5, 6, 7, static_cast<uint8_t>(noc)};
+        device->write_to_device(pattern.data(), core, 0x200, pattern.size(), noc);
+        std::vector<uint8_t> seen(pattern.size(), 0);
+        wh.cluster->read_from_device(seen.data(), wh.chip, core, 0x200, seen.size());
+        EXPECT_EQ(seen, pattern);
+
+        const std::vector<uint8_t> from_chip = {9, 8, 7, 6, 5, 4, 3, static_cast<uint8_t>(noc)};
+        wh.cluster->write_to_device(from_chip.data(), from_chip.size(), wh.chip, core, 0x300);
+        device->read_from_device(seen.data(), core, 0x300, seen.size(), noc);
+        EXPECT_EQ(seen, from_chip);
+    }
 }

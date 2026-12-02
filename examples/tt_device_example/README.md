@@ -44,5 +44,4 @@ device->init_tt_device();
 
 // Advanced operations now available
 uint32_t clock = device->get_clock_freq();
-DeviceFirmware* firmware = device->get_device_firmware();
 ```

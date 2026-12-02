@@ -5,6 +5,7 @@
 #pragma once
 
 #include <memory>
+#include <vector>
 
 #include "tt-umd/types/communication_protocol.hpp"
 
@@ -16,12 +17,22 @@ class SocDescriptor;
 class TTDevice;
 
 /**
+ * @brief Lists the locally attached devices reachable over a transport.
+ *
+ * Opens and initializes nothing, so it is cheap and safe to call before any device exists.
+ *
+ * @param device_type Transport to look for devices on.
+ * @return Device numbers, each one accepted by create_tt_device() with the same device_type.
+ */
+std::vector<int> enumerate_tt_devices(IODeviceType device_type = IODeviceType::PCIe);
+
+/**
  * @brief Creates a TTDevice for a locally attached device.
  *
  * Probes the architecture over the requested transport, builds the model for it, and hands that
  * model to the device.
  *
- * @param device_number The PCIe device number.
+ * @param device_number A device number from enumerate_tt_devices().
  * @param device_type Transport to reach the device over.
  * @param use_safe_api Enables the I/O API that recovers from SIGBUS. PCIe only.
  * @param soc_arch_descriptor Architecture descriptor to build with; the architecture's own is used

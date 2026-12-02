@@ -8,6 +8,7 @@
 
 #include <memory>
 #include <utility>
+#include <vector>
 
 #include "tt-umd-utils/internal/tracy.hpp"
 #include "tt-umd/pcie/pci_device.hpp"
@@ -21,6 +22,18 @@
 #include "tt_device_model/wormhole_tt_device_model.hpp"
 
 namespace tt::umd {
+
+std::vector<int> enumerate_tt_devices(IODeviceType device_type) {
+    switch (device_type) {
+        case IODeviceType::PCIe:
+            return PCIDevice::enumerate_devices();
+        default:
+            UMD_THROW(
+                error::RuntimeError,
+                fmt::format(
+                    "Unsupported device type {} for enumerate_tt_devices.", DeviceTypeToString.at(device_type)));
+    }
+}
 
 std::unique_ptr<TTDevice> create_tt_device(
     int device_number,

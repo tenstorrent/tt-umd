@@ -41,6 +41,17 @@
 using namespace tt;
 using namespace tt::umd;
 
+TEST(ApiTTDeviceTest, EnumeratedDevicesCanBeCreated) {
+    for (int device_id : enumerate_tt_devices()) {
+        std::unique_ptr<TTDevice> tt_device = create_tt_device(device_id);
+        EXPECT_EQ(tt_device->get_communication_device_id(), device_id);
+    }
+}
+
+TEST(ApiTTDeviceTest, EnumerateUnsupportedTransportThrows) {
+    EXPECT_THROW(enumerate_tt_devices(IODeviceType::JTAG), error::UmdException<error::RuntimeError>);
+}
+
 TEST(ApiTTDeviceTest, BasicTTDeviceIO) {
     std::vector<int> pci_device_ids = PCIDevice::enumerate_devices();
 

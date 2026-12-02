@@ -8,155 +8,159 @@
 
 #include <fcntl.h>
 #include <fmt/format.h>
+#include <unistd.h>
 
 #include <cstdint>
 #include <cstring>
-#include <limits>
 #include <string>
 #include <tt-logger/tt-logger.hpp>
 
 #include "tt-kmd-lib/tt_kmd_lib.h"
-#include "tt-umd/arch/architecture_tlbs.hpp"
+#include "tt-umd/arch/blackhole_implementation.hpp"
 #include "tt-umd/utils/error.hpp"
 
 namespace tt::umd {
 
 namespace {
 
-// tlb_data carries the ordering in its hardware encoding, which the driver takes as is.
-static_assert(tlb_data::Relaxed == TT_NOC_ORDERING_RELAXED);
-static_assert(tlb_data::Strict == TT_NOC_ORDERING_STRICT);
-static_assert(tlb_data::Posted == TT_NOC_ORDERING_POSTED);
+constexpr uint64_t WINDOW_SIZE = blackhole::TLB_2M_SIZE;
+
+// IoOrdering carries the TLB hardware encoding, which the driver takes as is.
+static_assert(static_cast<int>(IoOrdering::RELAXED) == TT_NOC_ORDERING_RELAXED);
+static_assert(static_cast<int>(IoOrdering::STRICT) == TT_NOC_ORDERING_STRICT);
+static_assert(static_cast<int>(IoOrdering::POSTED) == TT_NOC_ORDERING_POSTED);
+
+void check(int ret, const std::string &what) {
+    UMD_ASSERT(ret == 0, error::RuntimeError, fmt::format("{}: {}", what, strerror(-ret)));
+}
 
 // Power aware (O_APPEND) and never voting, so the window leaves each device's power state to its users.
 tt_device_t *open_device(int device_id) {
     const std::string path = fmt::format("/dev/tenstorrent/{}", device_id);
     tt_device_t *dev = nullptr;
-    const int ret = tt_device_open(path.c_str(), &dev, O_APPEND);
-    UMD_ASSERT(ret == 0, error::RuntimeError, fmt::format("Failed to open {}: {}", path, strerror(-ret)));
+    check(tt_device_open(path.c_str(), &dev, O_APPEND), fmt::format("Failed to open {}", path));
     return dev;
-}
-
-// Where a window sits in the device's BARs: Blackhole puts its 4 GiB windows in BAR4, the rest in BAR0.
-struct BarRange {
-    uint32_t bar;
-    uint64_t offset;
-};
-
-BarRange window_bar_range(tt::ARCH arch, uint32_t window_id) {
-    for (const TlbSizeClass &size_class : get_architecture_tlbs(arch).size_classes) {
-        if (window_id >= size_class.base_index && window_id - size_class.base_index < size_class.count) {
-            return BarRange{
-                size_class.in_bar4 ? 4U : 0U,
-                size_class.bar_offset + (window_id - size_class.base_index) * size_class.size};
-        }
-    }
-    UMD_THROW(error::RuntimeError, fmt::format("TLB window {} is not a window {} provides.", window_id, arch));
 }
 
 }  // namespace
 
-void PciePeerWindow::DeviceCloser::operator()(tt_device_t *dev) const { tt_device_close(dev); }
-
-void PciePeerWindow::WindowFreer::operator()(tt_tlb_t *window) const { tt_tlb_free(dev, window); }
-
 PciePeerWindow::PciePeerWindow(
-    tt::ARCH arch,
-    int target_id,
-    int initiator_id,
-    size_t window_size,
-    const tlb_data &config,
-    uint64_t window_offset,
-    size_t size) :
-    target_id_(target_id), initiator_id_(initiator_id) {
-    // Both devices are opened before any window is taken, so a missing initiator costs nothing to unwind.
-    target_handle_.reset(open_device(target_id));
-    initiator_handle_.reset(open_device(initiator_id));
-
-    tt_tlb_t *raw_window = nullptr;
-    int ret = tt_tlb_alloc(target_handle_.get(), window_size, TT_MMIO_CACHE_MODE_UC, &raw_window);
+    int target_id, int initiator_id, const TargetIoWindowConfig &target, IoOrdering ordering, size_t size) :
+    target_id_(target_id), window_offset_(target.addr % WINDOW_SIZE) {
+    const uint64_t page_size = static_cast<uint64_t>(getpagesize());
     UMD_ASSERT(
-        ret == 0,
+        size != 0 && target.addr % page_size == 0 && size % page_size == 0,
         error::RuntimeError,
         fmt::format(
-            "Failed to allocate a {} byte TLB window on device {}: {}", window_size, target_id, strerror(-ret)));
-    window_ = WindowHandle(raw_window, WindowFreer{target_handle_.get()});
-
-    tt_noc_addr_config_t noc_config{};
-    noc_config.addr = config.local_offset;
-    noc_config.x_end = static_cast<uint16_t>(config.x_end);
-    noc_config.y_end = static_cast<uint16_t>(config.y_end);
-    noc_config.noc = static_cast<uint8_t>(config.noc_sel);
-    noc_config.ordering = static_cast<uint8_t>(config.ordering);
-    noc_config.static_vc = static_cast<uint8_t>(config.static_vc);
-    ret = tt_tlb_map(target_handle_.get(), window_.get(), &noc_config);
-    UMD_ASSERT(
-        ret == 0,
-        error::RuntimeError,
-        fmt::format(
-            "Failed to aim a TLB window of device {} at {:#x} on core ({}, {}): {}",
-            target_id,
-            config.local_offset,
-            config.x_end,
-            config.y_end,
-            strerror(-ret)));
-
-    uint32_t window_id = 0;
-    tt_tlb_get_id(window_.get(), &window_id);
-    const BarRange window_range = window_bar_range(arch, window_id);
-    // Only the requested range is mapped, so the initiator cannot reach the rest of the window.
-    const uint64_t bar_offset = window_range.offset + window_offset;
-    UMD_ASSERT(
-        bar_offset + size <= std::numeric_limits<uint32_t>::max(),
-        error::RuntimeError,
-        fmt::format(
-            "{} bytes at offset {:#x} of BAR{} of device {} are beyond what the kernel driver can map for a peer.",
+            "A peer window maps a non-zero number of whole host pages ({} bytes), not {} bytes at {:#x}.",
+            page_size,
             size,
-            bar_offset,
-            window_range.bar,
-            target_id));
-
-    ret = tt_device_map_peer_bar(
-        initiator_handle_.get(),
-        target_handle_.get(),
-        window_range.bar,
-        static_cast<uint32_t>(bar_offset),
-        static_cast<uint32_t>(size),
-        &address_);
+            target.addr));
     UMD_ASSERT(
-        ret == 0,
+        window_offset_ + size <= WINDOW_SIZE,
         error::RuntimeError,
-        fmt::format(
-            "Failed to map {} bytes at {:#x} of BAR{} of device {} for device {}: {}",
-            size,
-            bar_offset,
-            window_range.bar,
-            target_id,
-            initiator_id,
-            strerror(-ret)));
+        fmt::format("{} bytes at {:#x} do not fit in one 2 MiB-aligned 2 MiB block.", size, target.addr));
+
+    try {
+        target_dev_ = open_device(target_id);
+        initiator_dev_ = open_device(initiator_id);
+        check(
+            tt_tlb_alloc(target_dev_, WINDOW_SIZE, TT_MMIO_CACHE_MODE_UC, &window_),
+            fmt::format("Failed to allocate a 2 MiB TLB window on device {}", target_id));
+        aim(target, ordering);
+
+        uint32_t window_id = 0;
+        tt_tlb_get_id(window_, &window_id);
+        // Only the requested range is mapped, so the initiator cannot reach the rest of the window.
+        const auto bar_offset =
+            static_cast<uint32_t>(blackhole::TLB_BASE_2M + window_id * WINDOW_SIZE + window_offset_);
+        check(
+            tt_device_map_peer_bar(initiator_dev_, target_dev_, 0, bar_offset, static_cast<uint32_t>(size), &address_),
+            fmt::format(
+                "Failed to map {} bytes at {:#x} of BAR0 of device {} for device {}",
+                size,
+                bar_offset,
+                target_id,
+                initiator_id));
+    } catch (...) {
+        release();
+        throw;
+    }
 
     log_debug(
         LogUMD,
-        "Device {} reaches {} bytes at {:#x} on core ({}, {}) of device {} at {:#x} through TLB window {}.",
+        "Device {} reaches {} bytes at {:#x} on core {} of device {} at {:#x}.",
         initiator_id,
         size,
-        config.local_offset + window_offset,
-        config.x_end,
-        config.y_end,
+        target.addr,
+        target.core_start.str(),
         target_id,
-        address_,
-        window_id);
-}
-
-PciePeerWindow::~PciePeerWindow() {
-    log_debug(
-        LogUMD,
-        "Releasing the window of device {} mapped for device {} at {:#x}.",
-        target_id_,
-        initiator_id_,
         address_);
 }
 
+PciePeerWindow::~PciePeerWindow() {
+    log_debug(LogUMD, "Releasing the peer window of device {} at {:#x}.", target_id_, address_);
+    release();
+}
+
 uint64_t PciePeerWindow::get_address() const { return address_; }
+
+void PciePeerWindow::configure(const TargetIoWindowConfig &target, IoOrdering ordering) {
+    aim(target, ordering);
+    log_debug(
+        LogUMD,
+        "Peer window of device {} at {:#x} now reaches {:#x} on core {}.",
+        target_id_,
+        address_,
+        target.addr,
+        target.core_start.str());
+}
+
+void PciePeerWindow::aim(const TargetIoWindowConfig &target, IoOrdering ordering) {
+    UMD_ASSERT(
+        !target.core_end.has_value() && target.flags == WindowFlags::None && target.noc.has_value(),
+        error::RuntimeError,
+        "A peer window reaches one core over a given NOC, with no window flags.");
+    UMD_ASSERT(
+        target.addr % WINDOW_SIZE == window_offset_,
+        error::RuntimeError,
+        fmt::format(
+            "Address {:#x} sits at offset {:#x} of its 2 MiB block, but the peer's mapping starts at offset {:#x}.",
+            target.addr,
+            target.addr % WINDOW_SIZE,
+            window_offset_));
+
+    tt_noc_addr_config_t config{};
+    config.addr = target.addr - window_offset_;
+    config.x_end = static_cast<uint16_t>(target.core_start.x);
+    config.y_end = static_cast<uint16_t>(target.core_start.y);
+    config.noc = static_cast<uint8_t>(target.noc.value());
+    config.ordering = static_cast<uint8_t>(ordering);
+    check(
+        tt_tlb_map(target_dev_, window_, &config),
+        fmt::format(
+            "Failed to aim a TLB window of device {} at {:#x} on core {}",
+            target_id_,
+            target.addr,
+            target.core_start.str()));
+
+    // The driver posts the configuration write, and the initiator's traffic is not ordered behind it. A read through
+    // the window is, so once it returns the window translates the initiator's traffic with the new configuration.
+    void *mmio = nullptr;
+    tt_tlb_get_mmio(window_, &mmio);
+    static_cast<void>(*reinterpret_cast<volatile uint32_t *>(static_cast<uint8_t *>(mmio) + window_offset_));
+}
+
+void PciePeerWindow::release() noexcept {
+    if (initiator_dev_ != nullptr) {
+        tt_device_close(initiator_dev_);
+    }
+    if (window_ != nullptr) {
+        tt_tlb_free(target_dev_, window_);
+    }
+    if (target_dev_ != nullptr) {
+        tt_device_close(target_dev_);
+    }
+}
 
 }  // namespace tt::umd

@@ -44,6 +44,20 @@ public:
      */
     virtual uint64_t get_address() const = 0;
 
+    /**
+     * @brief Aims the window at another core or address; the initiator keeps reaching it at get_address().
+     *
+     * Traffic still in flight lands wherever the window points when it arrives, so drain the initiator's traffic
+     * first. Traffic the initiator sends after this returns reaches the new target.
+     *
+     * @param target One core, in translated coordinates, a NOC and no flags. The address must sit at the same offset
+     * within its window as the current one, since the initiator's mapping covers a fixed part of the window (on
+     * Blackhole, the offset within its 2 MiB block).
+     * @param ordering Ordering of the initiator's transactions through the window.
+     * @throws error::RuntimeError if @p target breaks the rules above or the kernel driver cannot aim the window.
+     */
+    virtual void configure(const TargetIoWindowConfig &target, IoOrdering ordering) = 0;
+
 protected:
     PeerWindow() = default;
 };

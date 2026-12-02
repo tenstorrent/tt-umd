@@ -24,6 +24,7 @@
 #include "tt-umd/types/core_coordinates.hpp"
 #include "tt-umd/types/io_window_config.hpp"
 #include "tt-umd/types/noc_id.hpp"
+#include "tt-umd/types/power_state.hpp"
 #include "tt-umd/utils/error.hpp"
 
 using namespace tt;
@@ -36,13 +37,21 @@ constexpr size_t RANGE_SIZE = 0x20000;
 
 std::unique_ptr<TTDevice> open_device(int pci_device_id) {
     std::unique_ptr<TTDevice> device = create_tt_device(pci_device_id);
-    device->set_power_state(TTDevice::PowerState::BUSY);
+    device->set_power_state(PowerState::HIGH);
     device->init_tt_device();
     return device;
 }
 
 CoreCoord first_core(TTDevice& device, CoreType core_type) {
     return device.get_soc_descriptor().get_cores(core_type, CoordSystem::TRANSLATED)[0];
+}
+
+TargetIoWindowConfig target_config(CoreCoord core, uint64_t addr) {
+    TargetIoWindowConfig config{};
+    config.core_start = core;
+    config.addr = addr;
+    config.noc = NocId::NOC0;
+    return config;
 }
 
 }  // namespace
@@ -65,7 +74,7 @@ protected:
     void TearDown() override {
         for (TTDevice* device : {initiator_.get(), target_.get()}) {
             if (device != nullptr) {
-                device->set_power_state(TTDevice::PowerState::IDLE);
+                device->set_power_state(PowerState::LOW);
             }
         }
     }
@@ -154,8 +163,8 @@ TEST_F(ApiPeerWindowTest, WindowOutlivesBothDevices) {
         target_->export_window_to_device(initiator_id(), target_core, 0, RANGE_SIZE, IoOrdering::STRICT);
 
     // Close both devices and use the window through fresh handles to the same devices.
-    initiator_->set_power_state(TTDevice::PowerState::IDLE);
-    target_->set_power_state(TTDevice::PowerState::IDLE);
+    initiator_->set_power_state(PowerState::LOW);
+    target_->set_power_state(PowerState::LOW);
     initiator_.reset();
     target_.reset();
     initiator_ = open_device(pci_device_ids_[0]);
@@ -171,6 +180,28 @@ TEST_F(ApiPeerWindowTest, DestroyReleasesWindow) {
     for (int i = 0; i < 256; i++) {
         ASSERT_NO_THROW(target_->export_window_to_device(initiator_id(), target_core, 0, RANGE_SIZE)) << "window " << i;
     }
+}
+
+TEST_F(ApiPeerWindowTest, ConfigureRetargetsWindow) {
+    const std::vector<CoreCoord> cores =
+        target_->get_soc_descriptor().get_cores(CoreType::TENSIX, CoordSystem::TRANSLATED);
+    const std::unique_ptr<PeerWindow> window =
+        target_->export_window_to_device(initiator_id(), cores[0], 0, RANGE_SIZE, IoOrdering::STRICT);
+
+    window->configure(target_config(cores[1], 0), IoOrdering::STRICT);
+
+    expect_write_through_initiator_lands(*window, cores[1], 0, SAFE_IO_L1_ADDRESS, 0x7e7a6e7e);
+}
+
+// The initiator's mapping covers a fixed part of the window, so the address may move only by whole 2 MiB blocks.
+TEST_F(ApiPeerWindowTest, ConfigureToAnotherOffsetThrows) {
+    const CoreCoord dram_core = first_core(*target_, CoreType::DRAM);
+    const std::unique_ptr<PeerWindow> window =
+        target_->export_window_to_device(initiator_id(), dram_core, 0, RANGE_SIZE, IoOrdering::STRICT);
+
+    EXPECT_THROW(
+        window->configure(target_config(dram_core, 0x210000), IoOrdering::STRICT),
+        error::UmdException<error::RuntimeError>);
 }
 
 struct RejectedRange {
@@ -217,7 +248,7 @@ protected:
 
     void TearDown() override {
         if (target_ != nullptr) {
-            target_->set_power_state(TTDevice::PowerState::IDLE);
+            target_->set_power_state(PowerState::LOW);
         }
     }
 
@@ -245,14 +276,14 @@ TEST(ApiPeerWindowUnsupportedArchTest, NonBlackholeThrows) {
     }
     std::unique_ptr<TTDevice> target = open_device(pci_device_ids[0]);
     if (target->get_arch() == ARCH::BLACKHOLE) {
-        target->set_power_state(TTDevice::PowerState::IDLE);
+        target->set_power_state(PowerState::LOW);
         GTEST_SKIP() << "Peer windows are supported on Blackhole.";
     }
 
     EXPECT_THROW(
         target->export_window_to_device(pci_device_ids[1], first_core(*target, CoreType::TENSIX), 0, RANGE_SIZE),
         error::UmdException<error::RuntimeError>);
-    target->set_power_state(TTDevice::PowerState::IDLE);
+    target->set_power_state(PowerState::LOW);
 }
 
 // A remote device reaches the host only through its gateway chip, so it has no peer-to-peer PCIe path of its own.

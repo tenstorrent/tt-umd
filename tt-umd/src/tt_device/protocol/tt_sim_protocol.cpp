@@ -103,13 +103,16 @@ uint32_t TTSimProtocol::bar_read32(uint32_t addr) {
     return data;
 }
 
-// A simulator sits on no host PCIe bus: it has no real address, NUMA node, slot or trained link.
+// The address is the endpoint's BDF inside the simulator image; it reads 0:00.0 before attach() and in the
+// multichip-ABI mode, which reaches chips by id rather than by BDF. The simulator sits on no host bus, so it
+// has no NUMA node, slot or trained link.
 PcieDeviceInfo TTSimProtocol::get_device_info() const {
+    const uint32_t bdf = communicator_ != nullptr ? communicator_->get_pci_bdf().value_or(0) : 0;
     return PcieDeviceInfo{
         .domain = 0,
-        .bus = 0,
-        .device = 0,
-        .function = 0,
+        .bus = static_cast<uint16_t>((bdf >> 8) & 0xFF),
+        .device = static_cast<uint16_t>((bdf >> 3) & 0x1F),
+        .function = static_cast<uint16_t>(bdf & 0x7),
         .numa_node = -1,
         .physical_slot = std::nullopt,
         .lane_count = std::nullopt,

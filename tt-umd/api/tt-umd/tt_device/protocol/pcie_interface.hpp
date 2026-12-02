@@ -55,15 +55,23 @@ public:
      */
     virtual PcieDeviceInfo get_device_info() const = 0;
 
-    [[deprecated("Use get_device_info()")]] virtual int get_numa_node() const { return get_device_info().numa_node; }
+    /**
+     * @brief Returns the NUMA node associated with this PCIe device.
+     * @return int NUMA node ID, or -1 if the system is non-NUMA.
+     */
+    virtual int get_numa_node() const { return get_device_info().numa_node; }
 
-    [[deprecated("Use get_device_info()")]] virtual std::optional<uint32_t> get_lane_count() const {
-        return get_device_info().lane_count;
-    }
+    /**
+     * @brief Returns the number of lanes the PCIe link trained to.
+     * @return std::optional<uint32_t> Lane count, or std::nullopt if it can't be determined.
+     */
+    virtual std::optional<uint32_t> get_lane_count() const { return get_device_info().lane_count; }
 
-    [[deprecated("Use get_device_info()")]] virtual std::optional<int> get_physical_slot() const {
-        return get_device_info().physical_slot;
-    }
+    /**
+     * @brief Returns the motherboard slot this device sits in.
+     * @return std::optional<int> Slot number, or std::nullopt if the platform does not report one.
+     */
+    virtual std::optional<int> get_physical_slot() const { return get_device_info().physical_slot; }
 
     /**
      * @brief Requests a hardware power domain state change through the kernel driver.

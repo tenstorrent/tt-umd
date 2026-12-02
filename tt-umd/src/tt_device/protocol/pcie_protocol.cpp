@@ -33,6 +33,7 @@
 #include "tt-umd/pcie/pci_device.hpp"
 #include "tt-umd/pcie/silicon_tlb_window.hpp"
 #include "tt-umd/pcie/tlb_window.hpp"
+#include "tt-umd/tt_device/tt_device_factory.hpp"
 #include "tt-umd/types/arch.hpp"
 #include "tt-umd/types/power_state.hpp"
 #include "tt-umd/types/tlb.hpp"
@@ -169,19 +170,8 @@ uint32_t PcieProtocol::bar_read32(uint32_t addr) {
     return *reinterpret_cast<volatile uint32_t*>(static_cast<uint8_t*>(pci_device_->bar0) + addr);
 }
 
-PcieDeviceInfo PcieProtocol::get_device_info() const {
-    const PciDeviceInfo info = pci_device_->get_device_info();
-    return PcieDeviceInfo{
-        .domain = info.pci_domain,
-        .bus = info.pci_bus,
-        .device = info.pci_device,
-        .function = info.pci_function,
-        .subsystem_id = info.subsystem_id,
-        .numa_node = pci_device_->get_numa_node(),
-        .physical_slot = info.physical_slot,
-        .lane_count = info.get_current_link_width(),
-    };
-}
+// Shares the pre-open query's source, so an opened device never reports different data than before it was opened.
+PcieDeviceInfo PcieProtocol::get_device_info() const { return get_tt_device_pcie_info(pci_device_->get_device_num()); }
 
 std::unique_ptr<SiliconTlbWindow> PcieProtocol::allocate_tlb_window(size_t size, TlbMapping mapping) {
     if (size != 0) {

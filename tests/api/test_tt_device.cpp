@@ -9,6 +9,7 @@
 #include <memory>
 #include <optional>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <unordered_map>
@@ -37,6 +38,8 @@
 #include "tt-umd/types/core_coordinates.hpp"
 #include "tt-umd/types/xy_pair.hpp"
 #include "tt-umd/utils/error.hpp"
+#include "tt-umd/utils/kmd_versions.hpp"
+#include "tt-umd/utils/semver.hpp"
 
 using namespace tt;
 using namespace tt::umd;
@@ -180,6 +183,33 @@ TEST(ApiTTDeviceTest, PcieInterfaceDeviceInfo) {
             EXPECT_LE(*device_info.lane_count, 16u);
         }
     }
+}
+
+TEST(ApiTTDeviceTest, PcieInfoBeforeOpenMatchesOpenedDevice) {
+    for (int pci_device_id : PCIDevice::enumerate_devices()) {
+        const PcieDeviceInfo info_before_open = get_tt_device_pcie_info(pci_device_id);
+
+        std::unique_ptr<TTDevice> tt_device = create_tt_device(pci_device_id);
+        PcieInterface* pcie_interface = tt_device->get_pcie_interface();
+        ASSERT_NE(pcie_interface, nullptr);
+        const PcieDeviceInfo opened_info = pcie_interface->get_device_info();
+        EXPECT_EQ(info_before_open.domain, opened_info.domain);
+        EXPECT_EQ(info_before_open.bus, opened_info.bus);
+        EXPECT_EQ(info_before_open.device, opened_info.device);
+        EXPECT_EQ(info_before_open.function, opened_info.function);
+        EXPECT_EQ(info_before_open.subsystem_id, opened_info.subsystem_id);
+    }
+}
+
+TEST(ApiTTDeviceTest, PcieInfoBeforeOpenThrowsForMissingDevice) {
+    EXPECT_THROW(get_tt_device_pcie_info(9999), std::runtime_error);
+}
+
+TEST(ApiTTDeviceTest, KmdVersionReportedWithDevicePresent) {
+    if (PCIDevice::enumerate_devices().empty()) {
+        GTEST_SKIP() << "No PCI devices found.";
+    }
+    EXPECT_NE(get_kmd_version(), SemVer(0, 0, 0));
 }
 
 TEST(ApiTTDeviceTest, TTDeviceMultipleThreadsIO) {

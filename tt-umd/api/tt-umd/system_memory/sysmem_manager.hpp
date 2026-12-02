@@ -17,7 +17,6 @@ enum class ARCH;
 }  // namespace tt
 
 namespace tt::umd {
-class PCIDevice;
 
 class SysmemManager : public SystemMemoryAllocator {
 public:
@@ -45,8 +44,6 @@ public:
         const bool map_to_noc = false,
         DeviceBufferAccess device_access = DeviceBufferAccess::READ_WRITE) = 0;
 
-    bool is_read_only_page_pinning_supported() const override;
-
     uint64_t get_pcie_base() const { return pcie_base_; }
 
     /**
@@ -60,7 +57,6 @@ public:
     static uint64_t get_pcie_base_for_arch(tt::ARCH arch);
 
 protected:
-    PCIDevice* pci_device_ = nullptr;
     // TODO: Properly initialize for SimulationSysmemManager.
     uint64_t pcie_base_ = 0;
 

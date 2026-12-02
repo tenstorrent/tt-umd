@@ -32,6 +32,7 @@
 #include <utility>
 #include <vector>
 
+#include "pcie/power_state.hpp"
 #include "tt-kmd-lib/pci_ids.h"
 #include "tt-kmd-lib/tt_kmd_lib.h"
 #include "tt-umd-utils/internal/polling.hpp"
@@ -396,13 +397,6 @@ std::optional<int> PCIDevice::get_pci_device_id(int umd_logical_id) {
         return std::nullopt;
     }
     return enumerated_ids[umd_logical_id];
-}
-
-// O_APPEND opts out of legacy mode in KMD >= 2.6.0, allowing the device to enter low-power idle states. A power
-// aware fd contributes nothing to the device's power state until set_power_state() is called on it. Only Blackhole
-// is opted in, since set_power_state() is a no-op on other architectures and they would never leave low power.
-static int power_aware_open_flags(tt::ARCH arch, const SemVer &kmd_version) {
-    return (arch == tt::ARCH::BLACKHOLE && kmd_version >= KMD_POWER_STATE) ? O_APPEND : 0;
 }
 
 static int open_pci_device(const std::string &device_path, tt::ARCH arch, const SemVer &kmd_version) {
@@ -1315,9 +1309,7 @@ void PCIDevice::set_power_state(bool busy) {
     }
 
     constexpr uint16_t not_busy_flags = 0;
-    constexpr uint16_t busy_flags =
-        TT_POWER_FLAG_MRISC_PHY_WAKEUP | TT_POWER_FLAG_L2CPU_ENABLE | TT_POWER_FLAG_TENSIX_ENABLE;
-    uint16_t flags = busy ? busy_flags : not_busy_flags;
+    uint16_t flags = busy ? busy_power_flags : not_busy_flags;
 
     int ret = tt_device_set_power_state(tt_device_handle, flags);
     if (ret != 0) {

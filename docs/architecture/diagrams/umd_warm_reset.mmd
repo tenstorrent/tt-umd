@@ -1,0 +1,39 @@
+flowchart TD
+  S(["warm_reset(pci ids, reset_m3, sbr)"]) --> D{devices found?}
+  D -- no --> F([return false])
+  D -- yes --> ARM{"ARM host other<br/>than AmpereOne?"}
+  ARM -- yes --> F
+  ARM -- no --> PRE["notify listeners PRE_RESET<br/>(unix sockets in /tmp/tt_umd_listeners)"]
+  PRE --> K{"KMD >= 2.4.1?"}
+  K -- yes --> SBR["opt: ioctl RESET_PCIE_LINK<br/>(secondary bus reset)"]
+  SBR --> AR["ioctl ASIC_RESET,<br/>or ASIC_DMC_RESET if reset_m3"]
+  AR --> WT["sleep: M3 delay, or<br/>max(2 s, 0.4 s per device)"]
+  WT --> RE["per BDF: wait to reappear on bus,<br/>wait for reset marker to clear"]
+  RE -- timeout --> FAIL[reset_success = false]
+  RE -- ok --> PR["ioctl POST_RESET"] --> OK[reset_success = true]
+  K -- no --> ARCH{arch of first device}
+  ARCH -- WH --> WH["RESET_PCIE_LINK, then ARC messages<br/>ARC_STATE3 + TRIGGER_RESET<br/>(M3 reset if reset_m3)"]
+  ARCH -- BH --> BH["ioctl CONFIG_WRITE, poll<br/>PCI command byte reset bit"]
+  WH --> RS["ioctl RESTORE_STATE"]
+  BH --> RS
+  RS --> LOK{"WH: refclk counter reset?<br/>BH: all reset bits set?"}
+  LOK -- yes --> OK
+  LOK -- no --> FAIL
+  OK --> POST
+  FAIL --> POST
+  POST["notify listeners POST_RESET"] --> R([return reset_success])
+  R -. "WarmResetWithRecovery:<br/>discover() fails: retry, up to 3" .-> S
+  R -. "same retry" .-> U
+
+  U(["ubb_warm_reset(timeout), Galaxy UBB"]) --> UV{"TT_VISIBLE_DEVICES set?"}
+  UV -- yes --> UT([throw: IPMI resets every device])
+  UV -- no --> UD{devices found?}
+  UD -- no --> F
+  UD -- yes --> UPRE["notify listeners PRE_RESET"]
+  UPRE --> UIO["opt: ioctl RESET_PCIE_LINK (KMD supports it),<br/>then ioctl USER_RESET"]
+  UIO --> IPMI["ipmitool raw 0x30 0x8b: reset without PCIe retimer,<br/>on failure retry with retimer"]
+  IPMI --> URE["per BDF: wait to reappear on bus,<br/>wait for reset marker to clear"]
+  URE -- timeout --> FAIL
+  URE -- ok --> UPR["ioctl POST_RESET"] --> IOK{IPMI reset succeeded?}
+  IOK -- yes --> OK
+  IOK -- no --> FAIL

@@ -463,6 +463,13 @@ TEST_F(ApiClusterFailedStart, StartThrowsWhileChannelZerosNocAddressIsTaken) {
 // A failed start leaves the chip as if it was never started, so it starts again without close_device in between.
 // If that regresses, the retry blocks on the chip lock until the CI job times out.
 TEST_F(ApiClusterFailedStart, FailedStartCanBeRetriedOnceChannelZeroIsFree) {
+    for (const ChipId chip : cluster_->get_target_mmio_device_ids()) {
+        if (cluster_->get_chip(chip)->get_system_memory_allocator()->uses_uncached_memory()) {
+            // The failed start leaves the uncached KMD buffer allocated at the wrong NOC address until the device is
+            // closed, since the KMD can neither free it nor allocate its index again.
+            GTEST_SKIP() << "Uncached channel memory cannot be allocated again before the device is closed.";
+        }
+    }
     ASSERT_THROW(cluster_->start_device({}), std::runtime_error);
 
     channel_zero_blockers_.clear();

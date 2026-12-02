@@ -264,6 +264,10 @@ ChipInfo BlackholeDeviceFirmware::get_chip_info(NocId noc_id) {
     chip_info.noc_translation_enabled = get_noc_translation_enabled(noc_id);
     chip_info.board_id = firmware_info_provider_->get_board_id().value_or(0);
     chip_info.board_type = get_board_type_from_board_id(chip_info.board_id);
+    if (chip_info.board_type == BoardType::UNKNOWN) {
+        log_warning(
+            LogUMD, "Board ID {:#x} does not match any known board type, please report it.", chip_info.board_id);
+    }
     chip_info.asic_location = firmware_info_provider_->get_asic_location().value_or(0);
 
     chip_info.harvesting_masks.tensix_harvesting_mask = CoordinateManager::shuffle_tensix_harvesting_mask(

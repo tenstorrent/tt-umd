@@ -234,7 +234,7 @@ After that you can look at the section defined above [Install and use UMD](#inst
 
 ## Architecture
 
-Diagrams of UMD's layers, components and main flows are in [docs/architecture/diagrams](docs/architecture/diagrams/mermaid/README.md).
+Diagrams of UMD's layers, components and main flows are in [docs/architecture/diagrams](docs/architecture/diagrams/README.md).
 
 ## Pre-commit Hook Integration for Formatting and Linting
 

@@ -172,6 +172,7 @@ TEST(ApiTTDeviceTest, PcieInterfaceDeviceInfo) {
         EXPECT_EQ(device_info.bus, pci_info.pci_bus);
         EXPECT_EQ(device_info.device, pci_info.pci_device);
         EXPECT_EQ(device_info.function, pci_info.pci_function);
+        EXPECT_EQ(device_info.subsystem_id, pci_info.subsystem_id);
         EXPECT_EQ(device_info.physical_slot, pci_info.physical_slot);
         // Tenstorrent cards are at most x16, and a trained link has at least one lane.
         if (device_info.lane_count.has_value()) {

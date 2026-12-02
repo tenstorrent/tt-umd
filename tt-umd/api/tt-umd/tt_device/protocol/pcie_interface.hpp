@@ -19,6 +19,7 @@ struct PcieDeviceInfo {
     uint16_t bus;
     uint16_t device;
     uint16_t function;
+    uint16_t subsystem_id;               // Board-specific PCI subsystem device ID.
     int numa_node;                       // -1 if the system is non-NUMA.
     std::optional<int> physical_slot;    // nullopt if the platform does not report one.
     std::optional<uint32_t> lane_count;  // Lanes the link trained to, nullopt if it can't be determined.

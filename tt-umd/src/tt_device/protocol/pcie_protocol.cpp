@@ -176,6 +176,7 @@ PcieDeviceInfo PcieProtocol::get_device_info() const {
         .bus = info.pci_bus,
         .device = info.pci_device,
         .function = info.pci_function,
+        .subsystem_id = info.subsystem_id,
         .numa_node = pci_device_->get_numa_node(),
         .physical_slot = info.physical_slot,
         .lane_count = info.get_current_link_width(),

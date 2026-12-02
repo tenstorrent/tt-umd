@@ -15,22 +15,6 @@
 namespace tt::umd {
 
 /**
- * @brief What a caller knows about the Host-to-Device DMA traffic it is going to send.
- *
- * The driver sends DMA through a limited set of windows into device memory. UMD chooses that set from this
- * description, so it should cover everything the queue will be asked to write. Writes outside it still work, but may
- * be slower.
- */
-struct DmaTraffic {
-    /** Cores the writes will target. */
-    std::vector<CoreCoord> endpoints;
-    /** First address written on each endpoint. */
-    uint64_t address = 0;
-    /** Bytes of address space, from address, written on each endpoint. */
-    uint64_t size = 0;
-};
-
-/**
  * @brief One Host-to-Device copy.
  */
 struct DmaWrite {

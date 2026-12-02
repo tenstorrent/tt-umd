@@ -320,13 +320,11 @@ public:
     /**
      * @brief Creates a queue that runs Host-to-Device DMA writes in the kernel driver.
      *
-     * The device has one set of DMA windows, shared by all its queues, and the queue created last decides it. Create
-     * the queues of a device with traffic that describes all of them.
+     * A device can have several queues; the driver runs their writes in the order they were submitted.
      *
-     * @param traffic Description of the writes the queue will be given, from which UMD chooses the DMA windows.
      * @throws error::RuntimeError if the device or the driver can't run DMA in the kernel.
      */
-    [[nodiscard]] std::unique_ptr<DmaQueue> create_dma_queue(const DmaTraffic &traffic);
+    [[nodiscard]] std::unique_ptr<DmaQueue> create_dma_queue();
 
     /**
      * NOC multicast write function that will write data to multiple cores on NOC grid. Multicast writes data to a grid

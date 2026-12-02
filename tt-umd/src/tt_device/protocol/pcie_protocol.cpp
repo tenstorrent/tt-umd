@@ -169,13 +169,18 @@ uint32_t PcieProtocol::bar_read32(uint32_t addr) {
     return *reinterpret_cast<volatile uint32_t*>(static_cast<uint8_t*>(pci_device_->bar0) + addr);
 }
 
-int PcieProtocol::get_numa_node() const { return pci_device_->get_numa_node(); }
-
-std::optional<uint32_t> PcieProtocol::get_lane_count() const {
-    return pci_device_->get_device_info().get_current_link_width();
+PcieDeviceInfo PcieProtocol::get_device_info() const {
+    const PciDeviceInfo info = pci_device_->get_device_info();
+    return PcieDeviceInfo{
+        .domain = info.pci_domain,
+        .bus = info.pci_bus,
+        .device = info.pci_device,
+        .function = info.pci_function,
+        .numa_node = pci_device_->get_numa_node(),
+        .physical_slot = info.physical_slot,
+        .lane_count = info.get_current_link_width(),
+    };
 }
-
-std::optional<int> PcieProtocol::get_physical_slot() const { return pci_device_->get_device_info().physical_slot; }
 
 std::unique_ptr<SiliconTlbWindow> PcieProtocol::allocate_tlb_window(size_t size, TlbMapping mapping) {
     if (size != 0) {

@@ -13,8 +13,19 @@
 
 namespace tt::umd {
 
+// Identity and placement of a PCIe device: its bus/device/function address and where it sits in the host.
+struct PcieDeviceInfo {
+    uint16_t domain;
+    uint16_t bus;
+    uint16_t device;
+    uint16_t function;
+    int numa_node;                       // -1 if the system is non-NUMA.
+    std::optional<int> physical_slot;    // nullopt if the platform does not report one.
+    std::optional<uint32_t> lane_count;  // Lanes the link trained to, nullopt if it can't be determined.
+};
+
 /**
- * @brief PCIe-specific device access: BAR register I/O and NUMA topology.
+ * @brief PCIe-specific device access: BAR register I/O and the device's PCI identity and placement.
  *
  * Exposes operations that are only meaningful for PCIe-connected devices.
  * Available from TTDevice::get_pcie_interface() when the active transport is PCIe.
@@ -38,22 +49,21 @@ public:
     virtual uint32_t bar_read32(uint32_t addr) = 0;
 
     /**
-     * @brief Returns the NUMA node associated with this PCIe device.
-     * @return int NUMA node ID, or -1 if the system is non-NUMA.
+     * @brief Returns this device's PCI address and its placement in the host.
+     *
+     * A live query: lane_count reflects the link as currently trained, which can change after a retrain.
      */
-    virtual int get_numa_node() const = 0;
+    virtual PcieDeviceInfo get_device_info() const = 0;
 
-    /**
-     * @brief Returns the number of lanes the PCIe link trained to.
-     * @return std::optional<uint32_t> Lane count, or std::nullopt if it can't be determined.
-     */
-    virtual std::optional<uint32_t> get_lane_count() const = 0;
+    [[deprecated("Use get_device_info()")]] virtual int get_numa_node() const { return get_device_info().numa_node; }
 
-    /**
-     * @brief Returns the motherboard slot this device sits in.
-     * @return std::optional<int> Slot number, or std::nullopt if the platform does not report one.
-     */
-    virtual std::optional<int> get_physical_slot() const = 0;
+    [[deprecated("Use get_device_info()")]] virtual std::optional<uint32_t> get_lane_count() const {
+        return get_device_info().lane_count;
+    }
+
+    [[deprecated("Use get_device_info()")]] virtual std::optional<int> get_physical_slot() const {
+        return get_device_info().physical_slot;
+    }
 
     /**
      * @brief Requests a hardware power domain state change through the kernel driver.

@@ -80,9 +80,7 @@ public:
     void set_power_state(PowerState state) override;
     void bar_write32(uint32_t addr, uint32_t data) override;
     uint32_t bar_read32(uint32_t addr) override;
-    int get_numa_node() const override;
-    std::optional<uint32_t> get_lane_count() const override;
-    std::optional<int> get_physical_slot() const override;
+    PcieDeviceInfo get_device_info() const override;
 
     // IoWindowFactory. The window sits over one of this device's TLBs and carries io_timeout_hang_check like the
     // protocol's own windows, so an overrun aborts only on a confirmed NOC hang.

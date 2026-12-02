@@ -103,12 +103,18 @@ uint32_t TTSimProtocol::bar_read32(uint32_t addr) {
     return data;
 }
 
-int TTSimProtocol::get_numa_node() const { return -1; }
-
-// A simulator has no physical link to train.
-std::optional<uint32_t> TTSimProtocol::get_lane_count() const { return std::nullopt; }
-
-std::optional<int> TTSimProtocol::get_physical_slot() const { return std::nullopt; }
+// A simulator sits on no host PCIe bus: it has no real address, NUMA node, slot or trained link.
+PcieDeviceInfo TTSimProtocol::get_device_info() const {
+    return PcieDeviceInfo{
+        .domain = 0,
+        .bus = 0,
+        .device = 0,
+        .function = 0,
+        .numa_node = -1,
+        .physical_slot = std::nullopt,
+        .lane_count = std::nullopt,
+    };
+}
 
 void TTSimProtocol::set_power_state(PowerState /*state*/) {
     // A simulator models no power domains. Silently ignored rather than thrown: the firmware sets a

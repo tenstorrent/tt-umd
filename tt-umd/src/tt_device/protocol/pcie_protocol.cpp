@@ -33,7 +33,6 @@
 #include "tt-umd/pcie/pci_device.hpp"
 #include "tt-umd/pcie/silicon_tlb_window.hpp"
 #include "tt-umd/pcie/tlb_window.hpp"
-#include "tt-umd/tt_device/tt_device_factory.hpp"
 #include "tt-umd/types/arch.hpp"
 #include "tt-umd/types/power_state.hpp"
 #include "tt-umd/types/tlb.hpp"
@@ -69,7 +68,6 @@ size_t PcieProtocol::get_dma_tlb_size(tt::ARCH arch) {
 PcieProtocol::PcieProtocol(
     std::unique_ptr<PCIDevice> pci_device, bool use_safe_api, std::function<bool(NocId)> io_timeout_hang_check) :
     pci_device_(std::move(pci_device)),
-    device_info_(get_tt_device_pcie_info(pci_device_->get_device_num())),
     dma_strategy_(create_dma_strategy(pci_device_->get_arch())),
     use_safe_api_(use_safe_api),
     io_timeout_hang_check_(std::move(io_timeout_hang_check)) {
@@ -172,9 +170,17 @@ uint32_t PcieProtocol::bar_read32(uint32_t addr) {
 }
 
 PcieDeviceInfo PcieProtocol::get_device_info() const {
-    PcieDeviceInfo info = device_info_;
-    info.lane_count = pci_device_->get_device_info().get_current_link_width();
-    return info;
+    const PciDeviceInfo info = pci_device_->get_device_info();
+    return PcieDeviceInfo{
+        .domain = info.pci_domain,
+        .bus = info.pci_bus,
+        .device = info.pci_device,
+        .function = info.pci_function,
+        .subsystem_id = info.subsystem_id,
+        .numa_node = pci_device_->get_numa_node(),
+        .physical_slot = info.physical_slot,
+        .lane_count = info.get_current_link_width(),
+    };
 }
 
 std::unique_ptr<SiliconTlbWindow> PcieProtocol::allocate_tlb_window(size_t size, TlbMapping mapping) {

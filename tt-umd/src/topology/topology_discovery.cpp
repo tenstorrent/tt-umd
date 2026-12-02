@@ -106,17 +106,17 @@ tt::ARCH probe_bus_architecture(IODeviceType io_device_type) {
 }  // namespace
 
 std::unique_ptr<TopologyDiscoveryBase> TopologyDiscoveryBase::create_topology_discovery(
-    const TopologyDiscoveryOptions& options) {
+    const TopologyDiscoveryOptions& options, const std::optional<SimulationDiscoveryOptions>& simulation) {
     // A simulator's architecture is read from the image itself rather than from the supplied
     // descriptor, which is what gives the cross-check below two things to compare -- a supplied
     // descriptor that disagrees with the image selects no topology at all instead of the subclass
     // of an architecture the devices are not.
     tt::ARCH current_arch = ARCH::Invalid;
-    if (!options.simulation.has_value()) {
+    if (!simulation.has_value()) {
         current_arch = probe_bus_architecture(options.io_device_type);
     } else {
 #ifdef TT_UMD_BUILD_SIMULATION
-        current_arch = get_simulator_arch(options.simulation->simulator_path);
+        current_arch = get_simulator_arch(simulation->simulator_path);
 #else
         UMD_THROW(
             error::RuntimeError, "Simulation topology discovery requires a build with -DTT_UMD_BUILD_SIMULATION=ON.");
@@ -145,17 +145,19 @@ std::unique_ptr<TopologyDiscoveryBase> TopologyDiscoveryBase::create_topology_di
     log_info(LogUMD, "Creating TopologyDiscovery for architecture: {}", arch_to_str(current_arch));
     switch (current_arch) {
         case tt::ARCH::WORMHOLE_B0:
-            return std::make_unique<TopologyDiscoveryWormhole>(soc_arch_descriptor, options);
+            return std::make_unique<TopologyDiscoveryWormhole>(soc_arch_descriptor, options, simulation);
         case tt::ARCH::BLACKHOLE:
-            return std::make_unique<TopologyDiscoveryBlackhole>(soc_arch_descriptor, options);
+            return std::make_unique<TopologyDiscoveryBlackhole>(soc_arch_descriptor, options, simulation);
         default:
             UMD_THROW(error::RuntimeError, fmt::format("Unsupported architecture for topology discovery."));
     }
 }
 
 TopologyDiscoveryBase::TopologyDiscoveryBase(
-    std::shared_ptr<SocArchDescriptor> soc_arch_descriptor, const TopologyDiscoveryOptions& options) :
-    options(options), soc_arch_descriptor_(std::move(soc_arch_descriptor)) {}
+    std::shared_ptr<SocArchDescriptor> soc_arch_descriptor,
+    const TopologyDiscoveryOptions& options,
+    std::optional<SimulationDiscoveryOptions> simulation) :
+    options(options), soc_arch_descriptor_(std::move(soc_arch_descriptor)), simulation_(std::move(simulation)) {}
 
 std::unique_ptr<ClusterDescriptor> TopologyDiscoveryBase::create_ethernet_map() {
     ZoneScopedC(tracy::Color::DarkGreen);
@@ -169,14 +171,15 @@ std::unique_ptr<ClusterDescriptor> TopologyDiscoveryBase::create_ethernet_map() 
 }
 
 std::pair<std::unique_ptr<ClusterDescriptor>, std::map<ChipId, std::unique_ptr<TTDevice>>> TopologyDiscoveryBase::run(
-    const TopologyDiscoveryOptions& options) {
+    const TopologyDiscoveryOptions& options, const std::optional<SimulationDiscoveryOptions>& simulation) {
     ZoneScopedC(tracy::Color::DarkGreen);
 
     TopologyDiscoveryOptions options_stateful_noc = options;
     options_stateful_noc.noc = get_selected_noc_id();
 
     std::map<ChipId, std::unique_ptr<TTDevice>> devices;
-    std::unique_ptr<TopologyDiscoveryBase> td = TopologyDiscoveryBase::create_topology_discovery(options_stateful_noc);
+    std::unique_ptr<TopologyDiscoveryBase> td =
+        TopologyDiscoveryBase::create_topology_discovery(options_stateful_noc, simulation);
     if (td == nullptr) {
         // No PCI/JTAG devices: still stamp cluster_id (and throw on an illegal supplied id).
         // Callers and the Python bindings go through discover() even on an empty machine.
@@ -195,8 +198,16 @@ std::pair<std::unique_ptr<ClusterDescriptor>, std::map<ChipId, std::unique_ptr<T
 
 std::pair<std::unique_ptr<ClusterDescriptor>, std::map<ChipId, std::unique_ptr<TTDevice>>> TopologyDiscovery::discover(
     const TopologyDiscoveryOptions& options) {
-    return TopologyDiscoveryBase::run(options);
+    return TopologyDiscoveryBase::run(options, std::nullopt);
 }
+
+#ifdef TT_UMD_BUILD_SIMULATION
+std::pair<std::unique_ptr<ClusterDescriptor>, std::map<ChipId, std::unique_ptr<TTDevice>>>
+TopologyDiscovery::discover_simulation(
+    const SimulationDiscoveryOptions& simulation, const TopologyDiscoveryOptions& options) {
+    return TopologyDiscoveryBase::run(options, simulation);
+}
+#endif  // TT_UMD_BUILD_SIMULATION
 
 bool TopologyDiscoveryBase::init_device(TTDevice* tt_device, ChipId chip_id, const std::chrono::milliseconds timeout) {
     try {
@@ -269,7 +280,7 @@ void TopologyDiscoveryBase::get_connected_devices() {
     // Checked before the io_device_type switch below, and deliberately so: a simulator reports PCIe
     // as its transport, but create_tt_device(device_id, ...) would try to open /dev/tenstorrent for
     // it. A simulator image enumerates its own endpoints instead.
-    if (options.simulation.has_value()) {
+    if (simulation_.has_value()) {
 #ifdef TT_UMD_BUILD_SIMULATION
         // A simulator models PCIe and nothing else, so the devices created below are PCIe-modelled
         // whatever the caller asked for. Accepting JTAG here would label the cluster descriptor with
@@ -280,8 +291,8 @@ void TopologyDiscoveryBase::get_connected_devices() {
             fmt::format(
                 "Simulation topology discovery models PCIe, but {} was requested.",
                 DeviceTypeToString.at(options.io_device_type)));
-        for (auto& [chip_id, tt_device] : create_local_simulation_tt_devices(
-                 options.simulation->simulator_path, options.simulation->num_host_mem_channels)) {
+        for (auto& [chip_id, tt_device] :
+             create_local_simulation_tt_devices(simulation_->simulator_path, simulation_->num_host_mem_channels)) {
             add_local_device(std::move(tt_device), chip_id);
         }
         log_debug(LogUMD, "Discovered {} simulated device(s).", devices_to_discover.size());
@@ -519,7 +530,7 @@ std::unique_ptr<ClusterDescriptor> TopologyDiscoveryBase::fill_cluster_descripto
     ClusterDescription description;
 
     // Workaround: a simulator reports PCIe with process-local ids, so skip host enumeration in simulation.
-    const bool has_host_pci_devices = options.io_device_type == IODeviceType::PCIe && !options.simulation.has_value();
+    const bool has_host_pci_devices = options.io_device_type == IODeviceType::PCIe && !simulation_.has_value();
     const std::map<int, PciDeviceInfo> pci_devices_info =
         has_host_pci_devices ? PCIDevice::enumerate_devices_info() : std::map<int, PciDeviceInfo>{};
 
@@ -630,7 +641,7 @@ std::unique_ptr<ClusterDescriptor> TopologyDiscoveryBase::fill_cluster_descripto
     // A simulator's harvesting is whatever its image chose to model and need not match its board
     // type -- TTSim's single-chip Wormhole image reports an n150 with nothing harvested. The masks
     // still come from the device; only the board-level expectation is dropped.
-    const bool check_harvesting_counts = !options.simulation.has_value();
+    const bool check_harvesting_counts = !simulation_.has_value();
     return create_cluster_descriptor(std::move(description), options.discover_remote_devices, check_harvesting_counts);
 }
 

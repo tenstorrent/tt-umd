@@ -582,20 +582,19 @@ Cluster::Cluster(ClusterOptions options) {
                 const bool discoverable =
                     is_ttsim_build && get_simulator_arch(options.simulator_directory) != tt::ARCH::QUASAR;
                 if (discoverable) {
-                    TopologyDiscoveryOptions discovery_options = options.topology_discovery_options;
                     // The auto-detect below cannot run yet -- it reads the descriptor discovery is about
                     // to produce -- and a simulated device sizes its system memory as it is constructed.
                     // So absent an explicit count, discovery builds with a provisional 1, which the grow
                     // after the auto-detect corrects once the descriptor says how many chips each serves.
-                    discovery_options.simulation = SimulationDiscoveryOptions{
+                    const SimulationDiscoveryOptions simulation{
                         .simulator_path = options.simulator_directory.string(),
                         .num_host_mem_channels = static_cast<int>(options.num_host_mem_ch_per_mmio_device.value_or(1)),
                     };
-                    auto [discovered_desc, discovered_devices] = TopologyDiscovery::discover(discovery_options);
-                    // discover() answers with a valid, chipless descriptor when it found nothing --
-                    // callers and the Python bindings go through it on an empty machine too -- so
-                    // the devices, not the pointer, are what say whether this simulator was
-                    // discovered at all.
+                    auto [discovered_desc, discovered_devices] =
+                        TopologyDiscovery::discover_simulation(simulation, options.topology_discovery_options);
+                    // Like discover(), discover_simulation() answers with a valid, chipless descriptor
+                    // when it found nothing, so the devices, not the pointer, are what say whether this
+                    // simulator was discovered at all.
                     UMD_ASSERT(
                         !discovered_devices.empty(),
                         error::RuntimeError,

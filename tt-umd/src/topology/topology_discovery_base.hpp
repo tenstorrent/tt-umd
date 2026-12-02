@@ -17,6 +17,7 @@
 
 #include "tt-umd/cluster_descriptor.hpp"
 #include "tt-umd/soc_arch_descriptor.hpp"
+#include "tt-umd/topology/topology_discovery.hpp"
 #include "tt-umd/topology/topology_discovery_options.hpp"
 #include "tt-umd/tt_device/tt_device.hpp"
 #include "tt-umd/types/arch.hpp"
@@ -32,16 +33,20 @@ namespace tt::umd {
 class TopologyDiscoveryBase {
 public:
     // Picks the implementation for the architecture found on the requested transport and runs it.
+    // simulation, when set, selects a simulator's chips instead of the host's.
     static std::pair<std::unique_ptr<ClusterDescriptor>, std::map<ChipId, std::unique_ptr<TTDevice>>> run(
-        const TopologyDiscoveryOptions& options);
+        const TopologyDiscoveryOptions& options, const std::optional<SimulationDiscoveryOptions>& simulation);
 
     virtual ~TopologyDiscoveryBase() = default;
 
 protected:
     TopologyDiscoveryBase(
-        std::shared_ptr<SocArchDescriptor> soc_arch_descriptor, const TopologyDiscoveryOptions& options);
+        std::shared_ptr<SocArchDescriptor> soc_arch_descriptor,
+        const TopologyDiscoveryOptions& options,
+        std::optional<SimulationDiscoveryOptions> simulation);
 
-    static std::unique_ptr<TopologyDiscoveryBase> create_topology_discovery(const TopologyDiscoveryOptions& options);
+    static std::unique_ptr<TopologyDiscoveryBase> create_topology_discovery(
+        const TopologyDiscoveryOptions& options, const std::optional<SimulationDiscoveryOptions>& simulation);
 
     virtual tt::ARCH get_topology_arch() const = 0;
 
@@ -200,6 +205,8 @@ private:
 
     // A shared descriptor for all created SocDescriptors in TTDevices.
     std::shared_ptr<SocArchDescriptor> soc_arch_descriptor_ = nullptr;
+
+    const std::optional<SimulationDiscoveryOptions> simulation_;
 };
 
 }  // namespace tt::umd

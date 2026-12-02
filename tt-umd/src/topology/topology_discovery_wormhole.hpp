@@ -5,6 +5,7 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <utility>
 
 #include "topology/topology_discovery_base.hpp"
@@ -18,8 +19,10 @@ struct TopologyDiscoveryOptions;
 class TopologyDiscoveryWormhole : public TopologyDiscoveryBase {
 public:
     TopologyDiscoveryWormhole(
-        std::shared_ptr<SocArchDescriptor> soc_arch_descriptor, const TopologyDiscoveryOptions& options) :
-        TopologyDiscoveryBase(std::move(soc_arch_descriptor), options) {}
+        std::shared_ptr<SocArchDescriptor> soc_arch_descriptor,
+        const TopologyDiscoveryOptions& options,
+        std::optional<SimulationDiscoveryOptions> simulation) :
+        TopologyDiscoveryBase(std::move(soc_arch_descriptor), options, std::move(simulation)) {}
 
 protected:
     tt::ARCH get_topology_arch() const override { return tt::ARCH::WORMHOLE_B0; }

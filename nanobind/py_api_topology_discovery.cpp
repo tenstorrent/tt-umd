@@ -157,17 +157,6 @@ void bind_topology_discovery(nb::module_& m) {
             nb::arg("target_chip_ids") = std::unordered_set<ChipId>{},
             "Create a constrained cluster descriptor filtered to the given chip IDs");
 
-    nb::class_<SimulationDiscoveryOptions>(m, "SimulationDiscoveryOptions")
-        .def(nb::init<>(), release_gil())
-        .def_rw(
-            "simulator_path",
-            &SimulationDiscoveryOptions::simulator_path,
-            "Path to the simulator (a libttsim .so) whose chips are discovered.")
-        .def_rw(
-            "num_host_mem_channels",
-            &SimulationDiscoveryOptions::num_host_mem_channels,
-            "Number of host memory channels to give each simulated device.");
-
     nb::class_<TopologyDiscoveryOptions> topology_discovery_options(m, "TopologyDiscoveryOptions");
 
     nb::enum_<TopologyDiscoveryOptions::Action>(topology_discovery_options, "Action")
@@ -198,14 +187,10 @@ void bind_topology_discovery(nb::module_& m) {
             "Cluster id to stamp on the discovered cluster descriptor. Defaults to the OS hostname, which is "
             "only correct on bare metal; supply one when running in a container or a VM. Discovery raises if it "
             "is empty, longer than 128 characters, or contains anything outside [A-Za-z0-9._-].")
-        .def_rw(
-            "simulation",
-            &TopologyDiscoveryOptions::simulation,
-            "SimulationDiscoveryOptions selecting a simulator whose chips are discovered instead of the "
-            "host's. None means discover the host's own devices.")
         .def_rw("noc", &TopologyDiscoveryOptions::noc, "NOC to use during device discovery.");
 
-    nb::class_<TopologyDiscovery>(m, "TopologyDiscovery")
+    nb::class_<TopologyDiscovery> topology_discovery(m, "TopologyDiscovery");
+    topology_discovery
         // Tried first: calls that pass only options never reach the deprecated overload below.
         .def_static(
             "discover",
@@ -227,4 +212,26 @@ void bind_topology_discovery(nb::module_& m) {
             release_gil(),
             "Discover topology and return both ClusterDescriptor and TTDevices. io_device_type and "
             "soc_descriptor_path are deprecated; set them on options instead.");
+
+#ifdef TT_UMD_BUILD_SIMULATION
+    nb::class_<SimulationDiscoveryOptions>(m, "SimulationDiscoveryOptions")
+        .def(nb::init<>(), release_gil())
+        .def_rw(
+            "simulator_path",
+            &SimulationDiscoveryOptions::simulator_path,
+            "Path to the simulator (a libttsim .so) whose chips are discovered.")
+        .def_rw(
+            "num_host_mem_channels",
+            &SimulationDiscoveryOptions::num_host_mem_channels,
+            "Number of host memory channels to give each simulated device.");
+
+    topology_discovery.def_static(
+        "discover_simulation",
+        &TopologyDiscovery::discover_simulation,
+        nb::arg("simulation"),
+        nb::arg("options") = TopologyDiscoveryOptions{},
+        release_gil(),
+        "Discover the chips a simulator models instead of the host's and return both ClusterDescriptor and "
+        "TTDevices.");
+#endif  // TT_UMD_BUILD_SIMULATION
 }

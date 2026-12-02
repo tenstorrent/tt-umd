@@ -18,6 +18,7 @@
 - Once you start execution, you should implement PRs one by one. 
 - Leave the changes drafted for a PR in the working tree, unstaged, together with a PR description draft in a separate untracked file. Let user review it, once it is confirmed you should continue with committing the change on a new branch, pushing, and creating a PR. Do this for each PR in this stack of PRs.
 - Before giving the control back to the user, run pre-commit checks and build the whole repo. Both commands are in the [README](README.md). Never run tests.
+- If a change touches a path in the "Drawn from" column of [docs/architecture/diagrams/README.md](docs/architecture/diagrams/README.md), update that diagram and its "Verified against" commit in the same PR.
 - Once you finish the PR stack of changes, ask the user if they want to link them in a github stack (using gh stack).
 - Once you finish the PR stack of changes go through each of the created PRs, and add a new section in the PR description at the end "### Full stack diff" and add a compare link between last branch and main, so full diff can be easily accessed from any PR.
 

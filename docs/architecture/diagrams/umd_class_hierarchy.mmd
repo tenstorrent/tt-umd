@@ -8,6 +8,8 @@ classDiagram
   Chip <|-- LocalChip
   Chip <|-- RemoteChip
   Chip <|-- SimulationChip
+  Chip <|-- MockChip : no device, I/O is a no-op
+  Chip <|-- SWEmuleChip : memory-backed, no device
   LocalChip *-- TTDevice : owns
   RemoteChip *-- TTDevice : owns
   RemoteChip --> Chip : gateway (LocalChip or SimulationChip)
@@ -31,7 +33,17 @@ classDiagram
   TTDeviceModel <|-- GrendelTTDeviceModel
   TTDeviceModel <|-- SimulationTTDeviceModel
   TTDeviceModel ..> DeviceProtocol : provides
+  DeviceProtocol <|-- PcieProtocol
+  DeviceProtocol <|-- KmdProtocol
   DeviceProtocol <|-- RemoteProtocol
+  DeviceProtocol <|-- TTSimProtocol
+  DeviceProtocol <|-- SimulationNocProtocol
+  WormholeTTDeviceModel *-- PcieProtocol : local
+  WormholeTTDeviceModel *-- RemoteProtocol : remote
+  BlackholeTTDeviceModel *-- PcieProtocol
+  GrendelTTDeviceModel *-- KmdProtocol
+  SimulationTTDeviceModel *-- TTSimProtocol
+  RtlSimulationTTDevice *-- SimulationNocProtocol : for RISC reset
   RemoteProtocol *-- RemoteCommunication : owns
   RemoteCommunication <|-- RemoteCommunicationLegacyFirmware
   RemoteCommunication --> TTDevice : gateway (local)

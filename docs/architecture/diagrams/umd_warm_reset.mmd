@@ -23,3 +23,17 @@ flowchart TD
   FAIL --> POST
   POST["notify listeners POST_RESET"] --> R([return reset_success])
   R -. "WarmResetWithRecovery:<br/>discover() fails: retry, up to 3" .-> S
+  R -. "same retry" .-> U
+
+  U(["ubb_warm_reset(timeout), Galaxy UBB"]) --> UV{"TT_VISIBLE_DEVICES set?"}
+  UV -- yes --> UT([throw: IPMI resets every device])
+  UV -- no --> UD{devices found?}
+  UD -- no --> F
+  UD -- yes --> UPRE["notify listeners PRE_RESET"]
+  UPRE --> UIO["opt: ioctl RESET_PCIE_LINK (KMD supports it),<br/>then ioctl USER_RESET"]
+  UIO --> IPMI["ipmitool raw 0x30 0x8b: reset without PCIe retimer,<br/>on failure retry with retimer"]
+  IPMI --> URE["per BDF: wait to reappear on bus,<br/>wait for reset marker to clear"]
+  URE -- timeout --> FAIL
+  URE -- ok --> UPR["ioctl POST_RESET"] --> IOK{IPMI reset succeeded?}
+  IOK -- yes --> OK
+  IOK -- no --> FAIL

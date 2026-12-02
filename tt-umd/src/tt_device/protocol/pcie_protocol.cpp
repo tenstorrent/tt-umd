@@ -69,6 +69,7 @@ size_t PcieProtocol::get_dma_tlb_size(tt::ARCH arch) {
 PcieProtocol::PcieProtocol(
     std::unique_ptr<PCIDevice> pci_device, bool use_safe_api, std::function<bool(NocId)> io_timeout_hang_check) :
     pci_device_(std::move(pci_device)),
+    device_info_(get_tt_device_pcie_info(pci_device_->get_device_num())),
     dma_strategy_(create_dma_strategy(pci_device_->get_arch())),
     use_safe_api_(use_safe_api),
     io_timeout_hang_check_(std::move(io_timeout_hang_check)) {
@@ -170,8 +171,11 @@ uint32_t PcieProtocol::bar_read32(uint32_t addr) {
     return *reinterpret_cast<volatile uint32_t*>(static_cast<uint8_t*>(pci_device_->bar0) + addr);
 }
 
-// Shares the pre-open query's source, so an opened device never reports different data than before it was opened.
-PcieDeviceInfo PcieProtocol::get_device_info() const { return get_tt_device_pcie_info(pci_device_->get_device_num()); }
+PcieDeviceInfo PcieProtocol::get_device_info() const {
+    PcieDeviceInfo info = device_info_;
+    info.lane_count = pci_device_->get_device_info().get_current_link_width();
+    return info;
+}
 
 std::unique_ptr<SiliconTlbWindow> PcieProtocol::allocate_tlb_window(size_t size, TlbMapping mapping) {
     if (size != 0) {

@@ -169,6 +169,8 @@ private:
     static constexpr uint32_t BAR0_OFFSET = 0x1FD00000;
 
     std::unique_ptr<PCIDevice> pci_device_;
+    // From the pre-open query. lane_count is re-read per call instead, as a link retrain can change it.
+    const PcieDeviceInfo device_info_;
     DmaTransferStrategy dma_strategy_;
     bool use_safe_api_;
     std::mutex io_lock_;

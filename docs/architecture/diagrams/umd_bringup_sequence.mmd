@@ -1,0 +1,23 @@
+sequenceDiagram
+  autonumber
+  participant C as Caller
+  participant TD as TopologyDiscovery
+  participant TT as TTDevice
+  participant K as KMD
+  participant FW as DeviceFirmware
+  C->>TD: discover(options)
+  TD->>TT: create_tt_device(id): PCIDevice, TTDeviceModel, TTDevice(model)
+  TT->>K: read KMD version, open /dev/tenstorrent/N
+  Note over TT,K: KMD < 2.0.0: throw
+  TD->>TT: set_power_state(HIGH), unless low_power
+  TD->>TT: init_tt_device()
+  Note over TT: bus / NOC hang: throw
+  TT->>FW: init_firmware()
+  FW-->>TT: ready
+  Note over TT,FW: not ready after 300 s: throw
+  TD->>TT: wait for ETH link training
+  TD->>FW: read firmware bundle version
+  Note over TD,FW: CMFW mismatch / unsupported: throw
+  TD->>TT: read ETH heartbeat (WH only) and ETH FW version from ETH cores
+  Note over TD,TT: heartbeat failure: throw; ETH FW mismatch: skip core, record health error
+  TD-->>C: ClusterDescriptor + TTDevices

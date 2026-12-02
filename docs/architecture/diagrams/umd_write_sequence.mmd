@@ -5,7 +5,7 @@ sequenceDiagram
   participant SD as SocDescriptor
   participant DP as DeviceProtocol
   participant D as Device
-  C->>TT: write_to_device_reg(core, addr, data)
+  C->>TT: write_ctrl(core, addr, data)
   TT->>SD: translate_chip_coord_to_translated(core)
   SD-->>TT: NOC x, y
   TT->>DP: write_ctrl(x, y, addr, data)

@@ -155,14 +155,14 @@ public:
     // on any code path that is performance critical. It is used to read/write the data needed
     // to get the information to form cluster of chips, or just use base TTDevice functions.
     // A transport that cannot honour the requested ordering serves it as IoOrdering::STRICT.
-    virtual void read_from_device(
+    virtual void read_data(
         void *mem_ptr,
         CoreCoord core,
         uint64_t addr,
         size_t size,
         NocId noc = NocId::DEFAULT_NOC,
         IoOrdering ordering = IoOrdering::STRICT);
-    virtual void write_to_device(
+    virtual void write_data(
         const void *mem_ptr,
         CoreCoord core,
         uint64_t addr,
@@ -172,14 +172,14 @@ public:
 
     // Register reads/writes reach the device as one access of the given width per register; addr and size must
     // be multiples of that width. 64-bit accesses are supported only on Quasar.
-    virtual void read_from_device_reg(
+    virtual void read_ctrl(
         void *mem_ptr,
         CoreCoord core,
         uint64_t addr,
         size_t size,
         NocId noc = NocId::DEFAULT_NOC,
         RegisterAccessWidth width = RegisterAccessWidth::BITS32);
-    virtual void write_to_device_reg(
+    virtual void write_ctrl(
         const void *mem_ptr,
         CoreCoord core,
         uint64_t addr,
@@ -328,7 +328,7 @@ public:
      * @param core_end ending core coordinates (x,y) of the multicast write
      * @param addr address on the device where data will be written
      */
-    virtual void noc_multicast_write(
+    virtual void write_to_core_range(
         const void *src,
         size_t size,
         CoreCoord core_start,
@@ -343,7 +343,7 @@ public:
      * @param size number of bytes
      * @param addr address on the device where data will be written
      */
-    virtual void noc_multicast_write(const void *src, size_t size, uint64_t addr, NocId noc = NocId::DEFAULT_NOC);
+    virtual void write_to_core_range(const void *src, size_t size, uint64_t addr, NocId noc = NocId::DEFAULT_NOC);
 
     ChipInfo get_chip_info([[maybe_unused]] NocId noc = NocId::DEFAULT_NOC);
 
@@ -351,14 +351,14 @@ public:
 
     /**
      * Interface to the device's management firmware. Owned by the model, so never null; created
-     * with the device, initialized by init_tt_device() through DeviceFirmware::init_firmware().
+     * with the device, initialized by init_device() through DeviceFirmware::init_firmware().
      */
     DeviceFirmware *get_device_firmware() const;
 
     /**
      * @brief Waits for the device's management firmware to signal that it is fully initialized and operational.
      *
-     * Part of init_tt_device(), which also builds the SocDescriptor; call this alone only when the firmware
+     * Part of init_device(), which also builds the SocDescriptor; call this alone only when the firmware
      * has to be up before the rest of the initialization.
      *
      * @param timeout_ms Maximum duration to wait for the firmware startup sequence.
@@ -449,7 +449,7 @@ public:
      * @brief Retrieves the current AICLK frequency, read from the telemetry the firmware publishes.
      *
      * @return uint32_t Current AICLK frequency in MHz.
-     * @throws error::UninitializedDeviceError before init_tt_device() has run.
+     * @throws error::UninitializedDeviceError before init_device() has run.
      * @throws error::RuntimeError if the firmware publishes no AICLK telemetry.
      */
     uint32_t get_clock_freq([[maybe_unused]] NocId noc = NocId::DEFAULT_NOC) const;
@@ -493,7 +493,7 @@ public:
 
     bool is_remote() const;
 
-    void init_tt_device(
+    void init_device(
         std::chrono::milliseconds timeout_ms = timeout::FIRMWARE_STARTUP_TIMEOUT,
         [[maybe_unused]] NocId noc = NocId::DEFAULT_NOC);
 
@@ -633,10 +633,71 @@ public:
 
     const SocDescriptor &get_soc_descriptor() const;
 
+    // Pre-spec names, kept until external users migrate.
+    [[deprecated("Use init_device()")]] void init_tt_device(
+        std::chrono::milliseconds timeout_ms = timeout::FIRMWARE_STARTUP_TIMEOUT, NocId noc = NocId::DEFAULT_NOC) {
+        init_device(timeout_ms, noc);
+    }
+
+    [[deprecated("Use read_data()")]] void read_from_device(
+        void *mem_ptr,
+        CoreCoord core,
+        uint64_t addr,
+        size_t size,
+        NocId noc = NocId::DEFAULT_NOC,
+        IoOrdering ordering = IoOrdering::STRICT) {
+        read_data(mem_ptr, core, addr, size, noc, ordering);
+    }
+
+    [[deprecated("Use write_data()")]] void write_to_device(
+        const void *mem_ptr,
+        CoreCoord core,
+        uint64_t addr,
+        size_t size,
+        NocId noc = NocId::DEFAULT_NOC,
+        IoOrdering ordering = IoOrdering::STRICT) {
+        write_data(mem_ptr, core, addr, size, noc, ordering);
+    }
+
+    [[deprecated("Use read_ctrl()")]] void read_from_device_reg(
+        void *mem_ptr,
+        CoreCoord core,
+        uint64_t addr,
+        size_t size,
+        NocId noc = NocId::DEFAULT_NOC,
+        RegisterAccessWidth width = RegisterAccessWidth::BITS32) {
+        read_ctrl(mem_ptr, core, addr, size, noc, width);
+    }
+
+    [[deprecated("Use write_ctrl()")]] void write_to_device_reg(
+        const void *mem_ptr,
+        CoreCoord core,
+        uint64_t addr,
+        size_t size,
+        NocId noc = NocId::DEFAULT_NOC,
+        RegisterAccessWidth width = RegisterAccessWidth::BITS32) {
+        write_ctrl(mem_ptr, core, addr, size, noc, width);
+    }
+
+    [[deprecated("Use write_to_core_range()")]] void noc_multicast_write(
+        const void *src,
+        size_t size,
+        CoreCoord core_start,
+        CoreCoord core_end,
+        uint64_t addr,
+        NocId noc = NocId::DEFAULT_NOC) {
+        write_to_core_range(src, size, core_start, core_end, addr, noc);
+    }
+
+    [[deprecated("Use write_to_core_range()")]] void noc_multicast_write(
+        const void *src, size_t size, uint64_t addr, NocId noc = NocId::DEFAULT_NOC) {
+        write_to_core_range(src, size, addr, noc);
+    }
+
 protected:
-    // Emulates a NOC multicast write by issuing a unicast write_to_device to every core in the
+    // Emulates a NOC multicast write by issuing a unicast write_data to every core in the
     // [core_start, core_end] grid. Simulation backends have no hardware multicast, so they delegate
-    // their noc_multicast_write override here instead of duplicating the fallback loop.
+    // their write_to_core_range override here instead of duplicating the fallback loop.
     void multicast_write_via_unicast(
         const void *src,
         size_t size,

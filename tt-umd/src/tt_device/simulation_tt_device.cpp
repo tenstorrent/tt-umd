@@ -117,7 +117,7 @@ std::vector<uint8_t> SimulationTTDevice::handle_request(
         switch (request.command) {
             case SimulationServerCommand::READ:
                 response.data.resize(request.size);
-                read_from_device(response.data.data(), core, request.address, request.size);
+                read_data(response.data.data(), core, request.address, request.size);
                 break;
             case SimulationServerCommand::WRITE:
                 UMD_ASSERT(
@@ -127,7 +127,7 @@ std::vector<uint8_t> SimulationTTDevice::handle_request(
                         "Write request payload ({} bytes) is smaller than its size field ({})",
                         request.data.size(),
                         request.size));
-                write_to_device(request.data.data(), core, request.address, request.size);
+                write_data(request.data.data(), core, request.address, request.size);
                 break;
             default:
                 UMD_THROW(
@@ -144,7 +144,7 @@ std::vector<uint8_t> SimulationTTDevice::handle_request(
     return encode(response);
 }
 
-void SimulationTTDevice::write_to_device(
+void SimulationTTDevice::write_data(
     const void* mem_ptr,
     CoreCoord core,
     uint64_t addr,
@@ -161,7 +161,7 @@ void SimulationTTDevice::write_to_device(
     }
 }
 
-void SimulationTTDevice::read_from_device(
+void SimulationTTDevice::read_data(
     void* mem_ptr, CoreCoord core, uint64_t addr, size_t size, NocId noc_id, [[maybe_unused]] IoOrdering ordering) {
     if (client_mode()) {
         client_read(core, addr, mem_ptr, size);
@@ -172,23 +172,23 @@ void SimulationTTDevice::read_from_device(
 
 // One access per register, as in register_access.hpp; this device reaches registers directly instead of through
 // a DeviceProtocol. Temporary: goes away when simulation moves under the DeviceProtocol umbrella.
-void SimulationTTDevice::read_from_device_reg(
+void SimulationTTDevice::read_ctrl(
     void* mem_ptr, CoreCoord core, uint64_t addr, size_t size, NocId noc_id, RegisterAccessWidth width) {
     validate_register_access_width(get_arch(), width);
     validate_register_access(addr, size, width);
     const size_t access_size = register_access_size(width);
     for (size_t offset = 0; offset < size; offset += access_size) {
-        read_from_device(static_cast<uint8_t*>(mem_ptr) + offset, core, addr + offset, access_size, noc_id);
+        read_data(static_cast<uint8_t*>(mem_ptr) + offset, core, addr + offset, access_size, noc_id);
     }
 }
 
-void SimulationTTDevice::write_to_device_reg(
+void SimulationTTDevice::write_ctrl(
     const void* mem_ptr, CoreCoord core, uint64_t addr, size_t size, NocId noc_id, RegisterAccessWidth width) {
     validate_register_access_width(get_arch(), width);
     validate_register_access(addr, size, width);
     const size_t access_size = register_access_size(width);
     for (size_t offset = 0; offset < size; offset += access_size) {
-        write_to_device(static_cast<const uint8_t*>(mem_ptr) + offset, core, addr + offset, access_size, noc_id);
+        write_data(static_cast<const uint8_t*>(mem_ptr) + offset, core, addr + offset, access_size, noc_id);
     }
 }
 
@@ -346,15 +346,15 @@ std::unique_ptr<TlbWindow> SimulationTTDevice::get_io_window(tlb_data config, Tl
     return create_tlb_window(tlb_index, actual_size, mapping, config);
 }
 
-void SimulationTTDevice::noc_multicast_write(
+void SimulationTTDevice::write_to_core_range(
     const void* src, size_t size, CoreCoord core_start, CoreCoord core_end, uint64_t addr, NocId noc_id) {
     multicast_write_via_unicast(src, size, core_start, core_end, addr, noc_id);
 }
 
-void SimulationTTDevice::noc_multicast_write(const void* src, size_t size, uint64_t addr, NocId noc_id) {
+void SimulationTTDevice::write_to_core_range(const void* src, size_t size, uint64_t addr, NocId noc_id) {
     auto [start, end] =
         get_soc_descriptor().get_bounding_rectangle(is_selected_noc1() ? CoordSystem::NOC1 : CoordSystem::NOC0);
-    noc_multicast_write(src, size, start, end, addr, noc_id);
+    write_to_core_range(src, size, start, end, addr, noc_id);
 }
 
 void SimulationTTDevice::dma_write_to_core_range(

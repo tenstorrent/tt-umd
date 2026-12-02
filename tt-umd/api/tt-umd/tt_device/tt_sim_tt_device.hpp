@@ -87,9 +87,9 @@ public:
 
     void advance_device_execution() override;
 
-    using SimulationTTDevice::noc_multicast_write;
+    using SimulationTTDevice::write_to_core_range;
     // TTSim's TLB window implements the NOC multicast bit, so multicast goes through it in one write.
-    void noc_multicast_write(
+    void write_to_core_range(
         const void *src,
         size_t size,
         CoreCoord core_start,

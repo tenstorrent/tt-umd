@@ -32,7 +32,7 @@ TEST(TestTelemetry, BasicTelemetry) {
     for (int pci_device_id : pci_device_ids) {
         std::unique_ptr<TTDevice> tt_device = create_tt_device(pci_device_id);
         tt_device->set_power_state(PowerState::HIGH);
-        tt_device->init_tt_device();
+        tt_device->init_device();
         if (tt_device->get_firmware_version() < FirmwareBundleVersion(18, 4, 0)) {
             log_warning(
                 tt::LogUMD,
@@ -60,7 +60,7 @@ TEST(TestTelemetry, TelemetryEntryAvailable) {
     for (int pci_device_id : pci_device_ids) {
         std::unique_ptr<TTDevice> tt_device = create_tt_device(pci_device_id);
         tt_device->set_power_state(PowerState::HIGH);
-        tt_device->init_tt_device();
+        tt_device->init_device();
         FirmwareTelemetryReader* arc_telemetry_reader = tt_device->get_firmware_telemetry_reader();
 
         EXPECT_TRUE(arc_telemetry_reader->is_entry_available(TelemetryTag::BOARD_ID_HIGH));

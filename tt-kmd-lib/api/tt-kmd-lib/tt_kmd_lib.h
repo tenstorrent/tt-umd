@@ -678,6 +678,35 @@ enum tt_power_flags {
 int tt_device_set_power_state(tt_device_t* dev, uint16_t power_flags, uint8_t flags_count);
 
 /**
+ * @brief Register a NOC write the driver performs when this device handle's file descriptor closes.
+ *
+ * The write happens however the fd closes: tt_device_close(), process exit, or a crash. Requires
+ * tt-kmd >= 2.2.0. The target must still be reachable when the write goes out, which can be after the
+ * device has gone idle: an idle Blackhole clock-gates Tensix and L2CPU, and a write to them hangs it. For
+ * such a target the handle must hold a power vote (opened without O_APPEND, or given one with
+ * tt_device_set_power_state()). A DRAM core's L1 stays reachable when idle.
+ *
+ * @param dev  Device handle
+ * @param x    X coordinate of the NOC tile to write to, passed to the NOC unchanged
+ * @param y    Y coordinate of the NOC tile to write to, passed to the NOC unchanged
+ * @param noc  NOC to write on; 0 or 1
+ * @param addr NOC address to write to; must be 4-byte aligned
+ * @param data Value to write
+ * @return 0 on success, negative error code on failure
+ */
+int tt_device_set_noc_cleanup(tt_device_t* dev, uint8_t x, uint8_t y, uint8_t noc, uint64_t addr, uint32_t data);
+
+/**
+ * @brief Clear the NOC write registered with tt_device_set_noc_cleanup(), so closing the handle sends nothing.
+ *
+ * The handle keeps its pinned pages and power vote. Requires tt-kmd >= 2.2.0.
+ *
+ * @param dev Device handle
+ * @return 0 on success, negative error code on failure
+ */
+int tt_device_clear_noc_cleanup(tt_device_t* dev);
+
+/**
  * @brief Reset the given device. The device handle will be invalidated after a successful reset.
  *
  * @param dev Device handle; must not be NULL

@@ -112,7 +112,8 @@ public:
 
     // A host window onto one core's emulated memory: every access goes through write_to_device /
     // read_from_device, so a store through it is a host write the core observes.
-    std::unique_ptr<IoWindow> create_io_window(const TargetIoWindowConfig& target, const HostIoWindowConfig& host);
+    std::unique_ptr<IoWindow> create_io_window(
+        const TargetIoWindowConfig& target, const HostIoWindowConfig& host, IoOrdering ordering = IoOrdering::STRICT);
 
     // Public accessors.
     uint32_t l1_size() const { return l1_size_; }

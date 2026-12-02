@@ -35,7 +35,6 @@
 #include "tt-umd/pcie/silicon_tlb_window.hpp"
 #include "tt-umd/pcie/tlb_window.hpp"
 #include "tt-umd/types/arch.hpp"
-#include "tt-umd/types/power_state.hpp"
 #include "tt-umd/types/tlb.hpp"
 #include "tt-umd/utils/timeouts.hpp"
 #include "tt_device/protocol/pcie_dma/blackhole_dma_transfer.hpp"
@@ -143,14 +142,10 @@ bool PcieProtocol::write_to_core_range(
 
 int PcieProtocol::get_mmio_id() { return pci_device_->get_device_num(); }
 
-void PcieProtocol::set_power_state(PowerState state) {
-    constexpr uint16_t domain_flags =
-        TT_POWER_FLAG_MRISC_PHY_WAKEUP | TT_POWER_FLAG_L2CPU_ENABLE | TT_POWER_FLAG_TENSIX_ENABLE;
-    pci_device_->update_power_flags(domain_flags, state == PowerState::HIGH ? domain_flags : 0);
-}
+bool PcieProtocol::supports_power_state_requests() const { return pci_device_->supports_power_state_requests(); }
 
-bool PcieProtocol::request_max_aiclk(bool max_aiclk) {
-    return pci_device_->update_power_flags(TT_POWER_FLAG_MAX_AI_CLK, max_aiclk ? TT_POWER_FLAG_MAX_AI_CLK : 0);
+void PcieProtocol::set_power_state(uint16_t flags, uint16_t valid_flags) {
+    pci_device_->update_power_flags(valid_flags, flags);
 }
 
 void PcieProtocol::noc_multicast_write(

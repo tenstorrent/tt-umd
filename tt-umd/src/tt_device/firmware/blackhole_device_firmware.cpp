@@ -11,6 +11,7 @@
 #include <tt-logger/tt-logger.hpp>
 #include <utility>
 
+#include "pcie/power_state.hpp"
 #include "tt-umd-utils/internal/polling.hpp"
 #include "tt-umd/arch/blackhole_implementation.hpp"
 #include "tt-umd/coordinates/coordinate_manager.hpp"
@@ -154,7 +155,7 @@ void BlackholeDeviceFirmware::set_power_state(PowerState state, NocId noc_id) {
     if (pcie_interface_ == nullptr) {
         return;
     }
-    pcie_interface_->set_power_state(state);
+    pcie_interface_->set_power_state(state == PowerState::HIGH ? busy_power_flags : 0, busy_power_flags);
 }
 
 void BlackholeDeviceFirmware::set_clock_state(ClockState state, NocId noc_id) {
@@ -181,10 +182,12 @@ void BlackholeDeviceFirmware::set_clock_state(ClockState state, NocId noc_id) {
 
     // Only PCIe devices on a supporting KMD can request the clock through the driver; the message path
     // is the fallback for everything else.
-    const bool request_made =
-        pcie_interface_ != nullptr && pcie_interface_->request_max_aiclk(state == ClockState::BUSY);
+    const bool request_through_driver = pcie_interface_ != nullptr && pcie_interface_->supports_power_state_requests();
 
-    if (!request_made) {
+    if (request_through_driver) {
+        pcie_interface_->set_power_state(
+            state == ClockState::BUSY ? TT_POWER_FLAG_MAX_AI_CLK : 0, TT_POWER_FLAG_MAX_AI_CLK);
+    } else {
         DeviceCommandResult result = send_device_command(msg_code, {}, timeout::FIRMWARE_MESSAGE_TIMEOUT, noc_id);
         UMD_ASSERT(
             result.exit_code == 0,

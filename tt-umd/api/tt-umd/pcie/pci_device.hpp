@@ -439,6 +439,11 @@ public:
     void noc_write_scalar(uint64_t addr, uint64_t value, uint32_t width, NocAddressSpace space);
 
     /**
+     * Whether the KMD power API can be used on this device (Blackhole with KMD >= 2.6.0).
+     */
+    bool supports_power_state_requests() const;
+
+    /**
      * Updates the power flags this fd requests from the KMD power API (requires KMD >= 2.6.0).
      *
      * The KMD keeps one request per fd and each ioctl replaces it, so the full flag set is remembered here and

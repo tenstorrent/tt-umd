@@ -77,8 +77,8 @@ public:
     int get_mmio_id() override;
 
     // PcieInterface.
-    void set_power_state(PowerState state) override;
-    bool request_max_aiclk(bool max_aiclk) override;
+    bool supports_power_state_requests() const override;
+    void set_power_state(uint16_t flags, uint16_t valid_flags) override;
     void bar_write32(uint32_t addr, uint32_t data) override;
     uint32_t bar_read32(uint32_t addr) override;
     int get_numa_node() const override;

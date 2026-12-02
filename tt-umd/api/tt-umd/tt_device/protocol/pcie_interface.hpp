@@ -9,7 +9,6 @@
 #include <optional>
 
 #include "tt-umd/types/noc_id.hpp"
-#include "tt-umd/types/power_state.hpp"
 
 namespace tt::umd {
 
@@ -56,25 +55,25 @@ public:
     virtual std::optional<int> get_physical_slot() const = 0;
 
     /**
-     * @brief Requests a hardware power domain state change through the kernel driver.
+     * @brief Returns whether the kernel driver accepts power state requests for this device.
      *
-     * A no-op on architectures or KMD versions without power state management.
-     *
-     * @param state The requested power state.
+     * When false, set_power_state() does nothing and the caller must use another mechanism.
      */
-    virtual void set_power_state(PowerState state) = 0;
+    virtual bool supports_power_state_requests() const = 0;
 
     /**
-     * @brief Requests the maximum or minimum AICLK through the kernel driver.
+     * @brief Requests power state flags from the kernel driver.
      *
-     * Independent of set_power_state(): the driver keeps both requests, whichever order they are made in.
+     * The flag values are defined by the caller, this interface does not interpret them. Only the flags set in
+     * @p valid_flags are updated; the others keep their previously requested value, so independent callers
+     * (for example clock and power domains) do not undo each other, whichever order they call in. A no-op if
+     * supports_power_state_requests() is false.
      *
-     * @param max_aiclk True to request the maximum clock, false for the minimum.
-     * @returns False if the driver does not support power state management, in which case nothing was
-     * requested and the caller must use another mechanism.
+     * @param flags Requested values of the flags selected by @p valid_flags.
+     * @param valid_flags Mask of the flags this request updates.
      * @throws error::RuntimeError if the driver rejects the request.
      */
-    virtual bool request_max_aiclk(bool max_aiclk) = 0;
+    virtual void set_power_state(uint16_t flags, uint16_t valid_flags) = 0;
 };
 
 }  // namespace tt::umd

@@ -1302,13 +1302,13 @@ static_assert(
     (TT_POWER_FLAG_MRISC_PHY_WAKEUP | TT_POWER_FLAG_TENSIX_ENABLE | TT_POWER_FLAG_L2CPU_ENABLE) == 0b1110,
     "PCIDevice::power_flags_ default must match the KMD's power domain flags.");
 
-bool PCIDevice::update_power_flags(uint16_t mask, uint16_t value) {
-    if (arch != tt::ARCH::BLACKHOLE) {
-        return false;
-    }
+bool PCIDevice::supports_power_state_requests() const {
+    return arch == tt::ARCH::BLACKHOLE && kmd_version >= KMD_POWER_STATE;
+}
 
-    if (kmd_version < KMD_POWER_STATE) {
-        log_debug(LogUMD, "KMD version {} does not support power state management.", kmd_version.to_string());
+bool PCIDevice::update_power_flags(uint16_t mask, uint16_t value) {
+    if (!supports_power_state_requests()) {
+        log_debug(LogUMD, "Power state management is not supported on device {}.", pci_device_num);
         return false;
     }
 

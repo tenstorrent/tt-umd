@@ -631,9 +631,8 @@ public:
         NocId noc = NocId::DEFAULT_NOC);
 
     /**
-     * Make a NOC-addressable region of this device reachable by device @p device_id over peer-to-peer PCIe, for
-     * example for @p device_id's cores to write into this device through their own PCIe core. See
-     * PeerDmaInterface::export_window_to_device for the full contract and PeerWindow for the window's lifetime.
+     * Make a NOC-addressable region of this device reachable by device @p device_id over peer-to-peer PCIe. See
+     * PeerDmaInterface::export_window_to_device for the contract.
      *
      * @throws error::RuntimeError if this device has no PeerDmaInterface.
      */

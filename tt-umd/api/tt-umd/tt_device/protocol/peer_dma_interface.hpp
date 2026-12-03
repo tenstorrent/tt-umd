@@ -16,18 +16,11 @@
 namespace tt::umd {
 
 /**
- * @brief A range of one device's core memory that another device reaches directly over peer-to-peer PCIe.
+ * @brief A range of one device's core memory that another device (the initiator) reaches over peer-to-peer PCIe.
  *
- * Owns the target device's window and the initiator device's mapping of it. Once created it depends on neither
- * TTDevice nor the interface that created it, leaves their own IO windows untouched and keeps neither device
- * powered up.
- *
- * Destruction unmaps the range from the initiator before the target's window is released, so with a translating
- * IOMMU the initiator can never reach memory the window is later aimed at for someone else; without one the
- * mapping is a plain bus address that unmapping does not revoke. The initiator must stop sending traffic to
- * get_address() and let it drain first. If the process dies, or either device is reset while the window is
- * alive, the kernel driver releases the window and the mapping in an order this class cannot control, so destroy
- * the window before resetting either device.
+ * Owns the target's window and the initiator's mapping of it, and outlives the TTDevices that created it.
+ * Destruction removes the initiator's mapping before releasing the window. Drain the initiator's traffic before
+ * destroying it, and destroy it before resetting either device: a crash or reset releases both in no fixed order.
  */
 class PeerWindow {
 public:
@@ -39,22 +32,20 @@ public:
     PeerWindow &operator=(PeerWindow &&) = delete;
 
     /**
-     * @return The address at which the initiator reaches the start of the range: the initiator's NOC traffic to
-     * its own PCIe core at [get_address(), get_address() + size) lands in [addr, addr + size) of the target core.
+     * @return Where the initiator reaches the range: its NOC traffic to its own PCIe core at
+     * [get_address(), get_address() + size) lands in [addr, addr + size) of the target core.
      */
     virtual uint64_t get_address() const = 0;
 
     /**
-     * @brief Aims the window at another core or address; the initiator keeps reaching it at get_address().
+     * @brief Aims the window at another core or address, still reached at get_address().
      *
-     * Traffic still in flight lands wherever the window points when it arrives, so drain the initiator's traffic
-     * first. Traffic the initiator sends after this returns reaches the new target.
+     * Drain the initiator's traffic first: traffic in flight lands wherever the window points when it arrives.
      *
-     * @param target One core, in translated coordinates, a NOC and no flags. The address must sit at the same offset
-     * within its window as the current one, since the initiator's mapping covers a fixed part of the window (on
-     * Blackhole, the offset within its 2 MiB block).
+     * @param target One core in translated coordinates, with a NOC and no flags. Its address must keep the current
+     * offset within the window (on Blackhole, within its 2 MiB block), since the mapping covers a fixed part of it.
      * @param ordering Ordering of the initiator's transactions through the window.
-     * @throws error::RuntimeError if @p target breaks the rules above or the kernel driver cannot aim the window.
+     * @throws error::RuntimeError if @p target breaks these rules or the kernel driver cannot aim the window.
      */
     virtual void configure(const TargetIoWindowConfig &target, IoOrdering ordering) = 0;
 
@@ -87,18 +78,17 @@ public:
     /**
      * @brief Makes a device memory range reachable by another Tenstorrent device over peer-to-peer PCIe.
      *
-     * @param device_id PCIe device number (/dev/tenstorrent/<device_id>) of the device that issues the traffic:
-     * another device of the same architecture, with its own PCIe link.
+     * @param device_id PCIe device number (/dev/tenstorrent/<device_id>) of the initiator: another device of the
+     * same architecture, with its own PCIe link.
      * @param core Core to target.
-     * @param addr Address within the core the range starts at; must be host-page-aligned.
-     * @param size Number of bytes to make reachable; must be host-page-aligned and non-zero, and the range must
-     * fit in one window this device can map for a peer (on Blackhole, one 2 MiB-aligned 2 MiB block).
-     * @param ordering Ordering of the peer's transactions through the window.
-     * @param noc_id NOC to route the peer's traffic over.
-     * @return The window; see PeerWindow for its lifetime and teardown guarantees.
-     * @throws error::RuntimeError if this device cannot map windows for a peer device, @p device_id names this
-     * device or no device of the same architecture, @p addr or @p size breaks the rules above, or the kernel
-     * driver cannot provide the window or map it for the peer.
+     * @param addr Start of the range within the core; host-page-aligned.
+     * @param size Bytes to make reachable; host-page-aligned, non-zero, and within one window this device can map
+     * for a peer (on Blackhole, one 2 MiB-aligned 2 MiB block).
+     * @param ordering Ordering of the initiator's transactions through the window.
+     * @param noc_id NOC to route the initiator's traffic over.
+     * @return The window; see PeerWindow for its lifetime.
+     * @throws error::RuntimeError if this device cannot map windows for a peer, @p device_id is not another device
+     * of the same architecture, the range breaks these rules, or the kernel driver cannot provide or map the window.
      */
     virtual std::unique_ptr<PeerWindow> export_window_to_device(
         int device_id, tt_xy_pair core, uint64_t addr, size_t size, IoOrdering ordering, NocId noc_id) = 0;

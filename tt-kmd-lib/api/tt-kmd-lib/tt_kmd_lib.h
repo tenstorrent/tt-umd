@@ -676,9 +676,10 @@ enum tt_power_flags {
 int tt_device_set_power_state(tt_device_t* dev, uint16_t power_flags);
 
 /**
- * @brief Map part of another device's BAR so this device can reach it by peer-to-peer PCIe DMA.
+ * @brief Map part of another device's BAR so `dev` can reach it by peer-to-peer PCIe DMA.
  *
- * The mapping lasts until this device handle closes; KMD has no call to undo it.
+ * The mapping lasts until `dev` is closed. It covers BAR bytes only: `dev` reaches whatever the peer's TLB window
+ * over them points at, so keep that window allocated and aimed for as long as `dev` uses the mapping.
  *
  * @param dev    Device that will issue the DMA
  * @param peer   Device whose BAR is mapped; must be another device of the same class

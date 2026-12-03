@@ -15,14 +15,14 @@ class SocDescriptor;
 
 // What a DeviceEvent came from or is about, decoded from DeviceEvent::source.
 //
-// source[15:12] is a tag naming the kind of source and source[11:0] is that kind's payload. The tag values follow
-// the proposal under discussion with firmware and tt-metal and may still change:
+// source[15:12] is the kind of source and source[11:0] is that kind's payload, as firmware defines them in
+// EVENT_SOURCE_KIND_* (tt-system-firmware lib/tenstorrent/bh_arc/device_events.h):
 //
-//   Tag  Kind                Payload
-//   0x0  a tile              translated NOC coordinates, x | y << 6
-//   0x1  ARC                 0
-//   0x2  a DRAM controller   its index
-//   0xF  none                0
+//   Kind  Source              Payload
+//   0x0   none                0
+//   0x1   a tile              translated NOC coordinates, x | y << 6
+//   0x2   ARC                 0
+//   0x3   a GDDR controller   its index
 
 struct EventSourceNone {};
 
@@ -34,19 +34,19 @@ struct EventSourceTile {
 // ARC itself, or the chip as a whole.
 struct EventSourceArc {};
 
-struct EventSourceDramController {
+struct EventSourceGddrController {
     uint16_t index;
 };
 
-// A tag this version doesn't know, a payload its kind doesn't allow, or tile coordinates at which the chip has no
+// A kind this version doesn't know, a payload its kind doesn't allow, or tile coordinates at which the chip has no
 // core.
 struct EventSourceUnknown {
-    uint8_t tag;
+    uint8_t kind;
     uint16_t payload;
 };
 
 using EventSource =
-    std::variant<EventSourceNone, EventSourceTile, EventSourceArc, EventSourceDramController, EventSourceUnknown>;
+    std::variant<EventSourceNone, EventSourceTile, EventSourceArc, EventSourceGddrController, EventSourceUnknown>;
 
 // Decodes the DeviceEvent::source of an event raised by the chip that soc_descriptor describes.
 EventSource decode_event_source(uint16_t source, const SocDescriptor& soc_descriptor);

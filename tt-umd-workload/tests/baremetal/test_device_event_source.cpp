@@ -51,59 +51,59 @@ INSTANTIATE_TEST_SUITE_P(
     DeviceEventSource,
     EventSourceTileTest,
     ::testing::Values(
-        EventSourceTileCase{"Tensix", 0x0081, CoreCoord(1, 2, CoreType::TENSIX, CoordSystem::TRANSLATED)},
-        EventSourceTileCase{"Ethernet", 0x0654, CoreCoord(20, 25, CoreType::ETH, CoordSystem::TRANSLATED)},
-        EventSourceTileCase{"Dram", 0x0311, CoreCoord(17, 12, CoreType::DRAM, CoordSystem::TRANSLATED)}),
+        EventSourceTileCase{"Tensix", 0x1081, CoreCoord(1, 2, CoreType::TENSIX, CoordSystem::TRANSLATED)},
+        EventSourceTileCase{"Ethernet", 0x1654, CoreCoord(20, 25, CoreType::ETH, CoordSystem::TRANSLATED)},
+        EventSourceTileCase{"Dram", 0x1311, CoreCoord(17, 12, CoreType::DRAM, CoordSystem::TRANSLATED)}),
     [](const ::testing::TestParamInfo<EventSourceTileCase>& info) { return info.param.name; });
 
 TEST(DeviceEventSource, TileWithoutCoreIsUnknown) {
-    const EventSource source = decode_blackhole_event_source(0x0FFF);
+    const EventSource source = decode_blackhole_event_source(0x1FFF);
 
     const auto* unknown = std::get_if<EventSourceUnknown>(&source);
     ASSERT_NE(unknown, nullptr);
-    EXPECT_EQ(unknown->tag, 0x0);
+    EXPECT_EQ(unknown->kind, 0x1);
     EXPECT_EQ(unknown->payload, 0xFFF);
 }
 
 TEST(DeviceEventSource, DecodesNone) {
-    EXPECT_TRUE(std::holds_alternative<EventSourceNone>(decode_blackhole_event_source(0xF000)));
+    EXPECT_TRUE(std::holds_alternative<EventSourceNone>(decode_blackhole_event_source(0x0000)));
 }
 
 TEST(DeviceEventSource, NoneWithPayloadIsUnknown) {
-    const EventSource source = decode_blackhole_event_source(0xF005);
+    const EventSource source = decode_blackhole_event_source(0x0005);
 
     const auto* unknown = std::get_if<EventSourceUnknown>(&source);
     ASSERT_NE(unknown, nullptr);
-    EXPECT_EQ(unknown->tag, 0xF);
+    EXPECT_EQ(unknown->kind, 0x0);
     EXPECT_EQ(unknown->payload, 0x005);
 }
 
 TEST(DeviceEventSource, DecodesArc) {
-    EXPECT_TRUE(std::holds_alternative<EventSourceArc>(decode_blackhole_event_source(0x1000)));
+    EXPECT_TRUE(std::holds_alternative<EventSourceArc>(decode_blackhole_event_source(0x2000)));
 }
 
-TEST(DeviceEventSource, DecodesDramController) {
-    const EventSource source = decode_blackhole_event_source(0x2005);
+TEST(DeviceEventSource, DecodesGddrController) {
+    const EventSource source = decode_blackhole_event_source(0x3005);
 
-    const auto* dram_controller = std::get_if<EventSourceDramController>(&source);
-    ASSERT_NE(dram_controller, nullptr);
-    EXPECT_EQ(dram_controller->index, 5);
+    const auto* gddr_controller = std::get_if<EventSourceGddrController>(&source);
+    ASSERT_NE(gddr_controller, nullptr);
+    EXPECT_EQ(gddr_controller->index, 5);
 }
 
-TEST(DeviceEventSource, SpareTagIsUnknown) {
-    const EventSource source = decode_blackhole_event_source(0x300B);
+TEST(DeviceEventSource, SpareKindIsUnknown) {
+    const EventSource source = decode_blackhole_event_source(0x400B);
 
     const auto* unknown = std::get_if<EventSourceUnknown>(&source);
     ASSERT_NE(unknown, nullptr);
-    EXPECT_EQ(unknown->tag, 0x3);
+    EXPECT_EQ(unknown->kind, 0x4);
     EXPECT_EQ(unknown->payload, 0x00B);
 }
 
-TEST(DeviceEventSource, UnknownTagKeepsTagAndPayload) {
+TEST(DeviceEventSource, UnknownKindKeepsKindAndPayload) {
     const EventSource source = decode_blackhole_event_source(0xE123);
 
     const auto* unknown = std::get_if<EventSourceUnknown>(&source);
     ASSERT_NE(unknown, nullptr);
-    EXPECT_EQ(unknown->tag, 0xE);
+    EXPECT_EQ(unknown->kind, 0xE);
     EXPECT_EQ(unknown->payload, 0x123);
 }

@@ -29,7 +29,6 @@
 
 namespace tt::umd {
 
-class SimulationSysmemManager;
 class SimulationTlbAllocator;
 class SimulationServerSocket;
 class SimulationClient;
@@ -198,8 +197,9 @@ protected:
 
     std::recursive_mutex device_lock;
     std::filesystem::path simulator_directory_;
+    // The model's simulation allocator, which the backends cast back to reach its simulation-only methods.
     // Owned by the model, which outlives every member here; null in client mode.
-    SimulationSysmemManager* sysmem_manager_ = nullptr;
+    SystemMemoryAllocator* sysmem_manager_ = nullptr;
     std::shared_ptr<SimulationTlbAllocator> tlb_allocator_;
     std::unique_ptr<TlbWindow> cached_tlb_window_ = nullptr;
 

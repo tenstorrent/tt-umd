@@ -413,7 +413,7 @@ bool RtlSimulationTTDevice::should_use_cached_tlb_window() {
 void RtlSimulationTTDevice::initialize_backend(int num_host_mem_channels) {
     // Register sysmem callbacks so the simulator can read/write host memory.
     if (num_host_mem_channels > 0) {
-        SimulationSysmemManager* mgr = sysmem_manager_;
+        auto* mgr = dynamic_cast<SimulationSysmemManager*>(sysmem_manager_);
         size_t num_channels = mgr->get_num_host_mem_channels();
         communicator_->set_ram_callbacks(
             // Write callback: simulator writes data into host sysmem.

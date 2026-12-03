@@ -1034,10 +1034,10 @@ TEST_F(TestFirmwareInfoProvider, BlackholeDeviceEvents) {
             continue;
         }
         auto* fw_info = tt_device->get_firmware_info_provider();
-        bool has_feature_flags = fw_info->get_firmware_version() >= FirmwareBundleVersion(19, 13, 0);
+        bool has_device_events_flag = fw_info->get_firmware_version() >= FirmwareBundleVersion(19, 18, 0);
 
         std::optional<bool> supported = fw_info->is_capability_supported(FirmwareCapability::DEVICE_EVENTS);
-        EXPECT_EQ(supported.has_value(), has_feature_flags);
+        EXPECT_EQ(supported.has_value(), has_device_events_flag);
         EXPECT_EQ(
             fw_info->is_capability_enabled(FirmwareCapability::DEVICE_EVENTS).has_value(), supported.value_or(false));
     }

@@ -532,8 +532,8 @@ public:
 
     /**
      * @brief Reports whether the firmware supports an optional capability. Blackhole only.
-     * Firmware publishes capability flags from 19.13. The kernel NOP throttler is also reported as supported on
-     * 19.12, which has the throttler but no flags yet.
+     * Firmware publishes capability flags from 19.13, and the device events flag from 19.18. The kernel NOP throttler
+     * is also reported as supported on 19.12, which has the throttler but no flags yet.
      * @param capability The capability to query.
      * @param noc_id NOC to route through.
      * @return std::optional<bool> true if supported, or std::nullopt if the firmware does not say.

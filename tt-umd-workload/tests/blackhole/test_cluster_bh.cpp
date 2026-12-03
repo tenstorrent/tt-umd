@@ -580,6 +580,27 @@ TEST(ClusterBH, EventListenerReportsRecordsUnderChipId) {
     EXPECT_EQ(tile->core, CoreCoord(1, 2, CoreType::TENSIX, CoordSystem::TRANSLATED));
 }
 
+TEST(ClusterBH, EventListenerReportsFirmwareAttachedUnderChipId) {
+    if (!PCIDevice::is_device_events_supported()) {
+        GTEST_SKIP() << "KMD " << PCIDevice::read_kmd_version().str() << " is below required " << KMD_READ_EVENTS.str();
+    }
+
+    std::unique_ptr<Cluster> cluster = test_utils::make_default_test_cluster();
+    const std::set<ChipId> local_chip_ids = cluster->get_target_mmio_device_ids();
+    if (local_chip_ids.empty()) {
+        GTEST_SKIP() << "No Tenstorrent devices found.";
+    }
+
+    // The last chip, so that on a multi-chip system the chip ID isn't 0 by coincidence.
+    const ChipId chip_id = *local_chip_ids.rbegin();
+    if (!cluster->get_tt_device(chip_id)->create_event_reader()->is_firmware_attached()) {
+        GTEST_SKIP() << "Firmware does not publish device events.";
+    }
+
+    std::unique_ptr<ClusterDeviceEventListener> listener = cluster->create_event_listener(std::set<ChipId>{chip_id});
+    EXPECT_TRUE(listener->is_firmware_attached(chip_id));
+}
+
 TEST(ClusterBH, EventListenerForChipSubsetLeavesOtherChipsOut) {
     if (!PCIDevice::is_device_events_supported()) {
         GTEST_SKIP() << "KMD " << PCIDevice::read_kmd_version().str() << " is below required " << KMD_READ_EVENTS.str();

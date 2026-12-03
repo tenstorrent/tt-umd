@@ -58,6 +58,11 @@ public:
     virtual std::vector<KeyedDeviceEventBatch> read_for(
         size_t max_events_per_device, std::chrono::milliseconds timeout) = 0;
 
+    // Whether firmware publishes events for the device under key, as DeviceEventReader::is_firmware_attached()
+    // reports it. False for a key the listener doesn't read: one it was not created with, an uncovered one, or a
+    // lost device's.
+    virtual bool is_firmware_attached(DeviceEventKey key) = 0;
+
     // Ends the current read() wait with no batches or, if no read() is waiting, the next wait. Each cancel
     // ends one wait, and cancels that arrive before that wait ends count as one. A read() that finds
     // records available returns them without waiting, leaving the cancel for the next wait.

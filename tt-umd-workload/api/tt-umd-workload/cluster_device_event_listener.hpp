@@ -41,6 +41,8 @@ class ClusterDeviceEventListener {
 public:
     std::vector<ChipEventBatch> read(size_t max_events_per_chip);
     std::vector<ChipEventBatch> read_for(size_t max_events_per_chip, std::chrono::milliseconds timeout);
+    // Tells the chips that deliver firmware events apart from those that deliver only KMD's own records.
+    bool is_firmware_attached(ChipId chip_id);
     void cancel() noexcept;
 
 private:

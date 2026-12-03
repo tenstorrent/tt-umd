@@ -93,10 +93,7 @@ void Chip::wait_dram_cores_training(const std::chrono::milliseconds timeout_ms) 
     }
 }
 
-RiscType Chip::get_risc_reset_state(CoreCoord core) {
-    uint32_t soft_reset_current_state = get_tt_device()->get_risc_reset_state(core);
-    return get_tt_device()->get_architecture_implementation()->get_soft_reset_risc_type(soft_reset_current_state);
-}
+RiscType Chip::get_risc_reset_state(CoreCoord core) { return get_tt_device()->get_risc_reset_state(core); }
 
 void Chip::assert_risc_reset(CoreCoord core, const RiscType selected_riscs) {
     get_tt_device()->assert_risc_reset(core, selected_riscs);

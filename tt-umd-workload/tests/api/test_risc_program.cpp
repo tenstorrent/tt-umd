@@ -410,8 +410,7 @@ TEST(TestRiscProgram, ClusterDestructorClosesDevice) {
     tt_device->set_power_state(PowerState::HIGH);
     tt_device->init_tt_device();
 
-    const RiscType reset_state = tt_device->get_architecture_implementation()->get_soft_reset_risc_type(
-        tt_device->get_risc_reset_state(tensix_core));
+    const RiscType reset_state = tt_device->get_risc_reset_state(tensix_core);
 
     EXPECT_EQ(reset_state & RiscType::ALL_TENSIX, RiscType::ALL_TENSIX)
         << "Tensix RISCs still out of reset after the Cluster was destroyed";

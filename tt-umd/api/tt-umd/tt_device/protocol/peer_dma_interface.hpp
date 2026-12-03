@@ -78,8 +78,8 @@ public:
     /**
      * @brief Makes a device memory range reachable by another Tenstorrent device over peer-to-peer PCIe.
      *
-     * @param device_id PCIe device number (/dev/tenstorrent/<device_id>) of the initiator: another device of the
-     * same architecture, with its own PCIe link.
+     * @param device_id PCIe device number (/dev/tenstorrent/<device_id>) of the initiator, the device that will
+     * reach the range. It must be a different device than this one, of the same architecture, with its own PCIe link.
      * @param core Core to target.
      * @param addr Start of the range within the core; host-page-aligned.
      * @param size Bytes to make reachable; host-page-aligned, non-zero, and within one window this device can map

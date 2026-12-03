@@ -57,7 +57,7 @@ PciePeerWindow::PciePeerWindow(
             size,
             target.addr));
     UMD_ASSERT(
-        window_offset_ + size <= WINDOW_SIZE,
+        size <= WINDOW_SIZE - window_offset_,
         error::RuntimeError,
         fmt::format("{} bytes at {:#x} do not fit in one 2 MiB-aligned 2 MiB block.", size, target.addr));
 
@@ -67,7 +67,7 @@ PciePeerWindow::PciePeerWindow(
         check(
             tt_tlb_alloc(target_dev_, WINDOW_SIZE, TT_MMIO_CACHE_MODE_UC, &window_),
             fmt::format("Failed to allocate a 2 MiB TLB window on device {}", target_id));
-        aim(target, ordering);
+        configure(target, ordering);
 
         uint32_t window_id = 0;
         tt_tlb_get_id(window_, &window_id);
@@ -106,17 +106,6 @@ PciePeerWindow::~PciePeerWindow() {
 uint64_t PciePeerWindow::get_address() const { return address_; }
 
 void PciePeerWindow::configure(const TargetIoWindowConfig &target, IoOrdering ordering) {
-    aim(target, ordering);
-    log_debug(
-        LogUMD,
-        "Peer window of device {} at {:#x} now reaches {:#x} on core {}.",
-        target_id_,
-        address_,
-        target.addr,
-        target.core_start.str());
-}
-
-void PciePeerWindow::aim(const TargetIoWindowConfig &target, IoOrdering ordering) {
     UMD_ASSERT(
         !target.core_end.has_value() && target.flags == WindowFlags::None && target.noc.has_value(),
         error::RuntimeError,
@@ -149,6 +138,9 @@ void PciePeerWindow::aim(const TargetIoWindowConfig &target, IoOrdering ordering
     void *mmio = nullptr;
     tt_tlb_get_mmio(window_, &mmio);
     static_cast<void>(*reinterpret_cast<volatile uint32_t *>(static_cast<uint8_t *>(mmio) + window_offset_));
+
+    log_debug(
+        LogUMD, "Peer window of device {} aims at {:#x} on core {}.", target_id_, target.addr, target.core_start.str());
 }
 
 void PciePeerWindow::release() noexcept {

@@ -24,7 +24,7 @@ namespace tt::umd {
  * handle closes, so only handles this object controls let it remove the mapping before the window is freed
  * (tenstorrent/tt-kmd#328).
  */
-class PciePeerWindow : public PeerWindow {
+class PciePeerWindow final : public PeerWindow {
 public:
     // Aims a window of device target_id at target and maps [target.addr, target.addr + size) of it for device
     // initiator_id. The range must be host-page-aligned and lie within one 2 MiB-aligned 2 MiB block.
@@ -38,8 +38,6 @@ public:
     void configure(const TargetIoWindowConfig &target, IoOrdering ordering) override;
 
 private:
-    void aim(const TargetIoWindowConfig &target, IoOrdering ordering);
-
     // Closes the initiator's handle, dropping its mapping, before the window is freed.
     void release() noexcept;
 

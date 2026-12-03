@@ -215,26 +215,27 @@ void TTSimTTDevice::initialize_backend() {
 }
 
 void TTSimTTDevice::program_iatu_for_host_mem_channels() {
+    auto* sysmem = dynamic_cast<SimulationSysmemManager*>(sysmem_manager_);
     if (get_arch() != tt::ARCH::WORMHOLE_B0 && get_arch() != tt::ARCH::BLACKHOLE) {
         return;
     }
-    size_t nch = sysmem_manager_->get_num_host_mem_channels();
+    size_t nch = sysmem->get_num_host_mem_channels();
     for (size_t ch = 0; ch < nch; ch++) {
-        HugepageMapping m = sysmem_manager_->get_hugepage_mapping(ch);
+        HugepageMapping m = sysmem->get_hugepage_mapping(ch);
         TTSimTTDevice::configure_iatu_region(ch, m.physical_address, m.mapping_size);
     }
-    const uint64_t arena_offset = sysmem_manager_->get_mapped_arena_offset();
-    const uint64_t arena_size = sysmem_manager_->get_mapped_arena_size();
+    const uint64_t arena_offset = sysmem->get_mapped_arena_offset();
+    const uint64_t arena_size = sysmem->get_mapped_arena_size();
     if (arena_size > 0) {
         // Keep the arena above channels 0..3 and WH's silicon channel-3 slot 4.
         constexpr size_t MAPPED_ARENA_REGION = 5;
-        configure_iatu_region_at(
-            MAPPED_ARENA_REGION, arena_offset, sysmem_manager_->get_host_base() + arena_offset, arena_size);
+        configure_iatu_region_at(MAPPED_ARENA_REGION, arena_offset, sysmem->get_host_base() + arena_offset, arena_size);
     }
 }
 
 void TTSimTTDevice::grow_host_mem_channels(uint32_t num_host_mem_channels) {
-    if (sysmem_manager_ == nullptr || !sysmem_manager_->grow_host_mem_channels(num_host_mem_channels)) {
+    auto* sysmem = dynamic_cast<SimulationSysmemManager*>(sysmem_manager_);
+    if (sysmem == nullptr || !sysmem->grow_host_mem_channels(num_host_mem_channels)) {
         return;
     }
     // The added channels need new regions, and the mapped-buffer arena moves up to start after them, so
@@ -453,17 +454,19 @@ void TTSimTTDevice::configure_iatu_region_at(size_t region, uint64_t base, uint6
 }
 
 void TTSimTTDevice::initialize_sysmem_functions() {
+    auto* sysmem = dynamic_cast<SimulationSysmemManager*>(sysmem_manager_);
     // Register this chip's distinct host window [host_base, host_base+size) so the simulator's host-side
     // DMA router (dma_route) routes each chip's DMA by address range -- the chip emits a host address
     // (via its outbound iATU), and the host finds the owning chip by which window contains it.
     communicator_->set_pcie_dma_mem_callbacks(
         [this](uint64_t a, void* p, uint32_t s) { pci_dma_read_bytes(a, p, s); },
         [this](uint64_t a, const void* p, uint32_t s) { pci_dma_write_bytes(a, p, s); },
-        sysmem_manager_->get_host_base(),
-        sysmem_manager_->get_host_region_size());
+        sysmem->get_host_base(),
+        sysmem->get_host_region_size());
 }
 
 void TTSimTTDevice::pci_dma_read_bytes(uint64_t paddr, void* p, uint32_t size) {
+    auto* sysmem = dynamic_cast<SimulationSysmemManager*>(sysmem_manager_);
     // craq-sim calls translate_pci_dma_addr() before invoking this callback,
     // which subtracts pcie_base from the NOC address.  So paddr here is an
     // OFFSET from pcie_base (not an absolute address).  Two backing stores:
@@ -476,22 +479,23 @@ void TTSimTTDevice::pci_dma_read_bytes(uint64_t paddr, void* p, uint32_t size) {
     //  2. Hugepage arena: traditional channel-stride layout.  paddr is already
     //     the within-hugepage-space offset, so decompose directly into
     //     (channel, within-channel offset) for read_from_sysmem.
-    const uint64_t pcie_base = sysmem_manager_->get_noc_base();
-    if (sysmem_manager_->read_mapped_buffer(pcie_base + paddr, p, size)) {
+    const uint64_t pcie_base = sysmem->get_noc_base();
+    if (sysmem->read_mapped_buffer(pcie_base + paddr, p, size)) {
         return;
     }
     const uint16_t channel = static_cast<uint16_t>(paddr / (1ULL << 30));
-    sysmem_manager_->read_from_sysmem(channel, p, paddr % (1ULL << 30), size);
+    sysmem->read_from_sysmem(channel, p, paddr % (1ULL << 30), size);
 }
 
 void TTSimTTDevice::pci_dma_write_bytes(uint64_t paddr, const void* p, uint32_t size) {
+    auto* sysmem = dynamic_cast<SimulationSysmemManager*>(sysmem_manager_);
     // See pci_dma_read_bytes for the offset-vs-absolute explanation.
-    const uint64_t pcie_base = sysmem_manager_->get_noc_base();
-    if (sysmem_manager_->write_mapped_buffer(pcie_base + paddr, p, size)) {
+    const uint64_t pcie_base = sysmem->get_noc_base();
+    if (sysmem->write_mapped_buffer(pcie_base + paddr, p, size)) {
         return;
     }
     const uint16_t channel = static_cast<uint16_t>(paddr / (1ULL << 30));
-    sysmem_manager_->write_to_sysmem(channel, p, paddr % (1ULL << 30), size);
+    sysmem->write_to_sysmem(channel, p, paddr % (1ULL << 30), size);
 }
 
 }  // namespace tt::umd

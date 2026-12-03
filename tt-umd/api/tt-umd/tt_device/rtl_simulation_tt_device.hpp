@@ -32,7 +32,6 @@ namespace tt::umd {
 class RiscReset;
 class RtlSimCommunicator;
 class SimulationNocProtocol;
-class SimulationSysmemManager;
 class SimulationServerSocket;
 class SimulationClient;
 class SocDescriptor;

@@ -26,7 +26,6 @@
 namespace tt::umd {
 
 class TTSimCommunicator;
-class SimulationSysmemManager;
 class SimulationServerSocket;
 class SimulationClient;
 class SocDescriptor;

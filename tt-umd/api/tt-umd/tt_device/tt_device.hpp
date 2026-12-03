@@ -427,7 +427,8 @@ public:
     /**
      * @brief Requests a hardware power domain state change.
      *
-     * Claims or releases full power domains. No-op for remote devices.
+     * Claims or releases full power domains. No-op for remote devices. Leaves the clock request made by
+     * set_clock_state() untouched, so the two can be called in any order.
      *
      * @param state The requested power state (HIGH or LOW).
      * @param noc NOC to route through (if the feature is routed through NOC).
@@ -438,7 +439,10 @@ public:
      * @brief Sets the device clock frequency.
      *
      * Controls the AICLK frequency the device runs at. Distinct from set_power_state(), which
-     * manages hardware power domains.
+     * manages hardware power domains and can be combined with it in any order.
+     *
+     * Waits for AICLK to reach the requested value, and only warns if it does not settle: the firmware keeps
+     * AICLK at maximum while any other client requests it, so an IDLE request may never reach the minimum.
      *
      * @param state The target clock state (BUSY = max frequency, IDLE = min frequency).
      * @param noc NOC to route through (if the feature is routed through NOC).

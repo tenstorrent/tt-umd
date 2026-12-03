@@ -25,6 +25,8 @@
 
 #include "arch/tlb_window_size.hpp"
 #include "pcie/io_window_reconfigure.hpp"
+#include "pcie/power_state.hpp"
+#include "tt-kmd-lib/tt_kmd_lib.h"
 #include "tt-umd-utils/internal/host.hpp"
 #include "tt-umd-utils/internal/polling.hpp"
 #include "tt-umd/arch/architecture_implementation.hpp"
@@ -34,7 +36,6 @@
 #include "tt-umd/pcie/silicon_tlb_window.hpp"
 #include "tt-umd/pcie/tlb_window.hpp"
 #include "tt-umd/types/arch.hpp"
-#include "tt-umd/types/power_state.hpp"
 #include "tt-umd/types/tlb.hpp"
 #include "tt-umd/utils/timeouts.hpp"
 #include "tt_device/protocol/pcie_dma/blackhole_dma_transfer.hpp"
@@ -143,9 +144,14 @@ bool PcieProtocol::write_to_core_range(
 
 int PcieProtocol::get_mmio_id() { return pci_device_->get_device_num(); }
 
-// PCIDevice takes a bool, so the requested state is narrowed here rather than in the interface.
 void PcieProtocol::set_power_state(PowerState state) {
-    pci_device_->set_power_state(/*busy=*/state == PowerState::HIGH);
+    pci_device_->update_power_flags(BUSY_POWER_FLAGS, state == PowerState::HIGH ? BUSY_POWER_FLAGS : 0);
+}
+
+bool PcieProtocol::supports_power_state_requests() const { return pci_device_->supports_power_state_requests(); }
+
+void PcieProtocol::set_power_state(uint16_t flags, uint16_t valid_flags) {
+    pci_device_->update_power_flags(valid_flags, flags);
 }
 
 void PcieProtocol::noc_multicast_write(

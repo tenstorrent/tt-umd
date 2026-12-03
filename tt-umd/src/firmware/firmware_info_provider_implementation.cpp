@@ -134,8 +134,10 @@ FirmwareInfoProviderImplementation::FirmwareInfoProviderImplementation(
                 return create_blackhole_19_9_base();
             } else if (fw_version < FirmwareBundleVersion(19, 13, 0)) {
                 return create_blackhole_19_12_base();
+            } else if (fw_version < FirmwareBundleVersion(19, 18, 0)) {
+                return create_blackhole_19_13_base();
             }
-            return create_blackhole_19_13_base();
+            return create_blackhole_19_18_base();
         default:
             UMD_THROW(error::RuntimeError, "Unsupported architecture for telemetry feature map.");
     }
@@ -362,9 +364,8 @@ FirmwareInfoProviderImplementation::FirmwareInfoProviderImplementation(
 /* static */ FirmwareFeatures FirmwareInfoProviderImplementation::create_blackhole_19_13_base() {
     FirmwareFeatures map = create_blackhole_19_12_base();
     // A capability's bit is set in the capability word when it is supported and in the active-config word when it is
-    // enabled; both words use the same layout: bit 0 is the kernel NOP throttler, bit 1 the GDDR thermal-trip action
-    // and bit 3 device events. A firmware that predates a capability leaves its bit clear. An enabled flag only means
-    // something while the capability is supported.
+    // enabled; both words use the same layout: bit 0 is the kernel NOP throttler and bit 1 the GDDR thermal-trip
+    // action. An enabled flag only means something while the capability is supported.
     map[FirmwareFeature::KERNEL_NOP_THROTTLER_SUPPORTED] = {TelemetryTag::FW_CAPABILITIES_0, LinearTransform{0, 0x1}};
     map[FirmwareFeature::KERNEL_NOP_THROTTLER_ENABLED] = {
         TelemetryTag::FW_ACTIVE_CONFIG_0, LinearTransform{0, 0x1}, FirmwareFeature::KERNEL_NOP_THROTTLER_SUPPORTED};
@@ -372,9 +373,6 @@ FirmwareInfoProviderImplementation::FirmwareInfoProviderImplementation(
         TelemetryTag::FW_CAPABILITIES_0, LinearTransform{1, 0x1}};
     map[FirmwareFeature::GDDR_THERMAL_TRIP_ACTION_ENABLED] = {
         TelemetryTag::FW_ACTIVE_CONFIG_0, LinearTransform{1, 0x1}, FirmwareFeature::GDDR_THERMAL_TRIP_ACTION_SUPPORTED};
-    map[FirmwareFeature::DEVICE_EVENTS_SUPPORTED] = {TelemetryTag::FW_CAPABILITIES_0, LinearTransform{3, 0x1}};
-    map[FirmwareFeature::DEVICE_EVENTS_ENABLED] = {
-        TelemetryTag::FW_ACTIVE_CONFIG_0, LinearTransform{3, 0x1}, FirmwareFeature::DEVICE_EVENTS_SUPPORTED};
     map[FirmwareFeature::KERNEL_NOP_THROTTLER_STOP_FREQ] = {
         TelemetryTag::KERNEL_THROTTLER, LinearTransform{16, 0xFFFF}, FirmwareFeature::KERNEL_NOP_THROTTLER_SUPPORTED};
     // Bit 2 is a board property: the board was flashed with a 20-digit board ID. Firmware sets it only in the
@@ -387,6 +385,15 @@ FirmwareInfoProviderImplementation::FirmwareInfoProviderImplementation(
         TelemetryTag::BOARD_ID_EXT_MIDDLE, LinearTransform{}, FirmwareFeature::HAS_EXTENDED_BOARD_ID};
     map[FirmwareFeature::BOARD_ID_EXT_LOW] = {
         TelemetryTag::BOARD_ID_EXT_LOW, LinearTransform{}, FirmwareFeature::HAS_EXTENDED_BOARD_ID};
+    return map;
+}
+
+// Blackhole >= 19.18: firmware reports device events in bit 3 of the capability and active-config words.
+/* static */ FirmwareFeatures FirmwareInfoProviderImplementation::create_blackhole_19_18_base() {
+    FirmwareFeatures map = create_blackhole_19_13_base();
+    map[FirmwareFeature::DEVICE_EVENTS_SUPPORTED] = {TelemetryTag::FW_CAPABILITIES_0, LinearTransform{3, 0x1}};
+    map[FirmwareFeature::DEVICE_EVENTS_ENABLED] = {
+        TelemetryTag::FW_ACTIVE_CONFIG_0, LinearTransform{3, 0x1}, FirmwareFeature::DEVICE_EVENTS_SUPPORTED};
     return map;
 }
 

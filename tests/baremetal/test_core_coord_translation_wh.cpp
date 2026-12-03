@@ -11,9 +11,11 @@
 #include <set>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
+#include "coordinates/wormhole_coordinate_manager.hpp"
 #include "tt-umd/arch/wormhole_implementation.hpp"
 #include "tt-umd/coordinates/coordinate_manager.hpp"
 #include "tt-umd/types/arch.hpp"
@@ -483,3 +485,52 @@ TEST(CoordinateManager, CoordinateManagerRejectNoc1IndexOutOfRange) {
 }
 
 TEST(CoreType, L3ToStr) { EXPECT_EQ(to_str(CoreType::L3), "L3"); }
+
+// Models an architecture whose L3 cache shares DRAM's NOC0 location and keeps the two apart by overriding
+// translate_from_noc0.
+class SharedLocationCoordinateManager : public WormholeCoordinateManager {
+public:
+    SharedLocationCoordinateManager() :
+        WormholeCoordinateManager(
+            false,
+            tt::HarvestingMasks{},
+            wormhole::TENSIX_GRID_SIZE,
+            wormhole::TENSIX_CORES_NOC0,
+            wormhole::DRAM_GRID_SIZE,
+            flatten_vector(wormhole::DRAM_CORES_NOC0),
+            wormhole::ETH_CORES_NOC0,
+            wormhole::ARC_GRID_SIZE,
+            wormhole::ARC_CORES_NOC0,
+            wormhole::PCIE_GRID_SIZE,
+            wormhole::PCIE_CORES_NOC0,
+            wormhole::ROUTER_CORES_NOC0,
+            wormhole::SECURITY_CORES_NOC0,
+            wormhole::L2CPU_CORES_NOC0,
+            std::vector<tt_xy_pair>{}) {
+        add_core_translation(CoreCoord(0, 0, CoreType::L3, CoordSystem::NOC0), {0, 0});
+        add_core_translation(CoreCoord(0, 0, CoreType::L3, CoordSystem::LOGICAL), {0, 0});
+        for (const auto& [core_coord, noc0] : to_noc0_map) {
+            from_noc0_by_type.insert({{noc0, core_coord.coord_system, core_coord.core_type}, core_coord});
+        }
+    }
+
+protected:
+    CoreCoord translate_from_noc0(
+        const tt_xy_pair noc0, const CoordSystem target, const CoreType core_type) const override {
+        return from_noc0_by_type.at({noc0, target, core_type});
+    }
+
+private:
+    std::map<std::tuple<tt_xy_pair, CoordSystem, CoreType>, CoreCoord> from_noc0_by_type;
+};
+
+TEST(CoordinateManager, TranslateFromNoc0OverrideKeepsCoreTypeAtSharedLocation) {
+    const SharedLocationCoordinateManager coordinate_manager;
+
+    EXPECT_EQ(
+        coordinate_manager.translate_coord_to(CoreCoord(0, 0, CoreType::L3, CoordSystem::LOGICAL), CoordSystem::NOC0),
+        CoreCoord(0, 0, CoreType::L3, CoordSystem::NOC0));
+    EXPECT_EQ(
+        coordinate_manager.translate_coord_to(CoreCoord(0, 0, CoreType::DRAM, CoordSystem::LOGICAL), CoordSystem::NOC0),
+        CoreCoord(0, 0, CoreType::DRAM, CoordSystem::NOC0));
+}

@@ -1,6 +1,7 @@
 set(TT_UMD_UTILS_TESTS_SRCS
     test_cpp_compat.cpp
     test_errors.cpp
+    test_host.cpp
     test_op_timeout_guard.cpp
     test_robust_mutex.cpp
     test_semver.cpp

@@ -29,20 +29,39 @@ inline std::optional<std::string> get_env_var_value(const char* env_var_name) {
 }
 
 // Creates a new, uniquely named directory under the system temp directory, accessible only by the
-// current user (the same guarantees mkdtemp() gives).
+// current user. Unlike mkdtemp(), the directory briefly has umask permissions before it is made
+// 0700, so it is only handed out if it is still empty afterwards.
 inline std::filesystem::path create_unique_temp_dir() {
-    const std::filesystem::path temp_path = std::filesystem::temp_directory_path();
+    std::error_code ec;
+    const std::filesystem::path temp_path = std::filesystem::temp_directory_path(ec);
+    UMD_ASSERT(!ec, error::RuntimeError, fmt::format("Failed to get the system temp directory: {}", ec.message()));
     std::random_device random_source;
     std::uniform_int_distribution<uint64_t> random_suffix;
     constexpr int max_attempts = 100;
     for (int attempt = 0; attempt < max_attempts; ++attempt) {
         const std::filesystem::path candidate = temp_path / fmt::format("umd_{:016x}", random_suffix(random_source));
-        // create_directory() returns false when the path already exists, so true means the name is ours.
-        if (std::filesystem::create_directory(candidate)) {
-            std::filesystem::permissions(
-                candidate, std::filesystem::perms::owner_all, std::filesystem::perm_options::replace);
-            return candidate;
+        // create_directory() returns false without an error when the path already exists.
+        if (!std::filesystem::create_directory(candidate, ec)) {
+            UMD_ASSERT(
+                !ec, error::RuntimeError, fmt::format("Failed to create {}: {}", candidate.string(), ec.message()));
+            continue;  // Name taken, try another.
         }
+        std::filesystem::permissions(
+            candidate, std::filesystem::perms::owner_all, std::filesystem::perm_options::replace, ec);
+        UMD_ASSERT(
+            !ec,
+            error::RuntimeError,
+            fmt::format("Failed to restrict permissions of {}: {}", candidate.string(), ec.message()));
+        // Nobody else can add entries from here on. Any entry means someone raced us before
+        // permissions() took effect: refuse the directory, and leave it in place rather than delete
+        // what they put there.
+        const bool empty = std::filesystem::is_empty(candidate, ec);
+        UMD_ASSERT(!ec, error::RuntimeError, fmt::format("Failed to inspect {}: {}", candidate.string(), ec.message()));
+        UMD_ASSERT(
+            empty,
+            error::RuntimeError,
+            fmt::format("New temp directory {} gained entries before it was made private.", candidate.string()));
+        return candidate;
     }
     UMD_THROW(
         error::RuntimeError, fmt::format("Failed to create a unique temp directory under {}.", temp_path.string()));

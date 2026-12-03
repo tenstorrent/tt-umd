@@ -25,6 +25,7 @@
 
 #include "arch/tlb_window_size.hpp"
 #include "pcie/io_window_reconfigure.hpp"
+#include "pcie/power_state.hpp"
 #include "tt-kmd-lib/tt_kmd_lib.h"
 #include "tt-umd-utils/internal/host.hpp"
 #include "tt-umd-utils/internal/polling.hpp"
@@ -141,6 +142,10 @@ bool PcieProtocol::write_to_core_range(
 }
 
 int PcieProtocol::get_mmio_id() { return pci_device_->get_device_num(); }
+
+void PcieProtocol::set_power_state(PowerState state) {
+    pci_device_->update_power_flags(BUSY_POWER_FLAGS, state == PowerState::HIGH ? BUSY_POWER_FLAGS : 0);
+}
 
 bool PcieProtocol::supports_power_state_requests() const { return pci_device_->supports_power_state_requests(); }
 

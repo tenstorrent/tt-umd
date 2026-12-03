@@ -77,6 +77,7 @@ public:
     int get_mmio_id() override;
 
     // PcieInterface.
+    void set_power_state(PowerState state) override;
     bool supports_power_state_requests() const override;
     void set_power_state(uint16_t flags, uint16_t valid_flags) override;
     void bar_write32(uint32_t addr, uint32_t data) override;

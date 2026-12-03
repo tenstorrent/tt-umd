@@ -9,6 +9,7 @@
 #include <optional>
 
 #include "tt-umd/types/noc_id.hpp"
+#include "tt-umd/types/power_state.hpp"
 
 namespace tt::umd {
 
@@ -53,6 +54,15 @@ public:
      * @return std::optional<int> Slot number, or std::nullopt if the platform does not report one.
      */
     virtual std::optional<int> get_physical_slot() const = 0;
+
+    /**
+     * @brief Requests a hardware power domain state change through the kernel driver.
+     *
+     * A no-op on architectures or KMD versions without power state management.
+     *
+     * @param state The requested power state.
+     */
+    virtual void set_power_state(PowerState state) = 0;
 
     /**
      * @brief Returns whether the kernel driver accepts power state requests for this device.

@@ -23,8 +23,6 @@ class L1Pool;
 
 namespace tt::umd {
 
-class SimulationSysmemManager;
-
 // TRANSLATED Tensix core -> worker-pool slot, in the SoC descriptor's deterministic order.
 //
 // Free function, not a member: a rank resolving a fabric write into a chip owned by ANOTHER PROCESS
@@ -155,7 +153,7 @@ private:
     // Host-facing (PCIe) address resolution — an existing, already-upstream UMD class (also used
     // by TTSimTTDevice), not emule-specific. No host-memory channels to pre-reserve (SWEmuleChip
     // has no hugepage concept), so 0.
-    std::unique_ptr<SimulationSysmemManager> sysmem_manager_;
+    std::unique_ptr<SystemMemoryAllocator> sysmem_manager_;
 };
 
 }  // namespace tt::umd

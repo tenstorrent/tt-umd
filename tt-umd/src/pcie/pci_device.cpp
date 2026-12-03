@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-#include "tt-umd/pcie/pci_device.hpp"
+#include "pcie/pci_device.hpp"
 
 #include <fcntl.h>  // for ::open
 #include <fmt/format.h>
@@ -32,13 +32,13 @@
 #include <utility>
 #include <vector>
 
+#include "pcie/silicon_tlb_handle.hpp"
 #include "tt-kmd-lib/pci_ids.h"
 #include "tt-kmd-lib/tt_kmd_lib.h"
 #include "tt-umd-utils/internal/polling.hpp"
 #include "tt-umd-utils/internal/string_utils.hpp"
 #include "tt-umd-utils/internal/tracy.hpp"
 #include "tt-umd/arch/architecture_tlbs.hpp"
-#include "tt-umd/pcie/silicon_tlb_handle.hpp"
 #include "tt-umd/types/arch.hpp"
 #include "tt-umd/utils/error.hpp"
 #include "tt-umd/utils/kmd_versions.hpp"

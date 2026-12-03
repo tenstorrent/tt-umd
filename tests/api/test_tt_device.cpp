@@ -15,6 +15,7 @@
 #include <unordered_set>
 #include <vector>
 
+#include "pcie/pci_device.hpp"
 #include "tests/test_utils/device_test_utils.hpp"
 #include "tests/test_utils/setup_risc_cores.hpp"
 #include "tests/test_utils/test_api_common.hpp"
@@ -22,7 +23,6 @@
 #include "tt-umd-workload/cluster.hpp"
 #include "tt-umd/arch/architecture_registers.hpp"
 #include "tt-umd/cluster_descriptor.hpp"
-#include "tt-umd/pcie/pci_device.hpp"
 #include "tt-umd/soc_descriptor.hpp"
 #include "tt-umd/system_memory/sysmem_buffer.hpp"
 #include "tt-umd/system_memory/system_memory_allocator.hpp"

@@ -65,16 +65,20 @@ set_target_properties(
             system_health
 )
 
-add_executable(tlb_virus tlb_virus.cpp)
-target_link_libraries(tlb_virus PRIVATE tools_common)
-set_target_properties(
-    tlb_virus
-    PROPERTIES
-        RUNTIME_OUTPUT_DIRECTORY
-            ${CMAKE_BINARY_DIR}/tools/umd/
-        OUTPUT_NAME
-            tlb_virus
-)
+# tlb_virus drives PCIDevice, which is not part of the installed API, so it is only built in-tree.
+if(TARGET umd::tt-umd-base)
+    add_executable(tlb_virus tlb_virus.cpp)
+    target_link_libraries(tlb_virus PRIVATE tools_common)
+    target_include_directories(tlb_virus SYSTEM PRIVATE "$<TARGET_PROPERTY:umd::tt-umd-base,INCLUDE_DIRECTORIES>")
+    set_target_properties(
+        tlb_virus
+        PROPERTIES
+            RUNTIME_OUTPUT_DIRECTORY
+                ${CMAKE_BINARY_DIR}/tools/umd/
+            OUTPUT_NAME
+                tlb_virus
+    )
+endif()
 
 add_executable(warm_reset warm_reset.cpp)
 target_link_libraries(warm_reset PRIVATE tools_common)

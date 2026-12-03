@@ -9,7 +9,7 @@
 #include <string>
 #include <vector>
 
-#include "tt-umd/pcie/pci_device.hpp"
+#include "pcie/pci_device.hpp"
 #include "tt-umd/tt_device/tt_device.hpp"
 #include "tt-umd/tt_device/tt_device_factory.hpp"
 #include "tt-umd/types/cluster_descriptor_types.hpp"

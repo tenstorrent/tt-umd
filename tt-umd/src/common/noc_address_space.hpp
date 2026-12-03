@@ -4,7 +4,7 @@
 
 #pragma once
 
-#include "tt-umd/pcie/pci_device.hpp"
+#include "pcie/pci_device.hpp"
 #include "tt-umd/types/noc_id.hpp"
 
 namespace tt::umd {

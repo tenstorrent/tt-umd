@@ -31,9 +31,9 @@
 #include <stdexcept>
 #include <vector>
 
+#include "pcie/pci_device.hpp"
 #include "tt-umd/arch/configs/keraunos_address_map.hpp"
 #include "tt-umd/io_window/io_window.hpp"
-#include "tt-umd/pcie/pci_device.hpp"
 #include "tt-umd/tt_device/tt_device.hpp"
 #include "tt-umd/tt_device/tt_device_factory.hpp"
 #include "tt-umd/types/arch.hpp"

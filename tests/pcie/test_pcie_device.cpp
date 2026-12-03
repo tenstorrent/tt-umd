@@ -10,7 +10,7 @@
 #include <string>
 #include <vector>
 
-#include "tt-umd/pcie/pci_device.hpp"
+#include "pcie/pci_device.hpp"
 
 using namespace tt::umd;
 

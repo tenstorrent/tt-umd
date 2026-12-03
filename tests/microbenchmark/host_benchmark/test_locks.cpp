@@ -31,8 +31,8 @@
 #include <vector>
 
 #include "common/microbenchmark_utils.hpp"
+#include "pcie/pci_device.hpp"
 #include "tt-umd-utils/robust_mutex.hpp"
-#include "tt-umd/pcie/pci_device.hpp"
 #include "tt-umd/utils/kmd_mutex.hpp"
 
 using namespace tt::umd;

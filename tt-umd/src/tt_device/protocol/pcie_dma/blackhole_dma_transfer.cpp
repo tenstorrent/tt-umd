@@ -8,7 +8,7 @@
 
 #include <string>
 
-#include "tt-umd/pcie/pci_device.hpp"
+#include "pcie/pci_device.hpp"
 #include "tt-umd/utils/error.hpp"
 #include "tt_device/protocol/pcie_dma/dma_completion.hpp"
 

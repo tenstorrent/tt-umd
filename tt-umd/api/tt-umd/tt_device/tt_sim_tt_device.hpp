@@ -105,7 +105,7 @@ public:
 
     /**
      * Bus/device/function of the simulated PCI endpoint this device drives (see
-     * TTSimCommunicator::get_pci_bdf). A simulated device has no PCIDevice, so this is where its BDF
+     * TTSimCommunicator::get_pci_bdf). A simulated device has no kernel PCI device, so this is where its BDF
      * lives.
      */
     std::optional<uint32_t> get_pci_bdf() const {

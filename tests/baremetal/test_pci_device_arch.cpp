@@ -4,8 +4,8 @@
 
 #include <gtest/gtest.h>
 
+#include "pcie/pci_device.hpp"
 #include "tt-kmd-lib/pci_ids.h"
-#include "tt-umd/pcie/pci_device.hpp"
 #include "tt-umd/types/arch.hpp"
 
 using namespace tt::umd;

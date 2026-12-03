@@ -37,6 +37,8 @@ public:
 
     bool is_user_buffer_mapping_supported() const override;
 
+    bool is_read_only_page_pinning_supported() const override;
+
     /**
      * Allocates the memory of host memory channel `channel`, bound to the NOC. With an IOMMU, size may also cover the
      * channels after it, so one buffer can back several channels. Without an IOMMU it is the device's hugepage for
@@ -61,6 +63,8 @@ private:
         const bool hugepage = false);
 
     void print_file_contents(const std::string& filename, const std::string& hint = "");
+
+    PCIDevice* pci_device_;
 };
 
 }  // namespace tt::umd

@@ -9,9 +9,9 @@
 #include <cstdint>
 #include <tt-logger/tt-logger.hpp>
 
-#include "tt-umd/pcie/pci_device.hpp"
 #include "tt-umd/simulation/tt_sim_communicator.hpp"
 #include "tt-umd/soc_descriptor.hpp"
+#include "tt-umd/types/arch.hpp"
 #include "tt-umd/utils/error.hpp"
 
 namespace tt::umd {

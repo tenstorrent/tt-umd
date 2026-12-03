@@ -160,6 +160,17 @@ TEST(ApiTTDeviceTest, TTDeviceGetBoardType) {
     }
 }
 
+TEST(ApiTTDeviceTest, PcieInterfacePhysicalSlot) {
+    for (const auto& [pci_device_id, device_info] : PCIDevice::enumerate_devices_info()) {
+        std::unique_ptr<TTDevice> tt_device = TTDevice::create(pci_device_id);
+        PcieInterface* pcie_interface = tt_device->get_pcie_interface();
+        if (pcie_interface == nullptr) {
+            continue;
+        }
+        EXPECT_EQ(pcie_interface->get_physical_slot(), device_info.physical_slot);
+    }
+}
+
 TEST(ApiTTDeviceTest, PcieInterfaceDeviceInfo) {
     for (const auto& [pci_device_id, pci_info] : PCIDevice::enumerate_devices_info()) {
         std::unique_ptr<TTDevice> tt_device = TTDevice::create(pci_device_id);

@@ -1028,6 +1028,21 @@ TEST_F(TestFirmwareInfoProvider, BlackholeKernelNopThrottler) {
     }
 }
 
+TEST_F(TestFirmwareInfoProvider, BlackholeDeviceEvents) {
+    for (const auto& tt_device : get_tt_devices()) {
+        if (tt_device->get_arch() != tt::ARCH::BLACKHOLE) {
+            continue;
+        }
+        auto* fw_info = tt_device->get_firmware_info_provider();
+        bool has_feature_flags = fw_info->get_firmware_version() >= FirmwareBundleVersion(19, 13, 0);
+
+        std::optional<bool> supported = fw_info->is_capability_supported(FirmwareCapability::DEVICE_EVENTS);
+        EXPECT_EQ(supported.has_value(), has_feature_flags);
+        EXPECT_EQ(
+            fw_info->is_capability_enabled(FirmwareCapability::DEVICE_EVENTS).has_value(), supported.value_or(false));
+    }
+}
+
 TEST_F(TestFirmwareInfoProvider, WormholeHasNoBlackholeOnlyTelemetry) {
     for (const auto& tt_device : get_tt_devices()) {
         if (tt_device->get_arch() != tt::ARCH::WORMHOLE_B0) {
@@ -1037,7 +1052,9 @@ TEST_F(TestFirmwareInfoProvider, WormholeHasNoBlackholeOnlyTelemetry) {
 
         // Wormhole reuses tags 78 and 79 for fan telemetry, so the capability queries must not decode them.
         for (FirmwareCapability capability :
-             {FirmwareCapability::KERNEL_NOP_THROTTLER, FirmwareCapability::GDDR_THERMAL_TRIP_ACTION}) {
+             {FirmwareCapability::KERNEL_NOP_THROTTLER,
+              FirmwareCapability::GDDR_THERMAL_TRIP_ACTION,
+              FirmwareCapability::DEVICE_EVENTS}) {
             EXPECT_FALSE(fw_info->is_capability_supported(capability).has_value());
             EXPECT_FALSE(fw_info->is_capability_enabled(capability).has_value());
         }

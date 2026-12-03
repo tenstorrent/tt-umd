@@ -353,8 +353,9 @@ FirmwareInfoProviderImplementation::FirmwareInfoProviderImplementation(
 /* static */ FirmwareFeatures FirmwareInfoProviderImplementation::create_blackhole_19_13_base() {
     FirmwareFeatures map = create_blackhole_19_12_base();
     // A capability's bit is set in the capability word when it is supported and in the active-config word when it is
-    // enabled; both words use the same layout: bit 0 is the kernel NOP throttler and bit 1 the GDDR thermal-trip
-    // action. An enabled flag only means something while the capability is supported.
+    // enabled; both words use the same layout: bit 0 is the kernel NOP throttler, bit 1 the GDDR thermal-trip action
+    // and bit 3 device events. A firmware that predates a capability leaves its bit clear. An enabled flag only means
+    // something while the capability is supported.
     map[FirmwareFeature::KERNEL_NOP_THROTTLER_SUPPORTED] = {TelemetryTag::FW_CAPABILITIES_0, LinearTransform{0, 0x1}};
     map[FirmwareFeature::KERNEL_NOP_THROTTLER_ENABLED] = {
         TelemetryTag::FW_ACTIVE_CONFIG_0, LinearTransform{0, 0x1}, FirmwareFeature::KERNEL_NOP_THROTTLER_SUPPORTED};
@@ -362,6 +363,9 @@ FirmwareInfoProviderImplementation::FirmwareInfoProviderImplementation(
         TelemetryTag::FW_CAPABILITIES_0, LinearTransform{1, 0x1}};
     map[FirmwareFeature::GDDR_THERMAL_TRIP_ACTION_ENABLED] = {
         TelemetryTag::FW_ACTIVE_CONFIG_0, LinearTransform{1, 0x1}, FirmwareFeature::GDDR_THERMAL_TRIP_ACTION_SUPPORTED};
+    map[FirmwareFeature::DEVICE_EVENTS_SUPPORTED] = {TelemetryTag::FW_CAPABILITIES_0, LinearTransform{3, 0x1}};
+    map[FirmwareFeature::DEVICE_EVENTS_ENABLED] = {
+        TelemetryTag::FW_ACTIVE_CONFIG_0, LinearTransform{3, 0x1}, FirmwareFeature::DEVICE_EVENTS_SUPPORTED};
     map[FirmwareFeature::KERNEL_NOP_THROTTLER_STOP_FREQ] = {
         TelemetryTag::KERNEL_THROTTLER, LinearTransform{16, 0xFFFF}, FirmwareFeature::KERNEL_NOP_THROTTLER_SUPPORTED};
     return map;
@@ -1123,6 +1127,8 @@ static std::optional<FirmwareFeature> capability_supported_feature(FirmwareCapab
             return FirmwareFeature::KERNEL_NOP_THROTTLER_SUPPORTED;
         case FirmwareCapability::GDDR_THERMAL_TRIP_ACTION:
             return FirmwareFeature::GDDR_THERMAL_TRIP_ACTION_SUPPORTED;
+        case FirmwareCapability::DEVICE_EVENTS:
+            return FirmwareFeature::DEVICE_EVENTS_SUPPORTED;
     }
     return std::nullopt;
 }
@@ -1133,6 +1139,8 @@ static std::optional<FirmwareFeature> capability_enabled_feature(FirmwareCapabil
             return FirmwareFeature::KERNEL_NOP_THROTTLER_ENABLED;
         case FirmwareCapability::GDDR_THERMAL_TRIP_ACTION:
             return FirmwareFeature::GDDR_THERMAL_TRIP_ACTION_ENABLED;
+        case FirmwareCapability::DEVICE_EVENTS:
+            return FirmwareFeature::DEVICE_EVENTS_ENABLED;
     }
     return std::nullopt;
 }

@@ -1315,8 +1315,7 @@ bool PCIDevice::update_power_flags(uint16_t mask, uint16_t value) {
     // Held across the ioctl so concurrent updates reach the KMD in the order they were merged.
     std::lock_guard<std::mutex> lock(power_flags_mutex_);
     const uint16_t new_flags = (power_flags_ & ~mask) | (value & mask);
-    constexpr uint8_t defined_flags_count = 4;
-    const int ret = tt_device_set_power_state(tt_device_handle, new_flags, defined_flags_count);
+    const int ret = tt_device_set_power_state(tt_device_handle, new_flags, KMD_POWER_FLAG_BITS);
     UMD_ASSERT(
         ret == 0,
         error::RuntimeError,

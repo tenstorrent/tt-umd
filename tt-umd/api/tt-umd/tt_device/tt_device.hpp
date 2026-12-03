@@ -441,8 +441,8 @@ public:
      * Controls the AICLK frequency the device runs at. Distinct from set_power_state(), which
      * manages hardware power domains and can be combined with it in any order.
      *
-     * BUSY waits for AICLK to reach the maximum, warning if it does not settle. IDLE does not wait: the
-     * firmware keeps AICLK at maximum while any other client requests it, so the minimum may not be reached.
+     * Waits for AICLK to reach the requested value, and only warns if it does not settle: the firmware keeps
+     * AICLK at maximum while any other client requests it, so an IDLE request may never reach the minimum.
      *
      * @param state The target clock state (BUSY = max frequency, IDLE = min frequency).
      * @param noc NOC to route through (if the feature is routed through NOC).

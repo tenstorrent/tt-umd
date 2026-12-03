@@ -155,7 +155,7 @@ void BlackholeDeviceFirmware::set_power_state(PowerState state, NocId noc_id) {
     if (pcie_interface_ == nullptr) {
         return;
     }
-    pcie_interface_->set_power_state(state == PowerState::HIGH ? busy_power_flags : 0, busy_power_flags);
+    pcie_interface_->set_power_state(state == PowerState::HIGH ? BUSY_POWER_FLAGS : 0, BUSY_POWER_FLAGS);
 }
 
 void BlackholeDeviceFirmware::set_clock_state(ClockState state, NocId noc_id) {
@@ -165,8 +165,8 @@ void BlackholeDeviceFirmware::set_clock_state(ClockState state, NocId noc_id) {
         UMD_THROW(error::UninitializedDeviceError, get_io_device_type(), device_id_, tt::ARCH::BLACKHOLE);
     }
 
-    uint32_t target_aiclk = 0;
     uint32_t msg_code = 0;
+    uint32_t target_aiclk = 0;
     switch (state) {
         case ClockState::BUSY:
             msg_code = static_cast<uint32_t>(blackhole::ArcMessageType::AICLK_GO_BUSY);

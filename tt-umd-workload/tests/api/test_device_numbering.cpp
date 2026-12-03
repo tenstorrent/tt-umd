@@ -17,9 +17,9 @@ TEST(ApiDeviceNumberingTest, FirstLogicalIdMapsToFirstEnumeratedDevice) {
     if (device_numbers.empty()) {
         GTEST_SKIP() << "No devices found.";
     }
-    EXPECT_EQ(get_tt_device_number(0), device_numbers.at(0));
+    EXPECT_EQ(logical_to_device_number(0), device_numbers.at(0));
 }
 
 TEST(ApiDeviceNumberingTest, OutOfRangeLogicalIdHasNoDeviceNumber) {
-    EXPECT_EQ(get_tt_device_number(-1), std::nullopt);
+    EXPECT_EQ(logical_to_device_number(-1), std::nullopt);
 }

@@ -57,7 +57,8 @@ namespace tt::umd {
 // helpers like std::lock_guard and std::unique_lock.
 class KmdMutex : public MutexInterface {
 public:
-    // @param pci_device_num  N in /dev/tenstorrent/N (a device number from enumerate_tt_devices()).
+    // @param pci_device_num  A device number as returned by enumerate_tt_devices(), i.e. the N of the
+    //                        driver's character device.
     // @param lock_index      KMD resource lock index in [0, TT_RESOURCE_LOCK_COUNT). See
     //                        tt_kmd_lib.h for which indices KMD suggests for which purpose.
     KmdMutex(int pci_device_num, uint8_t lock_index);

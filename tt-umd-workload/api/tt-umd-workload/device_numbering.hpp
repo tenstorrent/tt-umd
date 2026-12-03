@@ -18,6 +18,6 @@ namespace tt::umd {
  *
  * @return The device number, or std::nullopt if logical_id is out of range.
  */
-std::optional<int> get_tt_device_number(int logical_id, IODeviceType device_type = IODeviceType::PCIe);
+std::optional<int> logical_to_device_number(int logical_id, IODeviceType device_type = IODeviceType::PCIe);
 
 }  // namespace tt::umd

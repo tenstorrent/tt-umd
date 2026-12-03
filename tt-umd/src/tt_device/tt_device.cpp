@@ -340,7 +340,7 @@ IODeviceType TTDevice::get_communication_device_type() const {
 
 int TTDevice::get_numa_node() const {
     const PcieInterface *pcie_interface = model_->get_pcie_interface();
-    return pcie_interface != nullptr ? pcie_interface->get_device_info().numa_node : -1;
+    return pcie_interface != nullptr ? pcie_interface->get_numa_node() : -1;
 }
 
 BoardType TTDevice::get_board_type() const { return get_board_type_from_board_id(get_board_id()); }

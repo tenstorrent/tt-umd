@@ -103,6 +103,13 @@ uint32_t TTSimProtocol::bar_read32(uint32_t addr) {
     return data;
 }
 
+int TTSimProtocol::get_numa_node() const { return -1; }
+
+// A simulator has no physical link to train.
+std::optional<uint32_t> TTSimProtocol::get_lane_count() const { return std::nullopt; }
+
+std::optional<int> TTSimProtocol::get_physical_slot() const { return std::nullopt; }
+
 // The address is the endpoint's BDF inside the simulator image; it reads 0:00.0 before attach() and in the
 // multichip-ABI mode, which reaches chips by id rather than by BDF. The simulator sits on no board or host bus,
 // so it has no subsystem ID, NUMA node, slot or trained link.

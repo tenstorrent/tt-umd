@@ -39,6 +39,7 @@
 #include "tt-umd/utils/timeouts.hpp"
 #include "tt_device/protocol/pcie_dma/blackhole_dma_transfer.hpp"
 #include "tt_device/protocol/pcie_dma/wormhole_dma_transfer.hpp"
+#include "tt_device/protocol/pcie_peer_window.hpp"
 #include "utils.hpp"
 
 namespace tt::umd {
@@ -283,6 +284,29 @@ int PcieProtocol::export_window(tt_xy_pair core, uint64_t addr, size_t size, IoO
     // Dedicated window (not a cached one): must not alias a window other traffic could reconfigure
     // while the export is live.
     return pci_device_->export_tlb_dmabuf(window_size, config, window_offset, size);
+}
+
+std::unique_ptr<PeerWindow> PcieProtocol::export_window_to_device(
+    int device_id, tt_xy_pair core, uint64_t addr, size_t size, IoOrdering ordering, NocId noc_id) {
+    const tt::ARCH arch = pci_device_->get_arch();
+    // A Blackhole device's NOC traffic to its own PCIe core goes out on PCIe at the address it carries, so the
+    // initiator reaches the window without any outbound address translation set up on its side.
+    UMD_ASSERT(
+        arch == tt::ARCH::BLACKHOLE,
+        error::RuntimeError,
+        fmt::format(
+            "Exporting a window to another device is supported only on Blackhole, but this device is {}.", arch));
+    const int this_device_id = pci_device_->get_device_num();
+    UMD_ASSERT(
+        device_id != this_device_id,
+        error::RuntimeError,
+        fmt::format("Cannot export a window of device {} to itself; the peer must be another device.", device_id));
+
+    TargetIoWindowConfig target{};
+    target.core_start = core;
+    target.addr = addr;
+    target.noc = noc_id;
+    return std::make_unique<PciePeerWindow>(this_device_id, device_id, target, ordering, size);
 }
 
 bool PcieProtocol::dma_write(const void* src, uint64_t dst_addr, size_t size, tt_xy_pair core, NocId noc_id) {

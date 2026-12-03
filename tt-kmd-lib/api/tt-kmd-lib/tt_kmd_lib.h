@@ -676,6 +676,23 @@ enum tt_power_flags {
 int tt_device_set_power_state(tt_device_t* dev, uint16_t power_flags);
 
 /**
+ * @brief Map part of another device's BAR so `dev` can reach it by peer-to-peer PCIe DMA.
+ *
+ * The mapping lasts until `dev` is closed. It covers BAR bytes only: `dev` reaches whatever the peer's TLB window
+ * over them points at, so keep that window allocated and aimed for as long as `dev` uses the mapping.
+ *
+ * @param dev    Device that will issue the DMA
+ * @param peer   Device whose BAR is mapped; must be another device of the same class
+ * @param bar    BAR index on the peer
+ * @param offset Byte offset into the BAR
+ * @param length Bytes to map; offset + length must stay within the BAR
+ * @param out_dma_addr On success, the address `dev` uses to reach that range
+ * @return 0 on success, negative error code on failure
+ */
+int tt_device_map_peer_bar(
+    tt_device_t* dev, tt_device_t* peer, uint32_t bar, uint32_t offset, uint32_t length, uint64_t* out_dma_addr);
+
+/**
  * @brief Register a NOC write the driver performs when this device handle's file descriptor closes.
  *
  * The write happens however the fd closes: tt_device_close(), process exit, or a crash. Requires

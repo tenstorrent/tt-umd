@@ -18,6 +18,7 @@
 
 #include "tt-umd/arch/architecture_implementation.hpp"
 #include "tt-umd/arch/architecture_registers.hpp"
+#include "tt-umd/device_events/device_event_reader.hpp"
 #include "tt-umd/firmware/firmware_info_provider.hpp"
 #include "tt-umd/firmware_telemetry/arc_telemetry_reader.hpp"
 #include "tt-umd/firmware_telemetry/firmware_telemetry_reader.hpp"
@@ -122,7 +123,7 @@ public:
     };
 
     /**
-     * Check if the PCIe communication is hung.
+     * Check if the bus communication is hung.
      *
      * Reads a known register over BAR and compares the result against the hang
      * signature. If the device is not locally accessible (e.g. JTAG or remote),
@@ -132,8 +133,8 @@ public:
      *                   HANG_READ_VALUE so callers can simply invoke is_bus_hung()
      *                   after any BAR read that returned a suspicious value.
      * @param action     What to do when a hang is confirmed. Defaults to Throw.
-     * @return true if the PCIe communication appears hung (only reachable with ReturnValue).
-     * @throws std::runtime_error if a confirmed hang is detected and action is Throw.
+     * @return true if the bus communication appears hung (only reachable with ReturnValue).
+     * @throws BusHangError if a confirmed hang is detected and action is Throw.
      */
     bool is_bus_hung(uint32_t data_read = HANG_READ_VALUE, HangAction action = HangAction::THROW);
 
@@ -147,7 +148,7 @@ public:
      * @param noc     NOC to check (NOC0 or NOC1).
      * @param action  What to do when a hang is confirmed. Defaults to Throw.
      * @return true if the NOC appears hung (only reachable with ReturnValue).
-     * @throws std::runtime_error if a confirmed hang is detected and action is Throw.
+     * @throws NocHangError if a confirmed hang is detected and action is Throw.
      */
     bool is_noc_hung(NocId noc, HangAction action = HangAction::THROW);
 
@@ -362,11 +363,26 @@ public:
      * has to be up before the rest of the initialization.
      *
      * @param timeout_ms Maximum duration to wait for the firmware startup sequence.
-     * Defaults to @ref timeout::ARC_STARTUP_TIMEOUT.
+     * Defaults to @ref timeout::FIRMWARE_STARTUP_TIMEOUT.
      * @param noc Physical network to route the transaction over. Defaults to NocId::DEFAULT_NOC.
      */
     void init_firmware(
-        const std::chrono::milliseconds timeout_ms = timeout::ARC_STARTUP_TIMEOUT, NocId noc = NocId::DEFAULT_NOC);
+        const std::chrono::milliseconds timeout_ms = timeout::FIRMWARE_STARTUP_TIMEOUT, NocId noc = NocId::DEFAULT_NOC);
+
+    /**
+     * @brief Sends a command to the device's management firmware and waits for the result.
+     *
+     * @param msg_code Command identifier understood by the firmware.
+     * @param args Arguments for the command (device-specific limits apply).
+     * @param timeout Timeout for the command to complete.
+     * @param noc Physical network to route the transaction over. Defaults to NocId::DEFAULT_NOC.
+     * @return DeviceCommandResult The exit code and any return values from the firmware.
+     */
+    DeviceCommandResult send_device_command(
+        uint32_t msg_code,
+        const std::vector<uint32_t> &args = {},
+        std::chrono::milliseconds timeout = timeout::FIRMWARE_MESSAGE_TIMEOUT,
+        NocId noc = NocId::DEFAULT_NOC);
 
     /**
      * @brief Waits for the specified Ethernet core to complete its link training sequence.
@@ -403,11 +419,18 @@ public:
     FirmwareInfoProvider *get_firmware_info_provider() const;
 
     /**
+     * @brief Creates a reader for this device's event records.
+     *
+     * @return A new reader, or nullptr if the device or its driver does not deliver events.
+     */
+    std::unique_ptr<DeviceEventReader> create_event_reader();
+
+    /**
      * @brief Requests a hardware power domain state change.
      *
      * Claims or releases full power domains. No-op for remote devices.
      *
-     * @param state The requested power state (BUSY or IDLE).
+     * @param state The requested power state (HIGH or LOW).
      * @param noc NOC to route through (if the feature is routed through NOC).
      */
     virtual void set_power_state(PowerState state, NocId noc = NocId::DEFAULT_NOC);
@@ -430,7 +453,7 @@ public:
      * @throws error::UninitializedDeviceError before init_tt_device() has run.
      * @throws error::RuntimeError if the firmware publishes no AICLK telemetry.
      */
-    uint32_t get_clock([[maybe_unused]] NocId noc = NocId::DEFAULT_NOC) const;
+    uint32_t get_clock_freq([[maybe_unused]] NocId noc = NocId::DEFAULT_NOC) const;
 
     uint32_t get_max_clock_freq([[maybe_unused]] NocId noc = NocId::DEFAULT_NOC) const;
 
@@ -472,7 +495,7 @@ public:
     bool is_remote() const;
 
     void init_tt_device(
-        std::chrono::milliseconds timeout_ms = timeout::ARC_STARTUP_TIMEOUT,
+        std::chrono::milliseconds timeout_ms = timeout::FIRMWARE_STARTUP_TIMEOUT,
         [[maybe_unused]] NocId noc = NocId::DEFAULT_NOC);
 
     uint64_t get_refclk_counter([[maybe_unused]] NocId noc = NocId::DEFAULT_NOC) const;
@@ -480,6 +503,12 @@ public:
     int get_communication_device_id() const;
 
     IODeviceType get_communication_device_type() const;
+
+    /**
+     * @brief Returns the NUMA node associated with this device.
+     * @return int NUMA node ID, or -1 if the device is not PCIe-connected or the system is non-NUMA.
+     */
+    int get_numa_node() const;
 
     /**
      * @brief Returns which baby RISCs are currently held in soft reset.

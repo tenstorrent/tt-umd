@@ -276,7 +276,7 @@ void bind_tt_device(nb::module_ &m) {
         .def(
             "init_tt_device",
             &TTDevice::init_tt_device,
-            nb::arg("timeout_ms") = timeout::ARC_STARTUP_TIMEOUT,
+            nb::arg("timeout_ms") = timeout::FIRMWARE_STARTUP_TIMEOUT,
             nb::arg("noc_id") = NocId::DEFAULT_NOC,
             release_gil())
         .def("get_soc_descriptor", &TTDevice::get_soc_descriptor, release_gil())
@@ -487,7 +487,7 @@ void bind_tt_device(nb::module_ &m) {
             nb::arg("data_read") = HANG_READ_VALUE,
             nb::arg("action") = TTDevice::HangAction::THROW,
             release_gil(),
-            "Check if the PCIe communication is hung.")
+            "Check if the bus communication is hung.")
         .def(
             "is_noc_hung",
             &TTDevice::is_noc_hung,
@@ -613,7 +613,7 @@ void bind_tt_device(nb::module_ &m) {
                 DeviceCommandResult result;
                 {
                     nb::gil_scoped_release release;
-                    result = self.get_device_firmware()->send_device_command(
+                    result = self.send_device_command(
                         msg_code, args, std::chrono::milliseconds(timeout_ms), get_selected_noc_id());
                 }
                 return std::make_tuple(
@@ -731,7 +731,7 @@ void bind_tt_device(nb::module_ &m) {
             nb::rv_policy::reference_internal,
             "Get the SocDescriptor associated with this simulation device.")
 
-        .def("get_clock", &TTSimTTDevice::get_clock, release_gil(), "Get the clock frequency.")
+        .def("get_clock", &TTSimTTDevice::get_clock_freq, release_gil(), "Get the clock frequency.")
         .def(
             "get_min_clock_freq", &TTSimTTDevice::get_min_clock_freq, release_gil(), "Get the minimum clock frequency.")
         .def_rw("bar0_base", &TTSimTTDevice::bar0_base, "Base address for BAR0.")

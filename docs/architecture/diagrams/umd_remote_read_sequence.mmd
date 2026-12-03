@@ -1,0 +1,36 @@
+sequenceDiagram
+  autonumber
+  participant C as Caller
+  participant RC as RemoteChip
+  participant RT as TTDevice (remote)
+  participant RP as RemoteProtocol
+  participant RCM as RemoteCommunication
+  participant GT as TTDevice (gateway, PCIe)
+  participant E as Gateway ETH core FW
+  C->>RC: read_from_device(core, addr, size)
+  RC->>RT: read_from_device(core, addr, size, noc)
+  RT->>RT: resolve_target(core) to NOC x, y
+  RT->>RP: read_data(x, y, addr, size)
+  RP->>RCM: read_non_mmio(target, addr, size)
+  RCM->>RCM: acquire NON_MMIO mutex (per gateway)
+  RCM->>GT: read request / response queue pointers
+  loop per block (eth buffer or host DRAM sized)
+    opt request queue full
+      RCM->>GT: poll request rptr
+    end
+    RCM->>GT: write routing_cmd_t (rack, ETH coord, addr, size)
+    RCM->>GT: advance request wptr
+    GT->>E: MMIO into eth core L1
+    E-->>E: forward over ethernet, remote FW executes read
+    loop until response wptr advances, then until flags set
+      RCM->>GT: poll response queue
+    end
+    alt block lands in host DRAM
+      RCM->>RCM: copy from host mem channel
+    else block lands in eth L1
+      RCM->>GT: read response buffer
+    end
+    RCM->>GT: advance response rptr
+  end
+  Note over RCM,E: no progress within timeout: throw<br/>"Timeout waiting for Ethernet core..."
+  RCM-->>C: data

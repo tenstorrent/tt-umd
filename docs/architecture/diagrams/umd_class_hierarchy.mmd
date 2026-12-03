@@ -1,0 +1,61 @@
+classDiagram
+  direction TB
+  class Chip {
+    <<abstract>>
+    start_device()
+    read_from_device() / write_to_device()
+  }
+  Chip <|-- LocalChip
+  Chip <|-- RemoteChip
+  Chip <|-- SimulationChip
+  Chip <|-- MockChip : no device, I/O is a no-op
+  Chip <|-- SWEmuleChip : memory-backed, no device
+  LocalChip *-- TTDevice : owns
+  RemoteChip *-- TTDevice : owns
+  RemoteChip --> Chip : gateway (LocalChip or SimulationChip)
+
+  class TTDevice {
+    read_from_device() / write_to_device()
+    init_tt_device()
+  }
+  TTDevice <|-- SimulationTTDevice
+  SimulationTTDevice <|-- TTSimTTDevice
+  SimulationTTDevice <|-- RtlSimulationTTDevice
+  TTDevice *-- TTDeviceModel : owns model_
+  class TTDeviceModel {
+    <<interface>>
+    get_device_protocol()
+    get_device_firmware()
+    get_remote_interface() ...
+  }
+  TTDeviceModel <|-- WormholeTTDeviceModel
+  TTDeviceModel <|-- BlackholeTTDeviceModel
+  TTDeviceModel <|-- GrendelTTDeviceModel
+  TTDeviceModel <|-- SimulationTTDeviceModel
+  TTDeviceModel ..> DeviceProtocol : provides
+  DeviceProtocol <|-- PcieProtocol
+  DeviceProtocol <|-- KmdProtocol
+  DeviceProtocol <|-- RemoteProtocol
+  DeviceProtocol <|-- TTSimProtocol
+  DeviceProtocol <|-- SimulationNocProtocol
+  WormholeTTDeviceModel *-- PcieProtocol : local
+  WormholeTTDeviceModel *-- RemoteProtocol : remote
+  BlackholeTTDeviceModel *-- PcieProtocol
+  GrendelTTDeviceModel *-- KmdProtocol
+  SimulationTTDeviceModel *-- TTSimProtocol
+  RtlSimulationTTDevice *-- SimulationNocProtocol : for RISC reset
+  RemoteProtocol *-- RemoteCommunication : owns
+  RemoteCommunication <|-- RemoteCommunicationLegacyFirmware
+  RemoteCommunication --> TTDevice : gateway (local)
+
+  class TopologyDiscovery {
+    discover()$
+  }
+  TopologyDiscovery ..> TopologyDiscoveryBase : run()
+  class TopologyDiscoveryBase {
+    <<abstract>>
+    create_ethernet_map()
+  }
+  TopologyDiscoveryBase <|-- TopologyDiscoveryWormhole
+  TopologyDiscoveryBase <|-- TopologyDiscoveryBlackhole
+  TopologyDiscoveryBase ..> TTDevice : creates

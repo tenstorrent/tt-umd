@@ -113,12 +113,15 @@ target_sources(
         src/firmware_telemetry/wormhole_arc_telemetry_reader.cpp
         src/firmware_telemetry/blackhole_arc_telemetry_reader.cpp
         src/firmware_telemetry/smbus_arc_telemetry_reader.cpp
+        src/device_events/kmd_device_event_listener.cpp
+        src/device_events/kmd_device_event_reader.cpp
         src/noc_access.cpp
         src/warm_reset.cpp
         src/warm_reset_with_recovery.cpp
         src/types/xy_pair.cpp
         src/utils/lock_manager.cpp
         src/utils/kmd_mutex.cpp
+        src/utils/noc_cleanup_write.cpp
         src/topology/topology_discovery.cpp
         src/topology/topology_discovery_blackhole.cpp
         src/topology/topology_discovery_wormhole.cpp
@@ -187,6 +190,8 @@ if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.23)
                 api/tt-umd/firmware_telemetry/arc_telemetry_reader.hpp
                 api/tt-umd/firmware_telemetry/firmware_telemetry_reader.hpp
                 api/tt-umd/firmware_telemetry/smbus_arc_telemetry_reader.hpp
+                api/tt-umd/device_events/device_event_listener.hpp
+                api/tt-umd/device_events/device_event_reader.hpp
                 api/tt-umd/coordinates/att/att_map.hpp
                 api/tt-umd/coordinates/att/att_window.hpp
                 api/tt-umd/coordinates/att/att_resolver.hpp
@@ -218,6 +223,7 @@ if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.23)
                 api/tt-umd/utils/semver.hpp
                 api/tt-umd/utils/kmd_mutex.hpp
                 api/tt-umd/cluster_description.hpp
+                api/tt-umd/utils/noc_cleanup_write.hpp
                 api/tt-umd/cluster_descriptor.hpp
                 api/tt-umd/types/core_coordinates.hpp
                 api/tt-umd/tt_device/tt_device.hpp

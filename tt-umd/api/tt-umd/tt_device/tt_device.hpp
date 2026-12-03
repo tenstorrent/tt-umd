@@ -18,6 +18,7 @@
 
 #include "tt-umd/arch/architecture_implementation.hpp"
 #include "tt-umd/arch/architecture_registers.hpp"
+#include "tt-umd/device_events/device_event_reader.hpp"
 #include "tt-umd/firmware/firmware_info_provider.hpp"
 #include "tt-umd/firmware_telemetry/arc_telemetry_reader.hpp"
 #include "tt-umd/firmware_telemetry/firmware_telemetry_reader.hpp"
@@ -417,6 +418,13 @@ public:
     FirmwareInfoProvider *get_firmware_info_provider() const;
 
     /**
+     * @brief Creates a reader for this device's event records.
+     *
+     * @return A new reader, or nullptr if the device or its driver does not deliver events.
+     */
+    std::unique_ptr<DeviceEventReader> create_event_reader();
+
+    /**
      * @brief Requests a hardware power domain state change.
      *
      * Claims or releases full power domains. No-op for remote devices.
@@ -444,7 +452,7 @@ public:
      * @throws error::UninitializedDeviceError before init_tt_device() has run.
      * @throws error::RuntimeError if the firmware publishes no AICLK telemetry.
      */
-    uint32_t get_clock([[maybe_unused]] NocId noc = NocId::DEFAULT_NOC) const;
+    uint32_t get_clock_freq([[maybe_unused]] NocId noc = NocId::DEFAULT_NOC) const;
 
     uint32_t get_max_clock_freq([[maybe_unused]] NocId noc = NocId::DEFAULT_NOC) const;
 

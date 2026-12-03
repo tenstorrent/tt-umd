@@ -14,6 +14,12 @@ namespace tt::umd {
 inline constexpr SemVer KMD_MINIMUM_VERSION = SemVer(2, 0, 0);
 
 /**
+ * KMD version 2.2.0 introduced the TENSTORRENT_IOCTL_SET_NOC_CLEANUP IOCTL, which registers a NOC write the driver
+ * performs when the file descriptor closes.
+ */
+inline constexpr SemVer KMD_NOC_CLEANUP = SemVer(2, 2, 0);
+
+/**
  * KMD version 2.4.1 introduced architecture agnostic reset support. With the new IOCTL in KMD 2.4.1, by using the same
  * IOCTL UMD can now reset different architectures without needing to have architecture specific reset IOCTLs.
  */
@@ -57,4 +63,10 @@ inline constexpr SemVer KMD_RESET_MAPPING_INVALIDATION = SemVer(2, 6, 0);
  * IPMI reset.
  */
 inline constexpr SemVer KMD_GALAXY_SECONDARY_BUS_RESET = SemVer(2, 7, 0);
+
+/**
+ * KMD version 2.14.0 introduced the TENSTORRENT_IOCTL_READ_EVENTS IOCTL, which delivers device event records raised
+ * by firmware and by KMD.
+ */
+inline constexpr SemVer KMD_READ_EVENTS = SemVer(2, 14, 0);
 }  // namespace tt::umd

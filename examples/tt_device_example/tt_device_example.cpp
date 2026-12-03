@@ -62,11 +62,10 @@ int main(int argc, char* argv[]) {
         std::cout << "\n=== Now calling init_tt_device() ===" << std::endl;
         device->init_tt_device();
 
-        std::cout << "Clock: " << device->get_clock() << " MHz" << std::endl;
+        std::cout << "Clock: " << device->get_clock_freq() << " MHz" << std::endl;
         std::cout << "Board ID: 0x" << std::hex << device->get_board_id() << std::dec << std::endl;
         std::cout << "Temperature: " << device->get_asic_temperature() << "°C" << std::endl;
 
-        std::cout << "DeviceFirmware available: " << (device->get_device_firmware() ? "Yes" : "No") << std::endl;
         std::cout << "FirmwareTelemetryReader available: " << (device->get_firmware_telemetry_reader() ? "Yes" : "No")
                   << std::endl;
 

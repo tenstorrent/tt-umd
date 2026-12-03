@@ -448,8 +448,8 @@ public:
      *
      * The KMD keeps one request per fd and each ioctl replaces it, so the full flag set is remembered here and
      * always sent: only the flags in `mask` change, so independent callers (clock vs. power domains) don't undo
-     * each other regardless of call order. Flags start as all domains on and minimum clock, and are dropped when
-     * the fd closes.
+     * each other regardless of call order. Flags start cleared (nothing requested) and are dropped when the fd
+     * closes.
      *
      * @param mask TT_POWER_FLAG_* bits to update.
      * @param value New values for the bits in `mask`.
@@ -484,9 +484,9 @@ public:
     uint32_t read_checking_offset;
 
 private:
-    // The power flags this fd last requested from the KMD, see update_power_flags(). Starts as all power domains
-    // on and minimum clock (TT_POWER_FLAG_* bits 1-3 set, bit 0 clear).
-    uint16_t power_flags_ = 0b1110;
+    // The power flags this fd last requested from the KMD, see update_power_flags(). Starts with nothing requested,
+    // matching a freshly opened power aware fd, so a clock request alone never powers up the domains.
+    uint16_t power_flags_ = 0;
     std::mutex power_flags_mutex_;
 
     /**

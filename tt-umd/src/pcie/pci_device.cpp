@@ -1298,10 +1298,6 @@ void PCIDevice::noc_write_scalar(
         fmt::format("Writing {} bytes at 0x{:x} failed: {}.", width, addr, strerror(-ret)));
 }
 
-static_assert(
-    (TT_POWER_FLAG_MRISC_PHY_WAKEUP | TT_POWER_FLAG_TENSIX_ENABLE | TT_POWER_FLAG_L2CPU_ENABLE) == 0b1110,
-    "PCIDevice::power_flags_ default must match the KMD's power domain flags.");
-
 bool PCIDevice::supports_power_state_requests() const {
     return arch == tt::ARCH::BLACKHOLE && kmd_version >= KMD_POWER_STATE;
 }

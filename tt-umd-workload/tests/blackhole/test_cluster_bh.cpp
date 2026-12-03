@@ -530,7 +530,9 @@ namespace {
 void publish_cluster_test_event(TTDevice& tt_device, uint32_t data2) {
     constexpr uint32_t repeat = 1;
     DeviceCommandResult result = tt_device.get_device_firmware()->send_device_command(
-        test_utils::TEST_EVENT_RECORD_MSG, {repeat << 16, 0, 0, 0, data2}, timeout::FIRMWARE_MESSAGE_TIMEOUT);
+        test_utils::TEST_EVENT_RECORD_MSG,
+        test_utils::test_event_record_args(0, repeat, 0, 0, 0, data2),
+        timeout::FIRMWARE_MESSAGE_TIMEOUT);
     ASSERT_EQ(result.exit_code, 0u);
 }
 

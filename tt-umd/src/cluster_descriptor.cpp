@@ -1402,6 +1402,10 @@ bool ClusterDescriptor::verify_board_info_for_chips(bool check_chip_count) {
     if (check_chip_count) {
         for (const auto &[board_id, chips] : board_to_chips) {
             const BoardType board_type = get_board_type_from_board_id(board_id);
+            // An unknown board has no expected chip count to check against.
+            if (board_type == BoardType::UNKNOWN) {
+                continue;
+            }
             const uint32_t number_chips_from_board = get_number_of_chips_from_board_type(board_type);
             if (chips.size() != number_chips_from_board) {
                 log_warning(

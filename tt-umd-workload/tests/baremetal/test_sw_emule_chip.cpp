@@ -14,6 +14,7 @@
 #include <stdexcept>
 #include <string>
 #include <tt-logger/tt-logger.hpp>
+#include <tt_emule/device.hpp>
 #include <tt_emule/l1_pool.hpp>
 #include <type_traits>
 #include <vector>
@@ -26,6 +27,7 @@
 #include "tt-umd/system_memory/host_mem_channels.hpp"
 #include "tt-umd/system_memory/sysmem_buffer.hpp"
 #include "tt-umd/system_memory/system_memory_allocator.hpp"
+#include "tt-umd/tt_device/sw_emule_tt_device.hpp"
 #include "tt-umd/types/host_memory.hpp"
 #include "tt-umd/types/io_window_config.hpp"
 #include "tt-umd/types/noc_id.hpp"
@@ -63,7 +65,9 @@ TEST(ApiEmuleClusterTest, CreateEmuleSingleChipClusters) {
 }
 
 TEST(ApiEmuleClusterTest, UnsupportedSharedPoolRequestFailsExplicitly) {
-    if constexpr (std::is_constructible_v<tt_emule::L1Pool, size_t, uint64_t, uint64_t>) {
+    if constexpr (
+        std::is_constructible_v<tt_emule::L1Pool, size_t, uint64_t, uint64_t> ||
+        std::is_constructible_v<tt_emule::L1Pool, size_t, size_t, uint64_t, uint64_t>) {
         GTEST_SKIP() << "The supplied tt-emule dependency supports shared pools";
     }
 
@@ -442,8 +446,7 @@ TEST(ApiEmuleClusterTest, WormholeDramOverNoc1ReachesTheBank) {
         EXPECT_EQ(seen, through_window) << "IoWindow over " << (noc == NocId::NOC0 ? "NOC0" : "NOC1");
 
         const uint32_t through_device = noc == NocId::NOC0 ? 0xD0D0D0D0 : 0xD1D1D1D1;
-        wh.cluster->get_tt_device(wh.chip)->write_to_device(
-            &through_device, dram, base + 4, sizeof(through_device), noc);
+        wh.cluster->get_tt_device(wh.chip)->write_data(&through_device, dram, base + 4, sizeof(through_device), noc);
         wh.cluster->read_from_device(&seen, wh.chip, dram, base + 4, sizeof(seen));
         EXPECT_EQ(seen, through_device) << "TTDevice over " << (noc == NocId::NOC0 ? "NOC0" : "NOC1");
     }
@@ -458,14 +461,29 @@ TEST(ApiEmuleClusterTest, TTDeviceDataPathReachesTheChip) {
 
     for (NocId noc : {NocId::NOC0, NocId::NOC1}) {
         const std::vector<uint8_t> pattern = {1, 2, 3, 4, 5, 6, 7, static_cast<uint8_t>(noc)};
-        device->write_to_device(pattern.data(), core, 0x200, pattern.size(), noc);
+        device->write_data(pattern.data(), core, 0x200, pattern.size(), noc);
         std::vector<uint8_t> seen(pattern.size(), 0);
         wh.cluster->read_from_device(seen.data(), wh.chip, core, 0x200, seen.size());
         EXPECT_EQ(seen, pattern);
 
         const std::vector<uint8_t> from_chip = {9, 8, 7, 6, 5, 4, 3, static_cast<uint8_t>(noc)};
         wh.cluster->write_to_device(from_chip.data(), from_chip.size(), wh.chip, core, 0x300);
-        device->read_from_device(seen.data(), core, 0x300, seen.size(), noc);
+        device->read_data(seen.data(), core, 0x300, seen.size(), noc);
         EXPECT_EQ(seen, from_chip);
     }
+}
+
+// The device stands on its own: what it writes over one NOC it reads back over the other, and its memory is the one
+// the emulator reaches through get_core.
+TEST(ApiEmuleClusterTest, SWEmuleTTDeviceOwnsTheCoreMemory) {
+    const SocDescriptor soc = blackhole_soc();
+    SWEmuleTTDevice device(soc);
+    const CoreCoord core = soc.get_cores(CoreType::TENSIX, CoordSystem::TRANSLATED)[0];
+
+    const uint32_t word = 0x5EED1234;
+    device.write_data(&word, core, 0x400, sizeof(word), NocId::NOC0);
+    uint32_t seen = 0;
+    device.read_data(&seen, core, 0x400, sizeof(seen), NocId::NOC1);
+    EXPECT_EQ(seen, word);
+    EXPECT_EQ(*reinterpret_cast<const uint32_t*>(device.get_core(tt_xy_pair(core.x, core.y))->l1_ptr(0x400)), word);
 }

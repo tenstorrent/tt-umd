@@ -9,9 +9,10 @@ classDiagram
   Chip <|-- RemoteChip
   Chip <|-- SimulationChip
   Chip <|-- MockChip : no device, I/O is a no-op
-  Chip <|-- SWEmuleChip : memory-backed, no device
+  Chip <|-- SWEmuleChip
   LocalChip *-- TTDevice : owns
   RemoteChip *-- TTDevice : owns
+  SWEmuleChip *-- SWEmuleTTDevice : owns
   RemoteChip --> Chip : gateway (LocalChip or SimulationChip)
 
   class TTDevice {
@@ -21,6 +22,7 @@ classDiagram
   TTDevice <|-- SimulationTTDevice
   SimulationTTDevice <|-- TTSimTTDevice
   SimulationTTDevice <|-- RtlSimulationTTDevice
+  TTDevice <|-- SWEmuleTTDevice : tt-emule, in process
   TTDevice *-- TTDeviceModel : owns model_
   class TTDeviceModel {
     <<interface>>
@@ -32,18 +34,23 @@ classDiagram
   TTDeviceModel <|-- BlackholeTTDeviceModel
   TTDeviceModel <|-- GrendelTTDeviceModel
   TTDeviceModel <|-- SimulationTTDeviceModel
+  TTDeviceModel <|-- SWEmuleTTDeviceModel
   TTDeviceModel ..> DeviceProtocol : provides
   DeviceProtocol <|-- PcieProtocol
   DeviceProtocol <|-- KmdProtocol
   DeviceProtocol <|-- RemoteProtocol
   DeviceProtocol <|-- TTSimProtocol
   DeviceProtocol <|-- SimulationNocProtocol
+  DeviceProtocol <|-- SWEmuleProtocol
   WormholeTTDeviceModel *-- PcieProtocol : local
   WormholeTTDeviceModel *-- RemoteProtocol : remote
   BlackholeTTDeviceModel *-- PcieProtocol
   GrendelTTDeviceModel *-- KmdProtocol
   SimulationTTDeviceModel *-- TTSimProtocol
   RtlSimulationTTDevice *-- SimulationNocProtocol : for RISC reset
+  SWEmuleTTDeviceModel *-- SWEmuleProtocol
+  SWEmuleTTDeviceModel *-- SWEmuleDeviceMemory : owns the emulated cores
+  SWEmuleProtocol --> SWEmuleDeviceMemory
   RemoteProtocol *-- RemoteCommunication : owns
   RemoteCommunication <|-- RemoteCommunicationLegacyFirmware
   RemoteCommunication --> TTDevice : gateway (local)

@@ -96,6 +96,14 @@ public:
      */
     virtual bool is_user_buffer_mapping_supported() const = 0;
 
+    /**
+     * Returns whether this allocator's memory is mapped uncached on the host, because device DMA is not coherent with
+     * the host's caches and the host cannot maintain them. That memory is correct but much slower for the host to
+     * read. Other cacheable host memory shared with the device, such as caller buffers given to map_user_buffer(),
+     * can then see stale data, so callers should avoid sharing it.
+     */
+    virtual bool uses_uncached_memory() const { return false; }
+
 protected:
     /**
      * Creates a buffer, forwarding its arguments to the private SysmemBuffer constructor.

@@ -5,7 +5,7 @@
 #include <gtest/gtest.h>
 
 #include <cstdint>
-#include <memory>
+#include <set>
 #include <unordered_set>
 
 #include "pcie/simulation_tlb_allocator.hpp"
@@ -18,6 +18,7 @@ namespace {
 
 // Arbitrary nonzero base for address-math assertions.
 constexpr uint64_t TEST_BAR0_BASE = 0x10000000ULL;
+constexpr uint64_t TEST_BAR2_BASE = 0x40000000ULL;
 
 }  // namespace
 
@@ -162,6 +163,40 @@ TEST(SimulationTlbAllocator, BlackholeRegAddressFromIndex) {
     // TLB config registers start at BAR0+0x1FC00000 with 12-byte stride on Blackhole.
     EXPECT_EQ(allocator.get_tlb_reg_address_from_index(0), 0x2FC00000ULL);
     EXPECT_EQ(allocator.get_tlb_reg_address_from_index(5), 0x2FC0003CULL);
+}
+
+TEST(SimulationTlbAllocator, QuasarAddressFromIndex) {
+    SimulationTlbAllocator allocator(TEST_BAR0_BASE, tt::ARCH::QUASAR, 0, TEST_BAR2_BASE);
+
+    // Quasar's first window is TLB_APP_IN0 entry 165, the 16MB at BAR0 + (165 << 24).
+    EXPECT_EQ(allocator.get_tlb_address_from_index(165), 0xB5000000ULL);
+}
+
+TEST(SimulationTlbAllocator, QuasarRegAddressFromIndex) {
+    SimulationTlbAllocator allocator(TEST_BAR0_BASE, tt::ARCH::QUASAR, 0, TEST_BAR2_BASE);
+
+    // APP_IN0 config registers start at BAR2+0x8000 with 0x40-byte stride, so entry 165 is at +0x2940.
+    EXPECT_EQ(allocator.get_tlb_reg_address_from_index(165), 0x4000A940ULL);
+}
+
+TEST(SimulationTlbAllocator, QuasarHandsOutEntries165To255) {
+    SimulationTlbAllocator allocator(TEST_BAR0_BASE, tt::ARCH::QUASAR, 0, TEST_BAR2_BASE);
+
+    // Entry 164 is the driver's own window, so exhausting the pool yields exactly entries 165..255.
+    std::set<int> allocated;
+    for (int tlb_index = allocator.allocate_tlb_index(0); tlb_index != -1;
+         tlb_index = allocator.allocate_tlb_index(0)) {
+        allocated.insert(tlb_index);
+    }
+    EXPECT_EQ(allocated.size(), 91);
+    EXPECT_EQ(*allocated.begin(), 165);
+    EXPECT_EQ(*allocated.rbegin(), 255);
+}
+
+TEST(SimulationTlbAllocator, QuasarWithoutBar2IsBypassed) {
+    SimulationTlbAllocator allocator(TEST_BAR0_BASE, tt::ARCH::QUASAR);
+
+    EXPECT_TRUE(allocator.is_bypassed());
 }
 
 TEST(SimulationTlbAllocator, GettersThrowOnInvalidIndex) {

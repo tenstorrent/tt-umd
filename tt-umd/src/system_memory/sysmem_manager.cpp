@@ -4,6 +4,7 @@
 
 #include "tt-umd/system_memory/sysmem_manager.hpp"
 
+#include "tt-umd/arch/grendel_implementation.hpp"
 #include "tt-umd/pcie/pci_device.hpp"
 #include "tt-umd/types/arch.hpp"
 #include "tt-umd/utils/error.hpp"
@@ -30,6 +31,8 @@ uint64_t SysmemManager::get_pcie_base_for_arch(tt::ARCH arch) {
             return 0x800000000;
         case tt::ARCH::BLACKHOLE:
             return 4ULL << 58;
+        case tt::ARCH::QUASAR:
+            return grendel::SYSMEM_WINDOW_NOC_BASE;
         default:
             return 0;
     }

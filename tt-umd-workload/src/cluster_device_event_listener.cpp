@@ -38,6 +38,10 @@ std::vector<ChipEventBatch> ClusterDeviceEventListener::read_for(
     return to_chip_event_batches(listener_->read_for(max_events_per_chip, timeout));
 }
 
+bool ClusterDeviceEventListener::is_firmware_attached(const ChipId chip_id) {
+    return listener_->is_firmware_attached(static_cast<DeviceEventKey>(chip_id));
+}
+
 void ClusterDeviceEventListener::cancel() noexcept { listener_->cancel(); }
 
 }  // namespace tt::umd

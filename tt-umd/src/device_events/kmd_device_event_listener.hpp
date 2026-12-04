@@ -36,6 +36,7 @@ public:
     std::vector<KeyedDeviceEventBatch> read(size_t max_events_per_device) override;
     std::vector<KeyedDeviceEventBatch> read_for(
         size_t max_events_per_device, std::chrono::milliseconds timeout) override;
+    bool is_firmware_attached(DeviceEventKey key) override;
     void cancel() noexcept override;
 
 private:

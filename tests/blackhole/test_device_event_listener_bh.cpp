@@ -108,6 +108,10 @@ TEST_F(DeviceEventListenerBh, ReadReturnsPublishedRecordUnderKey) {
     EXPECT_FALSE(batches[0].batch.device_lost);
 }
 
+TEST_F(DeviceEventListenerBh, ReportsFirmwareAttachedUnderKey) { EXPECT_TRUE(listener->is_firmware_attached(KEY)); }
+
+TEST_F(DeviceEventListenerBh, KeyNotReadHasNoFirmwareAttached) { EXPECT_FALSE(listener->is_firmware_attached(43)); }
+
 TEST_F(DeviceEventListenerBh, ReadForTimesOutWithoutRecords) {
     EXPECT_TRUE(listener->read_for(4, std::chrono::milliseconds(100)).empty());
 }

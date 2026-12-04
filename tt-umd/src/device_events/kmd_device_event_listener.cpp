@@ -146,6 +146,12 @@ void KmdDeviceEventListener::drop_lost_entries() {
         entries_.end());
 }
 
+bool KmdDeviceEventListener::is_firmware_attached(const DeviceEventKey key) {
+    const auto entry =
+        std::find_if(entries_.begin(), entries_.end(), [key](const Entry& candidate) { return candidate.key == key; });
+    return entry != entries_.end() && entry->reader->is_firmware_attached();
+}
+
 void KmdDeviceEventListener::cancel() noexcept {
     // Can fail only if the eventfd counter would overflow, which leaves it readable anyway.
     const uint64_t one = 1;

@@ -31,8 +31,6 @@ public:
 
     void configure(const tlb_data& new_config) override;
 
-    SimulationTlbAllocator* get_tlb_allocator() const { return allocator_.get(); }
-
     tt::ARCH get_arch() const override;
 
 private:

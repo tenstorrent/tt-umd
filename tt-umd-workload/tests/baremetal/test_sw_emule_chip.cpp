@@ -14,6 +14,7 @@
 #include <stdexcept>
 #include <string>
 #include <tt-logger/tt-logger.hpp>
+#include <tt_emule/device.hpp>
 #include <tt_emule/l1_pool.hpp>
 #include <type_traits>
 #include <vector>
@@ -26,6 +27,7 @@
 #include "tt-umd/system_memory/host_mem_channels.hpp"
 #include "tt-umd/system_memory/sysmem_buffer.hpp"
 #include "tt-umd/system_memory/system_memory_allocator.hpp"
+#include "tt-umd/tt_device/sw_emule_tt_device.hpp"
 #include "tt-umd/types/host_memory.hpp"
 #include "tt-umd/types/io_window_config.hpp"
 #include "tt-umd/types/noc_id.hpp"
@@ -63,7 +65,9 @@ TEST(ApiEmuleClusterTest, CreateEmuleSingleChipClusters) {
 }
 
 TEST(ApiEmuleClusterTest, UnsupportedSharedPoolRequestFailsExplicitly) {
-    if constexpr (std::is_constructible_v<tt_emule::L1Pool, size_t, uint64_t, uint64_t>) {
+    if constexpr (
+        std::is_constructible_v<tt_emule::L1Pool, size_t, uint64_t, uint64_t> ||
+        std::is_constructible_v<tt_emule::L1Pool, size_t, size_t, uint64_t, uint64_t>) {
         GTEST_SKIP() << "The supplied tt-emule dependency supports shared pools";
     }
 
@@ -468,4 +472,19 @@ TEST(ApiEmuleClusterTest, TTDeviceDataPathReachesTheChip) {
         device->read_from_device(seen.data(), core, 0x300, seen.size(), noc);
         EXPECT_EQ(seen, from_chip);
     }
+}
+
+// The device stands on its own: what it writes over one NOC it reads back over the other, and its memory is the one
+// the emulator reaches through get_core.
+TEST(ApiEmuleClusterTest, SWEmuleTTDeviceOwnsTheCoreMemory) {
+    const SocDescriptor soc = blackhole_soc();
+    SWEmuleTTDevice device(soc);
+    const CoreCoord core = soc.get_cores(CoreType::TENSIX, CoordSystem::TRANSLATED)[0];
+
+    const uint32_t word = 0x5EED1234;
+    device.write_to_device(&word, core, 0x400, sizeof(word), NocId::NOC0);
+    uint32_t seen = 0;
+    device.read_from_device(&seen, core, 0x400, sizeof(seen), NocId::NOC1);
+    EXPECT_EQ(seen, word);
+    EXPECT_EQ(*reinterpret_cast<const uint32_t*>(device.get_core(tt_xy_pair(core.x, core.y))->l1_ptr(0x400)), word);
 }

@@ -49,7 +49,7 @@ endif()
 target_sources(
     tt-umd-base
     PRIVATE
-        src/arch/architecture_implementation.cpp
+        src/arch/architecture_implementation_arch_factory.cpp
         src/arch/architecture_registers.cpp
         src/arch/architecture_tlbs.cpp
         src/arch/tlb_window_size.cpp
@@ -72,6 +72,7 @@ target_sources(
         src/tt_device_model/grendel_tt_device_model.cpp
         src/tt_device/ethernet_broadcast.cpp
         src/coordinates/coordinate_manager.cpp
+        src/coordinates/coordinate_manager_arch_factory.cpp
         src/cpuset_lib.cpp
         src/arch/wormhole_implementation.cpp
         src/arch/blackhole_implementation.cpp
@@ -83,6 +84,7 @@ target_sources(
         src/cluster_descriptor.cpp
         src/tt_device/tt_device.cpp
         src/tt_device/tt_device_factory.cpp
+        src/tt_device/tt_device_arch_factory.cpp
         src/tt_device/tt_device_error.cpp
         src/tt_device/reset/classic_tile_risc_reset.cpp
         src/tt_device/reset/tsc_risc_reset.cpp
@@ -105,6 +107,7 @@ target_sources(
         src/firmware/firmware_utils.cpp
         src/types/risc_type.cpp
         src/soc_arch_descriptor.cpp
+        src/soc_arch_descriptor_arch_factory.cpp
         src/soc_descriptor.cpp
         src/coordinates/wormhole_coordinate_manager.cpp
         src/coordinates/blackhole_coordinate_manager.cpp
@@ -124,6 +127,7 @@ target_sources(
         src/utils/kmd_mutex.cpp
         src/utils/noc_cleanup_write.cpp
         src/topology/topology_discovery.cpp
+        src/topology/topology_discovery_arch_factory.cpp
         src/topology/topology_discovery_blackhole.cpp
         src/topology/topology_discovery_wormhole.cpp
         src/topology/topology_discovery_error.cpp

@@ -10,14 +10,12 @@
 #include <utility>
 
 #include "tt-umd-utils/internal/tracy.hpp"
-#include "tt-umd/pcie/pci_device.hpp"
 #include "tt-umd/soc_descriptor.hpp"
 #include "tt-umd/tt_device/remote_communication.hpp"
 #include "tt-umd/tt_device/tt_device.hpp"
 #include "tt-umd/types/arch.hpp"
 #include "tt-umd/utils/error.hpp"
-#include "tt_device_model/blackhole_tt_device_model.hpp"
-#include "tt_device_model/grendel_tt_device_model.hpp"
+#include "tt_device/tt_device_arch_factory.hpp"
 #include "tt_device_model/wormhole_tt_device_model.hpp"
 
 namespace tt::umd {
@@ -36,27 +34,7 @@ std::unique_ptr<TTDevice> create_tt_device(
         (!use_safe_api) || (device_type == IODeviceType::PCIe),
         error::RuntimeError,
         "Safe I/O API is not supported for non-PCIe device types.");
-    tt::ARCH arch = tt::ARCH::Invalid;
-    auto pci_device = std::make_unique<PCIDevice>(device_number);
-    arch = pci_device->get_arch();
-
-    switch (arch) {
-        case ARCH::WORMHOLE_B0:
-            return std::make_unique<TTDevice>(
-                std::make_unique<WormholeTTDeviceModel>(std::move(pci_device), use_safe_api, soc_arch_descriptor));
-        case ARCH::BLACKHOLE:
-            return std::make_unique<TTDevice>(
-                std::make_unique<BlackholeTTDeviceModel>(std::move(pci_device), use_safe_api, soc_arch_descriptor));
-        case ARCH::QUASAR:
-            // Quasar has no window for userspace to map, so the driver performs each access and
-            // there is no safe/unsafe pair of paths to choose between.
-            return std::make_unique<TTDevice>(
-                std::make_unique<GrendelTTDeviceModel>(std::move(pci_device), device_number, soc_arch_descriptor));
-        default:
-            UMD_THROW(
-                error::RuntimeError,
-                fmt::format("Creating TTDevice is not supported for {} architecture.", arch_to_str(arch)));
-    }
+    return std::make_unique<TTDevice>(create_pcie_tt_device_model(device_number, use_safe_api, soc_arch_descriptor));
 }
 
 std::unique_ptr<TTDevice> create_tt_device(

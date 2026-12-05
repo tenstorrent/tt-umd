@@ -6,6 +6,7 @@
 #include <flatbuffers/flatbuffer_builder.h>
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
+#include <netdb.h>
 #include <netinet/in.h>
 #include <nng/nng.h>
 #include <nng/protocol/pair1/pair.h>
@@ -48,7 +49,8 @@ int free_port() {
     const int sock = ::socket(AF_INET, SOCK_STREAM, 0);
     sockaddr_in addr{};
     addr.sin_family = AF_INET;
-    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    // Checked on every interface, since that is where a host without TT_SIMULATOR_LOCALHOST listens.
+    addr.sin_addr.s_addr = htonl(INADDR_ANY);
     addr.sin_port = 0;
     socklen_t len = sizeof(addr);
     const bool ok = ::bind(sock, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == 0 &&
@@ -252,6 +254,34 @@ TEST_F(RtlSimSessionTest, ServesWithoutLaunching) {
     dialer.join();
 
     EXPECT_FALSE(std::filesystem::exists(dir_ / "launched_with"));
+}
+
+// A remote simulator reaches the host over whichever interface routes to it, which need not be the one
+// the hostname resolves to locally (127.0.1.1 on a default Ubuntu host), so the host listens on all.
+// Dialing 127.0.0.1 shows that only where the hostname resolves to another address.
+TEST_F(RtlSimSessionTest, ListensOnEveryInterface) {
+    char hostname[256];
+    ASSERT_EQ(gethostname(hostname, sizeof(hostname)), 0);
+    addrinfo hints{};
+    hints.ai_family = AF_INET;
+    addrinfo* resolved = nullptr;
+    ASSERT_EQ(getaddrinfo(hostname, nullptr, &hints, &resolved), 0);
+    const bool hostname_is_loopback =
+        ntohl(reinterpret_cast<sockaddr_in*>(resolved->ai_addr)->sin_addr.s_addr) == INADDR_LOOPBACK;
+    freeaddrinfo(resolved);
+    if (hostname_is_loopback) {
+        GTEST_SKIP() << "The hostname resolves to 127.0.0.1, so dialing it can't tell which interfaces are served.";
+    }
+
+    unsetenv("TT_SIMULATOR_LOCALHOST");
+    const std::string address = add_socket("ut_a");
+    const std::string loopback_address = "tcp://127.0.0.1:" + address.substr(address.rfind(':') + 1);
+    RtlSimSession session(dir_, {"ut_a"}, /*launch_simulator=*/false);
+
+    std::unique_ptr<MockRemote> remote;
+    std::thread dialer([&] { remote = std::make_unique<MockRemote>(loopback_address, DEVICE_COMMAND_EXIT); });
+    EXPECT_NO_THROW(session.start(std::chrono::milliseconds(10'000)));
+    dialer.join();
 }
 
 // The flat-address functions move only what the simulator moves: whole, aligned words.

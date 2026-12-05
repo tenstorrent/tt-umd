@@ -16,6 +16,7 @@
 #include <tt-logger/tt-logger.hpp>
 
 #include "tt-kmd-lib/tt_kmd_lib.h"
+#include "tt-umd/arch/architecture_tlbs.hpp"
 #include "tt-umd/arch/blackhole_implementation.hpp"
 #include "tt-umd/utils/error.hpp"
 
@@ -106,10 +107,13 @@ PciePeerWindow::~PciePeerWindow() {
 uint64_t PciePeerWindow::get_address() const { return address_; }
 
 void PciePeerWindow::configure(const TargetIoWindowConfig &target, IoOrdering ordering) {
+    // The driver takes the static VC as one bit, and leaves the buddy and class at 0. That is the channel
+    // get_static_vc gives unicast writes; a read channel needs buddy 1, which the driver cannot set.
     UMD_ASSERT(
-        !target.core_end.has_value() && target.flags == WindowFlags::None && target.noc.has_value(),
+        !target.core_end.has_value() && target.noc.has_value() &&
+            (target.flags == WindowFlags::Bidirectional || target.flags == WindowFlags::UnicastWrite),
         error::RuntimeError,
-        "A peer window reaches one core over a given NOC, with no window flags.");
+        "A peer window reaches one core over a given NOC, and its only window flag can be UnicastWrite.");
     UMD_ASSERT(
         target.addr % WINDOW_SIZE == window_offset_,
         error::RuntimeError,
@@ -125,6 +129,8 @@ void PciePeerWindow::configure(const TargetIoWindowConfig &target, IoOrdering or
     config.y_end = static_cast<uint16_t>(target.core_start.y);
     config.noc = static_cast<uint8_t>(target.noc.value());
     config.ordering = static_cast<uint8_t>(ordering);
+    config.static_vc =
+        static_cast<uint8_t>(get_architecture_tlbs(tt::ARCH::BLACKHOLE).get_static_vc(target.flags).static_vc);
     check(
         tt_tlb_map(target_dev_, window_, &config),
         fmt::format(

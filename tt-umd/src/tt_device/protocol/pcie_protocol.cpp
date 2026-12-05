@@ -293,7 +293,7 @@ int PcieProtocol::export_window(tt_xy_pair core, uint64_t addr, size_t size, IoO
 }
 
 std::unique_ptr<PeerWindow> PcieProtocol::export_window_to_device(
-    int device_id, tt_xy_pair core, uint64_t addr, size_t size, IoOrdering ordering, NocId noc_id) {
+    int device_id, tt_xy_pair core, uint64_t addr, size_t size, IoOrdering ordering, NocId noc_id, WindowFlags flags) {
     const tt::ARCH arch = pci_device_->get_arch();
     // A Blackhole device's NOC traffic to its own PCIe core goes out on PCIe at the address it carries, so the
     // initiator reaches the window without any outbound address translation set up on its side.
@@ -312,6 +312,7 @@ std::unique_ptr<PeerWindow> PcieProtocol::export_window_to_device(
     target.core_start = core;
     target.addr = addr;
     target.noc = noc_id;
+    target.flags = flags;
     return std::make_unique<PciePeerWindow>(this_device_id, device_id, target, ordering, size);
 }
 

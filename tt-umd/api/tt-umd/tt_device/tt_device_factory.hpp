@@ -6,7 +6,7 @@
 
 #include <memory>
 
-#include "tt-umd/tt_device/protocol/pcie_interface.hpp"
+#include "tt-umd/pcie/pcie_device_info.hpp"
 #include "tt-umd/types/communication_protocol.hpp"
 
 namespace tt::umd {

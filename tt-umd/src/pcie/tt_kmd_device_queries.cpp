@@ -16,7 +16,7 @@
 #include <tt-logger/tt-logger.hpp>
 
 #include "pcie/sysfs.hpp"
-#include "tt-umd/tt_device/protocol/pcie_interface.hpp"
+#include "tt-umd/pcie/pcie_device_info.hpp"
 #include "tt-umd/tt_device/tt_device_factory.hpp"
 #include "tt-umd/utils/error.hpp"
 #include "tt-umd/utils/kmd_versions.hpp"

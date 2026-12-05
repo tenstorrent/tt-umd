@@ -32,9 +32,9 @@
 #include "tt-umd/firmware_telemetry/arc_telemetry_reader.hpp"
 #include "tt-umd/pcie/pci_device.hpp"
 #include "tt-umd/soc_descriptor.hpp"
-#include "tt-umd/system_memory/sysmem_buffer.hpp"
 #include "tt-umd/system_memory/sysmem_manager.hpp"
 #include "tt-umd/system_memory/system_memory_allocator.hpp"
+#include "tt-umd/system_memory/system_memory_buffer.hpp"
 #include "tt-umd/topology/topology_discovery.hpp"
 #include "tt-umd/topology/topology_discovery_options.hpp"
 #include "tt-umd/tt_device/tt_device.hpp"
@@ -394,7 +394,7 @@ TEST(ApiClusterHostMemChannelSetup, ChannelMapsItsHugepageFileAfterAnUnrelatedBu
     }
     const ChipId chip = *device_0_chip;
 
-    std::unique_ptr<SysmemBuffer> unrelated_buffer =
+    std::unique_ptr<SystemMemoryBuffer> unrelated_buffer =
         cluster->get_chip(chip)->get_system_memory_allocator()->allocate_buffer(4096);
     test_utils::safe_test_cluster_start(cluster.get());
 
@@ -453,7 +453,7 @@ protected:
 
     std::unique_ptr<Cluster> cluster_;
     // Declared after cluster_ so the buffers are freed before the allocators that own their mappings.
-    std::vector<std::unique_ptr<SysmemBuffer>> channel_zero_blockers_;
+    std::vector<std::unique_ptr<SystemMemoryBuffer>> channel_zero_blockers_;
 };
 
 TEST_F(ApiClusterFailedStart, StartThrowsWhileChannelZerosNocAddressIsTaken) {

@@ -24,8 +24,8 @@
 #include "tt-umd/cluster_descriptor.hpp"
 #include "tt-umd/pcie/pci_device.hpp"
 #include "tt-umd/soc_descriptor.hpp"
-#include "tt-umd/system_memory/sysmem_buffer.hpp"
 #include "tt-umd/system_memory/system_memory_allocator.hpp"
+#include "tt-umd/system_memory/system_memory_buffer.hpp"
 #include "tt-umd/tt_device/firmware/device_firmware.hpp"
 #include "tt-umd/tt_device/protocol/pcie_interface.hpp"
 #include "tt-umd/tt_device/tt_device.hpp"
@@ -294,7 +294,7 @@ TEST(ApiTTDeviceTest, SystemMemoryAllocatorPinsForItsDevice) {
         ASSERT_NE(allocator, nullptr);
         EXPECT_EQ(allocator->get_communication_id(), communication_id);
 
-        std::unique_ptr<SysmemBuffer> buffer = allocator->allocate_buffer(4096);
+        std::unique_ptr<SystemMemoryBuffer> buffer = allocator->allocate_buffer(4096);
         ASSERT_NE(buffer, nullptr);
         EXPECT_EQ(buffer->get_communication_id(), communication_id);
     }

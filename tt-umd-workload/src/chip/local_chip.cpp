@@ -29,8 +29,8 @@
 #include "tt-umd/driver_atomics.hpp"
 #include "tt-umd/soc_descriptor.hpp"
 #include "tt-umd/system_memory/silicon_sysmem_manager.hpp"
-#include "tt-umd/system_memory/sysmem_buffer.hpp"
 #include "tt-umd/system_memory/sysmem_manager.hpp"
+#include "tt-umd/system_memory/system_memory_buffer.hpp"
 #include "tt-umd/tt_device/tt_device.hpp"
 #include "tt-umd/types/arch.hpp"
 #include "tt-umd/types/cluster_types.hpp"
@@ -115,7 +115,7 @@ HostMemChannelPlan plan_host_mem_channels(
 
 // The buffer's IOVA is valid only for the device it was pinned for, and the DMA engine trusts whatever range it is
 // given, so both are checked before a transfer starts.
-void check_zero_copy_buffer(const SysmemBuffer& buffer, int device_id, size_t offset, size_t size) {
+void check_zero_copy_buffer(const SystemMemoryBuffer& buffer, int device_id, size_t offset, size_t size) {
     UMD_ASSERT(
         buffer.get_communication_id() == device_id,
         error::RuntimeError,
@@ -165,14 +165,14 @@ void check_channel_noc_address(
 
 // Allocates the buffer backing num_channels channels starting at first_channel, and checks it landed where those
 // channels are expected on the NOC.
-std::unique_ptr<SysmemBuffer> allocate_host_mem_buffer(
-    const std::function<std::unique_ptr<SysmemBuffer>()>& allocate,
+std::unique_ptr<SystemMemoryBuffer> allocate_host_mem_buffer(
+    const std::function<std::unique_ptr<SystemMemoryBuffer>()>& allocate,
     uint64_t expected_noc_address,
     size_t first_channel,
     size_t num_channels,
     int device_id) {
     const std::string channels = describe_host_mem_channels(first_channel, num_channels);
-    std::unique_ptr<SysmemBuffer> buffer;
+    std::unique_ptr<SystemMemoryBuffer> buffer;
     try {
         buffer = allocate();
     } catch (const std::exception& e) {
@@ -345,7 +345,7 @@ void LocalChip::map_host_mem_channels() {
         const size_t span = get_host_mem_channels_span(arch, num_channels);
         // One buffer bound to the NOC places channel N at its expected NOC address, as long as the buffer itself
         // lands at noc_base.
-        std::unique_ptr<SysmemBuffer> buffer = allocate_host_mem_buffer(
+        std::unique_ptr<SystemMemoryBuffer> buffer = allocate_host_mem_buffer(
             [&] {
                 return silicon_sysmem_manager != nullptr
                            ? silicon_sysmem_manager->allocate_channel_buffer(0, span)
@@ -373,7 +373,7 @@ void LocalChip::map_host_mem_channels() {
     for (size_t channel = 0; channel < num_channels; channel++) {
         const size_t channel_size = get_host_mem_channel_size(arch, channel);
         // The truncated channel is the final one, so the channels before it all sit on the CHANNEL_STRIDE grid.
-        std::unique_ptr<SysmemBuffer> buffer = allocate_host_mem_buffer(
+        std::unique_ptr<SystemMemoryBuffer> buffer = allocate_host_mem_buffer(
             [&] {
                 return silicon_sysmem_manager->allocate_channel_buffer(static_cast<uint32_t>(channel), channel_size);
             },
@@ -512,12 +512,13 @@ void LocalChip::dma_read_from_device(void* dst, size_t size, CoreCoord core, uin
 }
 
 void LocalChip::dma_write_zero_copy(
-    const SysmemBuffer& buffer, size_t offset, size_t size, CoreCoord core, uint64_t addr) {
+    const SystemMemoryBuffer& buffer, size_t offset, size_t size, CoreCoord core, uint64_t addr) {
     check_zero_copy_buffer(buffer, tt_device_->get_communication_device_id(), offset, size);
     tt_device_->dma_write_zero_copy(buffer.get_iova(offset), addr, size, core, get_selected_noc_id());
 }
 
-void LocalChip::dma_read_zero_copy(SysmemBuffer& buffer, size_t offset, size_t size, CoreCoord core, uint64_t addr) {
+void LocalChip::dma_read_zero_copy(
+    SystemMemoryBuffer& buffer, size_t offset, size_t size, CoreCoord core, uint64_t addr) {
     UMD_ASSERT(
         buffer.get_device_access() != DeviceBufferAccess::READ_ONLY,
         error::RuntimeError,

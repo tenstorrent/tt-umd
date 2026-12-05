@@ -43,11 +43,22 @@ tt_device_t *open_device(int device_id) {
     return dev;
 }
 
+// The driver sets the static VC as one bit, with buddy and class 0: the channel get_static_vc gives unicast writes.
+// A read channel needs buddy 1, which the driver cannot set.
+void check_target(const TargetIoWindowConfig &target) {
+    UMD_ASSERT(
+        !target.core_end.has_value() && target.noc.has_value() &&
+            (target.flags == WindowFlags::Bidirectional || target.flags == WindowFlags::UnicastWrite),
+        error::RuntimeError,
+        "A peer window reaches one core over a given NOC, and its only window flag can be UnicastWrite.");
+}
+
 }  // namespace
 
 PciePeerWindow::PciePeerWindow(
     int target_id, int initiator_id, const TargetIoWindowConfig &target, IoOrdering ordering, size_t size) :
     target_id_(target_id), window_offset_(target.addr % WINDOW_SIZE) {
+    check_target(target);
     const uint64_t page_size = static_cast<uint64_t>(getpagesize());
     UMD_ASSERT(
         size != 0 && target.addr % page_size == 0 && size % page_size == 0,
@@ -107,13 +118,7 @@ PciePeerWindow::~PciePeerWindow() {
 uint64_t PciePeerWindow::get_address() const { return address_; }
 
 void PciePeerWindow::configure(const TargetIoWindowConfig &target, IoOrdering ordering) {
-    // The driver takes the static VC as one bit, and leaves the buddy and class at 0. That is the channel
-    // get_static_vc gives unicast writes; a read channel needs buddy 1, which the driver cannot set.
-    UMD_ASSERT(
-        !target.core_end.has_value() && target.noc.has_value() &&
-            (target.flags == WindowFlags::Bidirectional || target.flags == WindowFlags::UnicastWrite),
-        error::RuntimeError,
-        "A peer window reaches one core over a given NOC, and its only window flag can be UnicastWrite.");
+    check_target(target);
     UMD_ASSERT(
         target.addr % WINDOW_SIZE == window_offset_,
         error::RuntimeError,
@@ -129,8 +134,12 @@ void PciePeerWindow::configure(const TargetIoWindowConfig &target, IoOrdering or
     config.y_end = static_cast<uint16_t>(target.core_start.y);
     config.noc = static_cast<uint8_t>(target.noc.value());
     config.ordering = static_cast<uint8_t>(ordering);
-    config.static_vc =
-        static_cast<uint8_t>(get_architecture_tlbs(tt::ARCH::BLACKHOLE).get_static_vc(target.flags).static_vc);
+    const tlb_static_vc static_vc = get_architecture_tlbs(tt::ARCH::BLACKHOLE).get_static_vc(target.flags);
+    UMD_ASSERT(
+        static_vc.static_vc_buddy == 0 && static_vc.static_vc_class == 0,
+        error::RuntimeError,
+        "The driver cannot set a static VC buddy or class.");
+    config.static_vc = static_cast<uint8_t>(static_vc.static_vc);
     check(
         tt_tlb_map(target_dev_, window_, &config),
         fmt::format(

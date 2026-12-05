@@ -123,17 +123,11 @@ TEST_P(ApiPeerWindowNocTest, WriteThroughInitiatorReachesTargetCore) {
     expect_write_through_initiator_lands(*window, target_core, 0, SAFE_IO_L1_ADDRESS, 0x600d600d);
 }
 
-INSTANTIATE_TEST_SUITE_P(
-    ApiPeerWindowTest,
-    ApiPeerWindowNocTest,
-    ::testing::Values(NocId::NOC0, NocId::NOC1),
-    [](const ::testing::TestParamInfo<NocId>& info) { return info.param == NocId::NOC0 ? "NOC0" : "NOC1"; });
-
-// The initiator must not read through a UnicastWrite window, so the test waits for its write on the target instead.
-TEST_F(ApiPeerWindowTest, WriteThroughUnicastWriteWindowReachesTargetCore) {
+// Polls on the target instead of reading back through the window.
+TEST_P(ApiPeerWindowNocTest, WriteThroughUnicastWriteWindowReachesTargetCore) {
     const CoreCoord target_core = first_core(*target_, CoreType::TENSIX);
     const std::unique_ptr<PeerWindow> window = target_->export_window_to_device(
-        initiator_id(), target_core, 0, RANGE_SIZE, IoOrdering::POSTED, NocId::NOC0, WindowFlags::UnicastWrite);
+        initiator_id(), target_core, 0, RANGE_SIZE, IoOrdering::POSTED, GetParam(), WindowFlags::UnicastWrite);
     const uint32_t zero = 0;
     target_->write_to_device(&zero, target_core, SAFE_IO_L1_ADDRESS, sizeof(zero));
     uint32_t read_on_target = 0xffffffff;
@@ -150,6 +144,12 @@ TEST_F(ApiPeerWindowTest, WriteThroughUnicastWriteWindowReachesTargetCore) {
     }
     EXPECT_EQ(read_on_target, pattern);
 }
+
+INSTANTIATE_TEST_SUITE_P(
+    ApiPeerWindowTest,
+    ApiPeerWindowNocTest,
+    ::testing::Values(NocId::NOC0, NocId::NOC1),
+    [](const ::testing::TestParamInfo<NocId>& info) { return info.param == NocId::NOC0 ? "NOC0" : "NOC1"; });
 
 // An accepted DRAM range and the target word inside it that the initiator writes.
 struct MappedRange {

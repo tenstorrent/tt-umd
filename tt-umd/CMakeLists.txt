@@ -79,6 +79,8 @@ target_sources(
         src/hugepage.cpp
         src/logging/config.cpp
         src/pcie/pci_device.cpp
+        src/pcie/sysfs.cpp
+        src/pcie/tt_kmd_device_queries.cpp
         src/types/tlb.cpp
         src/cluster_descriptor.cpp
         src/tt_device/tt_device.cpp

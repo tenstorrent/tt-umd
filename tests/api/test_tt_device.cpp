@@ -171,6 +171,28 @@ TEST(ApiTTDeviceTest, PcieInterfacePhysicalSlot) {
     }
 }
 
+TEST(ApiTTDeviceTest, PcieInterfaceDeviceInfo) {
+    for (const auto& [pci_device_id, pci_info] : PCIDevice::enumerate_devices_info()) {
+        std::unique_ptr<TTDevice> tt_device = TTDevice::create(pci_device_id);
+        PcieInterface* pcie_interface = tt_device->get_pcie_interface();
+        if (pcie_interface == nullptr) {
+            continue;
+        }
+        const PcieDeviceInfo device_info = pcie_interface->get_device_info();
+        EXPECT_EQ(device_info.domain, pci_info.pci_domain);
+        EXPECT_EQ(device_info.bus, pci_info.pci_bus);
+        EXPECT_EQ(device_info.device, pci_info.pci_device);
+        EXPECT_EQ(device_info.function, pci_info.pci_function);
+        EXPECT_EQ(device_info.subsystem_id, pci_info.subsystem_id);
+        EXPECT_EQ(device_info.physical_slot, pci_info.physical_slot);
+        // Tenstorrent cards are at most x16, and a trained link has at least one lane.
+        if (device_info.lane_count.has_value()) {
+            EXPECT_GE(*device_info.lane_count, 1u);
+            EXPECT_LE(*device_info.lane_count, 16u);
+        }
+    }
+}
+
 TEST(ApiTTDeviceTest, TTDeviceMultipleThreadsIO) {
     std::vector<int> pci_device_ids = PCIDevice::enumerate_devices();
 

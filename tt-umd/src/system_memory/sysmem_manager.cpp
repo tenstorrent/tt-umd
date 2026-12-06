@@ -10,11 +10,11 @@
 
 namespace tt::umd {
 
-std::unique_ptr<SysmemBuffer> SysmemManager::allocate_buffer(size_t size, bool bind_to_noc) {
+std::unique_ptr<SystemMemoryBuffer> SysmemManager::allocate_buffer(size_t size, bool bind_to_noc) {
     return allocate_sysmem_buffer(size, bind_to_noc);
 }
 
-std::unique_ptr<SysmemBuffer> SysmemManager::map_user_buffer(
+std::unique_ptr<SystemMemoryBuffer> SysmemManager::map_user_buffer(
     void *user_ptr, size_t size, bool bind_to_noc, DeviceBufferAccess device_access) {
     // Refuse here: without an IOMMU the pin alone still accepts physically contiguous memory.
     UMD_ASSERT(

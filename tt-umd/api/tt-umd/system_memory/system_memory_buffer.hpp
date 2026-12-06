@@ -15,7 +15,7 @@
 namespace tt::umd {
 
 /**
- * SysmemBuffer class should represent the resource of the HOST memory that is visible to the device.
+ * SystemMemoryBuffer class should represent the resource of the HOST memory that is visible to the device.
  * Currently, there are two types of sysmem buffers:
  * 1. Hugepage-based sysmem buffer, that represents old system memory scheme used, that we still want to support until
  * transition to IOMMU is complete.
@@ -26,7 +26,7 @@ namespace tt::umd {
  * visible to device, has its own NOC address. Without changes to KMD, this is still not fully supported for IOMMU
  * buffers.
  */
-class SysmemBuffer {
+class SystemMemoryBuffer {
 public:
     /**
      * Cleanup callable invoked on destruction, receiving the buffer's virtual address.
@@ -46,7 +46,7 @@ public:
      */
     using NocBinder = std::function<uint64_t()>;
 
-    ~SysmemBuffer();
+    ~SystemMemoryBuffer();
 
     /**
      * Copies data from a caller-provided source buffer into this system memory buffer.
@@ -148,7 +148,7 @@ private:
      * @param device_access Whether the device may write the mapping or only read it.
      * @param noc_binder Optional callable for deferred NOC binding.
      */
-    SysmemBuffer(
+    SystemMemoryBuffer(
         void* buffer_va,
         size_t buffer_size,
         uint64_t device_io_addr,
@@ -170,7 +170,7 @@ private:
     // Virtual address in process addr space.
     void* buffer_va_;
 
-    // Size of the buffer requested by user. Offsets in other SysmemBuffer functions are bounded by it.
+    // Size of the buffer requested by user. Offsets in other SystemMemoryBuffer functions are bounded by it.
     size_t buffer_size_;
 
     // Address that is used on the system bus to access buffer_va_.

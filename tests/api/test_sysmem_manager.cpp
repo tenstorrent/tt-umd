@@ -31,8 +31,8 @@
 #include "tt-umd/pcie/pci_device.hpp"
 #include "tt-umd/soc_descriptor.hpp"
 #include "tt-umd/system_memory/silicon_sysmem_manager.hpp"
-#include "tt-umd/system_memory/sysmem_buffer.hpp"
 #include "tt-umd/system_memory/sysmem_manager.hpp"
+#include "tt-umd/system_memory/system_memory_buffer.hpp"
 #include "tt-umd/tt_device/tt_device.hpp"
 #include "tt-umd/types/arch.hpp"
 #include "tt-umd/types/cluster_descriptor_types.hpp"
@@ -62,7 +62,7 @@ TEST(ApiSysmemManager, SysmemBuffers) {
     SystemMemoryAllocator* allocator = cluster->get_chip(mmio_chip)->get_system_memory_allocator();
 
     constexpr uint32_t one_mb = 1 << 20;
-    std::unique_ptr<SysmemBuffer> sysmem_buffer = allocator->allocate_buffer(2 * one_mb);
+    std::unique_ptr<SystemMemoryBuffer> sysmem_buffer = allocator->allocate_buffer(2 * one_mb);
 
     const CoreCoord tensix_core = cluster->get_soc_descriptor(mmio_chip).get_cores(CoreType::TENSIX)[0];
 
@@ -125,7 +125,7 @@ TEST(ApiSysmemManager, SysmemBufferUnaligned) {
     constexpr size_t unaligned_offset = 100;
     void* mapping_buffer = static_cast<uint8_t*>(mapping) + unaligned_offset;  // Offset by 1MB
 
-    std::unique_ptr<SysmemBuffer> sysmem_buffer = allocator->map_user_buffer(mapping_buffer, one_mb);
+    std::unique_ptr<SystemMemoryBuffer> sysmem_buffer = allocator->map_user_buffer(mapping_buffer, one_mb);
 
     const CoreCoord tensix_core = cluster->get_soc_descriptor(mmio_chip).get_cores(CoreType::TENSIX)[0];
 
@@ -184,7 +184,7 @@ TEST(ApiSysmemManager, SysmemBufferFunctions) {
 
     void* mapped_buffer = static_cast<uint8_t*>(mapping) + buf_size;  // Offset by 10 bytes
 
-    std::unique_ptr<SysmemBuffer> sysmem_buffer = allocator->map_user_buffer(mapped_buffer, buf_size);
+    std::unique_ptr<SystemMemoryBuffer> sysmem_buffer = allocator->map_user_buffer(mapped_buffer, buf_size);
 
     EXPECT_EQ(sysmem_buffer->get_size(), buf_size);
     EXPECT_EQ(sysmem_buffer->get_va(), mapped_buffer);
@@ -233,7 +233,7 @@ TEST(ApiSysmemManager, AllocatedBufferFreesBackingMemory) {
     constexpr int iterations = 8;
 
     // Warm up so one-time allocations do not land inside the measurement.
-    { std::unique_ptr<SysmemBuffer> warmup = allocator->allocate_buffer(buf_size); }
+    { std::unique_ptr<SystemMemoryBuffer> warmup = allocator->allocate_buffer(buf_size); }
 
     const size_t rss_before = test_utils::read_rss_kib();
     if (rss_before == 0) {
@@ -242,7 +242,7 @@ TEST(ApiSysmemManager, AllocatedBufferFreesBackingMemory) {
 
     const size_t page_size = static_cast<size_t>(sysconf(_SC_PAGESIZE));
     for (int i = 0; i < iterations; i++) {
-        std::unique_ptr<SysmemBuffer> buffer = allocator->allocate_buffer(buf_size);
+        std::unique_ptr<SystemMemoryBuffer> buffer = allocator->allocate_buffer(buf_size);
         ASSERT_NE(buffer, nullptr);
         // Touch one byte per page so the whole mapping is resident. Touching only the first page would
         // leave a leak invisible: RSS would grow by a page per iteration rather than by the buffer size.
@@ -281,7 +281,7 @@ TEST(ApiSysmemManager, SysmemBufferCommunicationId) {
         EXPECT_EQ(allocator->get_communication_id(), expected_id);
 
         constexpr size_t buf_size = 1 << 20;
-        std::unique_ptr<SysmemBuffer> sysmem_buffer = allocator->allocate_buffer(buf_size);
+        std::unique_ptr<SystemMemoryBuffer> sysmem_buffer = allocator->allocate_buffer(buf_size);
         ASSERT_NE(sysmem_buffer, nullptr);
         EXPECT_EQ(sysmem_buffer->get_communication_id(), expected_id);
     }
@@ -313,7 +313,7 @@ TEST(ApiSysmemManager, SysmemBufferHostCopyUnaligned) {
 
     void* mapped_buffer = static_cast<uint8_t*>(mapping) + buf_offset;
 
-    std::unique_ptr<SysmemBuffer> sysmem_buffer = allocator->map_user_buffer(mapped_buffer, buf_size);
+    std::unique_ptr<SystemMemoryBuffer> sysmem_buffer = allocator->map_user_buffer(mapped_buffer, buf_size);
 
     const std::vector<uint8_t> pattern = {0xDE, 0xAD, 0xBE, 0xEF, 0xCA, 0xFE};
 
@@ -352,7 +352,7 @@ TEST(ApiSysmemManager, SysmemBufferNocAddress) {
     SystemMemoryAllocator* allocator = cluster->get_chip(mmio_chip)->get_system_memory_allocator();
 
     constexpr uint32_t one_mb = 1 << 20;
-    std::unique_ptr<SysmemBuffer> sysmem_buffer = allocator->allocate_buffer(one_mb, true);
+    std::unique_ptr<SystemMemoryBuffer> sysmem_buffer = allocator->allocate_buffer(one_mb, true);
 
     EXPECT_TRUE(sysmem_buffer->get_noc_address().has_value());
 
@@ -390,7 +390,7 @@ TEST(ApiSysmemManager, SysmemBufferNocAddress) {
     }
 
     // If we map another buffer it is expected to have a higher NOC address.
-    std::unique_ptr<SysmemBuffer> sysmem_buffer2 = allocator->allocate_buffer(one_mb, true);
+    std::unique_ptr<SystemMemoryBuffer> sysmem_buffer2 = allocator->allocate_buffer(one_mb, true);
     EXPECT_TRUE(sysmem_buffer2->get_noc_address().has_value());
     EXPECT_GT(sysmem_buffer2->get_noc_address().value(), cluster->get_sysmem_window_noc_base(mmio_chip));
 }
@@ -417,7 +417,7 @@ TEST(ApiSysmemManager, UnalignedBufferNocAddressNamesItsFirstByte) {
     ASSERT_NE(mapping, MAP_FAILED);
     uint8_t* page_start = static_cast<uint8_t*>(mapping);
 
-    std::unique_ptr<SysmemBuffer> sysmem_buffer =
+    std::unique_ptr<SystemMemoryBuffer> sysmem_buffer =
         allocator->map_user_buffer(page_start + 64, page_size, /*bind_to_noc=*/true);
     ASSERT_EQ(sysmem_buffer->get_va(), page_start + 64);
     ASSERT_TRUE(sysmem_buffer->get_noc_address().has_value());
@@ -450,8 +450,8 @@ TEST(ApiSysmemManager, BuffersFromTwoAllocatorsOnOneDeviceAreDistinct) {
     SiliconSysmemManager first_allocator(&pci_device, pci_device_ids[0]);
     SiliconSysmemManager second_allocator(&pci_device, pci_device_ids[0]);
 
-    std::unique_ptr<SysmemBuffer> first_buffer = first_allocator.allocate_buffer(4096);
-    std::unique_ptr<SysmemBuffer> second_buffer = second_allocator.allocate_buffer(4096);
+    std::unique_ptr<SystemMemoryBuffer> first_buffer = first_allocator.allocate_buffer(4096);
+    std::unique_ptr<SystemMemoryBuffer> second_buffer = second_allocator.allocate_buffer(4096);
 
     const std::vector<uint8_t> first_pattern(64, 0xAA);
     const std::vector<uint8_t> second_pattern(64, 0x55);
@@ -475,7 +475,7 @@ TEST(ApiSysmemManager, AllocatedBufferIsNotNocBoundByDefault) {
     PCIDevice pci_device(pci_device_ids[0]);
     SiliconSysmemManager allocator(&pci_device, pci_device_ids[0]);
 
-    std::unique_ptr<SysmemBuffer> buffer = allocator.allocate_buffer(4096);
+    std::unique_ptr<SystemMemoryBuffer> buffer = allocator.allocate_buffer(4096);
 
     EXPECT_FALSE(buffer->get_noc_address().has_value());
 }
@@ -492,7 +492,7 @@ TEST(ApiSysmemManager, AllocatedBufferBoundToNocIsReachableOverNoc) {
     const ChipId mmio_chip = *cluster->get_target_mmio_device_ids().begin();
     SystemMemoryAllocator* allocator = cluster->get_chip(mmio_chip)->get_system_memory_allocator();
 
-    std::unique_ptr<SysmemBuffer> sysmem_buffer = allocator->allocate_buffer(1 << 20, /*bind_to_noc=*/true);
+    std::unique_ptr<SystemMemoryBuffer> sysmem_buffer = allocator->allocate_buffer(1 << 20, /*bind_to_noc=*/true);
     ASSERT_TRUE(sysmem_buffer->get_noc_address().has_value());
 
     const std::vector<uint8_t> pattern = {0xDE, 0xAD, 0xBE, 0xEF, 0x01, 0x02, 0x03, 0x04};
@@ -731,7 +731,7 @@ TEST_P(ApiSysmemManagerZeroCopyRange, ZeroCopyRangeOutsideBufferThrows) {
     }
     std::unique_ptr<Cluster> cluster = test_utils::make_default_test_cluster();
     const ChipId mmio_chip = *cluster->get_target_mmio_device_ids().begin();
-    std::unique_ptr<SysmemBuffer> buffer =
+    std::unique_ptr<SystemMemoryBuffer> buffer =
         cluster->get_chip(mmio_chip)->get_system_memory_allocator()->allocate_buffer(4096);
     const CoreCoord tensix_core = cluster->get_soc_descriptor(mmio_chip).get_cores(CoreType::TENSIX)[0];
 
@@ -761,7 +761,7 @@ TEST(ApiSysmemManager, ZeroCopyWithBufferOfAnotherChipThrows) {
     }
     const ChipId buffer_chip = *mmio_chips.begin();
     const ChipId dma_chip = *std::next(mmio_chips.begin());
-    std::unique_ptr<SysmemBuffer> buffer =
+    std::unique_ptr<SystemMemoryBuffer> buffer =
         cluster->get_chip(buffer_chip)->get_system_memory_allocator()->allocate_buffer(4096);
     const CoreCoord tensix_core = cluster->get_soc_descriptor(dma_chip).get_cores(CoreType::TENSIX)[0];
 
@@ -780,7 +780,7 @@ TEST(ApiSysmemManager, ZeroCopyOnRemoteChipThrows) {
     }
     const ChipId remote_chip = *remote_chips.begin();
     const ChipId gateway_chip = cluster->get_cluster_description()->get_closest_mmio_capable_chip(remote_chip);
-    std::unique_ptr<SysmemBuffer> buffer =
+    std::unique_ptr<SystemMemoryBuffer> buffer =
         cluster->get_chip(gateway_chip)->get_system_memory_allocator()->allocate_buffer(4096);
     const CoreCoord tensix_core = cluster->get_soc_descriptor(remote_chip).get_cores(CoreType::TENSIX)[0];
 

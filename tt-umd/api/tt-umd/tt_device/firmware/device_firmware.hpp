@@ -4,6 +4,8 @@
 
 #pragma once
 
+#include <fmt/format.h>
+
 #include <chrono>
 #include <cstdint>
 #include <optional>
@@ -14,6 +16,7 @@
 #include "tt-umd/types/noc_id.hpp"
 #include "tt-umd/types/power_state.hpp"
 #include "tt-umd/types/xy_pair.hpp"
+#include "tt-umd/utils/error.hpp"
 
 namespace tt::umd {
 
@@ -155,6 +158,24 @@ public:
         uint32_t dram_channel,
         std::chrono::milliseconds timeout_ms,
         [[maybe_unused]] NocId noc_id = NocId::DEFAULT_NOC) = 0;
+
+    /**
+     * @brief Reads the current training status of a DRAM channel.
+     *
+     * Optional to implement: the default reports the status as unavailable by throwing, since every
+     * DramTrainingStatus value would claim a state the firmware never reported, and IN_PROGRESS would keep a
+     * polling caller waiting. Per-channel status is available through
+     * FirmwareInfoProvider::get_dram_training_status().
+     *
+     * @param dram_channel The DRAM channel index to query.
+     * @param noc_id NOC to route through.
+     * @return DramTrainingStatus The current training state.
+     * @throws error::RuntimeError if the implementation does not provide the status.
+     */
+    virtual DramTrainingStatus get_dram_channel_training_status(
+        uint32_t dram_channel, [[maybe_unused]] NocId noc_id = NocId::DEFAULT_NOC) {
+        UMD_THROW(error::RuntimeError, fmt::format("DRAM channel {} training status is not available.", dram_channel));
+    }
 
     /**
      * @brief Retrieves the address of the runtime telemetry buffer.

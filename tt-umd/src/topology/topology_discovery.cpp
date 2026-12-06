@@ -24,6 +24,8 @@
 #include "firmware/erisc_firmware.hpp"
 #include "simulation/simulator_paths.hpp"
 #include "topology/topology_discovery_base.hpp"
+#include "topology/topology_discovery_blackhole.hpp"
+#include "topology/topology_discovery_wormhole.hpp"
 #include "tt-umd-utils/internal/polling.hpp"
 #include "tt-umd-utils/internal/tracy.hpp"
 #include "tt-umd/arch/blackhole_implementation.hpp"
@@ -141,7 +143,14 @@ std::unique_ptr<TopologyDiscoveryBase> TopologyDiscoveryBase::create_topology_di
     }
 
     log_info(LogUMD, "Creating TopologyDiscovery for architecture: {}", arch_to_str(current_arch));
-    return create_arch_topology_discovery(current_arch, std::move(soc_arch_descriptor), options);
+    switch (current_arch) {
+        case tt::ARCH::WORMHOLE_B0:
+            return std::make_unique<TopologyDiscoveryWormhole>(soc_arch_descriptor, options);
+        case tt::ARCH::BLACKHOLE:
+            return std::make_unique<TopologyDiscoveryBlackhole>(soc_arch_descriptor, options);
+        default:
+            UMD_THROW(error::RuntimeError, fmt::format("Unsupported architecture for topology discovery."));
+    }
 }
 
 TopologyDiscoveryBase::TopologyDiscoveryBase(

@@ -43,10 +43,6 @@ protected:
 
     static std::unique_ptr<TopologyDiscoveryBase> create_topology_discovery(const TopologyDiscoveryOptions& options);
 
-    // The implementation for devices of architecture `arch`.
-    static std::unique_ptr<TopologyDiscoveryBase> create_arch_topology_discovery(
-        tt::ARCH arch, std::shared_ptr<SocArchDescriptor> soc_arch_descriptor, const TopologyDiscoveryOptions& options);
-
     virtual tt::ARCH get_topology_arch() const = 0;
 
     std::unique_ptr<ClusterDescriptor> create_ethernet_map();

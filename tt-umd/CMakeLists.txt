@@ -207,6 +207,7 @@ if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.23)
                 api/tt-umd/system_memory/silicon_sysmem_manager.hpp
                 api/tt-umd/system_memory/system_memory_allocator.hpp
                 api/tt-umd/system_memory/system_memory_buffer.hpp
+                api/tt-umd/system_memory/sysmem_buffer.hpp
                 api/tt-umd/coordinates/coordinate_manager.hpp
                 api/tt-umd/logging/config.hpp
                 api/tt-umd/utils/lock_manager.hpp

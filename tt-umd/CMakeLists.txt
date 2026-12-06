@@ -49,7 +49,7 @@ endif()
 target_sources(
     tt-umd-base
     PRIVATE
-        src/arch/architecture_implementation_arch_factory.cpp
+        src/arch/architecture_implementation.cpp
         src/arch/architecture_registers.cpp
         src/arch/architecture_tlbs.cpp
         src/arch/tlb_window_size.cpp

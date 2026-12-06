@@ -27,6 +27,7 @@
 #include "tt-umd/soc_arch_descriptor.hpp"
 #include "tt-umd/types/core_coordinates.hpp"
 #include "tt-umd/types/xy_pair.hpp"
+#include "tt-umd/utils/common.hpp"
 #include "tt-umd/utils/error.hpp"
 
 namespace tt::umd {
@@ -137,6 +138,9 @@ void SocDescriptor::create_coordinate_manager(const BoardType board_type, const 
         }
     }
 
+    const auto &l3_cores = arch_desc_->get_l3_cores();
+    const tt_xy_pair l3_grid_size = tt_xy_pair(l3_cores.size(), l3_cores.empty() ? 0 : l3_cores[0].size());
+
     // TODO: P100 has two types of boards, each using different PCI core.
     // Either have two separate enums or completely remove the check here.
     // PCIE harvesting mask 0x1 corresponds to (2, 0) and 0x2 corresponds to (11, 0).
@@ -176,7 +180,9 @@ void SocDescriptor::create_coordinate_manager(const BoardType board_type, const 
         arch_desc_->get_l2cpu_cores(),
         arch_desc_->get_dispatch_cores(),
         arch_desc_->get_noc0_x_to_noc1_x(),
-        arch_desc_->get_noc0_y_to_noc1_y());
+        arch_desc_->get_noc0_y_to_noc1_y(),
+        l3_grid_size,
+        flatten_vector(l3_cores));
 }
 
 SocDescriptor::SocDescriptor(std::shared_ptr<const SocArchDescriptor> arch_desc, const ChipInfo chip_info) :

@@ -97,6 +97,7 @@ void bind_soc_descriptor(nb::module_ &m) {
         .def_prop_ro("grid_size", &SocArchDescriptor::get_grid_size, release_gil())
         .def_prop_ro("tensix_cores", &SocArchDescriptor::get_tensix_cores, release_gil())
         .def_prop_ro("dram_cores", &SocArchDescriptor::get_dram_cores, release_gil())
+        .def_prop_ro("l3_cores", &SocArchDescriptor::get_l3_cores, release_gil())
         .def_prop_ro("eth_cores", &SocArchDescriptor::get_eth_cores, release_gil())
         .def_prop_ro("firmware_cores", &SocArchDescriptor::get_firmware_cores, release_gil())
         .def_prop_ro("pcie_cores", &SocArchDescriptor::get_pcie_cores, release_gil())

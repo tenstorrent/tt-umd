@@ -10,6 +10,7 @@
 #include <map>
 #include <memory>
 #include <set>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -32,6 +33,7 @@ public:
     /*
      * Creates a Coordinate Manager object. Main function for creating CoordinateManager. Given the cores for all
      * core types, harvesting masks and NOC0 to NOC1 mapping, it creates a CoordinateManager object.
+     * L3 cores are grouped into channels like DRAM cores and may share NOC0 locations with them.
      */
     static std::shared_ptr<CoordinateManager> create_coordinate_manager(
         tt::ARCH arch,
@@ -51,7 +53,9 @@ public:
         const std::vector<tt_xy_pair>& l2cpu_cores,
         const std::vector<tt_xy_pair>& dispatch_cores,
         const std::vector<uint32_t>& noc0_x_to_noc1_x = {},
-        const std::vector<uint32_t>& noc0_y_to_noc1_y = {});
+        const std::vector<uint32_t>& noc0_y_to_noc1_y = {},
+        const tt_xy_pair& l3_grid_size = {0, 0},
+        const std::vector<tt_xy_pair>& l3_cores = {});
 
     /**
      * Create CoordinateManager object. Generally, main function for creating CoordinateManager is the one above,
@@ -228,7 +232,9 @@ protected:
         const std::vector<tt_xy_pair>& l2cpu_cores,
         const std::vector<tt_xy_pair>& dispatch_cores,
         const std::vector<uint32_t>& noc0_x_to_noc1_x = {},
-        const std::vector<uint32_t>& noc0_y_to_noc1_y = {});
+        const std::vector<uint32_t>& noc0_y_to_noc1_y = {},
+        const tt_xy_pair& l3_grid_size = {0, 0},
+        const std::vector<tt_xy_pair>& l3_cores = {});
 
     void initialize();
 
@@ -243,6 +249,7 @@ protected:
     virtual void translate_security_coords();
     virtual void translate_l2cpu_coords();
     virtual void translate_dispatch_coords();
+    void translate_l3_coords();
 
     void identity_map_noc0_cores();
     void add_core_translation(const CoreCoord& core_coord, const tt_xy_pair& noc0_pair);
@@ -250,11 +257,10 @@ protected:
 
     /**
      * Coordinate in `target` of the core of type `core_type` at NOC0 location `noc0`.
-     * Overridable for architectures that place more than one core type at a NOC0 location;
-     * by default each location holds a single core, so the type is not needed.
+     * Overridable for architectures that translate from NOC0 differently than the registered core translations.
      */
     virtual CoreCoord translate_from_noc0(
-        const tt_xy_pair noc0, const CoordSystem target, [[maybe_unused]] const CoreType core_type) const;
+        const tt_xy_pair noc0, const CoordSystem target, const CoreType core_type) const;
 
     virtual std::vector<CoreCoord> get_tensix_cores() const;
     virtual std::vector<CoreCoord> get_harvested_tensix_cores() const;
@@ -331,10 +337,12 @@ protected:
 
     // Maps full CoreCoord from any CoordSystem to noc0 coordinates.
     std::map<CoreCoord, tt_xy_pair> to_noc0_map;
-    // Maps noc0 coordinates given a target CoordSystem to full CoreCoord.
-    std::map<std::pair<tt_xy_pair, CoordSystem>, CoreCoord> from_noc0_map;
+    // Maps noc0 coordinates given a target CoordSystem and CoreType to full CoreCoord. Keyed by CoreType because
+    // cores of different types can share a NOC0 location (L3 and DRAM).
+    std::map<std::tuple<tt_xy_pair, CoordSystem, CoreType>, CoreCoord> from_noc0_map;
     // Maps coordinates in the designated CoordSystem to a full CoreCoord at that location holding the right CoreType.
-    // Doesn't include logical CoordSystem.
+    // Doesn't include logical CoordSystem. Where core types share a location, holds the first one registered, so DRAM
+    // wins over L3.
     std::map<std::pair<tt_xy_pair, CoordSystem>, CoreCoord> to_core_type_map;
 
     // Whether NOC translation is enabled on chip.
@@ -349,6 +357,9 @@ protected:
 
     tt_xy_pair dram_grid_size;
     const std::vector<tt_xy_pair> dram_cores;
+
+    tt_xy_pair l3_grid_size;
+    const std::vector<tt_xy_pair> l3_cores;
 
     const size_t num_eth_channels;
     const std::vector<tt_xy_pair> eth_cores;

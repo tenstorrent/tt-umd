@@ -66,6 +66,17 @@ properties:
         description: DRAM bank coordinate in format "x-y"
       minItems: 1
 
+  l3:
+    type: array
+    description: L3 cache cores grouped by channel, laid out like dram. A core may share its location with a DRAM core.
+    items:
+      type: array
+      items:
+        type: string
+        pattern: ^[0-9]+-[0-9]+$
+        description: L3 core coordinate in format "x-y"
+      minItems: 1
+
   eth:
     type: array
     description: List of Ethernet core coordinates

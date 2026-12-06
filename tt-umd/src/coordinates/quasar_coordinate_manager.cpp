@@ -25,7 +25,9 @@ QuasarCoordinateManager::QuasarCoordinateManager(
     const std::vector<tt_xy_pair>& l2cpu_cores,
     const std::vector<tt_xy_pair>& dispatch_cores,
     const std::vector<uint32_t>& noc0_x_to_noc1_x,
-    const std::vector<uint32_t>& noc0_y_to_noc1_y) :
+    const std::vector<uint32_t>& noc0_y_to_noc1_y,
+    const tt_xy_pair& l3_grid_size,
+    const std::vector<tt_xy_pair>& l3_cores) :
     CoordinateManager(
         noc_translation_enabled,
         harvesting_masks,
@@ -43,7 +45,9 @@ QuasarCoordinateManager::QuasarCoordinateManager(
         l2cpu_cores,
         dispatch_cores,
         noc0_x_to_noc1_x,
-        noc0_y_to_noc1_y) {
+        noc0_y_to_noc1_y,
+        l3_grid_size,
+        l3_cores) {
     initialize();
 }
 

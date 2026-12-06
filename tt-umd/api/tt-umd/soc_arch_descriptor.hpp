@@ -87,6 +87,9 @@ public:
 
     const std::vector<tt_xy_pair>& get_dispatch_cores() const { return dispatch_cores_; }
 
+    // L3 cores grouped by channel, like DRAM cores. Empty when the SoC has no L3.
+    const std::vector<std::vector<tt_xy_pair>>& get_l3_cores() const { return l3_cores_; }
+
     // Memory sizes.
     uint32_t get_worker_l1_size() const { return worker_l1_size_; }
 
@@ -159,6 +162,7 @@ private:
     std::vector<tt_xy_pair> security_cores_;
     std::vector<tt_xy_pair> l2cpu_cores_;
     std::vector<tt_xy_pair> dispatch_cores_;
+    std::vector<std::vector<tt_xy_pair>> l3_cores_;
     uint32_t worker_l1_size_ = 0;
     uint32_t eth_l1_size_ = 0;
     uint64_t dram_bank_size_ = 0;

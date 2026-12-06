@@ -42,7 +42,9 @@ public:
         const std::vector<tt_xy_pair>& l2cpu_cores,
         const std::vector<tt_xy_pair>& dispatch_cores,
         const std::vector<uint32_t>& noc0_x_to_noc1_x = {},
-        const std::vector<uint32_t>& noc0_y_to_noc1_y = {});
+        const std::vector<uint32_t>& noc0_y_to_noc1_y = {},
+        const tt_xy_pair& l3_grid_size = {0, 0},
+        const std::vector<tt_xy_pair>& l3_cores = {});
 
 protected:
     void fill_tensix_noc0_translated_mapping() override;

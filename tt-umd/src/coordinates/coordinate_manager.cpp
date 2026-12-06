@@ -41,13 +41,17 @@ CoordinateManager::CoordinateManager(
     const std::vector<tt_xy_pair>& l2cpu_cores,
     const std::vector<tt_xy_pair>& dispatch_cores,
     const std::vector<uint32_t>& noc0_x_to_noc1_x,
-    const std::vector<uint32_t>& noc0_y_to_noc1_y) :
+    const std::vector<uint32_t>& noc0_y_to_noc1_y,
+    const tt_xy_pair& l3_grid_size,
+    const std::vector<tt_xy_pair>& l3_cores) :
     noc_translation_enabled(noc_translation_enabled),
     harvesting_masks(harvesting_masks),
     tensix_grid_size(tensix_grid_size),
     tensix_cores(tensix_cores),
     dram_grid_size(dram_grid_size),
     dram_cores(dram_cores),
+    l3_grid_size(l3_grid_size),
+    l3_cores(l3_cores),
     num_eth_channels(eth_cores.size()),
     eth_cores(eth_cores),
     arc_grid_size(arc_grid_size),
@@ -73,6 +77,7 @@ void CoordinateManager::initialize() {
     this->translate_security_coords();
     this->translate_l2cpu_coords();
     this->translate_dispatch_coords();
+    this->translate_l3_coords();
     this->add_noc1_to_noc0_mapping();
 }
 
@@ -88,7 +93,7 @@ void CoordinateManager::assert_coordinate_manager_constructor() {
 
 void CoordinateManager::add_core_translation(const CoreCoord& core_coord, const tt_xy_pair& noc0_pair) {
     to_noc0_map.insert({core_coord, noc0_pair});
-    from_noc0_map.insert({{{noc0_pair.x, noc0_pair.y}, core_coord.coord_system}, core_coord});
+    from_noc0_map.insert({{noc0_pair, core_coord.coord_system, core_coord.core_type}, core_coord});
     if (core_coord.coord_system != CoordSystem::LOGICAL) {
         to_core_type_map.insert({{{core_coord.x, core_coord.y}, core_coord.coord_system}, core_coord});
     }
@@ -139,6 +144,11 @@ void CoordinateManager::identity_map_noc0_cores() {
         const CoreCoord core_coord = CoreCoord(core.x, core.y, CoreType::DISPATCH, CoordSystem::NOC0);
         add_core_translation(core_coord, core);
     }
+
+    for (auto& core : l3_cores) {
+        const CoreCoord core_coord = CoreCoord(core.x, core.y, CoreType::L3, CoordSystem::NOC0);
+        add_core_translation(core_coord, core);
+    }
 }
 
 CoreCoord CoordinateManager::translate_coord_to(
@@ -166,7 +176,7 @@ CoreCoord CoordinateManager::translate_coord_to(
 
 CoreCoord CoordinateManager::translate_from_noc0(
     const tt_xy_pair noc0, const CoordSystem target, const CoreType core_type) const {
-    auto coord_it = from_noc0_map.find({noc0, target});
+    auto coord_it = from_noc0_map.find({noc0, target, core_type});
     if (coord_it == from_noc0_map.end()) {
         UMD_THROW(
             error::RuntimeError,
@@ -353,6 +363,17 @@ void CoordinateManager::translate_dispatch_coords() {
     }
 }
 
+void CoordinateManager::translate_l3_coords() {
+    // Logical coordinates are (channel, subchannel), as for DRAM. Translated coordinates are identity mapped.
+    for (size_t x = 0; x < l3_grid_size.x; x++) {
+        for (size_t y = 0; y < l3_grid_size.y; y++) {
+            const tt_xy_pair l3_core = l3_cores[x * l3_grid_size.y + y];
+            add_core_translation(CoreCoord(x, y, CoreType::L3, CoordSystem::LOGICAL), l3_core);
+            add_core_translation(CoreCoord(l3_core, CoreType::L3, CoordSystem::TRANSLATED), l3_core);
+        }
+    }
+}
+
 void CoordinateManager::fill_eth_default_noc0_translated_mapping() {
     for (size_t eth_channel = 0; eth_channel < num_eth_channels; eth_channel++) {
         const tt_xy_pair noc0_pair = eth_cores[eth_channel];
@@ -484,6 +505,8 @@ const std::vector<tt_xy_pair>& CoordinateManager::get_noc0_pairs(const CoreType 
             return l2cpu_cores;
         case CoreType::DISPATCH:
             return dispatch_cores;
+        case CoreType::L3:
+            return l3_cores;
         default:
             UMD_THROW(error::RuntimeError, "Core type is not supported for getting NOC0 pairs.");
     }
@@ -568,6 +591,7 @@ std::vector<CoreCoord> CoordinateManager::get_cores(const CoreType core_type) co
         case CoreType::ARC:
         case CoreType::ROUTER_ONLY:
         case CoreType::SECURITY:
+        case CoreType::L3:
             return get_all_noc0_cores(core_type);
         default:
             UMD_THROW(error::RuntimeError, "Unsupported core type for get_cores().");
@@ -586,6 +610,8 @@ tt_xy_pair CoordinateManager::get_grid_size(const CoreType core_type) const {
             return arc_grid_size;
         case CoreType::PCIE:
             return pcie_grid_size;
+        case CoreType::L3:
+            return l3_grid_size;
         case CoreType::ETH:
         case CoreType::ROUTER_ONLY:
         case CoreType::SECURITY:
@@ -613,6 +639,7 @@ std::vector<CoreCoord> CoordinateManager::get_harvested_cores(const CoreType cor
         case CoreType::SECURITY:
         case CoreType::L2CPU:
         case CoreType::DISPATCH:
+        case CoreType::L3:
             return {};
         default:
             UMD_THROW(error::RuntimeError, "Unsupported core type for get_harvested_cores().");
@@ -638,6 +665,7 @@ tt_xy_pair CoordinateManager::get_harvested_grid_size(const CoreType core_type) 
         case CoreType::SECURITY:
         case CoreType::L2CPU:
         case CoreType::DISPATCH:
+        case CoreType::L3:
             // These cores are not arranged in a regular grid.
             return {0, 0};
         default:
@@ -748,7 +776,9 @@ std::shared_ptr<CoordinateManager> CoordinateManager::create_coordinate_manager(
     const std::vector<tt_xy_pair>& l2cpu_cores,
     const std::vector<tt_xy_pair>& dispatch_cores,
     const std::vector<uint32_t>& noc0_x_to_noc1_x,
-    const std::vector<uint32_t>& noc0_y_to_noc1_y) {
+    const std::vector<uint32_t>& noc0_y_to_noc1_y,
+    const tt_xy_pair& l3_grid_size,
+    const std::vector<tt_xy_pair>& l3_cores) {
     switch (arch) {
         case tt::ARCH::WORMHOLE_B0:
             return std::make_shared<WormholeCoordinateManager>(
@@ -768,7 +798,9 @@ std::shared_ptr<CoordinateManager> CoordinateManager::create_coordinate_manager(
                 l2cpu_cores,
                 dispatch_cores,
                 noc0_x_to_noc1_x,
-                noc0_y_to_noc1_y);
+                noc0_y_to_noc1_y,
+                l3_grid_size,
+                l3_cores);
         case tt::ARCH::QUASAR:
             // TODO (#2494): QuasarCoordinateManager currently maps NOC0 -> TRANSLATED as identity.
             // Replace with real Quasar NOC translation tables once the hardware spec is finalized.
@@ -789,7 +821,9 @@ std::shared_ptr<CoordinateManager> CoordinateManager::create_coordinate_manager(
                 l2cpu_cores,
                 dispatch_cores,
                 noc0_x_to_noc1_x,
-                noc0_y_to_noc1_y);
+                noc0_y_to_noc1_y,
+                l3_grid_size,
+                l3_cores);
         case tt::ARCH::BLACKHOLE:
             return std::make_shared<BlackholeCoordinateManager>(
                 noc_translation_enabled,
@@ -808,7 +842,9 @@ std::shared_ptr<CoordinateManager> CoordinateManager::create_coordinate_manager(
                 l2cpu_cores,
                 dispatch_cores,
                 noc0_x_to_noc1_x,
-                noc0_y_to_noc1_y);
+                noc0_y_to_noc1_y,
+                l3_grid_size,
+                l3_cores);
         default:
             UMD_THROW(
                 error::RuntimeError, fmt::format("Unexpected architecture: {} ({})", arch_to_str(arch), (int)arch));
@@ -868,6 +904,7 @@ void CoordinateManager::add_noc1_to_noc0_mapping() {
     map_noc0_to_noc1_cores(security_cores, CoreType::SECURITY);
     map_noc0_to_noc1_cores(l2cpu_cores, CoreType::L2CPU);
     map_noc0_to_noc1_cores(dispatch_cores, CoreType::DISPATCH);
+    map_noc0_to_noc1_cores(l3_cores, CoreType::L3);
 }
 
 }  // namespace tt::umd

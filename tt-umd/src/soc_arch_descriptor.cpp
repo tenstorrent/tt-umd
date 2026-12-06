@@ -294,6 +294,10 @@ void SocArchDescriptor::load_from_yaml(YAML::Node& device_descriptor_yaml) {
             SocArchDescriptor::convert_to_tt_xy_pair(device_descriptor_yaml["dispatch"].as<std::vector<std::string>>());
     }
 
+    if (device_descriptor_yaml["l3"].IsDefined()) {
+        l3_cores_ = SocArchDescriptor::convert_dram_cores_from_yaml(device_descriptor_yaml, "l3");
+    }
+
     if (device_descriptor_yaml["ip_variant"].IsDefined()) {
         static const std::unordered_map<std::string, tt::IpVariant> ip_variants = {
             {"grendel", tt::IpVariant::GRENDEL},

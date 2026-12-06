@@ -84,7 +84,6 @@ target_sources(
         src/cluster_descriptor.cpp
         src/tt_device/tt_device.cpp
         src/tt_device/tt_device_factory.cpp
-        src/tt_device/tt_device_arch_factory.cpp
         src/tt_device/tt_device_error.cpp
         src/tt_device/reset/classic_tile_risc_reset.cpp
         src/tt_device/reset/tsc_risc_reset.cpp

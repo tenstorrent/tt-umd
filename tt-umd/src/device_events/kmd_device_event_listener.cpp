@@ -11,14 +11,46 @@
 #include <algorithm>
 #include <cerrno>
 #include <climits>
+#include <optional>
+#include <tt-logger/tt-logger.hpp>
 #include <utility>
 
 #include "device_events/kmd_device_event_reader.hpp"
 #include "tt-kmd-lib/tt_kmd_lib.h"
 #include "tt-umd/tt_device/tt_device.hpp"
+#include "tt-umd/tt_device/tt_device_error.hpp"
+#include "tt-umd/types/telemetry.hpp"
 #include "tt-umd/utils/error.hpp"
 
 namespace tt::umd {
+
+namespace {
+
+// Firmware that publishes events KMD has not attached to leaves the device silent without any error, so
+// the mismatch is reported here, where it can still be traced to KMD's ring discovery.
+void warn_if_firmware_events_unattached(DeviceEventKey key, const TTDevice& device, DeviceEventReader& reader) {
+    if (reader.is_firmware_attached()) {
+        return;
+    }
+
+    std::optional<bool> events_enabled;
+    try {
+        events_enabled = device.get_firmware_info_provider()->is_capability_enabled(FirmwareCapability::DEVICE_EVENTS);
+    } catch (const error::UninitializedDeviceError&) {
+        // Firmware not initialized yet has nothing to compare against.
+        return;
+    }
+
+    if (events_enabled.value_or(false)) {
+        log_warning(
+            tt::LogUMD,
+            "Firmware publishes device events for key {}, but KMD has not attached to them, so only KMD's own "
+            "records will arrive; check the KMD log for its event ring discovery",
+            key);
+    }
+}
+
+}  // namespace
 
 std::unique_ptr<DeviceEventListener> DeviceEventListener::create(
     const std::map<DeviceEventKey, TTDevice*>& devices, std::set<DeviceEventKey>* uncovered_keys) {
@@ -40,6 +72,7 @@ KmdDeviceEventListener::KmdDeviceEventListener(
 
         // The type was checked above, so this cast cannot fail and drop the released reader.
         std::unique_ptr<KmdDeviceEventReader> owned_reader(dynamic_cast<KmdDeviceEventReader*>(reader.release()));
+        warn_if_firmware_events_unattached(key, *device, *owned_reader);
         entries_.push_back(Entry{key, std::move(owned_reader)});
     }
 

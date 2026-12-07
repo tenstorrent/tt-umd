@@ -276,6 +276,10 @@ bool TTDevice::wait_dram_channel_training(
     return get_device_firmware()->wait_dram_channel_training(dram_channel, timeout_ms, get_selected_noc_id());
 }
 
+EthTrainingStatus TTDevice::get_eth_core_training_status(CoreCoord eth_core, NocId noc) {
+    return get_device_firmware()->get_eth_core_training_status(resolve_coordinate(eth_core, noc), noc);
+}
+
 bool TTDevice::wait_eth_core_training(CoreCoord eth_core, const std::chrono::milliseconds timeout_ms, NocId noc) {
     ZoneScopedC(tracy::Color::DarkGreen);
     const NocId tls_noc = get_selected_noc_id();

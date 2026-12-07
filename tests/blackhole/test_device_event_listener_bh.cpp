@@ -39,13 +39,13 @@ constexpr DeviceEventKey KEY = 42;
 std::unique_ptr<TTDevice> create_device(int pci_device_id) {
     std::unique_ptr<TTDevice> tt_device = TTDevice::create(pci_device_id);
     tt_device->set_power_state(PowerState::HIGH);
-    tt_device->get_device_firmware()->init_firmware(timeout::FIRMWARE_STARTUP_TIMEOUT);
+    tt_device->init_firmware(timeout::FIRMWARE_STARTUP_TIMEOUT);
     return tt_device;
 }
 
 void publish_test_event(TTDevice& tt_device, uint32_t data2) {
     constexpr uint32_t repeat = 1;
-    DeviceCommandResult result = tt_device.get_device_firmware()->send_device_command(
+    DeviceCommandResult result = tt_device.send_device_command(
         TEST_EVENT_RECORD_MSG, {repeat << 16, 0, 0, 0, data2}, timeout::FIRMWARE_MESSAGE_TIMEOUT);
     ASSERT_EQ(result.exit_code, 0u);
 }
@@ -79,7 +79,7 @@ protected:
         ASSERT_TRUE(uncovered_keys.empty());
 
         tt_device->set_power_state(PowerState::HIGH);
-        tt_device->get_device_firmware()->init_firmware(timeout::FIRMWARE_STARTUP_TIMEOUT);
+        tt_device->init_firmware(timeout::FIRMWARE_STARTUP_TIMEOUT);
     }
 
     void TearDown() override {

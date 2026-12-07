@@ -49,6 +49,9 @@ std::optional<T> try_read_sysfs(const std::string &sysfs_path) {
     return static_cast<T>(value);
 }
 
+// Whether an IOMMU translates DMA from the PCI function at bdf; false when sysfs reports no translating domain.
+bool is_iommu_enabled_for_pcie_bdf(const std::string &bdf);
+
 // The motherboard slot holding the PCI function at target_bdf, or nullopt if the platform reports none.
 std::optional<int> get_physical_slot_for_pcie_bdf(const std::string &target_bdf);
 

@@ -188,6 +188,7 @@ PcieDeviceInfo PcieProtocol::get_device_info() const {
         .numa_node = pci_device_->get_numa_node(),
         .physical_slot = info.physical_slot,
         .lane_count = info.get_current_link_width(),
+        .iommu_enabled = pci_device_->is_iommu_enabled(),
     };
 }
 

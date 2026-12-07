@@ -20,6 +20,7 @@ struct PcieDeviceInfo {
     int numa_node;                       // -1 if the system is non-NUMA.
     std::optional<int> physical_slot;    // nullopt if the platform does not report one.
     std::optional<uint32_t> lane_count;  // Lanes the link trained to, nullopt if it can't be determined.
+    bool iommu_enabled;                  // Whether an IOMMU translates this device's accesses to host memory.
 };
 
 }  // namespace tt::umd

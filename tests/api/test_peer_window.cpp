@@ -129,18 +129,18 @@ TEST_P(ApiPeerWindowNocTest, WriteThroughUnicastWriteWindowReachesTargetCore) {
     const std::unique_ptr<PeerWindow> window = target_->export_window_to_device(
         initiator_id(), target_core, 0, RANGE_SIZE, IoOrdering::POSTED, GetParam(), WindowFlags::UnicastWrite);
     const uint32_t zero = 0;
-    target_->write_to_device(&zero, target_core, SAFE_IO_L1_ADDRESS, sizeof(zero));
+    target_->write_data(&zero, target_core, SAFE_IO_L1_ADDRESS, sizeof(zero));
     uint32_t read_on_target = 0xffffffff;
-    target_->read_from_device(&read_on_target, target_core, SAFE_IO_L1_ADDRESS, sizeof(read_on_target));
+    target_->read_data(&read_on_target, target_core, SAFE_IO_L1_ADDRESS, sizeof(read_on_target));
     ASSERT_EQ(read_on_target, 0);
 
     const uint32_t pattern = 0xa11ce5ed;
-    initiator_->write_to_device(
+    initiator_->write_data(
         &pattern, first_core(*initiator_, CoreType::PCIE), window->get_address() + SAFE_IO_L1_ADDRESS, sizeof(pattern));
 
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(1);
     while (read_on_target != pattern && std::chrono::steady_clock::now() < deadline) {
-        target_->read_from_device(&read_on_target, target_core, SAFE_IO_L1_ADDRESS, sizeof(read_on_target));
+        target_->read_data(&read_on_target, target_core, SAFE_IO_L1_ADDRESS, sizeof(read_on_target));
     }
     EXPECT_EQ(read_on_target, pattern);
 }

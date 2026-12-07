@@ -125,7 +125,7 @@ TTSimTTDevice::TTSimTTDevice(
         ModelHandle(std::make_unique<SimulationTTDeviceModel>(
             soc_descriptor,
             std::make_unique<SimulationSysmemManager>(
-                num_host_mem_channels, soc_descriptor.arch, static_cast<uint32_t>(chip_id)))),
+                num_host_mem_channels, soc_descriptor.get_arch(), static_cast<uint32_t>(chip_id)))),
         simulator_directory),
     // Pass chip_id and num_chips to the communicator. If the .so supports the multichip
     // ABI (libttsim_create_device_by_id + libttsim_select_device_by_id), the communicator
@@ -146,7 +146,7 @@ TTSimTTDevice::TTSimTTDevice(
 void TTSimTTDevice::install_risc_reset() {
     // Quasar holds its DM cores in reset with the bit cleared, which is all the register write
     // differs by between architectures.
-    const bool inverted_reset_polarity = get_soc_descriptor().arch == tt::ARCH::QUASAR;
+    const bool inverted_reset_polarity = get_soc_descriptor().get_arch() == tt::ARCH::QUASAR;
     get_simulation_model()->set_risc_reset(std::make_unique<TTSimRiscReset>(
         this, get_architecture_implementation(), inverted_reset_polarity, device_lock));
 }

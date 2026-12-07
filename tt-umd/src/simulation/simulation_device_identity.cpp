@@ -75,14 +75,14 @@ SimulationServerDeviceInfo describe_device(
     }
 
     info.status = 0;
-    info.arch = static_cast<int32_t>(soc_descriptor.arch);
+    info.arch = static_cast<int32_t>(soc_descriptor.get_arch());
     info.backend_type = backend_type;
-    info.noc_translation_enabled = soc_descriptor.noc_translation_enabled;
-    info.tensix_harvesting_mask = static_cast<uint32_t>(soc_descriptor.harvesting_masks.tensix_harvesting_mask);
-    info.dram_harvesting_mask = static_cast<uint32_t>(soc_descriptor.harvesting_masks.dram_harvesting_mask);
-    info.eth_harvesting_mask = static_cast<uint32_t>(soc_descriptor.harvesting_masks.eth_harvesting_mask);
-    info.l2cpu_harvesting_mask = static_cast<uint32_t>(soc_descriptor.harvesting_masks.l2cpu_harvesting_mask);
-    info.pcie_harvesting_mask = static_cast<uint32_t>(soc_descriptor.harvesting_masks.pcie_harvesting_mask);
+    info.noc_translation_enabled = soc_descriptor.get_noc_translation_enabled();
+    info.tensix_harvesting_mask = static_cast<uint32_t>(soc_descriptor.get_harvesting_masks().tensix_harvesting_mask);
+    info.dram_harvesting_mask = static_cast<uint32_t>(soc_descriptor.get_harvesting_masks().dram_harvesting_mask);
+    info.eth_harvesting_mask = static_cast<uint32_t>(soc_descriptor.get_harvesting_masks().eth_harvesting_mask);
+    info.l2cpu_harvesting_mask = static_cast<uint32_t>(soc_descriptor.get_harvesting_masks().l2cpu_harvesting_mask);
+    info.pcie_harvesting_mask = static_cast<uint32_t>(soc_descriptor.get_harvesting_masks().pcie_harvesting_mask);
     info.simulator_path = simulator_path.string();
     return info;
 }
@@ -110,12 +110,12 @@ SocDescriptor build_soc_descriptor(const SimulationServerDeviceInfo& device_info
     // served YAML and the served arch value is caught here rather than silently producing a
     // descriptor that disagrees with what the host reported.
     UMD_ASSERT(
-        static_cast<int32_t>(soc_descriptor.arch) == device_info.arch,
+        static_cast<int32_t>(soc_descriptor.get_arch()) == device_info.arch,
         error::RuntimeError,
         fmt::format(
             "Device-info arch ({}) does not match SoC-descriptor YAML arch ({})",
             device_info.arch,
-            static_cast<int32_t>(soc_descriptor.arch)));
+            static_cast<int32_t>(soc_descriptor.get_arch())));
 
     return soc_descriptor;
 }

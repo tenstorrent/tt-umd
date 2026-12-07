@@ -647,7 +647,7 @@ void LocalChip::insert_host_to_device_barrier(const std::vector<CoreCoord>& core
 }
 
 void LocalChip::l1_membar(const std::unordered_set<CoreCoord>& cores) {
-    const bool include_dram_in_l1_membar = get_soc_descriptor().arch == tt::ARCH::BLACKHOLE;
+    const bool include_dram_in_l1_membar = get_soc_descriptor().get_arch() == tt::ARCH::BLACKHOLE;
     if (!cores.empty()) {
         // Insert barrier on specific cores with L1.
         std::vector<CoreCoord> workers_to_sync = {};
@@ -721,7 +721,7 @@ void LocalChip::dram_membar(const std::unordered_set<uint32_t>& channels, uint32
 void LocalChip::deassert_risc_resets() {
     ZoneScopedC(tracy::Color::DarkGreen);
     // A Wormhole firmware message: other architectures leave their RISCs in reset until a core is deasserted.
-    if (get_soc_descriptor().arch == tt::ARCH::WORMHOLE_B0) {
+    if (get_soc_descriptor().get_arch() == tt::ARCH::WORMHOLE_B0) {
         arc_msg(
             wormhole::ARC_MSG_COMMON_PREFIX | static_cast<uint32_t>(wormhole::arc_message_type::DEASSERT_RISCV_RESET),
             true,

@@ -97,7 +97,7 @@ protected:
             return;
         }
 
-        const tt::ARCH arch = tt_device->get_soc_descriptor().arch;
+        const tt::ARCH arch = tt_device->get_soc_descriptor().get_arch();
         if (arch == tt::ARCH::WORMHOLE_B0 || arch == tt::ARCH::BLACKHOLE) {
             GTEST_SKIP() << "tile_wr_bytes/tile_rd_bytes are no longer supported on TTSim for arch "
                          << tt::arch_to_str(arch);
@@ -466,8 +466,8 @@ TEST_F(TTSimDeviceIOFixture, RepeatedWriteReadCycles) {
 // BAR4 branch and the simulator's BAR4 TLB-translation path.
 TEST_F(TTSimTlbWindowFixture, FourGBTlbBar4PathRoundTrip) {
     const SocDescriptor& soc = tt_device->get_soc_descriptor();
-    if (soc.arch != tt::ARCH::BLACKHOLE) {
-        GTEST_SKIP() << "4GB TLBs only exist on Blackhole; skipping for arch " << tt::arch_to_str(soc.arch);
+    if (soc.get_arch() != tt::ARCH::BLACKHOLE) {
+        GTEST_SKIP() << "4GB TLBs only exist on Blackhole; skipping for arch " << tt::arch_to_str(soc.get_arch());
     }
 
     auto tensix_cores = soc.get_cores(CoreType::TENSIX);
@@ -500,8 +500,8 @@ TEST_F(TTSimTlbWindowFixture, FourGBTlbBar4PathRoundTrip) {
 // independent of tile type, so this confirms the BAR4 route reaches DRAM as well as Tensix.
 TEST_F(TTSimTlbWindowFixture, FourGBTlbBar4PathDramRoundTrip) {
     const SocDescriptor& soc = tt_device->get_soc_descriptor();
-    if (soc.arch != tt::ARCH::BLACKHOLE) {
-        GTEST_SKIP() << "4GB TLBs only exist on Blackhole; skipping for arch " << tt::arch_to_str(soc.arch);
+    if (soc.get_arch() != tt::ARCH::BLACKHOLE) {
+        GTEST_SKIP() << "4GB TLBs only exist on Blackhole; skipping for arch " << tt::arch_to_str(soc.get_arch());
     }
 
     auto dram_cores = soc.get_cores(CoreType::DRAM);

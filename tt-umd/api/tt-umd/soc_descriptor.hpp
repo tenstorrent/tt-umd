@@ -89,6 +89,29 @@ public:
     // Size of a single DRAM bank, in bytes.
     uint64_t get_dram_bank_size() const { return dram_bank_size; }
 
+    tt::ARCH get_arch() const { return arch; }
+
+    // Full NOC grid size, harvested cores included.
+    tt_xy_pair get_grid_size() const { return grid_size; }
+
+    const std::vector<std::size_t>& get_trisc_sizes() const { return trisc_sizes; }
+
+    int get_overlay_version() const { return overlay_version; }
+
+    int get_unpacker_version() const { return unpacker_version; }
+
+    int get_dst_size_alignment() const { return dst_size_alignment; }
+
+    int get_packer_version() const { return packer_version; }
+
+    // Path of the YAML file this descriptor was built from.
+    const std::string& get_device_descriptor_file_path() const { return device_descriptor_file_path; }
+
+    bool get_noc_translation_enabled() const { return noc_translation_enabled; }
+
+    // Harvesting masks in logical coordinates; see harvesting_masks.
+    const HarvestingMasks& get_harvesting_masks() const { return harvesting_masks; }
+
     // Smallest rectangle containing every core of core_type, as its {min x, min y} and {max x, max y} corners.
     std::pair<CoreCoord, CoreCoord> get_bounding_rectangle(
         CoordSystem coord_system = CoordSystem::TRANSLATED, CoreType core_type = CoreType::TENSIX) const;
@@ -115,9 +138,8 @@ public:
     std::pair<int, int> get_dram_channel_for_core(
         const CoreCoord& core_coord, const CoordSystem coord_system = CoordSystem::NOC0) const;
 
-    // Public data members kept for backward compatibility (Phase 1).
-    // These are copied from the SocArchDescriptor at construction time.
-    // In a future phase, they will be replaced by getter methods.
+    // Copied from the SocArchDescriptor at construction time. Public only until clients move to the getters
+    // above; read them through those.
     tt::ARCH arch;
     tt_xy_pair grid_size;
     std::vector<std::size_t> trisc_sizes;  // Most of software stack assumes same trisc size for whole chip.

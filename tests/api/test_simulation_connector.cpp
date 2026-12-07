@@ -208,15 +208,15 @@ TEST(SimulationConnector, HostServesDeviceInfoOverSocket) {
     const SimulationServerDeviceInfo info = decode_device_info(client.transact(encode(info_request)));
 
     EXPECT_EQ(info.status, 0);
-    EXPECT_EQ(info.arch, static_cast<int32_t>(soc.arch));
+    EXPECT_EQ(info.arch, static_cast<int32_t>(soc.get_arch()));
     const bool is_ttsim = std::filesystem::path(simulator_path).extension() == ".so";
     EXPECT_EQ(info.backend_type, is_ttsim ? SimulationBackendType::TTSIM : SimulationBackendType::RTL);
-    EXPECT_EQ(info.noc_translation_enabled, soc.noc_translation_enabled);
-    EXPECT_EQ(info.tensix_harvesting_mask, soc.harvesting_masks.tensix_harvesting_mask);
-    EXPECT_EQ(info.dram_harvesting_mask, soc.harvesting_masks.dram_harvesting_mask);
-    EXPECT_EQ(info.eth_harvesting_mask, soc.harvesting_masks.eth_harvesting_mask);
-    EXPECT_EQ(info.l2cpu_harvesting_mask, soc.harvesting_masks.l2cpu_harvesting_mask);
-    EXPECT_EQ(info.pcie_harvesting_mask, soc.harvesting_masks.pcie_harvesting_mask);
+    EXPECT_EQ(info.noc_translation_enabled, soc.get_noc_translation_enabled());
+    EXPECT_EQ(info.tensix_harvesting_mask, soc.get_harvesting_masks().tensix_harvesting_mask);
+    EXPECT_EQ(info.dram_harvesting_mask, soc.get_harvesting_masks().dram_harvesting_mask);
+    EXPECT_EQ(info.eth_harvesting_mask, soc.get_harvesting_masks().eth_harvesting_mask);
+    EXPECT_EQ(info.l2cpu_harvesting_mask, soc.get_harvesting_masks().l2cpu_harvesting_mask);
+    EXPECT_EQ(info.pcie_harvesting_mask, soc.get_harvesting_masks().pcie_harvesting_mask);
 
     // Whether the host serves its YAML or relies on the built-in descriptor, the client rebuilds the
     // host's layout from what it served.
@@ -373,7 +373,7 @@ TEST(SimulationConnector, ReportsServingHostConnection) {
     EXPECT_EQ(connection.simulator, std::filesystem::path(simulator_path));
     const bool is_ttsim = std::filesystem::path(simulator_path).extension() == ".so";
     EXPECT_EQ(connection.backend, is_ttsim ? SimulationBackendType::TTSIM : SimulationBackendType::RTL);
-    EXPECT_EQ(connection.arch, result.devices.at(0)->get_soc_descriptor().arch);
+    EXPECT_EQ(connection.arch, result.devices.at(0)->get_soc_descriptor().get_arch());
     EXPECT_EQ(connection.server_directory, server_directory);
     EXPECT_EQ(connection.sockets.size(), result.devices.size());
     EXPECT_EQ(connection.sockets.at(0), SimulationServerSocket::default_socket_path(server_directory, 0));

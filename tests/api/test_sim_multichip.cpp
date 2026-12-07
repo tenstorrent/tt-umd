@@ -250,7 +250,7 @@ TEST_F(TTSimCommunicatorTest, CreateSimDevice) {
     ASSERT_NE(device, nullptr);
     // The device should have a valid soc descriptor.
     const auto& soc = device->get_soc_descriptor();
-    EXPECT_NE(soc.arch, ARCH::Invalid);
+    EXPECT_NE(soc.get_arch(), ARCH::Invalid);
 }
 
 // The endpoint count must come from the image itself: it is what tells UMD how many chips a

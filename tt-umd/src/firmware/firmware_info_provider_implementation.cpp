@@ -1161,4 +1161,72 @@ std::optional<uint32_t> FirmwareInfoProviderImplementation::get_nop_on_duration(
     return read_scalar<uint32_t>(FirmwareFeature::NOP_ON_DURATION);
 }
 
+std::optional<uint64_t> FirmwareInfoProviderImplementation::get_runtime_telemetry_buffer_address(NocId noc_id) const {
+    uint32_t address = 0;
+    switch (arch_) {
+        case ARCH::WORMHOLE_B0:
+            if (firmware_version < FirmwareBundleVersion(19, 13, 0)) {
+                return std::nullopt;
+            }
+            device_protocol_->read_ctrl(
+                &address,
+                noc_id == NocId::NOC1 ? arc_core_noc1_ : arc_core_noc0_,
+                wormhole::ARC_NOC_ADDRESS_START + wormhole::ARC_CSM_NOC_XBAR_OFFSET_START +
+                    wormhole::RUNTIME_TELEMETRY_ADDR_OFFSET,
+                sizeof(address),
+                noc_id,
+                RegisterAccessWidth::BITS32);
+            // Firmware publishes an ARC-local address; without ARC_NOC_ADDRESS_START the ARC tile routes the
+            // access to DRAM instead of CSM. 0 means unpublished and is passed through unchanged.
+            return address == 0 ? 0 : wormhole::ARC_NOC_ADDRESS_START + address;
+        case ARCH::BLACKHOLE:
+            if (firmware_version < FirmwareBundleVersion(19, 12, 0)) {
+                return std::nullopt;
+            }
+            device_protocol_->read_ctrl(
+                &address,
+                noc_id == NocId::NOC1 ? arc_core_noc1_ : arc_core_noc0_,
+                blackhole::ARC_NOC_XBAR_ADDRESS_START + blackhole::SCRATCH_RAM_22,
+                sizeof(address),
+                noc_id,
+                RegisterAccessWidth::BITS32);
+            return address;
+        default:
+            return std::nullopt;
+    }
+}
+
+std::optional<uint32_t> FirmwareInfoProviderImplementation::get_runtime_telemetry_buffer_size(NocId noc_id) const {
+    uint32_t size = 0;
+    switch (arch_) {
+        case ARCH::WORMHOLE_B0:
+            if (firmware_version < FirmwareBundleVersion(19, 13, 0)) {
+                return std::nullopt;
+            }
+            device_protocol_->read_ctrl(
+                &size,
+                noc_id == NocId::NOC1 ? arc_core_noc1_ : arc_core_noc0_,
+                wormhole::ARC_NOC_ADDRESS_START + wormhole::ARC_CSM_NOC_XBAR_OFFSET_START +
+                    wormhole::RUNTIME_TELEMETRY_SIZE_OFFSET,
+                sizeof(size),
+                noc_id,
+                RegisterAccessWidth::BITS32);
+            return size;
+        case ARCH::BLACKHOLE:
+            if (firmware_version < FirmwareBundleVersion(19, 12, 0)) {
+                return std::nullopt;
+            }
+            device_protocol_->read_ctrl(
+                &size,
+                noc_id == NocId::NOC1 ? arc_core_noc1_ : arc_core_noc0_,
+                blackhole::ARC_NOC_XBAR_ADDRESS_START + blackhole::SCRATCH_RAM_23,
+                sizeof(size),
+                noc_id,
+                RegisterAccessWidth::BITS32);
+            return size;
+        default:
+            return std::nullopt;
+    }
+}
+
 }  // namespace tt::umd

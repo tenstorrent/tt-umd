@@ -48,7 +48,7 @@ TEST(TestRiscProgram, DeassertResetBrisc) {
 
     uint32_t readback = 0;
 
-    auto tensix_l1_size = cluster->get_soc_descriptor(0).worker_l1_size;
+    auto tensix_l1_size = cluster->get_soc_descriptor(0).get_worker_l1_size();
 
     std::vector<uint8_t> zero_data(tensix_l1_size, 0);
 
@@ -99,7 +99,7 @@ TEST(TestRiscProgram, DeassertResetWithCounterBrisc) {
         GTEST_SKIP() << "Skipping test for Blackhole architecture, as it seems flaky for Blackhole.";
     }
 
-    auto tensix_l1_size = cluster->get_soc_descriptor(0).worker_l1_size;
+    auto tensix_l1_size = cluster->get_soc_descriptor(0).get_worker_l1_size();
     std::vector<uint32_t> zero_data(tensix_l1_size / sizeof(uint32_t), 0);
 
     constexpr uint64_t counter_address = 0x10000;
@@ -194,7 +194,7 @@ TEST_P(ClusterAssertDeassertRiscsTest, TriscNcriscAssertDeassertTest) {
     uint32_t first_readback_value = 0;
     uint32_t second_readback_value = 0;
 
-    auto tensix_l1_size = cluster->get_soc_descriptor(0).worker_l1_size;
+    auto tensix_l1_size = cluster->get_soc_descriptor(0).get_worker_l1_size();
     std::vector<uint32_t> zero_data(tensix_l1_size / sizeof(uint32_t), 0);
 
     // Every parameter runs the same sequence over the same core grid, differing only in which RISCs it

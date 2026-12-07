@@ -80,6 +80,15 @@ public:
     tt_xy_pair get_grid_size(const CoreType core_type) const;
     tt_xy_pair get_harvested_grid_size(const CoreType core_type) const;
 
+    // L1 memory size per Tensix worker core, in bytes.
+    int get_worker_l1_size() const { return worker_l1_size; }
+
+    // L1 memory size per Ethernet core, in bytes.
+    int get_eth_l1_size() const { return eth_l1_size; }
+
+    // Size of a single DRAM bank, in bytes.
+    uint64_t get_dram_bank_size() const { return dram_bank_size; }
+
     // Smallest rectangle containing every core of core_type, as its {min x, min y} and {max x, max y} corners.
     std::pair<CoreCoord, CoreCoord> get_bounding_rectangle(
         CoordSystem coord_system = CoordSystem::TRANSLATED, CoreType core_type = CoreType::TENSIX) const;

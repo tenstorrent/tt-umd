@@ -91,6 +91,7 @@ public:
     void dram_membar(const std::unordered_set<CoreCoord>& cores = {}) override;
     void dram_membar(const std::unordered_set<uint32_t>& channels, uint32_t subchannel = 0) override;
     void deassert_risc_resets() override;
+    void set_cce_reset_vector(CoreCoord core, uint64_t reset_vector) override;
     int arc_msg(
         uint32_t msg_code,
         bool wait_for_done = true,

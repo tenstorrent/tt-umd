@@ -70,6 +70,7 @@ public:
     RiscType get_risc_reset_state(CoreCoord core) override;
     void assert_risc_reset(CoreCoord core, const RiscType selected_riscs) override;
     void deassert_risc_reset(CoreCoord core, const RiscType selected_riscs, bool staggered_start) override;
+    void set_cce_reset_vector(CoreCoord core, uint64_t reset_vector) override;
     void assert_risc_reset(const RiscType selected_riscs) override;
     void deassert_risc_reset(const RiscType selected_riscs, bool staggered_start) override;
 

@@ -1199,6 +1199,10 @@ void Cluster::deassert_risc_reset(
     get_chip(chip)->deassert_risc_reset(core, risc_type, staggered_start);
 }
 
+void Cluster::set_cce_reset_vector(const ChipId chip, const CoreCoord core, uint64_t reset_vector) {
+    get_chip(chip)->set_cce_reset_vector(core, reset_vector);
+}
+
 ClusterDescriptor* Cluster::get_cluster_description() { return cluster_desc.get(); }
 
 void Cluster::refresh_cluster_description() {

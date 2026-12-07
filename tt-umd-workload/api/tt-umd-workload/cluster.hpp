@@ -409,6 +409,16 @@ public:
     void deassert_risc_reset(
         const ChipId chip, const CoreCoord core, const RiscType risc_type, bool staggered_start = true);
 
+    /**
+     * Set the address every hart of a Quasar/Grendel CCE starts from when released. Throws for a
+     * core that is not a CCE.
+     *
+     * @param chip Chip to target.
+     * @param core CCE core to target.
+     * @param reset_vector Local CPU address each hart fetches its first instruction from.
+     */
+    void set_cce_reset_vector(const ChipId chip, const CoreCoord core, uint64_t reset_vector);
+
     //---------- IO functions for Tensix cores, including DRAM.
 
     /**

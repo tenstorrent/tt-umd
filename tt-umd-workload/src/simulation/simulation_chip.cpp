@@ -116,6 +116,12 @@ void SimulationChip::release_cce_uncore_for_firmware_load(CoreCoord core) {
         get_soc_descriptor().translate_chip_coord_to_translated(core, get_selected_noc_id()));
 }
 
+void SimulationChip::set_cce_reset_vector(CoreCoord core, uint64_t reset_vector) {
+    std::lock_guard<std::mutex> lock(device_lock);
+    tt_device_->set_cce_reset_vector(
+        get_soc_descriptor().translate_chip_coord_to_translated(core, get_selected_noc_id()), reset_vector);
+}
+
 void SimulationChip::write_to_device_reg(CoreCoord core, const void* src, uint64_t reg_dest, uint32_t size) {
     std::lock_guard<std::mutex> lock(device_lock);
     tt_device_->write_to_device_reg(

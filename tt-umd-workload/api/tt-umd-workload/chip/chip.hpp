@@ -104,6 +104,12 @@ public:
     virtual void release_cce_uncore_for_firmware_load(CoreCoord core);
 
     /**
+    Quasar/Grendel CCE only. Sets the address every hart starts from when released. Throws for any
+    other core.
+    */
+    virtual void set_cce_reset_vector(CoreCoord core, uint64_t reset_vector);
+
+    /**
     Assert the soft reset signal for specified riscs on all cores.
     Raising this signal will put those riscs in the reset state and stop their execution.
     */

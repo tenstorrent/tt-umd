@@ -103,57 +103,27 @@ bool keraunos_ethernet(TTDevice &device, CoreCoord core) {
 
 }  // namespace
 
-// A register-width write at the start of a CCE's SRAM on a Keraunos ethernet core programs that
-// CCE's tt_cluster_ctrl reset-vector plane. Hart 0 (the boot vector) is broadcast to all eight harts
-// of that CCE so they share the same entry point.
-bool TTDevice::apply_keraunos_reset_vector_write(const void *mem_ptr, CoreCoord core, uint64_t addr, size_t size) {
-    // The SRAM clear is one large store at the same address. Only a register-width write is the vector.
-    // The vector plane is the start of the core's CCE SRAM, in either the 0-based or the native (eth_cce * 4 MiB) view.
-    const uint64_t vector_offset = addr % grendel::KERAUNOS_CCE_SRAM_SIZE;
-    if (size > sizeof(uint64_t) || vector_offset >= grendel::CCE_NUM_HARTS * grendel::CCE_HART_RESET_VECTOR_STRIDE) {
-        return false;
-    }
-    if (!keraunos_ethernet(*this, core) || grendel_address_resolver_ == nullptr) {
-        return false;
-    }
-
-    uint64_t reset_vector = 0;
-    std::memcpy(&reset_vector, mem_ptr, size);
-    const uint32_t first_hart = static_cast<uint32_t>(vector_offset / grendel::CCE_HART_RESET_VECTOR_STRIDE);
-    const uint32_t last_hart = (vector_offset == 0) ? (grendel::CCE_NUM_HARTS - 1) : first_hart;
-    for (uint32_t hart = first_hart; hart <= last_hart; ++hart) {
-        const uint64_t flat = grendel_address_resolver_->keraunos_control_address(
-            core, hart * grendel::CCE_HART_RESET_VECTOR_STRIDE);
-        write_flat_address(flat, &reset_vector, sizeof(reset_vector));
+void TTDevice::set_cce_reset_vector(CoreCoord core, uint64_t reset_vector) {
+    if (keraunos_ethernet(*this, core)) {
+        UMD_ASSERT(
+            grendel_address_resolver_ != nullptr,
+            error::RuntimeError,
+            "Keraunos reset vectors require the chiplet-local address resolver.");
+        for (uint32_t hart = 0; hart < grendel::CCE_NUM_HARTS; ++hart) {
+            const uint64_t register_address = grendel_address_resolver_->keraunos_control_address(
+                core, hart * grendel::CCE_HART_RESET_VECTOR_STRIDE);
+            write_flat_address(register_address, &reset_vector, sizeof(reset_vector));
+        }
+    } else if (mimir_cce_channel(*this, core).has_value()) {
+        for (uint32_t hart = 0; hart < grendel::CCE_NUM_HARTS; ++hart) {
+            write_mimir_reset_vector_register(core, hart, reset_vector);
+        }
+    } else {
+        UMD_THROW(
+            error::RuntimeError,
+            fmt::format("Core ({}, {}) is not a CCE, so it has no reset vector to set.", core.x, core.y));
     }
     tt_driver_atomics::sfence();
-    return true;
-}
-
-bool TTDevice::apply_cce_reset_vector_write(const void *mem_ptr, CoreCoord core, uint64_t addr, size_t size) {
-    if (apply_keraunos_reset_vector_write(mem_ptr, core, addr, size)) {
-        return true;
-    }
-    if (!grendel::is_mimir_cce_reset_vector_addr(addr)) {
-        return false;
-    }
-    if (!mimir_cce_channel(*this, core).has_value()) {
-        return false;
-    }
-
-    // The vector is a local CPU address, and every CCE sees its own SRAM at the same place, so the
-    // caller's single value applies unchanged to all of them. Only the register address is per-CCE.
-    uint64_t reset_vector = 0;
-    std::memcpy(&reset_vector, mem_ptr, std::min(size, sizeof(reset_vector)));
-
-    const uint64_t hart_offset = addr - grendel::CCE_RESET_VECTOR_BASE;
-    const uint32_t first_hart = static_cast<uint32_t>(hart_offset / grendel::CCE_HART_RESET_VECTOR_STRIDE);
-    const uint32_t last_hart = (hart_offset == 0) ? (grendel::CCE_NUM_HARTS - 1) : first_hart;
-    for (uint32_t hart = first_hart; hart <= last_hart; ++hart) {
-        write_mimir_reset_vector_register(core, hart, reset_vector);
-    }
-    tt_driver_atomics::sfence();
-    return true;
 }
 
 void TTDevice::write_mimir_reset_vector_register(CoreCoord core, uint32_t hart, uint64_t reset_vector) {
@@ -589,9 +559,6 @@ void TTDevice::read_from_device(void *mem_ptr, CoreCoord core, uint64_t addr, si
 
 void TTDevice::write_to_device(const void *mem_ptr, CoreCoord core, uint64_t addr, size_t size, NocId noc_id) {
     ZoneScopedC(tracy::Color::Orange);
-    if (apply_cce_reset_vector_write(mem_ptr, core, addr, size)) {
-        return;
-    }
     const auto [xy, target] = resolve_target(core, addr, size, noc_id);
     get_device_protocol()->write_data(mem_ptr, xy, target, size, noc_id);
 }
@@ -607,9 +574,6 @@ void TTDevice::read_from_device_reg(
 void TTDevice::write_to_device_reg(
     const void *mem_ptr, CoreCoord core, uint64_t addr, size_t size, NocId noc_id, RegisterAccessWidth width) {
     ZoneScopedC(tracy::Color::Orange);
-    if (apply_cce_reset_vector_write(mem_ptr, core, addr, size)) {
-        return;
-    }
     validate_register_access_width(get_arch(), width);
     const auto [xy, target] = resolve_target(core, addr, size, noc_id);
     get_device_protocol()->write_ctrl(mem_ptr, xy, target, size, noc_id, width);

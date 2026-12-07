@@ -79,6 +79,8 @@ void MockChip::assert_risc_reset(CoreCoord core, const RiscType selected_riscs) 
 
 void MockChip::deassert_risc_reset(CoreCoord core, const RiscType selected_riscs, bool staggered_start) {}
 
+void MockChip::set_cce_reset_vector(CoreCoord core, uint64_t reset_vector) {}
+
 void MockChip::assert_risc_reset(const RiscType selected_riscs) {}
 
 void MockChip::deassert_risc_reset(const RiscType selected_riscs, bool staggered_start) {}

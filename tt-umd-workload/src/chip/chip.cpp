@@ -101,6 +101,10 @@ void Chip::release_cce_uncore_for_firmware_load(CoreCoord core) {
     get_tt_device()->release_mimir_uncore_for_firmware_load(core);
 }
 
+void Chip::set_cce_reset_vector(CoreCoord core, uint64_t reset_vector) {
+    get_tt_device()->set_cce_reset_vector(core, reset_vector);
+}
+
 void Chip::assert_risc_reset(const RiscType selected_riscs) {
     ZoneScopedC(tracy::Color::DarkRed);
     for (const CoreCoord core : get_soc_descriptor().get_cores(CoreType::TENSIX)) {

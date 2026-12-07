@@ -236,13 +236,11 @@ TEST(EmuTTDevice, MimirCceResetVectorAndAllHartResetUseTheDevice) {
         for (uint32_t location = 0; location < locations_per_channel; ++location) {
             const CoreCoord mimir_cce = soc_descriptor.get_dram_core_for_channel(channel, location, CoordSystem::TRANSLATED);
             const uint32_t expected_vector = kResetVector + (channel * locations_per_channel + location) * 0x100;
-            // The vector is a register write. Leave the harts held: releasing them fetches this
-            // address, and on a SiVal model that fetch never completes. The host AXI master then
-            // reports WR_STALL for every later client, including a Metal SRAM write at 0x40000800.
-            device->write_to_device_reg(
-                &expected_vector, mimir_cce, grendel::CCE_RESET_VECTOR_BASE, sizeof(expected_vector), NocId::NOC0);
+            // Leave the harts held: releasing them fetches this address, and on a SiVal model that
+            // fetch never completes. The host AXI master then reports WR_STALL for every later
+            // client, including a Metal SRAM write at 0x40000800.
+            device->set_cce_reset_vector(mimir_cce, expected_vector);
 
-            // Hart 0 is broadcast to every hart.
             for (uint32_t hart = 0; hart < grendel::CCE_NUM_HARTS; ++hart) {
                 const uint64_t offset = grendel::CCE_RESET_VECTOR_BASE + hart * grendel::CCE_HART_RESET_VECTOR_STRIDE;
                 EXPECT_EQ(read_flat(*device, resolver.mimir_cce_control_address(mimir_cce, offset)), expected_vector);
@@ -422,8 +420,7 @@ TEST(EmuTTDevice, KeraunosControlWindowsDoNotAlias) {
 // firmware, then writes the whole 4 MiB window per core.
 //
 // Harts stay held throughout: a released hart fetches, and that fetch can stall the AXI master for
-// every later client. A register-width write at local 0 programs the reset vector, so each size
-// below starts at kProbeOffset instead.
+// every later client.
 void time_sram_write(TTDevice& device, const CoreCoord& core, const char* label, uint64_t offset, size_t size) {
     std::vector<uint8_t> payload(size, 0);
     const uint32_t first = 0xA5A50000u + static_cast<uint32_t>(size & 0xFFFFu);
@@ -477,7 +474,6 @@ TEST(EmuTTDevice, KeraunosSramWriteRate) {
     ASSERT_EQ(held & grendel::CCE_UNCORE_RELEASED, uncore_before);
     ASSERT_EQ((held >> 1) & 0xFFULL, 0u);
 
-    // Clear of the reset-vector registers, then well clear of them.
     constexpr uint64_t kProbeOffset = 0x1000;
     // The SMC leg is the control: it says whether a slow rate is the Keraunos window or the
     // transport in general. Mimir firmware loads already run at this rate on the passing suites.

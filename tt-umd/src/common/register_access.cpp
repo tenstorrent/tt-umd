@@ -45,7 +45,7 @@ void write_registers_individually(
 // Each per-register block access checks only its own register, so check the whole range first: an
 // out-of-window request must throw before any register is touched, not after a partial update.
 static void validate_window_range(const IoWindow& window, uint64_t offset, size_t size) {
-    if (offset + size > window.get_size()) {
+    if (offset > window.get_size() || size > window.get_size() - offset) {
         throw std::out_of_range("Out of bounds access");
     }
 }

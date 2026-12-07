@@ -36,7 +36,7 @@ uint64_t configure_tlb_aligned(TlbHandle& handle, const tlb_data& config) {
 }
 
 void validate_tlb_window_range(uint64_t offset, size_t size, size_t window_size) {
-    if ((offset + size) > window_size) {
+    if (offset > window_size || size > window_size - offset) {
         throw std::out_of_range("Out of bounds access");
     }
 }

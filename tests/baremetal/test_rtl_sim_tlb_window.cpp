@@ -6,6 +6,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <stdexcept>
 
 #include "pcie/rtl_sim_tlb_handle.hpp"
 #include "pcie/rtl_sim_tlb_window.hpp"
@@ -108,6 +109,21 @@ TEST_P(RtlSimTlbWindowFlags, FlatAddressWindowRejectsSnoop) {
     TargetIoWindowConfig target = make_target();
     target.flags = WindowFlags::Snoop;
     EXPECT_ANY_THROW(window->configure(target));
+}
+
+// An offset near the top of the address space must not wrap past the bounds check into a device access.
+TEST_P(RtlSimTlbWindowFlags, BlockAccessNearAddressSpaceEndThrows) {
+    auto window = make_window();
+    uint8_t data[8] = {};
+
+    EXPECT_THROW(window->read_block(UINT64_MAX - 3, data, sizeof(data)), std::out_of_range);
+}
+
+TEST_P(RtlSimTlbWindowFlags, AlignedAccessNearAddressSpaceEndThrows) {
+    auto window = make_window();
+    uint8_t data[8] = {};
+
+    EXPECT_THROW(window->write_aligned(UINT64_MAX - 3, data, sizeof(data)), std::out_of_range);
 }
 
 INSTANTIATE_TEST_SUITE_P(

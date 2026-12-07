@@ -251,6 +251,27 @@ typedef struct tt_bar_mappings_t {
 int tt_device_query_bar_mappings(tt_device_t* dev, tt_bar_mappings_t* out_mappings);
 
 /**
+ * @brief Map part of one of the device's BAR resources into this process.
+ *
+ * @param dev Device handle
+ * @param id Resource and caching mode to map; must be one the device reports
+ * @param offset Byte offset within the resource; must be host-page-aligned
+ * @param size Bytes to map; non-zero, and `offset + size` must lie within the resource
+ * @param out_ptr Set to the mapping on success; release it with `tt_device_unmap_bar()`
+ * @return 0 on success, error code on failure
+ */
+int tt_device_map_bar(tt_device_t* dev, enum tt_bar_mapping_id id, uint64_t offset, size_t size, void** out_ptr);
+
+/**
+ * @brief Release a mapping made by `tt_device_map_bar()`.
+ *
+ * @param ptr Mapping from `tt_device_map_bar()`
+ * @param size The size it was mapped with
+ * @return 0 on success, error code on failure
+ */
+int tt_device_unmap_bar(void* ptr, size_t size);
+
+/**
  * @brief Convenience function to read a 32-bit value from a device NOC address.
  *
  * Appropriate for reading device registers or memory.

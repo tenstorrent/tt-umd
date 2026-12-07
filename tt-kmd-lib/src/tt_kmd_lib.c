@@ -277,6 +277,44 @@ int tt_device_query_bar_mappings(tt_device_t* dev, tt_bar_mappings_t* out_mappin
     return 0;
 }
 
+int tt_device_map_bar(tt_device_t* dev, enum tt_bar_mapping_id id, uint64_t offset, size_t size, void** out_ptr) {
+    tt_bar_mappings_t mappings;
+    int ret = tt_device_query_bar_mappings(dev, &mappings);
+    if (ret != 0) {
+        return ret;
+    }
+
+    const tt_bar_mapping_t* all[] = {
+        &mappings.resource0_uc,
+        &mappings.resource0_wc,
+        &mappings.resource1_uc,
+        &mappings.resource1_wc,
+        &mappings.resource2_uc,
+        &mappings.resource2_wc,
+    };
+    const tt_bar_mapping_t* mapping = NULL;
+    for (size_t i = 0; i < sizeof(all) / sizeof(all[0]); i++) {
+        if (id != TT_BAR_MAPPING_UNUSED && all[i]->id == (uint32_t)id) {
+            mapping = all[i];
+        }
+    }
+    if (mapping == NULL) {
+        return -ENODEV;
+    }
+    if (size == 0 || offset % (uint64_t)getpagesize() != 0 || offset > mapping->size || size > mapping->size - offset) {
+        return -EINVAL;
+    }
+
+    void* ptr = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, dev->fd, (off_t)(mapping->base + offset));
+    if (ptr == MAP_FAILED) {
+        return -errno;
+    }
+    *out_ptr = ptr;
+    return 0;
+}
+
+int tt_device_unmap_bar(void* ptr, size_t size) { return munmap(ptr, size) == 0 ? 0 : -errno; }
+
 /* Fixed by the ioctl ABI; the vendored struct tenstorrent_noc_io states the same set. */
 static bool is_supported_scalar_width(uint32_t width) { return width == 1 || width == 2 || width == 4 || width == 8; }
 

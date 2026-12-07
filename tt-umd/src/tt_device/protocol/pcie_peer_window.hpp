@@ -45,6 +45,8 @@ private:
     tt_device_t *target_dev_ = nullptr;
     tt_device_t *initiator_dev_ = nullptr;
     tt_tlb_t *window_ = nullptr;
+    // The target's TLB configuration registers, to read back what the driver wrote to the window's.
+    void *tlb_config_ = nullptr;
     // Where the mapped range starts within the window; fixed, since the mapping covers a fixed part of the BAR.
     uint64_t window_offset_ = 0;
     uint64_t address_ = 0;

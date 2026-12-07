@@ -234,6 +234,8 @@ TEST(CoordinateManager, CoordinateManagerQuasarHarvestingMaskRoundTrip) {
 
 TEST(CoreType, L3ToStr) { EXPECT_EQ(to_str(CoreType::L3), "L3"); }
 
+TEST(CoreType, L3CoordStr) { EXPECT_EQ(CoreCoord(0, 0, CoreType::L3, CoordSystem::NOC0).str(), "m0-0 (NOC0)"); }
+
 // Models an architecture whose L3 cache shares DRAM's NOC0 location and keeps the two apart by overriding
 // translate_from_noc0.
 class SharedLocationCoordinateManager : public QuasarCoordinateManager {

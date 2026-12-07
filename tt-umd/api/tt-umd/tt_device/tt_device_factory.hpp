@@ -20,7 +20,7 @@ class TTDevice;
 /**
  * @brief Lists the locally attached devices reachable over a transport.
  *
- * Opens and initializes nothing, so it is cheap and safe to call before any device exists.
+ * Initializes no device and maps no device memory, so it is cheap and safe to call before any device exists.
  *
  * @param device_type Transport to look for devices on.
  * @return Device numbers, each one accepted by create_tt_device() with the same device_type.

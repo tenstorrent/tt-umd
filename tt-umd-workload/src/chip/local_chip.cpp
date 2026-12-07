@@ -246,18 +246,19 @@ void LocalChip::initialize_default_chip_mutexes() {
     // responsible for initializing the driver with this field set to cleanup after an aborted process.
     int device_id = tt_device_->get_communication_device_id();
     IODeviceType device_type = tt_device_->get_communication_device_type();
+    const bool kmd_lock_available = tt_device_->has_kmd_lock_table();
 
     // Initialize non-MMIO mutexes for WH devices regardless of number of chips, since these may be used for
     // ethernet broadcast
     if (tt_device_->get_arch() == tt::ARCH::WORMHOLE_B0) {
-        LockManager::initialize_mutex(MutexType::REMOTE_ARC_MSG, device_id, device_type);
+        LockManager::initialize_mutex(MutexType::REMOTE_ARC_MSG, device_id, device_type, kmd_lock_available);
     }
 
     // Initialize interprocess mutexes to make host -> device memory barriers atomic.
-    LockManager::initialize_mutex(MutexType::MEM_BARRIER, device_id, device_type);
+    LockManager::initialize_mutex(MutexType::MEM_BARRIER, device_id, device_type, kmd_lock_available);
 
     // Initialize mutex guarding initialized chips.
-    LockManager::initialize_mutex(MutexType::CHIP_IN_USE, device_id, device_type);
+    LockManager::initialize_mutex(MutexType::CHIP_IN_USE, device_id, device_type, kmd_lock_available);
 }
 
 void LocalChip::initialize_membars(uint32_t dram_subchannel) {

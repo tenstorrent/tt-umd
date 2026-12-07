@@ -63,6 +63,9 @@ public:
 
     std::shared_ptr<SocArchDescriptor> get_shared_soc_arch_descriptor() override;
 
+    // A simulator is reached without the Tenstorrent kernel driver.
+    bool has_kmd_lock_table() const override { return false; }
+
     // Typed, so the device can wire the simulator's host-memory callbacks to the same manager.
     SimulationSysmemManager *get_system_memory_allocator() override;
 

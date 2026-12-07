@@ -109,6 +109,10 @@ public:
     // is saying "my addresses already name their target", and TTDevice leaves them alone.
     virtual const att::EndpointResolver *get_endpoint_resolver() const { return nullptr; }
 
+    // Whether the device's kernel driver provides the lock table UMD's cross-process locks use. A device
+    // behind any other driver takes those locks in shared memory alone.
+    virtual bool has_kmd_lock_table() const { return true; }
+
     /**
      * @brief Creates an I/O window mapping host memory to device address space.
      *

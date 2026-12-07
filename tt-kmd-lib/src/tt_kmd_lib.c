@@ -545,6 +545,41 @@ int tt_unpin_pages(tt_device_t* dev, void* addr, size_t len) {
     return 0;
 }
 
+_Static_assert(TT_WAIT_COUNTER_URING_CMD_OP == TENSTORRENT_URING_CMD_WAIT_COUNTER, "Counter wait opcode mismatch");
+_Static_assert(
+    TT_WAIT_COUNTER_MAX_TIMEOUT_MS == TENSTORRENT_WAIT_COUNTER_MAX_TIMEOUT_MS, "Counter wait timeout limit mismatch");
+_Static_assert(
+    sizeof(tt_wait_counter_cmd_t) == sizeof(struct tenstorrent_wait_counter), "Counter wait payload size mismatch");
+
+int tt_device_get_fd(tt_device_t* dev, int* out_fd) {
+    if (!dev || !out_fd) {
+        return -EINVAL;
+    }
+
+    *out_fd = dev->fd;
+
+    return 0;
+}
+
+int tt_device_get_msi_target(tt_device_t* dev, uint32_t vector, uint64_t* out_address, uint32_t* out_data) {
+    if (!dev || !out_address || !out_data) {
+        return -EINVAL;
+    }
+
+    struct tenstorrent_get_msi_target target = {0};
+    target.argsz = sizeof(target);
+    target.vector = vector;
+
+    if (ioctl(dev->fd, TENSTORRENT_IOCTL_GET_MSI_TARGET, &target) != 0) {
+        return -errno;
+    }
+
+    *out_address = target.address;
+    *out_data = target.data;
+
+    return 0;
+}
+
 int tt_dma_map(tt_device_t* dev, void* addr, size_t len, int flags, tt_dma_t** out_dma) {
     int page_size = getpagesize();
     if (len == 0 || len % page_size != 0 || addr == NULL || (uint64_t)addr % page_size != 0) {

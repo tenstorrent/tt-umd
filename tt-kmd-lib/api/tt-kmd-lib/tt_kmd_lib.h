@@ -489,6 +489,58 @@ int tt_dma_get_dma_addr(tt_dma_t* dma, uint64_t* out_dma_addr);
 int tt_dma_get_noc_addr(tt_dma_t* dma, uint64_t* out_noc_addr);
 
 /**
+ * @brief Returns the device's file descriptor, for submitting io_uring commands on it.
+ *
+ * The descriptor stays owned by the handle; do not close it.
+ *
+ * @param dev Device handle
+ * @param out_fd File descriptor
+ * @return 0 on success, error code on failure
+ */
+int tt_device_get_fd(tt_device_t* dev, int* out_fd);
+
+/**
+ * @brief io_uring command opcode (the SQE's cmd_op) of a counter wait.
+ *
+ * The command is an IORING_OP_URING_CMD SQE on the fd from `tt_device_get_fd()`, with a `tt_wait_counter_cmd_t` in
+ * the SQE's command area. It completes once a little-endian 32-bit counter in one of the handle's DMA buffers (see
+ * `tt_allocate_dma_buf()`) reaches a target, compared modulo 2^32. The driver checks the counter when the command
+ * is submitted, on every interrupt from the device and at the timeout, so whatever advances the counter should raise
+ * an MSI afterwards (see `tt_device_get_msi_target()`). Its CQE result is 0, -ETIMEDOUT, or another negative errno.
+ */
+#define TT_WAIT_COUNTER_URING_CMD_OP 0xFA21u
+
+/** Longest timeout of a counter wait. */
+#define TT_WAIT_COUNTER_MAX_TIMEOUT_MS 10000u
+
+/**
+ * @brief Payload of a counter wait command.
+ */
+typedef struct tt_wait_counter_cmd_t {
+    uint8_t buf_index;   /**< DMA buffer of the handle that holds the counter. */
+    uint8_t flags;       /**< Must be 0. */
+    uint16_t reserved;   /**< Must be 0. */
+    uint32_t offset;     /**< Byte offset of the counter in the buffer, a multiple of 4. */
+    uint32_t target;     /**< Value the counter has to reach. */
+    uint32_t timeout_ms; /**< Longest wait, 1..TT_WAIT_COUNTER_MAX_TIMEOUT_MS. */
+} tt_wait_counter_cmd_t;
+
+/**
+ * @brief Returns where a device write raises one of the device's MSI vectors.
+ *
+ * A core on the device raises the interrupt by writing `data`, 4 bytes, to `address` upstream: on Blackhole, with a
+ * NOC write to the PCIe tile at `address`, bit 60 clear. Without interrupt remapping the pair can change while the
+ * driver is loaded, so read it right before handing it to the device.
+ *
+ * @param dev Device handle
+ * @param vector MSI vector, from 0
+ * @param out_address Address to write
+ * @param out_data Value to write
+ * @return 0 on success, -EOPNOTSUPP without MSI, other error code on failure
+ */
+int tt_device_get_msi_target(tt_device_t* dev, uint32_t vector, uint64_t* out_address, uint32_t* out_data);
+
+/**
  * @brief Pins a host memory buffer and maps it for device access.
  *
  * This is a lower-level counterpart to `tt_dma_map()`. Unlike `tt_dma_map()`,

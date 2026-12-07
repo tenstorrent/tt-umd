@@ -152,9 +152,8 @@ public:
      */
     bool is_noc_hung(NocId noc, HangAction action = HangAction::THROW);
 
-    // Read/write functions that always use same TLB entry. This is not supposed to be used
-    // on any code path that is performance critical. It is used to read/write the data needed
-    // to get the information to form cluster of chips, or just use base TTDevice functions.
+    // Device memory reads/writes. The host may merge and reorder the accesses (PCIe maps them
+    // write-combined), so registers must go through read_ctrl/write_ctrl instead.
     // A transport that cannot honour the requested ordering serves it as IoOrdering::STRICT.
     virtual void read_data(
         void *mem_ptr,

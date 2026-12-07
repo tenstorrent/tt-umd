@@ -95,45 +95,49 @@ PcieProtocol::~PcieProtocol() {
     }
 }
 
-TlbWindow* PcieProtocol::get_cached_tlb_window() {
-    if (cached_tlb_window_ == nullptr) {
-        cached_tlb_window_ = std::make_unique<SiliconTlbWindow>(
-            pci_device_->allocate_tlb(
-                get_architecture_tlbs(pci_device_->get_arch()).cached_window_size, TlbMapping::UC),
+TlbWindow* PcieProtocol::get_cached_window(std::unique_ptr<TlbWindow>& window, TlbMapping mapping) {
+    if (window == nullptr) {
+        auto silicon_window = std::make_unique<SiliconTlbWindow>(
+            pci_device_->allocate_tlb(get_architecture_tlbs(pci_device_->get_arch()).cached_window_size, mapping),
             tlb_data{},
             static_cast<IoSafety>(use_safe_api_));
-        cached_tlb_window_->set_io_timeout_hang_check(io_timeout_hang_check_);
+        silicon_window->set_io_timeout_hang_check(io_timeout_hang_check_);
+        window = std::move(silicon_window);
     }
-    return cached_tlb_window_.get();
+    return window.get();
 }
+
+TlbWindow* PcieProtocol::get_cached_wc_window() { return get_cached_window(cached_wc_window_, TlbMapping::WC); }
+
+TlbWindow* PcieProtocol::get_cached_uc_window() { return get_cached_window(cached_uc_window_, TlbMapping::UC); }
 
 void PcieProtocol::write_data(
     const void* mem_ptr, tt_xy_pair core, uint64_t addr, size_t size, NocId noc_id, IoOrdering ordering) {
-    // The cached window carries the per-op MMIO timeout veto (built from its configured NOC + the wired
+    // The cached windows carry the per-op MMIO timeout veto (built from each one's configured NOC + the wired
     // hang check) and the installed safe-I/O policy; see SiliconTlbWindow. The reconfigure call sets the
     // NOC before the transfer runs.
-    std::lock_guard<std::mutex> lock(io_lock_);
-    write_block_reconfigure(*get_cached_tlb_window(), mem_ptr, core, addr, size, noc_id, ordering);
+    std::lock_guard<std::mutex> lock(wc_io_lock_);
+    write_block_reconfigure(*get_cached_wc_window(), mem_ptr, core, addr, size, noc_id, ordering);
 }
 
 void PcieProtocol::read_data(
     void* mem_ptr, tt_xy_pair core, uint64_t addr, size_t size, NocId noc_id, IoOrdering ordering) {
-    std::lock_guard<std::mutex> lock(io_lock_);
-    read_block_reconfigure(*get_cached_tlb_window(), mem_ptr, core, addr, size, noc_id, ordering);
+    std::lock_guard<std::mutex> lock(wc_io_lock_);
+    read_block_reconfigure(*get_cached_wc_window(), mem_ptr, core, addr, size, noc_id, ordering);
 }
 
 void PcieProtocol::write_ctrl(
     const void* mem_ptr, tt_xy_pair core, uint64_t addr, size_t size, NocId noc_id, RegisterAccessWidth width) {
     validate_register_access(addr, size, width);
-    std::lock_guard<std::mutex> lock(io_lock_);
-    write_register_reconfigure(*get_cached_tlb_window(), mem_ptr, core, addr, size, noc_id, width);
+    std::lock_guard<std::mutex> lock(uc_io_lock_);
+    write_register_reconfigure(*get_cached_uc_window(), mem_ptr, core, addr, size, noc_id, width);
 }
 
 void PcieProtocol::read_ctrl(
     void* mem_ptr, tt_xy_pair core, uint64_t addr, size_t size, NocId noc_id, RegisterAccessWidth width) {
     validate_register_access(addr, size, width);
-    std::lock_guard<std::mutex> lock(io_lock_);
-    read_register_reconfigure(*get_cached_tlb_window(), mem_ptr, core, addr, size, noc_id, width);
+    std::lock_guard<std::mutex> lock(uc_io_lock_);
+    read_register_reconfigure(*get_cached_uc_window(), mem_ptr, core, addr, size, noc_id, width);
 }
 
 bool PcieProtocol::write_to_core_range(
@@ -156,8 +160,8 @@ void PcieProtocol::set_power_state(uint16_t flags, uint16_t valid_flags) {
 
 void PcieProtocol::noc_multicast_write(
     const void* src, size_t size, tt_xy_pair core_start, tt_xy_pair core_end, uint64_t addr, NocId noc_id) {
-    std::lock_guard<std::mutex> lock(io_lock_);
-    noc_multicast_write_reconfigure(*get_cached_tlb_window(), src, size, core_start, core_end, addr, noc_id);
+    std::lock_guard<std::mutex> lock(uc_io_lock_);
+    noc_multicast_write_reconfigure(*get_cached_uc_window(), src, size, core_start, core_end, addr, noc_id);
 }
 
 void PcieProtocol::bar_write32(uint32_t addr, uint32_t data) {
@@ -209,7 +213,7 @@ std::unique_ptr<IoWindow> PcieProtocol::create_io_window(
 }
 
 std::function<uint32_t(tt_xy_pair, uint64_t, NocId)> PcieProtocol::make_noc_probe_reader() {
-    // Not the cached window: the hang check runs inside a timed-out op that holds it under io_lock_. Any
+    // Not a cached window: the hang check runs inside a timed-out op that holds one under its IO lock. Any
     // size reaches a register, so the smallest window still free is taken.
     std::shared_ptr<TlbWindow> window = allocate_tlb_window(0, TlbMapping::UC);
 

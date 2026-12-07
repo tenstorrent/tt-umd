@@ -47,7 +47,7 @@ tlb_data make_tlb_config(
 TargetIoWindowConfig make_target_config(const tlb_data& config, uint64_t base_address, WindowFlags window_flags);
 
 // Device address of window_offset bytes past the aligned address a simulated TLB handle maps. Simulated
-// handles store local_offset in units of the TLB size, so it is scaled back here (#4126).
+// handles store local_offset in units of the TLB size, so it is scaled back here.
 uint64_t simulated_tlb_device_address(const TlbHandle& handle, uint64_t window_offset);
 
 IoOrdering get_tlb_ordering(const tlb_data& config);

@@ -144,11 +144,11 @@ void RtlSimTlbWindow::configure(const TargetIoWindowConfig& config, IoOrdering o
     offset_from_aligned_addr_ = configure_tlb_aligned(*tlb_handle_, tlb_config);
 }
 
-// The handle stores local_offset in units of the TLB size, so the reported addr is not the device address
-// (#4126).
 TargetIoWindowConfig RtlSimTlbWindow::get_target_config() const {
-    const tlb_data& config = tlb_handle_->get_config();
-    return make_target_config(config, config.local_offset + offset_from_aligned_addr_, window_flags_);
+    return make_target_config(
+        tlb_handle_->get_config(),
+        simulated_tlb_device_address(*tlb_handle_, offset_from_aligned_addr_),
+        window_flags_);
 }
 
 IoOrdering RtlSimTlbWindow::get_io_ordering() const { return get_tlb_ordering(tlb_handle_->get_config()); }

@@ -111,6 +111,18 @@ TEST_P(RtlSimTlbWindowFlags, FlatAddressWindowRejectsSnoop) {
     EXPECT_ANY_THROW(window->configure(target));
 }
 
+// The handle keeps the mapped address in units of the window size; the window must still report the byte
+// address it was configured with. Past 4 GiB the address lies beyond the first window on every arch.
+TEST_P(RtlSimTlbWindowFlags, TargetConfigReportsTheConfiguredAddress) {
+    auto window = make_window();
+
+    TargetIoWindowConfig target = make_target();
+    target.addr = 0x100200100;
+    window->configure(target);
+
+    EXPECT_EQ(window->get_target_config().addr, 0x100200100u);
+}
+
 // An offset near the top of the address space must not wrap past the bounds check into a device access.
 TEST_P(RtlSimTlbWindowFlags, BlockAccessNearAddressSpaceEndThrows) {
     auto window = make_window();

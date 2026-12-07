@@ -106,11 +106,12 @@ void TTSimTlbWindow::configure(const TargetIoWindowConfig& config, IoOrdering or
         make_tlb_config(tlb_handle_->get_arch(), config, ordering, WindowFlags::None, /*carries_ordering=*/true));
 }
 
-// configure() accepts no non-direction flag, so there are none to report. The handle stores local_offset in
-// units of the TLB size, so the reported addr is not the device address (#4126).
+// configure() accepts no non-direction flag, so there are none to report.
 TargetIoWindowConfig TTSimTlbWindow::get_target_config() const {
-    const tlb_data& config = tlb_handle_->get_config();
-    return make_target_config(config, config.local_offset + offset_from_aligned_addr_, WindowFlags::None);
+    return make_target_config(
+        tlb_handle_->get_config(),
+        simulated_tlb_device_address(*tlb_handle_, offset_from_aligned_addr_),
+        WindowFlags::None);
 }
 
 IoOrdering TTSimTlbWindow::get_io_ordering() const { return get_tlb_ordering(tlb_handle_->get_config()); }

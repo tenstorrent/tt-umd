@@ -498,12 +498,6 @@ public:
 
     bool is_remote() const;
 
-    /**
-     * Whether the device's kernel driver provides the lock table UMD's cross-process locks use; when it
-     * doesn't, those locks are taken in shared memory alone.
-     */
-    bool has_kmd_lock_table() const;
-
     void init_device(
         std::chrono::milliseconds timeout_ms = timeout::FIRMWARE_STARTUP_TIMEOUT,
         [[maybe_unused]] NocId noc = NocId::DEFAULT_NOC);

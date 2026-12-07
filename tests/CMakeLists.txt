@@ -31,6 +31,8 @@ add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/api)
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/baremetal)
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/destructive)
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/blackhole)
+# Needs a Blackhole card and the DRISC data mover program (TT_UMD_DRISC_ELF), so it is left out of umd_tests.
+add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/drisc)
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/misc)
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/pcie)
 # Opt-in via TT_UMD_BUILD_RDMA: needs libibverbs to build and an RDMA NIC to run. Deliberately left

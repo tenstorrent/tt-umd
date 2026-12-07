@@ -55,7 +55,8 @@ void check_target(const TargetIoWindowConfig &target) {
         !target.core_end.has_value() && target.noc.has_value() &&
             (target.flags == WindowFlags::Bidirectional || target.flags == WindowFlags::UnicastWrite),
         error::RuntimeError,
-        "A peer window reaches one core over a given NOC, and its only window flag can be UnicastWrite.");
+        "A peer window reaches one core over a given NOC, with WindowFlags::Bidirectional or "
+        "WindowFlags::UnicastWrite as its only flag.");
 }
 
 }  // namespace

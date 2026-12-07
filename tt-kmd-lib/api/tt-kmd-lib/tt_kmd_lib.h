@@ -254,7 +254,7 @@ int tt_device_query_bar_mappings(tt_device_t* dev, tt_bar_mappings_t* out_mappin
  * @brief Map part of one of the device's BAR resources into this process, read-only.
  *
  * @param dev Device handle
- * @param id Resource and caching mode to map; must be one the device reports
+ * @param id Resource and caching mode to map; must be a mapping the device reports
  * @param offset Byte offset within the resource; must be host-page-aligned
  * @param size Bytes to map; non-zero, and `offset + size` must lie within the resource
  * @param out_ptr Set to the mapping on success; release it with `tt_device_unmap_bar()`

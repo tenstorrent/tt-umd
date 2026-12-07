@@ -278,6 +278,10 @@ int tt_device_query_bar_mappings(tt_device_t* dev, tt_bar_mappings_t* out_mappin
 }
 
 int tt_device_map_bar(tt_device_t* dev, enum tt_bar_mapping_id id, uint64_t offset, size_t size, void** out_ptr) {
+    if (dev == NULL || out_ptr == NULL) {
+        return -EINVAL;
+    }
+
     tt_bar_mappings_t mappings;
     int ret = tt_device_query_bar_mappings(dev, &mappings);
     if (ret != 0) {
@@ -313,7 +317,12 @@ int tt_device_map_bar(tt_device_t* dev, enum tt_bar_mapping_id id, uint64_t offs
     return 0;
 }
 
-int tt_device_unmap_bar(void* ptr, size_t size) { return munmap(ptr, size) == 0 ? 0 : -errno; }
+int tt_device_unmap_bar(void* ptr, size_t size) {
+    if (ptr == NULL) {
+        return -EINVAL;
+    }
+    return munmap(ptr, size) == 0 ? 0 : -errno;
+}
 
 /* Fixed by the ioctl ABI; the vendored struct tenstorrent_noc_io states the same set. */
 static bool is_supported_scalar_width(uint32_t width) { return width == 1 || width == 2 || width == 4 || width == 8; }

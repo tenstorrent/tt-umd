@@ -52,6 +52,15 @@ TEST_F(KmdLibMapBarBh, RangeOutsideTheResourceIsRejected) {
     EXPECT_EQ(tt_device_map_bar(dev, TT_BAR_MAPPING_UNUSED, 0, page, &ptr), -ENODEV);
 }
 
+TEST_F(KmdLibMapBarBh, NullPointersAreRejected) {
+    const size_t page = getpagesize();
+    void *ptr = nullptr;
+
+    EXPECT_EQ(tt_device_map_bar(nullptr, TT_BAR_MAPPING_RESOURCE0_UC, 0, page, &ptr), -EINVAL);
+    EXPECT_EQ(tt_device_map_bar(dev, TT_BAR_MAPPING_RESOURCE0_UC, 0, page, nullptr), -EINVAL);
+    EXPECT_EQ(tt_device_unmap_bar(nullptr, page), -EINVAL);
+}
+
 // A peer window checks its static VC landed by reading the TLB's configuration register through this mapping.
 TEST_F(KmdLibMapBarBh, TlbConfigurationRegisterReadsBackTheStaticVc) {
     const ArchitectureTlbs &tlbs = get_architecture_tlbs(tt::ARCH::BLACKHOLE);

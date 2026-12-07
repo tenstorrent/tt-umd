@@ -527,14 +527,13 @@ std::unique_ptr<ClusterDescriptor> TopologyDiscoveryBase::fill_cluster_descripto
     // Workaround: a simulator reports PCIe with process-local ids, so skip the host query in simulation.
     const bool has_host_pci_devices = options.io_device_type == IODeviceType::PCIe && !options.simulation.has_value();
 
-    // Asked through the pre-open query rather than the host bus, so a platform with its own kernel driver
-    // reports its devices too. A remote device reports the communication id of the gateway it is reached
-    // through, so querying it would attribute the gateway's BDF and bus to it. Only local devices have one.
+    // Asked of the open device rather than the host bus, so a platform with its own kernel driver reports its
+    // devices too. A remote device is reached through a gateway and has no PCIe link of its own.
     auto local_pci_info = [has_host_pci_devices](TTDevice* tt_device) -> std::optional<PcieDeviceInfo> {
-        if (!has_host_pci_devices || tt_device->is_remote()) {
+        if (!has_host_pci_devices || tt_device->is_remote() || tt_device->get_pcie_interface() == nullptr) {
             return std::nullopt;
         }
-        return get_tt_device_pcie_info(tt_device->get_communication_device_id());
+        return tt_device->get_pcie_interface()->get_device_info();
     };
 
     for (const auto& [current_device_asic_id, tt_device] : devices) {

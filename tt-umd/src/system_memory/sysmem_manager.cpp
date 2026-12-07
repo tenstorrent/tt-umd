@@ -4,6 +4,10 @@
 
 #include "tt-umd/system_memory/sysmem_manager.hpp"
 
+#include <unistd.h>
+
+#include <cstdint>
+
 #include "tt-umd/pcie/pci_device.hpp"
 #include "tt-umd/types/arch.hpp"
 #include "tt-umd/utils/error.hpp"
@@ -16,11 +20,15 @@ std::unique_ptr<SysmemBuffer> SysmemManager::allocate_buffer(size_t size, bool b
 
 std::unique_ptr<SysmemBuffer> SysmemManager::map_user_buffer(
     void *user_ptr, size_t size, bool bind_to_noc, DeviceBufferAccess device_access) {
-    // Refuse here: without an IOMMU the pin alone still accepts physically contiguous memory.
+    // Without an IOMMU the device sees physical addresses, and only memory within one page is sure to be
+    // physically contiguous. Refuse anything larger here, since the pin alone accepts any contiguous memory.
+    static const size_t page_size = sysconf(_SC_PAGESIZE);
+    const size_t offset_in_page = reinterpret_cast<uintptr_t>(user_ptr) % page_size;
     UMD_ASSERT(
-        is_user_buffer_mapping_supported(),
+        is_user_buffer_mapping_supported() || size <= page_size - offset_in_page,
         error::RuntimeError,
-        "This allocator cannot map user buffers; check is_user_buffer_mapping_supported() first.");
+        "This allocator can only map a user buffer that lies within one page; check "
+        "is_user_buffer_mapping_supported() first.");
     return map_sysmem_buffer(user_ptr, size, bind_to_noc, device_access);
 }
 

@@ -497,12 +497,13 @@ void bind_tt_device(nb::module_ &m) {
             "Check if the specified NOC is hung.")
         .def(
             "get_risc_reset_state",
-            [](TTDevice &self, uint32_t core_x, uint32_t core_y) -> RiscType {
+            [](TTDevice &self, uint32_t core_x, uint32_t core_y, NocId noc_id) -> RiscType {
                 tt_xy_pair core = {core_x, core_y};
-                return self.get_risc_reset_state(core);
+                return self.get_risc_reset_state(core, noc_id);
             },
             nb::arg("core_x"),
             nb::arg("core_y"),
+            nb::arg("noc_id") = NocId::DEFAULT_NOC,
             release_gil(),
             "Get which RISCs are held in soft reset for a core in translated coordinates.")
         // TODO: rename dma_read_from_device/dma_write_to_device to dma_read/dma_write to match

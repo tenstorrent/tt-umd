@@ -248,6 +248,14 @@ protected:
     void add_core_translation(const CoreCoord& core_coord, const tt_xy_pair& noc0_pair);
     void add_noc1_to_noc0_mapping();
 
+    /**
+     * Coordinate in `target` of the core of type `core_type` at NOC0 location `noc0`.
+     * Overridable for architectures that place more than one core type at a NOC0 location;
+     * by default each location holds a single core, so the type is not needed.
+     */
+    virtual CoreCoord translate_from_noc0(
+        const tt_xy_pair noc0, const CoordSystem target, [[maybe_unused]] const CoreType core_type) const;
+
     virtual std::vector<CoreCoord> get_tensix_cores() const;
     virtual std::vector<CoreCoord> get_harvested_tensix_cores() const;
     virtual std::vector<CoreCoord> get_dram_cores() const;

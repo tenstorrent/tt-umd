@@ -436,7 +436,7 @@ jobs:
           TT_UMD_SIMULATOR: ${{ github.workspace }}/sim_qsr/libttsim.so
         run: |
           tt-metal/tt_metal/third_party/umd/build/test/umd/api/api_tests \
-            --gtest_filter="TTSimDeviceIOFixture.*:TTSimTlbWindowFixture.*:TTSimDeviceFixture.*"
+            --gtest_filter="TTSimDeviceIOFixture.*:TTSimTlbWindowFixture.*:TTSimDeviceFixture.*:TensixCores/TTSimDeviceIOEveryTensixFixture.*"
 
       # wh_x2 is the N300 multichip simulator (chip 0 MMIO gateway + chip 1 remote over simulated eth).
       # Its topology is discovered rather than declared (see "Prepare sim paths"), so the standard
@@ -676,7 +676,7 @@ jobs:
           TT_UMD_SIMULATOR: ${{ github.workspace }}/sim_qsr/libttsim.so
         run: |
           build/test/umd/api/api_tests \
-            --gtest_filter="TTSimDeviceIOFixture.*:TTSimTlbWindowFixture.*:TTSimDeviceFixture.*"
+            --gtest_filter="TTSimDeviceIOFixture.*:TTSimTlbWindowFixture.*:TTSimDeviceFixture.*:TensixCores/TTSimDeviceIOEveryTensixFixture.*"
 
       # wh_x2 is the N300 multichip simulator (chip 0 MMIO gateway + chip 1 remote over
       # simulated eth). The cluster_descriptor.yaml placed beside the simulator (see "Prepare sim paths")

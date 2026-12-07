@@ -70,9 +70,8 @@ void TTSimTlbWindow::write_block(uint64_t offset, const void* data, size_t size)
         sim_communicator_->pci_mem_write_bytes(get_physical_address(offset), data, static_cast<uint32_t>(size));
         return;
     }
-    // configure() stored local_offset in units of the TLB size, so scale it back to a device address.
     const tlb_data& config = tlb_handle_->get_config();
-    const uint64_t device_addr = config.local_offset * tlb_handle_->get_size() + offset_from_aligned_addr_ + offset;
+    const uint64_t device_addr = simulated_tlb_device_address(*tlb_handle_, offset_from_aligned_addr_ + offset);
     sim_communicator_->tile_write_bytes(
         static_cast<uint32_t>(config.x_end),
         static_cast<uint32_t>(config.y_end),
@@ -88,7 +87,7 @@ void TTSimTlbWindow::read_block(uint64_t offset, void* data, size_t size) {
         return;
     }
     const tlb_data& config = tlb_handle_->get_config();
-    const uint64_t device_addr = config.local_offset * tlb_handle_->get_size() + offset_from_aligned_addr_ + offset;
+    const uint64_t device_addr = simulated_tlb_device_address(*tlb_handle_, offset_from_aligned_addr_ + offset);
     sim_communicator_->tile_read_bytes(
         static_cast<uint32_t>(config.x_end),
         static_cast<uint32_t>(config.y_end),

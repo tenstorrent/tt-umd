@@ -161,13 +161,15 @@ TEST_F(TTSimDeviceFixture, CreateIoWindowWithSnoopThrows) {
 }
 
 // The simulator has no ordering to give up, so every ordering is accepted.
-TEST_F(TTSimDeviceFixture, CreateIoWindowWithRelaxedOrderingReadsAndWrites) {
+class TTSimIoWindowOrdering : public TTSimDeviceFixtureBase, public ::testing::WithParamInterface<IoOrdering> {};
+
+TEST_P(TTSimIoWindowOrdering, CreateIoWindowReadsAndWrites) {
     const SocDescriptor& soc = tt_device->get_soc_descriptor();
     const tt_xy_pair core =
         soc.translate_coord_to(soc.get_cores(CoreType::TENSIX).at(0), CoordSystem::TRANSLATED).to_pair();
 
     std::unique_ptr<IoWindow> window =
-        tt_device->create_io_window({.core_start = core, .addr = 0x400}, {.size = 4096}, IoOrdering::RELAXED);
+        tt_device->create_io_window({.core_start = core, .addr = 0x400}, {.size = 4096}, GetParam());
     ASSERT_NE(window, nullptr);
 
     window->write32(0, 0);
@@ -176,20 +178,10 @@ TEST_F(TTSimDeviceFixture, CreateIoWindowWithRelaxedOrderingReadsAndWrites) {
     EXPECT_EQ(window->read32(0), 0x5EED1234u);
 }
 
-TEST_F(TTSimDeviceFixture, CreateIoWindowWithPostedOrderingReadsAndWrites) {
-    const SocDescriptor& soc = tt_device->get_soc_descriptor();
-    const tt_xy_pair core =
-        soc.translate_coord_to(soc.get_cores(CoreType::TENSIX).at(0), CoordSystem::TRANSLATED).to_pair();
-
-    std::unique_ptr<IoWindow> window =
-        tt_device->create_io_window({.core_start = core, .addr = 0x500}, {.size = 4096}, IoOrdering::POSTED);
-    ASSERT_NE(window, nullptr);
-
-    window->write32(0, 0);
-    ASSERT_EQ(window->read32(0), 0u);
-    window->write32(0, 0x9057ED00);
-    EXPECT_EQ(window->read32(0), 0x9057ED00u);
-}
+INSTANTIATE_TEST_SUITE_P(
+    TTSimIoWindow,
+    TTSimIoWindowOrdering,
+    ::testing::Values(IoOrdering::RELAXED, IoOrdering::STRICT, IoOrdering::POSTED));
 
 // ---------------------------------------------------------------------------
 // write_data (TLB path) → tile_rd_bytes (direct path)

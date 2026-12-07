@@ -110,6 +110,10 @@ TargetIoWindowConfig make_target_config(const tlb_data& config, uint64_t base_ad
     return target;
 }
 
+uint64_t simulated_tlb_device_address(const TlbHandle& handle, uint64_t window_offset) {
+    return handle.get_config().local_offset * handle.get_size() + window_offset;
+}
+
 IoOrdering get_tlb_ordering(const tlb_data& config) { return static_cast<IoOrdering>(config.ordering); }
 
 HostMemoryCaching get_tlb_memory_caching(TlbMapping mapping) {

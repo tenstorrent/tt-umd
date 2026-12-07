@@ -46,6 +46,10 @@ tlb_data make_tlb_config(
 // window_flags are the non-direction flags the window keeps, since the descriptor has no field for them.
 TargetIoWindowConfig make_target_config(const tlb_data& config, uint64_t base_address, WindowFlags window_flags);
 
+// Device address of window_offset bytes past the aligned address a simulated TLB handle maps. Simulated
+// handles store local_offset in units of the TLB size, so it is scaled back here (#4126).
+uint64_t simulated_tlb_device_address(const TlbHandle& handle, uint64_t window_offset);
+
 IoOrdering get_tlb_ordering(const tlb_data& config);
 
 HostMemoryCaching get_tlb_memory_caching(TlbMapping mapping);

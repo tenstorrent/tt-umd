@@ -48,7 +48,7 @@ void RtlSimTlbWindow::translate_and_write(uint64_t offset, const void* data, siz
     validate_tlb_window_range(offset, size, get_size());
     const auto& config = tlb_handle_->get_config();
     const tt_xy_pair core(config.x_end, config.y_end);
-    const uint64_t device_addr = config.local_offset * tlb_handle_->get_size() + offset_from_aligned_addr_ + offset;
+    const uint64_t device_addr = simulated_tlb_device_address(*tlb_handle_, offset_from_aligned_addr_ + offset);
     const uint64_t user_bits = user_bits_from_window_flags(window_flags_);
     if (resolver_ == nullptr) {
         communicator_->tile_write_bytes(
@@ -75,7 +75,7 @@ void RtlSimTlbWindow::translate_and_read(uint64_t offset, void* data, size_t siz
     validate_tlb_window_range(offset, size, get_size());
     const auto& config = tlb_handle_->get_config();
     const tt_xy_pair core(config.x_end, config.y_end);
-    const uint64_t device_addr = config.local_offset * tlb_handle_->get_size() + offset_from_aligned_addr_ + offset;
+    const uint64_t device_addr = simulated_tlb_device_address(*tlb_handle_, offset_from_aligned_addr_ + offset);
     const uint64_t user_bits = user_bits_from_window_flags(window_flags_);
     if (resolver_ == nullptr) {
         communicator_->tile_read_bytes(

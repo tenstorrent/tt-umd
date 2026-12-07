@@ -313,6 +313,8 @@ void TTDevice::wait_for_non_mmio_flush(NocId noc) {
 
 bool TTDevice::is_remote() const { return model_->get_remote_interface() != nullptr; }
 
+bool TTDevice::folds_coordinates() const { return model_->get_endpoint_resolver() != nullptr; }
+
 // A simulation model reaches its device in-process, so it has no protocol and no communication
 // device to be addressed within.
 int TTDevice::get_communication_device_id() const {

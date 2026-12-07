@@ -498,6 +498,13 @@ public:
 
     bool is_remote() const;
 
+    /**
+     * Whether the device folds a core coordinate into the address it targets. Such a device is reached
+     * only through TTDevice's own read/write calls, which fold the core, never through a window programmed
+     * with the core directly.
+     */
+    bool folds_coordinates() const;
+
     void init_device(
         std::chrono::milliseconds timeout_ms = timeout::FIRMWARE_STARTUP_TIMEOUT,
         [[maybe_unused]] NocId noc = NocId::DEFAULT_NOC);

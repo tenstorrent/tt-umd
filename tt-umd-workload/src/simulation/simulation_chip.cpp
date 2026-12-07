@@ -34,15 +34,6 @@ std::unique_ptr<SimulationChip> SimulationChip::create(
     return std::make_unique<SimulationChip>(simulator_directory, soc_descriptor, chip_id, std::move(tt_device));
 }
 
-std::string SimulationChip::get_soc_descriptor_path_from_simulator_path(const std::filesystem::path& simulator_path) {
-    return get_simulator_soc_descriptor_path(simulator_path);
-}
-
-std::string SimulationChip::get_cluster_descriptor_path_from_simulator_path(
-    const std::filesystem::path& simulator_path) {
-    return get_simulator_cluster_descriptor_path(simulator_path);
-}
-
 SimulationChip::SimulationChip(
     const std::filesystem::path& simulator_directory,
     const SocDescriptor& soc_descriptor,

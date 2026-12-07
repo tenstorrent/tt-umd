@@ -25,6 +25,7 @@
 #include "tt-umd/simulation/simulation_connector.hpp"
 #include "tt-umd/simulation/simulation_device_identity.hpp"
 #include "tt-umd/simulation/simulation_server_protocol.hpp"
+#include "tt-umd/simulation/simulator_paths.hpp"
 #include "tt-umd/soc_descriptor.hpp"
 #include "tt-umd/tt_device/tt_device.hpp"
 #include "tt-umd/types/cluster_types.hpp"
@@ -300,7 +301,7 @@ TEST(SimulationConnector, HostAndClientClustersShareDeviceMemory) {
     // reaches every chip the image models -- including, on wh_x2, one reached over ethernet that has
     // no simulator socket of its own for a client to attach to. Name chip 0 in that case, and only
     // that case, so the host serves exactly the chips the client can reconstruct.
-    if (!std::filesystem::exists(SimulationChip::get_cluster_descriptor_path_from_simulator_path(simulator_path))) {
+    if (!std::filesystem::exists(get_simulator_cluster_descriptor_path(simulator_path))) {
         host_options.target_devices = {0};
     }
     Cluster host_cluster(host_options);
@@ -667,8 +668,7 @@ TEST(SimulationConnector, ReportsTheTopologyOfAHost) {
     const SimulationConnector::Result result = SimulationConnector::discover(options);
 
     ASSERT_NE(result.cluster_descriptor, nullptr);
-    const std::filesystem::path shipped =
-        SimulationChip::get_cluster_descriptor_path_from_simulator_path(simulator_path);
+    const std::filesystem::path shipped = get_simulator_cluster_descriptor_path(simulator_path);
     if (std::filesystem::exists(shipped)) {
         // The build's topology may name more chips than the host opens.
         EXPECT_EQ(

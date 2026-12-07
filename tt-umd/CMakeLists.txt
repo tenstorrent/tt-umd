@@ -261,6 +261,7 @@ if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.23)
                 api/tt-umd/types/register_access_width.hpp
                 api/tt-umd/types/risc_type.hpp
                 api/tt-umd/simulation/simulation_connector.hpp
+                api/tt-umd/simulation/simulator_paths.hpp
                 api/tt-umd/simulation/simulation_client.hpp
                 api/tt-umd/simulation/simulation_device_identity.hpp
                 api/tt-umd/simulation/simulation_server_protocol.hpp

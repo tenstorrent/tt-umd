@@ -389,7 +389,7 @@ protected:
         }
         simulator_path_ = simulator_path;
 
-        if (std::filesystem::exists(SimulationChip::get_cluster_descriptor_path_from_simulator_path(simulator_path_))) {
+        if (std::filesystem::exists(get_simulator_cluster_descriptor_path(simulator_path_))) {
             GTEST_SKIP() << "A cluster_descriptor.yaml sits beside this simulator, so its topology is declared "
                             "rather than discovered.";
         }

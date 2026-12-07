@@ -45,6 +45,7 @@
 #include "tt-umd/simulation/simulation_connector.hpp"
 #include "tt-umd/simulation/simulation_device_identity.hpp"
 #include "tt-umd/simulation/simulation_server_protocol.hpp"
+#include "tt-umd/simulation/simulator_paths.hpp"
 #include "tt-umd/types/arch.hpp"
 #include "tt-umd/types/cluster_types.hpp"
 
@@ -172,7 +173,7 @@ int cmd_start(const std::filesystem::path& simulator_path, bool detach) {
     // target_devices empty then means "every chip in it". Without one, Cluster falls back to a mock
     // descriptor built *from* target_devices -- so leaving it empty there yields a Cluster with zero
     // chips that serves zero sockets. Name chip 0 in that case, and only that case.
-    if (!std::filesystem::exists(SimulationChip::get_cluster_descriptor_path_from_simulator_path(simulator_path))) {
+    if (!std::filesystem::exists(get_simulator_cluster_descriptor_path(simulator_path))) {
         options.target_devices = {0};
     }
     // Serving the per-chip sockets is opt-in, and it is this tool's whole job.

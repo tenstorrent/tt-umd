@@ -546,6 +546,15 @@ public:
     void release_mimir_uncore_for_firmware_load(CoreCoord core);
 
     /**
+     * Set the address every hart of a CCE starts from when it is released. Throws for a core that
+     * is not a Quasar/Grendel CCE (a Mimir DRAM core or a Keraunos ethernet core).
+     *
+     * @param core CCE core, in translated coordinates
+     * @param reset_vector Local CPU address each hart fetches its first instruction from
+     */
+    void set_cce_reset_vector(CoreCoord core, uint64_t reset_vector);
+
+    /**
      * @brief Creates an I/O window mapping a region of host virtual address space to device address space.
      *
      * The returned window supports direct pointer-style reads and writes to device memory.
@@ -694,12 +703,6 @@ public:
     }
 
 protected:
-    // A write aimed at a Quasar/Grendel CCE (DRAM) core inside the CCE_RESET_VECTOR_BASE range
-    // programs the CCE's own tt_cluster_ctrl reset-vector register plane.
-    // Returns true when the write was handled. Any subclass that overrides write_data has to
-    // call this itself, or its CCEs boot from whatever vector bring-up left behind.
-    bool apply_cce_reset_vector_write(const void *mem_ptr, CoreCoord core, uint64_t addr, size_t size);
-
     // Per-Mimir register write. core selects the CCE, and the resolver adds that CCE's place in the
     // Mimir config window.
     void write_mimir_reset_vector_register(CoreCoord core, uint32_t hart, uint64_t reset_vector);
@@ -754,10 +757,6 @@ private:
 
     // Hart bits only. The uncore stays as bring-up left it: holding that bit stalls the AXI master.
     void apply_keraunos_hart_reset(CoreCoord core, uint64_t hart_bits, bool release);
-
-    // A register-width write at local 0 on a Keraunos ethernet core programs tt_cluster_ctrl.
-    // A larger write at the same address is SRAM. Offset 0 is broadcast to every hart.
-    bool apply_keraunos_reset_vector_write(const void *mem_ptr, CoreCoord core, uint64_t addr, size_t size);
 
     std::unique_ptr<TTDeviceModel> model_;
     std::optional<SocDescriptor> soc_descriptor_ = std::nullopt;

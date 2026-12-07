@@ -2,13 +2,16 @@ stateDiagram-v2
   direction TB
   [*] --> Discovered: discover()
   Discovered --> Constructed: TTDevice(model)
+  Discovered --> Failed: KMD < 2.0.0
   Constructed --> Initialized: init_tt_device()
-  Constructed --> Failed: firmware timeout / version mismatch
-  Initialized --> Operational: start_device()
+  Constructed --> Failed: bus / NOC hang, firmware startup timeout
+  Initialized --> Failed: firmware version / ETH heartbeat check
+  Initialized --> Operational: Cluster::start_device()
   Operational --> Faulted: exception (hang, SIGBUS, timeout)
-  Faulted --> Constructed: warm reset + re-open
+  Faulted --> Discovered: warm reset + discover()
   Operational --> Closed: close_device() / destructor
   Failed --> [*]
   Closed --> [*]
+  Initialized: read / write, firmware commands
   Operational: Operational
   Operational: read / write, firmware commands, DMA

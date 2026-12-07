@@ -25,6 +25,8 @@
 
 #include "arch/tlb_window_size.hpp"
 #include "pcie/io_window_reconfigure.hpp"
+#include "pcie/power_state.hpp"
+#include "tt-kmd-lib/tt_kmd_lib.h"
 #include "tt-umd-utils/internal/host.hpp"
 #include "tt-umd-utils/internal/polling.hpp"
 #include "tt-umd/arch/architecture_implementation.hpp"
@@ -34,11 +36,11 @@
 #include "tt-umd/pcie/silicon_tlb_window.hpp"
 #include "tt-umd/pcie/tlb_window.hpp"
 #include "tt-umd/types/arch.hpp"
-#include "tt-umd/types/power_state.hpp"
 #include "tt-umd/types/tlb.hpp"
 #include "tt-umd/utils/timeouts.hpp"
 #include "tt_device/protocol/pcie_dma/blackhole_dma_transfer.hpp"
 #include "tt_device/protocol/pcie_dma/wormhole_dma_transfer.hpp"
+#include "tt_device/protocol/pcie_peer_window.hpp"
 #include "utils.hpp"
 
 namespace tt::umd {
@@ -142,9 +144,14 @@ bool PcieProtocol::write_to_core_range(
 
 int PcieProtocol::get_mmio_id() { return pci_device_->get_device_num(); }
 
-// PCIDevice takes a bool, so the requested state is narrowed here rather than in the interface.
 void PcieProtocol::set_power_state(PowerState state) {
-    pci_device_->set_power_state(/*busy=*/state == PowerState::HIGH);
+    pci_device_->update_power_flags(BUSY_POWER_FLAGS, state == PowerState::HIGH ? BUSY_POWER_FLAGS : 0);
+}
+
+bool PcieProtocol::supports_power_state_requests() const { return pci_device_->supports_power_state_requests(); }
+
+void PcieProtocol::set_power_state(uint16_t flags, uint16_t valid_flags) {
+    pci_device_->update_power_flags(valid_flags, flags);
 }
 
 void PcieProtocol::noc_multicast_write(
@@ -283,6 +290,29 @@ int PcieProtocol::export_window(tt_xy_pair core, uint64_t addr, size_t size, IoO
     // Dedicated window (not a cached one): must not alias a window other traffic could reconfigure
     // while the export is live.
     return pci_device_->export_tlb_dmabuf(window_size, config, window_offset, size);
+}
+
+std::unique_ptr<PeerWindow> PcieProtocol::export_window_to_device(
+    int device_id, tt_xy_pair core, uint64_t addr, size_t size, IoOrdering ordering, NocId noc_id) {
+    const tt::ARCH arch = pci_device_->get_arch();
+    // A Blackhole device's NOC traffic to its own PCIe core goes out on PCIe at the address it carries, so the
+    // initiator reaches the window without any outbound address translation set up on its side.
+    UMD_ASSERT(
+        arch == tt::ARCH::BLACKHOLE,
+        error::RuntimeError,
+        fmt::format(
+            "Exporting a window to another device is supported only on Blackhole, but this device is {}.", arch));
+    const int this_device_id = pci_device_->get_device_num();
+    UMD_ASSERT(
+        device_id != this_device_id,
+        error::RuntimeError,
+        fmt::format("Cannot export a window of device {} to itself; the peer must be another device.", device_id));
+
+    TargetIoWindowConfig target{};
+    target.core_start = core;
+    target.addr = addr;
+    target.noc = noc_id;
+    return std::make_unique<PciePeerWindow>(this_device_id, device_id, target, ordering, size);
 }
 
 bool PcieProtocol::dma_write(const void* src, uint64_t dst_addr, size_t size, tt_xy_pair core, NocId noc_id) {

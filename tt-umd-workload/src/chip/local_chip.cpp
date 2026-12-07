@@ -226,7 +226,13 @@ LocalChip::LocalChip(
 LocalChip::~LocalChip() {
     // Deconstruct the LocalChip in the right order.
     // TODO: Use intializers in constructor to avoid having to explicitly declare the order of destruction.
-    tt_device_->set_power_state(PowerState::LOW);
+    // The device can be gone by now (e.g. after a warm reset), which makes the driver reject the request.
+    // A destructor must not throw, and there is nothing left to power down in that case.
+    try {
+        tt_device_->set_power_state(PowerState::LOW);
+    } catch (const error::UmdException<error::RuntimeError>& e) {
+        log_debug(LogUMD, "Could not set low power state during teardown: {}", e.what());
+    }
     cached_wc_tlb_window.reset();
     cached_uc_tlb_window.reset();
     unmap_host_mem_channels();
@@ -723,7 +729,7 @@ void LocalChip::deassert_risc_resets() {
     }
 }
 
-int LocalChip::get_clock() { return tt_device_->get_clock(); }
+int LocalChip::get_clock() { return tt_device_->get_clock_freq(); }
 
 int LocalChip::get_numa_node() { return tt_device_->get_numa_node(); }
 

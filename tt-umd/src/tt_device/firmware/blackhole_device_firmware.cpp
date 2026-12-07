@@ -11,6 +11,7 @@
 #include <tt-logger/tt-logger.hpp>
 #include <utility>
 
+#include "pcie/power_state.hpp"
 #include "tt-umd-utils/internal/polling.hpp"
 #include "tt-umd/arch/blackhole_implementation.hpp"
 #include "tt-umd/coordinates/coordinate_manager.hpp"
@@ -18,6 +19,7 @@
 #include "tt-umd/firmware/firmware_info_provider_implementation.hpp"
 #include "tt-umd/firmware_telemetry/arc_telemetry_reader.hpp"
 #include "tt-umd/firmware_telemetry/firmware_telemetry_reader.hpp"
+#include "tt-umd/tt_device/firmware/device_firmware.hpp"
 #include "tt-umd/tt_device/protocol/device_protocol.hpp"
 #include "tt-umd/tt_device/protocol/jtag_interface.hpp"
 #include "tt-umd/tt_device/protocol/pcie_interface.hpp"
@@ -178,12 +180,23 @@ void BlackholeDeviceFirmware::set_clock_state(ClockState state, NocId noc_id) {
             UMD_THROW(error::RuntimeError, "Unrecognized clock state.");
     }
 
-    DeviceCommandResult result = send_device_command(msg_code, {}, timeout::FIRMWARE_MESSAGE_TIMEOUT, noc_id);
-    UMD_ASSERT(
-        result.exit_code == 0,
-        error::RuntimeError,
-        fmt::format("Failed to set clock state to {} with exit code: {}", (int)state, result.exit_code));
+    // Only PCIe devices on a supporting KMD can request the clock through the driver; the message path
+    // is the fallback for everything else.
+    const bool request_through_driver = pcie_interface_ != nullptr && pcie_interface_->supports_power_state_requests();
 
+    if (request_through_driver) {
+        pcie_interface_->set_power_state(
+            state == ClockState::BUSY ? TT_POWER_FLAG_MAX_AI_CLK : 0, TT_POWER_FLAG_MAX_AI_CLK);
+    } else {
+        DeviceCommandResult result = send_device_command(msg_code, {}, timeout::FIRMWARE_MESSAGE_TIMEOUT, noc_id);
+        UMD_ASSERT(
+            result.exit_code == 0,
+            error::RuntimeError,
+            fmt::format("Failed to set clock state to {} with exit code: {}", (int)state, result.exit_code));
+    }
+
+    // Only warns on timeout: firmware holds AICLK at max while any other client requests it, so an idle request
+    // may legitimately never reach the idle value.
     wait_for_aiclk_value(target_aiclk);
 }
 

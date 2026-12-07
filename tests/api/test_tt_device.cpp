@@ -455,7 +455,7 @@ TEST(ApiTTDeviceTest, UninitializedError) {
         EXPECT_THROW(tt_device->get_board_type(), err);
         EXPECT_THROW(tt_device->get_asic_location(), err);
         EXPECT_THROW(tt_device->get_asic_temperature(), err);
-        EXPECT_THROW(tt_device->get_clock(), err);
+        EXPECT_THROW(tt_device->get_clock_freq(), err);
         EXPECT_THROW(tt_device->get_max_clock_freq(), err);
         EXPECT_THROW(tt_device->get_firmware_version(), err);
         EXPECT_THROW(tt_device->get_device_firmware()->get_runtime_telemetry_buffer_size(), err);
@@ -473,7 +473,7 @@ TEST(ApiTTDeviceTest, UninitializedError) {
         EXPECT_NO_THROW(tt_device->get_board_type());
         EXPECT_NO_THROW(tt_device->get_asic_location());
         EXPECT_NO_THROW(tt_device->get_asic_temperature());
-        EXPECT_NO_THROW(tt_device->get_clock());
+        EXPECT_NO_THROW(tt_device->get_clock_freq());
         EXPECT_NO_THROW(tt_device->get_max_clock_freq());
         EXPECT_NO_THROW(tt_device->get_firmware_version());
     }

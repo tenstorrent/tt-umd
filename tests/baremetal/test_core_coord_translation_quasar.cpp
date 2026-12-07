@@ -6,11 +6,14 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <set>
 #include <stdexcept>
+#include <tuple>
 #include <vector>
 
+#include "coordinates/quasar_coordinate_manager.hpp"
 #include "tt-umd/arch/grendel_implementation.hpp"
 #include "tt-umd/coordinates/coordinate_manager.hpp"
 #include "tt-umd/types/arch.hpp"
@@ -227,4 +230,56 @@ TEST(CoordinateManager, CoordinateManagerQuasarHarvestingMaskRoundTrip) {
             tt::ARCH::QUASAR, true, {.tensix_harvesting_mask = harvesting});
         EXPECT_EQ(cm->get_harvesting_masks().tensix_harvesting_mask, harvesting);
     }
+}
+
+TEST(CoreType, L3ToStr) { EXPECT_EQ(to_str(CoreType::L3), "L3"); }
+
+// Models an architecture whose L3 cache shares DRAM's NOC0 location and keeps the two apart by overriding
+// translate_from_noc0.
+class SharedLocationCoordinateManager : public QuasarCoordinateManager {
+public:
+    SharedLocationCoordinateManager() :
+        QuasarCoordinateManager(
+            true,
+            tt::HarvestingMasks{},
+            grendel::TENSIX_GRID_SIZE,
+            grendel::TENSIX_CORES_NOC0,
+            grendel::DRAM_GRID_SIZE,
+            flatten_vector(grendel::DRAM_CORES_NOC0),
+            grendel::ETH_CORES_NOC0,
+            grendel::ARC_GRID_SIZE,
+            grendel::ARC_CORES_NOC0,
+            grendel::PCIE_GRID_SIZE,
+            grendel::PCIE_CORES_NOC0,
+            grendel::ROUTER_CORES_NOC0,
+            grendel::SECURITY_CORES_NOC0,
+            grendel::L2CPU_CORES_NOC0,
+            grendel::DISPATCH_CORES_NOC0) {
+        // L3 channel 0 on the NOC0 location of DRAM channel 0, subchannel 0.
+        add_core_translation(CoreCoord(0, 0, CoreType::L3, CoordSystem::NOC0), {0, 0});
+        add_core_translation(CoreCoord(0, 0, CoreType::L3, CoordSystem::LOGICAL), {0, 0});
+        for (const auto& [core_coord, noc0] : to_noc0_map) {
+            from_noc0_by_type.insert({{noc0, core_coord.coord_system, core_coord.core_type}, core_coord});
+        }
+    }
+
+protected:
+    CoreCoord translate_from_noc0(
+        const tt_xy_pair noc0, const CoordSystem target, const CoreType core_type) const override {
+        return from_noc0_by_type.at({noc0, target, core_type});
+    }
+
+private:
+    std::map<std::tuple<tt_xy_pair, CoordSystem, CoreType>, CoreCoord> from_noc0_by_type;
+};
+
+TEST(CoordinateManager, TranslateFromNoc0OverrideKeepsCoreTypeAtSharedLocation) {
+    const SharedLocationCoordinateManager coordinate_manager;
+
+    EXPECT_EQ(
+        coordinate_manager.translate_coord_to(CoreCoord(0, 0, CoreType::L3, CoordSystem::LOGICAL), CoordSystem::NOC0),
+        CoreCoord(0, 0, CoreType::L3, CoordSystem::NOC0));
+    EXPECT_EQ(
+        coordinate_manager.translate_coord_to(CoreCoord(0, 0, CoreType::DRAM, CoordSystem::LOGICAL), CoordSystem::NOC0),
+        CoreCoord(0, 0, CoreType::DRAM, CoordSystem::NOC0));
 }

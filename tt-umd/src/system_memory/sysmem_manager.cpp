@@ -25,7 +25,7 @@ std::unique_ptr<SysmemBuffer> SysmemManager::map_user_buffer(
     static const size_t page_size = sysconf(_SC_PAGESIZE);
     const size_t offset_in_page = reinterpret_cast<uintptr_t>(user_ptr) % page_size;
     UMD_ASSERT(
-        is_user_buffer_mapping_supported() || offset_in_page + size <= page_size,
+is_user_buffer_mapping_supported() || size <= page_size - offset_in_page,
         error::RuntimeError,
         "This allocator can only map a user buffer that lies within one page; check "
         "is_user_buffer_mapping_supported() first.");

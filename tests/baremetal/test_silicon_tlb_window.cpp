@@ -106,6 +106,18 @@ TEST(SiliconTlbWindowFlags, ReconfigureWithoutNonCacheableClearsItOnQuasar) {
     EXPECT_EQ(window.get_target_config().flags, WindowFlags::None);
 }
 
+// The tlb_data overload only moves the mapping, so the flags of the last TargetIoWindowConfig stay reported.
+TEST(SiliconTlbWindowFlags, NonCacheableSurvivesTlbDataReconfigureOnQuasar) {
+    SiliconTlbWindow window = make_window(tt::ARCH::QUASAR);
+    window.configure(make_quasar_target(WindowFlags::NonCacheable));
+
+    tlb_data config;
+    config.local_offset = 0x2000;
+    window.configure(config);
+
+    EXPECT_EQ(window.get_target_config().flags, WindowFlags::NonCacheable);
+}
+
 // A supported flag must not carry an unsupported one past the check.
 TEST(SiliconTlbWindowFlags, NonCacheableWithSnoopIsRefusedOnQuasar) {
     SiliconTlbWindow window = make_window(tt::ARCH::QUASAR);

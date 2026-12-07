@@ -652,13 +652,14 @@ public:
 
     const SocDescriptor &get_soc_descriptor() const;
 
-    // Pre-spec names, kept until external users migrate.
+    // Pre-spec names, kept until external users migrate. The overridable ones stay virtual, so a subclass that still
+    // overrides an old name receives the calls made through it.
     [[deprecated("Use init_device()")]] void init_tt_device(
         std::chrono::milliseconds timeout_ms = timeout::FIRMWARE_STARTUP_TIMEOUT, NocId noc = NocId::DEFAULT_NOC) {
         init_device(timeout_ms, noc);
     }
 
-    [[deprecated("Use read_data()")]] void read_from_device(
+    [[deprecated("Use read_data()")]] virtual void read_from_device(
         void *mem_ptr,
         CoreCoord core,
         uint64_t addr,
@@ -668,7 +669,7 @@ public:
         read_data(mem_ptr, core, addr, size, noc, ordering);
     }
 
-    [[deprecated("Use write_data()")]] void write_to_device(
+    [[deprecated("Use write_data()")]] virtual void write_to_device(
         const void *mem_ptr,
         CoreCoord core,
         uint64_t addr,
@@ -678,7 +679,7 @@ public:
         write_data(mem_ptr, core, addr, size, noc, ordering);
     }
 
-    [[deprecated("Use read_ctrl()")]] void read_from_device_reg(
+    [[deprecated("Use read_ctrl()")]] virtual void read_from_device_reg(
         void *mem_ptr,
         CoreCoord core,
         uint64_t addr,
@@ -688,7 +689,7 @@ public:
         read_ctrl(mem_ptr, core, addr, size, noc, width);
     }
 
-    [[deprecated("Use write_ctrl()")]] void write_to_device_reg(
+    [[deprecated("Use write_ctrl()")]] virtual void write_to_device_reg(
         const void *mem_ptr,
         CoreCoord core,
         uint64_t addr,
@@ -698,7 +699,7 @@ public:
         write_ctrl(mem_ptr, core, addr, size, noc, width);
     }
 
-    [[deprecated("Use write_to_core_range()")]] void noc_multicast_write(
+    [[deprecated("Use write_to_core_range()")]] virtual void noc_multicast_write(
         const void *src,
         size_t size,
         CoreCoord core_start,
@@ -708,7 +709,7 @@ public:
         write_to_core_range(src, size, core_start, core_end, addr, noc);
     }
 
-    [[deprecated("Use write_to_core_range()")]] void noc_multicast_write(
+    [[deprecated("Use write_to_core_range()")]] virtual void noc_multicast_write(
         const void *src, size_t size, uint64_t addr, NocId noc = NocId::DEFAULT_NOC) {
         write_to_core_range(src, size, addr, noc);
     }

@@ -111,8 +111,8 @@ private:
     void initialize_membars(uint32_t dram_subchannel);
 
     void set_membar_flag(
-        const std::vector<CoreCoord>& cores, const uint32_t barrier_value, const uint32_t barrier_addr);
-    void insert_host_to_device_barrier(const std::vector<CoreCoord>& cores, const uint32_t barrier_addr);
+        const std::vector<CoreCoord>& cores, const uint32_t barrier_value, const uint64_t barrier_addr);
+    void insert_host_to_device_barrier(const std::vector<CoreCoord>& cores, const uint64_t barrier_addr);
 
     std::unique_ptr<TTDevice> tt_device_ = nullptr;
 

@@ -10,7 +10,7 @@ sequenceDiagram
   TT->>K: read KMD version, open /dev/tenstorrent/N
   Note over TT,K: KMD < 2.0.0: throw
   TD->>TT: set_power_state(HIGH), unless low_power
-  TD->>TT: init_tt_device()
+  TD->>TT: init_device()
   Note over TT: bus / NOC hang: throw
   TT->>FW: init_firmware()
   FW-->>TT: ready

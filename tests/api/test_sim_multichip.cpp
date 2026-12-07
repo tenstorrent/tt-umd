@@ -285,7 +285,7 @@ TEST_F(TTSimCommunicatorTest, EnumerateMmioDeviceBdfs) {
     }
 }
 
-// Verify that write_to_device after close_device() is a no-op (closed_ guard).
+// Verify that write_data after close_device() is a no-op (closed_ guard).
 // Also verifies that a second close_device() and the destructor do not
 // double-call pfn_libttsim_exit_ (shutdown() honours closed_).
 TEST_F(TTSimCommunicatorTest, WriteAfterCloseIsNoOp) {
@@ -302,13 +302,13 @@ TEST_F(TTSimCommunicatorTest, WriteAfterCloseIsNoOp) {
 
     // Write a sentinel before close.
     uint32_t sentinel = 0xCAFEBABE;
-    device->write_to_device(&sentinel, target, 0, sizeof(sentinel));
+    device->write_data(&sentinel, target, 0, sizeof(sentinel));
 
     device->close_device();
 
-    // write_to_device after close must not crash (closed_ guard makes it a no-op).
+    // write_data after close must not crash (closed_ guard makes it a no-op).
     uint32_t after_close = 0xDEADBEEF;
-    EXPECT_NO_THROW(device->write_to_device(&after_close, target, 0, sizeof(after_close)));
+    EXPECT_NO_THROW(device->write_data(&after_close, target, 0, sizeof(after_close)));
 
     // A second close_device() must not crash either (shutdown() checks closed_).
     EXPECT_NO_THROW(device->close_device());
@@ -354,20 +354,20 @@ TEST_F(TTSimCommunicatorTest, TwoDevicesIndependentIO) {
 
     // Write a pattern to device 0.
     uint32_t pattern_0 = 0xDEAD0000;
-    dev_0->write_to_device(&pattern_0, target, 0, sizeof(pattern_0));
+    dev_0->write_data(&pattern_0, target, 0, sizeof(pattern_0));
 
     // Write a different pattern to device 1 at the same address.
     uint32_t pattern_1 = 0xBEEF0001;
-    dev_1->write_to_device(&pattern_1, target, 0, sizeof(pattern_1));
+    dev_1->write_data(&pattern_1, target, 0, sizeof(pattern_1));
 
     // Read back from device 0 — should still see pattern_0.
     uint32_t readback_0 = 0;
-    dev_0->read_from_device(&readback_0, target, 0, sizeof(readback_0));
+    dev_0->read_data(&readback_0, target, 0, sizeof(readback_0));
     EXPECT_EQ(readback_0, pattern_0);
 
     // Read back from device 1 — should see pattern_1.
     uint32_t readback_1 = 0;
-    dev_1->read_from_device(&readback_1, target, 0, sizeof(readback_1));
+    dev_1->read_data(&readback_1, target, 0, sizeof(readback_1));
     EXPECT_EQ(readback_1, pattern_1);
 
     dev_0->close_device();

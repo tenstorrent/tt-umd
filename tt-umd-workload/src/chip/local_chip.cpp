@@ -469,7 +469,7 @@ void LocalChip::write_to_device(CoreCoord core, const void* src, uint64_t l1_des
     // The coordinate travels whole: TTDevice translates it exactly as this would have, and an
     // architecture that folds the coordinate into the address needs what the translation drops.
     if (tt_device_->get_communication_device_type() != IODeviceType::PCIe) {
-        tt_device_->write_to_device(src, core, l1_dest, size, get_selected_noc_id());
+        tt_device_->write_data(src, core, l1_dest, size, get_selected_noc_id());
         return;
     }
 
@@ -493,7 +493,7 @@ void LocalChip::read_from_device(CoreCoord core, void* dest, uint64_t l1_src, si
         size);
 
     if (tt_device_->get_communication_device_type() != IODeviceType::PCIe) {
-        tt_device_->read_from_device(dest, core, l1_src, size, get_selected_noc_id());
+        tt_device_->read_data(dest, core, l1_src, size, get_selected_noc_id());
         return;
     }
 
@@ -544,7 +544,7 @@ void LocalChip::write_to_device_reg(CoreCoord core, const void* src, uint64_t re
     }
 
     if (tt_device_->get_communication_device_type() != IODeviceType::PCIe) {
-        tt_device_->write_to_device_reg(src, core, reg_dest, size, get_selected_noc_id());
+        tt_device_->write_ctrl(src, core, reg_dest, size, get_selected_noc_id());
         return;
     }
 
@@ -571,7 +571,7 @@ void LocalChip::read_from_device_reg(CoreCoord core, void* dest, uint64_t reg_sr
     }
 
     if (tt_device_->get_communication_device_type() != IODeviceType::PCIe) {
-        tt_device_->read_from_device_reg(dest, core, reg_src, size, get_selected_noc_id());
+        tt_device_->read_ctrl(dest, core, reg_src, size, get_selected_noc_id());
         return;
     }
 

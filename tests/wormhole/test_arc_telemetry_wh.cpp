@@ -17,7 +17,7 @@ TEST(WormholeTelemetry, BasicWormholeTelemetry) {
     for (int pci_device_id : pci_device_ids) {
         std::unique_ptr<TTDevice> tt_device = create_tt_device(pci_device_id);
         tt_device->set_power_state(PowerState::HIGH);
-        tt_device->init_tt_device();
+        tt_device->init_device();
 
         std::unique_ptr<ArcTelemetryReader> blackhole_arc_telemetry_reader =
             ArcTelemetryReader::create_arc_telemetry_reader(
@@ -43,7 +43,7 @@ TEST(WormholeTelemetry, WormholeTelemetryEntryAvailable) {
     for (int pci_device_id : pci_device_ids) {
         std::unique_ptr<TTDevice> tt_device = create_tt_device(pci_device_id);
         tt_device->set_power_state(PowerState::HIGH);
-        tt_device->init_tt_device();
+        tt_device->init_device();
 
         std::unique_ptr<ArcTelemetryReader> telemetry = ArcTelemetryReader::create_arc_telemetry_reader(
             tt_device->get_device_protocol(),
@@ -67,7 +67,7 @@ TEST(TestTelemetry, CompareTwoTelemetryValues) {
     for (int pci_device_id : pci_device_ids) {
         std::unique_ptr<TTDevice> tt_device = create_tt_device(pci_device_id);
         tt_device->set_power_state(PowerState::HIGH);
-        tt_device->init_tt_device();
+        tt_device->init_device();
         FirmwareTelemetryReader* arc_telemetry_reader = tt_device->get_firmware_telemetry_reader();
 
         std::unique_ptr<SmBusArcTelemetryReader> smbus_telemetry_reader = std::make_unique<SmBusArcTelemetryReader>(

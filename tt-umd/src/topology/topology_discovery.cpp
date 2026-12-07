@@ -200,7 +200,7 @@ std::pair<std::unique_ptr<ClusterDescriptor>, std::map<ChipId, std::unique_ptr<T
 
 bool TopologyDiscoveryBase::init_device(TTDevice* tt_device, ChipId chip_id, const std::chrono::milliseconds timeout) {
     try {
-        tt_device->init_tt_device(timeout, options.noc);
+        tt_device->init_device(timeout, options.noc);
     } catch (error::UmdBaseException& err) {
         if (options.device_init_failure_action == TopologyDiscoveryOptions::Action::THROW) {
             throw;

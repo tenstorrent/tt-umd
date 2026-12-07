@@ -240,7 +240,7 @@ std::unique_ptr<RemoteChip> Cluster::create_simulation_remote_chip(
     Chip* gateway_chip = get_chip(gateway_id);
     if (remote_tt_device == nullptr) {
         // The topology was declared rather than discovered, so the simulated remote chip has no ARC-probed
-        // TTDevice: hand its SocDescriptor to the remote TTDevice directly instead of letting init_tt_device
+        // TTDevice: hand its SocDescriptor to the remote TTDevice directly instead of letting init_device
         // construct one.
         auto remote_communication = RemoteCommunication::create_remote_communication(
             gateway_chip->get_tt_device(), cluster_desc->get_chip_location(chip_id));

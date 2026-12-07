@@ -54,10 +54,10 @@ uint64_t TopologyDiscoveryBlackhole::get_remote_board_id(TTDevice* tt_device, Co
     }
 
     uint32_t board_id_lo;
-    tt_device->read_from_device(&board_id_lo, eth_core, 0x7CFE8, sizeof(board_id_lo), options.noc);
+    tt_device->read_data(&board_id_lo, eth_core, 0x7CFE8, sizeof(board_id_lo), options.noc);
 
     uint32_t board_id_hi;
-    tt_device->read_from_device(&board_id_hi, eth_core, 0x7CFE4, sizeof(board_id_hi), options.noc);
+    tt_device->read_data(&board_id_hi, eth_core, 0x7CFE4, sizeof(board_id_hi), options.noc);
 
     return (static_cast<uint64_t>(board_id_hi) << 32) | board_id_lo;
 }
@@ -68,10 +68,10 @@ uint64_t TopologyDiscoveryBlackhole::get_local_board_id(TTDevice* tt_device, Cor
     }
 
     uint32_t board_id_lo;
-    tt_device->read_from_device(&board_id_lo, eth_core, 0x7CFC8, sizeof(board_id_lo), options.noc);
+    tt_device->read_data(&board_id_lo, eth_core, 0x7CFC8, sizeof(board_id_lo), options.noc);
 
     uint32_t board_id_hi;
-    tt_device->read_from_device(&board_id_hi, eth_core, 0x7CFC4, sizeof(board_id_hi), options.noc);
+    tt_device->read_data(&board_id_hi, eth_core, 0x7CFC4, sizeof(board_id_hi), options.noc);
 
     return (static_cast<uint64_t>(board_id_hi) << 32) | board_id_lo;
 }
@@ -79,17 +79,17 @@ uint64_t TopologyDiscoveryBlackhole::get_local_board_id(TTDevice* tt_device, Cor
 uint64_t TopologyDiscoveryBlackhole::get_local_asic_id(TTDevice* tt_device, CoreCoord eth_core) {
     if (galaxy_mode) {
         uint32_t asic_id_hi;
-        tt_device->read_from_device(&asic_id_hi, eth_core, 0x7CFD4, sizeof(asic_id_hi), options.noc);
+        tt_device->read_data(&asic_id_hi, eth_core, 0x7CFD4, sizeof(asic_id_hi), options.noc);
 
         uint32_t asic_id_lo;
-        tt_device->read_from_device(&asic_id_lo, eth_core, 0x7CFD8, sizeof(asic_id_lo), options.noc);
+        tt_device->read_data(&asic_id_lo, eth_core, 0x7CFD8, sizeof(asic_id_lo), options.noc);
 
         return ((uint64_t)asic_id_hi << 32) | asic_id_lo;
     }
 
     uint64_t board_id = get_local_board_id(tt_device, eth_core);
     uint8_t asic_location;
-    tt_device->read_from_device(&asic_location, eth_core, 0x7CFC1, sizeof(asic_location), options.noc);
+    tt_device->read_data(&asic_location, eth_core, 0x7CFC1, sizeof(asic_location), options.noc);
 
     return mangle_asic_id(board_id, asic_location);
 }
@@ -97,31 +97,30 @@ uint64_t TopologyDiscoveryBlackhole::get_local_asic_id(TTDevice* tt_device, Core
 uint64_t TopologyDiscoveryBlackhole::get_remote_asic_id(TTDevice* tt_device, CoreCoord eth_core) {
     if (galaxy_mode) {
         uint32_t asic_id_hi;
-        tt_device->read_from_device(&asic_id_hi, eth_core, 0x7CFF4, sizeof(asic_id_hi), options.noc);
+        tt_device->read_data(&asic_id_hi, eth_core, 0x7CFF4, sizeof(asic_id_hi), options.noc);
 
         uint32_t asic_id_lo;
-        tt_device->read_from_device(&asic_id_lo, eth_core, 0x7CFF8, sizeof(asic_id_lo), options.noc);
+        tt_device->read_data(&asic_id_lo, eth_core, 0x7CFF8, sizeof(asic_id_lo), options.noc);
 
         return ((uint64_t)asic_id_hi << 32) | asic_id_lo;
     }
 
     uint64_t board_id = get_remote_board_id(tt_device, eth_core);
     uint8_t asic_location;
-    tt_device->read_from_device(&asic_location, eth_core, 0x7CFE1, sizeof(asic_location), options.noc);
+    tt_device->read_data(&asic_location, eth_core, 0x7CFE1, sizeof(asic_location), options.noc);
 
     return mangle_asic_id(board_id, asic_location);
 }
 
 uint32_t TopologyDiscoveryBlackhole::get_remote_eth_channel(TTDevice* tt_device, CoreCoord local_eth_core) {
     uint8_t remote_eth_channel = 0;
-    tt_device->read_from_device(&remote_eth_channel, local_eth_core, 0x7CFE2, sizeof(remote_eth_channel), options.noc);
+    tt_device->read_data(&remote_eth_channel, local_eth_core, 0x7CFE2, sizeof(remote_eth_channel), options.noc);
     return remote_eth_channel;
 }
 
 uint32_t TopologyDiscoveryBlackhole::get_logical_remote_eth_channel(TTDevice* tt_device, CoreCoord local_eth_core) {
     uint8_t remote_logical_eth_id;
-    tt_device->read_from_device(
-        &remote_logical_eth_id, local_eth_core, 0x7CFE3, sizeof(remote_logical_eth_id), options.noc);
+    tt_device->read_data(&remote_logical_eth_id, local_eth_core, 0x7CFE3, sizeof(remote_logical_eth_id), options.noc);
 
     // For FW Versions older than 18.12.0, querying remote eth channels in logical space is only supported
     // for P150 Board Types (with a  SW workaround).
@@ -187,7 +186,7 @@ uint64_t TopologyDiscoveryBlackhole::get_unconnected_device_id(TTDevice* tt_devi
 
 uint32_t TopologyDiscoveryBlackhole::get_eth_heartbeat(TTDevice* tt_device, CoreCoord eth_core) {
     uint32_t heartbeat_value = 0;
-    tt_device->read_from_device(
+    tt_device->read_data(
         &heartbeat_value,
         eth_core,
         blackhole::BOOT_RESULTS_ADDR + offsetof(blackhole::eth_status_t, heartbeat[0]),
@@ -198,7 +197,7 @@ uint32_t TopologyDiscoveryBlackhole::get_eth_heartbeat(TTDevice* tt_device, Core
 
 uint32_t TopologyDiscoveryBlackhole::get_eth_postcode(TTDevice* tt_device, CoreCoord eth_core) {
     uint32_t postcode = 0;
-    tt_device->read_from_device(
+    tt_device->read_data(
         &postcode,
         eth_core,
         blackhole::BOOT_RESULTS_ADDR + offsetof(blackhole::eth_status_t, postcode),
@@ -211,9 +210,9 @@ SemVer TopologyDiscoveryBlackhole::get_eth_fw_version_from_core(TTDevice* tt_dev
     uint8_t major = 0;
     uint8_t minor = 0;
     uint8_t patch = 0;
-    tt_device->read_from_device(&major, eth_core, blackhole::ETH_FW_MAJOR_ADDR, sizeof(uint8_t), options.noc);
-    tt_device->read_from_device(&minor, eth_core, blackhole::ETH_FW_MINOR_ADDR, sizeof(uint8_t), options.noc);
-    tt_device->read_from_device(&patch, eth_core, blackhole::ETH_FW_PATCH_ADDR, sizeof(uint8_t), options.noc);
+    tt_device->read_data(&major, eth_core, blackhole::ETH_FW_MAJOR_ADDR, sizeof(uint8_t), options.noc);
+    tt_device->read_data(&minor, eth_core, blackhole::ETH_FW_MINOR_ADDR, sizeof(uint8_t), options.noc);
+    tt_device->read_data(&patch, eth_core, blackhole::ETH_FW_PATCH_ADDR, sizeof(uint8_t), options.noc);
     return SemVer(major, minor, patch);
 }
 

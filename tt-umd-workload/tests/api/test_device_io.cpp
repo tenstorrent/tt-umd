@@ -359,7 +359,7 @@ TEST_P(TestMulticastWriteFixture, TestMulticastWrite) {
             }
             ASSERT_NE(bystander_tensix_core.core_type, CoreType::UNSPECIFIED)
                 << "No bystander TENSIX core found on chip " << chip_id;
-            tt_device->read_from_device(bystander_original.data(), bystander_tensix_core, address, data_size);
+            tt_device->read_data(bystander_original.data(), bystander_tensix_core, address, data_size);
         }
 
         // Fill up values from other chips, before we multicast, to have values to compare against afterwards.
@@ -372,12 +372,12 @@ TEST_P(TestMulticastWriteFixture, TestMulticastWrite) {
             other_chip_bystander_originals[i].resize(num_words);
             cluster->get_chip(bystander_chip)
                 ->get_tt_device()
-                ->read_from_device(other_chip_bystander_originals[i].data(), bystander_core, address, data_size);
+                ->read_data(other_chip_bystander_originals[i].data(), bystander_core, address, data_size);
         }
 
         for (const CoreCoord& core : representative_cores) {
             std::vector<uint32_t> original(num_words);
-            tt_device->read_from_device(original.data(), core, address, data_size);
+            tt_device->read_data(original.data(), core, address, data_size);
 
             std::vector<uint32_t> write_data = original;
             for (uint32_t& v : write_data) {
@@ -388,16 +388,16 @@ TEST_P(TestMulticastWriteFixture, TestMulticastWrite) {
                 soc_desc.translate_coord_to(core, use_noc0 ? CoordSystem::NOC0 : CoordSystem::TRANSLATED);
             if (full_grid) {
                 log_info(LogUMD, "Multicast to full grid from coord {} on chip {}", multicast_coord.str(), chip_id);
-                tt_device->noc_multicast_write(write_data.data(), data_size, address);
+                tt_device->write_to_core_range(write_data.data(), data_size, address);
                 tt_device->wait_for_non_mmio_flush();
             } else {
                 log_info(LogUMD, "Multicast to core {} on chip {}", multicast_coord.str(), chip_id);
-                tt_device->noc_multicast_write(write_data.data(), data_size, multicast_coord, multicast_coord, address);
+                tt_device->write_to_core_range(write_data.data(), data_size, multicast_coord, multicast_coord, address);
                 tt_device->wait_for_non_mmio_flush();
             }
 
             std::vector<uint32_t> readback(num_words);
-            tt_device->read_from_device(readback.data(), core, address, data_size);
+            tt_device->read_data(readback.data(), core, address, data_size);
 
             // We expect from multicast API to affect only TENSIX cores, and no other cores.
             if (core.core_type == CoreType::TENSIX) {
@@ -405,7 +405,7 @@ TEST_P(TestMulticastWriteFixture, TestMulticastWrite) {
                                                 << " should have received the multicast write.";
                 if (!full_grid) {
                     std::vector<uint32_t> bystander_readback(num_words, 0);
-                    tt_device->read_from_device(bystander_readback.data(), bystander_tensix_core, address, data_size);
+                    tt_device->read_data(bystander_readback.data(), bystander_tensix_core, address, data_size);
                     EXPECT_EQ(bystander_original, bystander_readback)
                         << "Bystander TENSIX core " << bystander_tensix_core.str() << " on chip " << chip_id
                         << " should not have been modified by the multicast write targeting " << multicast_coord.str();
@@ -425,7 +425,7 @@ TEST_P(TestMulticastWriteFixture, TestMulticastWrite) {
             std::vector<uint32_t> bystander_readback(num_words);
             cluster->get_chip(bystander_chip)
                 ->get_tt_device()
-                ->read_from_device(bystander_readback.data(), bystander_core, address, data_size);
+                ->read_data(bystander_readback.data(), bystander_core, address, data_size);
             EXPECT_EQ(other_chip_bystander_originals[i], bystander_readback)
                 << "Other-chip bystander core " << bystander_core.str() << " on chip " << bystander_chip
                 << " should not have been modified by multicast write on chip " << chip_id;
@@ -863,15 +863,15 @@ TEST_F(TestDeviceIOFixture, TTDeviceRegReadWrite) {
     const CoreCoord tensix_core = cluster->get_soc_descriptor(0).get_cores(CoreType::TENSIX)[0];
 
     constexpr uint32_t written_value = 0xABCD1234;
-    tt_device->write_to_device_reg(&written_value, tensix_core, SAFE_IO_L1_ADDRESS, sizeof(written_value));
+    tt_device->write_ctrl(&written_value, tensix_core, SAFE_IO_L1_ADDRESS, sizeof(written_value));
 
     uint32_t reg_readback = 0;
-    tt_device->read_from_device_reg(&reg_readback, tensix_core, SAFE_IO_L1_ADDRESS, sizeof(reg_readback));
+    tt_device->read_ctrl(&reg_readback, tensix_core, SAFE_IO_L1_ADDRESS, sizeof(reg_readback));
     EXPECT_EQ(written_value, reg_readback);
 
     // The bulk path must observe the same memory, whether or not it is the same transport.
     uint32_t bulk_readback = 0;
-    tt_device->read_from_device(&bulk_readback, tensix_core, SAFE_IO_L1_ADDRESS, sizeof(bulk_readback));
+    tt_device->read_data(&bulk_readback, tensix_core, SAFE_IO_L1_ADDRESS, sizeof(bulk_readback));
     EXPECT_EQ(written_value, bulk_readback);
 }
 
@@ -905,10 +905,10 @@ TEST(TestDeviceIO, SmnReadWriteRoundTrip) {
 
     // Selecting SYSTEM_NOC routes write_to_device/read_from_device through the SMN path.
     NocIdSwitcher noc_switcher(NocId::SYSTEM_NOC);
-    tt_device->write_to_device(write_data.data(), core, addr, data_size, NocId::SYSTEM_NOC);
+    tt_device->write_data(write_data.data(), core, addr, data_size, NocId::SYSTEM_NOC);
 
     std::vector<uint8_t> read_data(data_size, 0);
-    tt_device->read_from_device(read_data.data(), core, addr, data_size, NocId::SYSTEM_NOC);
+    tt_device->read_data(read_data.data(), core, addr, data_size, NocId::SYSTEM_NOC);
 
     EXPECT_EQ(write_data, read_data);
 }

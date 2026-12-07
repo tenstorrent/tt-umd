@@ -115,4 +115,9 @@ void TTSimProtocol::set_power_state(PowerState /*state*/) {
     // power state during startup, and refusing would fail bringup over something inconsequential.
 }
 
+// A simulator models no power domains.
+bool TTSimProtocol::supports_power_state_requests() const { return false; }
+
+void TTSimProtocol::set_power_state(uint16_t /*flags*/, uint16_t /*valid_flags*/) {}
+
 }  // namespace tt::umd

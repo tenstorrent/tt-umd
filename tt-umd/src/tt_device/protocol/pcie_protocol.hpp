@@ -78,6 +78,8 @@ public:
 
     // PcieInterface.
     void set_power_state(PowerState state) override;
+    bool supports_power_state_requests() const override;
+    void set_power_state(uint16_t flags, uint16_t valid_flags) override;
     void bar_write32(uint32_t addr, uint32_t data) override;
     uint32_t bar_read32(uint32_t addr) override;
     int get_numa_node() const override;
@@ -116,6 +118,8 @@ public:
 
     // PeerDmaInterface.
     int export_window(tt_xy_pair core, uint64_t addr, size_t size, IoOrdering ordering, NocId noc_id) override;
+    std::unique_ptr<PeerWindow> export_window_to_device(
+        int device_id, tt_xy_pair core, uint64_t addr, size_t size, IoOrdering ordering, NocId noc_id) override;
 
 private:
     // A size of 0 takes the smallest window still free.

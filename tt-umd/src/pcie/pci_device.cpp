@@ -1298,23 +1298,26 @@ void PCIDevice::noc_write_scalar(
         fmt::format("Writing {} bytes at 0x{:x} failed: {}.", width, addr, strerror(-ret)));
 }
 
-void PCIDevice::set_power_state(bool busy) {
-    if (arch != tt::ARCH::BLACKHOLE) {
-        return;
+bool PCIDevice::supports_power_state_requests() const {
+    return arch == tt::ARCH::BLACKHOLE && kmd_version >= KMD_POWER_STATE;
+}
+
+bool PCIDevice::update_power_flags(uint16_t mask, uint16_t value) {
+    if (!supports_power_state_requests()) {
+        log_debug(LogUMD, "Power state management is not supported on device {}.", pci_device_num);
+        return false;
     }
 
-    if (kmd_version < KMD_POWER_STATE) {
-        log_debug(LogUMD, "KMD version {} does not support power state management.", kmd_version.to_string());
-        return;
-    }
-
-    constexpr uint16_t not_busy_flags = 0;
-    uint16_t flags = busy ? busy_power_flags : not_busy_flags;
-
-    int ret = tt_device_set_power_state(tt_device_handle, flags);
-    if (ret != 0) {
-        log_warning(LogUMD, "Setting power state failed on device {}: {}", pci_device_num, strerror(-ret));
-    }
+    // Held across the ioctl so concurrent updates reach the KMD in the order they were merged.
+    std::lock_guard<std::mutex> lock(power_flags_mutex_);
+    const uint16_t new_flags = (power_flags_ & ~mask) | (value & mask);
+    const int ret = tt_device_set_power_state(tt_device_handle, new_flags, KMD_POWER_FLAG_BITS);
+    UMD_ASSERT(
+        ret == 0,
+        error::RuntimeError,
+        fmt::format("Setting power state failed on device {}: {}", pci_device_num, strerror(-ret)));
+    power_flags_ = new_flags;
+    return true;
 }
 
 std::vector<int> PCIDevice::get_all_device_ids() {

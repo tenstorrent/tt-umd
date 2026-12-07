@@ -251,7 +251,7 @@ typedef struct tt_bar_mappings_t {
 int tt_device_query_bar_mappings(tt_device_t* dev, tt_bar_mappings_t* out_mappings);
 
 /**
- * @brief Map part of one of the device's BAR resources into this process.
+ * @brief Map part of one of the device's BAR resources into this process, read-only.
  *
  * @param dev Device handle
  * @param id Resource and caching mode to map; must be one the device reports

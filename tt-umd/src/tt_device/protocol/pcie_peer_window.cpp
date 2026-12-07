@@ -21,6 +21,7 @@
 #include "tt-umd-utils/internal/polling.hpp"
 #include "tt-umd/arch/architecture_tlbs.hpp"
 #include "tt-umd/arch/blackhole_implementation.hpp"
+#include "tt-umd/pcie/pci_device.hpp"
 #include "tt-umd/utils/error.hpp"
 #include "tt-umd/utils/timeouts.hpp"
 
@@ -29,8 +30,6 @@ namespace tt::umd {
 namespace {
 
 constexpr uint64_t WINDOW_SIZE = blackhole::TLB_2M_SIZE;
-// One page holds every TLB configuration register.
-constexpr size_t TLB_CONFIG_SIZE = 4 * 1024;
 
 // IoOrdering carries the TLB hardware encoding, which the driver takes as is.
 static_assert(static_cast<int>(IoOrdering::RELAXED) == TT_NOC_ORDERING_RELAXED);
@@ -90,7 +89,7 @@ PciePeerWindow::PciePeerWindow(
                 target_dev_,
                 TT_BAR_MAPPING_RESOURCE0_UC,
                 get_architecture_tlbs(tt::ARCH::BLACKHOLE).static_cfg_addr,
-                TLB_CONFIG_SIZE,
+                PCIDevice::tlb_config_space_size,
                 &tlb_config_),
             fmt::format("Failed to map the TLB configuration registers of device {}", target_id));
         configure(target, ordering);
@@ -163,25 +162,50 @@ void PciePeerWindow::configure(const TargetIoWindowConfig &target, IoOrdering or
             target.addr,
             target.core_start.str()));
 
-    // The driver posts the configuration write, and the initiator's traffic is not ordered behind it. Read the
-    // window's register back over PCIe instead of through the window, whose static VC is for writes only.
+    // The driver posts the configuration write, and the initiator's traffic is not ordered behind it. Poll the
+    // window's register over the target's BAR, since a UnicastWrite window must not be read, and compare only the
+    // fields set here: the driver owns the rest.
     uint32_t window_id = 0;
     tt_tlb_get_id(window_, &window_id);
     const tlb_configuration layout = tlbs.get_configuration(window_id);
+    const tlb_offsets &bits = layout.offset;
+    const auto ones = [](uint32_t from, uint32_t to) { return (uint64_t{1} << (to - from)) - 1; };
     tlb_data expected;
     expected.local_offset = config.addr / layout.size;
     expected.x_end = config.x_end;
     expected.y_end = config.y_end;
     expected.noc_sel = config.noc;
     expected.ordering = config.ordering;
-    expected.static_vc = config.static_vc;
-    const auto [lower, upper] = expected.apply_offset(layout.offset);
-    const std::array<uint32_t, 3> words = {
-        static_cast<uint32_t>(lower), static_cast<uint32_t>(lower >> 32), static_cast<uint32_t>(upper)};
+    expected.set_static_vc(static_vc);
+    tlb_data fields;
+    fields.local_offset = ones(bits.local_offset, bits.x_end);
+    fields.x_end = ones(bits.x_end, bits.y_end);
+    fields.y_end = ones(bits.y_end, bits.x_start);
+    fields.noc_sel = ones(bits.noc_sel, bits.mcast);
+    fields.ordering = ones(bits.ordering, bits.linked);
+    fields.set_static_vc(
+        {ones(bits.static_vc, bits.static_vc_buddy),
+         ones(bits.static_vc_buddy, bits.static_vc_class),
+         ones(bits.static_vc_class, bits.static_vc_class_end)});
+    const auto to_words = [&](const tlb_data &data) {
+        const auto [lower, upper] = data.apply_offset(bits);
+        return std::array<uint32_t, 3>{
+            static_cast<uint32_t>(lower), static_cast<uint32_t>(lower >> 32), static_cast<uint32_t>(upper)};
+    };
+    const std::array<uint32_t, 3> want = to_words(expected);
+    const std::array<uint32_t, 3> mask = to_words(fields);
     const volatile uint32_t *reg = reinterpret_cast<const volatile uint32_t *>(
         static_cast<const uint8_t *>(tlb_config_) + window_id * tlbs.cfg_reg_size_bytes);
+    std::array<uint32_t, 3> read{};
     const bool landed = utils::poll_until(
-        [&]() { return reg[0] == words[0] && reg[1] == words[1] && reg[2] == words[2]; },
+        [&]() {
+            bool match = true;
+            for (size_t i = 0; i < read.size(); i++) {
+                read[i] = reg[i];
+                match = match && (read[i] & mask[i]) == want[i];
+            }
+            return match;
+        },
         timeout::MMIO_OP_TIMEOUT,
         std::chrono::duration_cast<std::chrono::microseconds>(timeout::MMIO_OP_TIMEOUT),
         std::chrono::microseconds(1));
@@ -189,16 +213,19 @@ void PciePeerWindow::configure(const TargetIoWindowConfig &target, IoOrdering or
         landed,
         error::RuntimeError,
         fmt::format(
-            "TLB window {} of device {} did not read back its configuration (expected {:#x} {:#x} {:#x}, read {:#x} "
-            "{:#x} {:#x}).",
+            "TLB window {} of device {} did not read back its configuration (expected {:#x} {:#x} {:#x} under mask "
+            "{:#x} {:#x} {:#x}, read {:#x} {:#x} {:#x}).",
             window_id,
             target_id_,
-            words[0],
-            words[1],
-            words[2],
-            reg[0],
-            reg[1],
-            reg[2]));
+            want[0],
+            want[1],
+            want[2],
+            mask[0],
+            mask[1],
+            mask[2],
+            read[0],
+            read[1],
+            read[2]));
 
     log_debug(
         LogUMD, "Peer window of device {} aims at {:#x} on core {}.", target_id_, target.addr, target.core_start.str());
@@ -209,7 +236,7 @@ void PciePeerWindow::release() noexcept {
         tt_device_close(initiator_dev_);
     }
     if (tlb_config_ != nullptr) {
-        tt_device_unmap_bar(tlb_config_, TLB_CONFIG_SIZE);
+        tt_device_unmap_bar(tlb_config_, PCIDevice::tlb_config_space_size);
     }
     if (window_ != nullptr) {
         tt_tlb_free(target_dev_, window_);

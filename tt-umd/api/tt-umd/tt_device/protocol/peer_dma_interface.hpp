@@ -46,7 +46,8 @@ public:
      * WindowFlags::UnicastWrite as its only flag. Its address must keep the current offset within the window (on
      * Blackhole, within its 2 MiB block), since the mapping covers a fixed part of it.
      * @param ordering Ordering of the initiator's transactions through the window.
-     * @throws error::RuntimeError if @p target breaks these rules or the kernel driver cannot aim the window.
+     * @throws error::RuntimeError if @p target breaks these rules or the kernel driver cannot aim the window. After
+     * a throw, where the window points is unknown until a later configure() succeeds.
      */
     virtual void configure(const TargetIoWindowConfig &target, IoOrdering ordering) = 0;
 

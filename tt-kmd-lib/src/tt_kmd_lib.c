@@ -305,7 +305,7 @@ int tt_device_map_bar(tt_device_t* dev, enum tt_bar_mapping_id id, uint64_t offs
         return -EINVAL;
     }
 
-    void* ptr = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, dev->fd, (off_t)(mapping->base + offset));
+    void* ptr = mmap(NULL, size, PROT_READ, MAP_SHARED, dev->fd, (off_t)(mapping->base + offset));
     if (ptr == MAP_FAILED) {
         return -errno;
     }

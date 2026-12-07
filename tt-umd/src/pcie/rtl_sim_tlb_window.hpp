@@ -9,13 +9,13 @@
 #include <memory>
 
 #include "tt-umd/io_window/io_window.hpp"
+#include "tt-umd/pcie/tlb_handle.hpp"
 #include "tt-umd/types/io_window_config.hpp"
 
 namespace tt::umd {
 
 class RtlSimCommunicator;
 class SocDescriptor;
-class TlbHandle;
 
 namespace att {
 class EndpointResolver;

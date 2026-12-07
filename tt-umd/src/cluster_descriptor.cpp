@@ -1447,6 +1447,10 @@ bool ClusterDescriptor::verify_harvesting_information() {
         HarvestingMasks harvesting_masks = get_harvesting_masks(chip);
 
         const BoardType board_type = get_board_type(chip);
+        // An unknown board has no expected harvesting to check against.
+        if (board_type == BoardType::UNKNOWN) {
+            continue;
+        }
 
         uint32_t expected_tensix_harvested_units =
             expected_tensix_harvested_units_map.find(board_type) != expected_tensix_harvested_units_map.end()

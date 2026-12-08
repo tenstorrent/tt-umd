@@ -119,7 +119,13 @@ public:
     // PeerDmaInterface.
     int export_window(tt_xy_pair core, uint64_t addr, size_t size, IoOrdering ordering, NocId noc_id) override;
     std::unique_ptr<PeerWindow> export_window_to_device(
-        int device_id, tt_xy_pair core, uint64_t addr, size_t size, IoOrdering ordering, NocId noc_id) override;
+        int device_id,
+        tt_xy_pair core,
+        uint64_t addr,
+        size_t size,
+        IoOrdering ordering,
+        NocId noc_id,
+        WindowFlags flags) override;
 
 private:
     // A size of 0 takes the smallest window still free.

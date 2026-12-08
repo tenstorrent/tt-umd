@@ -63,7 +63,7 @@ static void test_read_write_all_tensix_cores_impl(
     std::cout << " Starting test_read_write_all_tensix_cores for cluster " << reinterpret_cast<uint64_t>(cluster)
               << " thread_id " << thread_id << std::endl;
 
-    const auto l1_size = cluster->get_soc_descriptor(0).worker_l1_size;
+    const auto l1_size = cluster->get_soc_descriptor(0).get_worker_l1_size();
     const auto available_size = l1_size - reserved_size;
     const auto chunk_size = available_size / NUM_PARALLEL;
 

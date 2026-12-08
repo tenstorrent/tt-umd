@@ -10,20 +10,16 @@
 #include <fmt/format.h>
 #include <unistd.h>
 
-#include <array>
-#include <chrono>
 #include <cstdint>
 #include <cstring>
 #include <string>
 #include <tt-logger/tt-logger.hpp>
 
 #include "tt-kmd-lib/tt_kmd_lib.h"
-#include "tt-umd-utils/internal/polling.hpp"
 #include "tt-umd/arch/architecture_tlbs.hpp"
 #include "tt-umd/arch/blackhole_implementation.hpp"
 #include "tt-umd/pcie/pci_device.hpp"
 #include "tt-umd/utils/error.hpp"
-#include "tt-umd/utils/timeouts.hpp"
 
 namespace tt::umd {
 
@@ -163,9 +159,9 @@ void PciePeerWindow::configure(const TargetIoWindowConfig &target, IoOrdering or
             target.addr,
             target.core_start.str()));
 
-    // The driver posts the configuration write, and the initiator's traffic is not ordered behind it. Poll the
-    // window's register over the target's BAR, since a UnicastWrite window must not be read, and compare only the
-    // fields set here: the driver owns the rest.
+    // The driver posts the configuration write, and the initiator's traffic is not ordered behind it. Read the
+    // window's register over the target's BAR, since a UnicastWrite window must not be read; one read cannot pass
+    // the posted write. Compare only the fields set here: the driver owns the rest.
     uint32_t window_id = 0;
     tt_tlb_get_id(window_, &window_id);
     const tlb_configuration layout = tlbs.get_configuration(window_id);
@@ -188,45 +184,27 @@ void PciePeerWindow::configure(const TargetIoWindowConfig &target, IoOrdering or
         {ones(bits.static_vc, bits.static_vc_buddy),
          ones(bits.static_vc_buddy, bits.static_vc_class),
          ones(bits.static_vc_class, bits.static_vc_class_end)});
-    const auto to_words = [&](const tlb_data &data) {
-        const auto [lower, upper] = data.apply_offset(bits);
-        return std::array<uint32_t, 3>{
-            static_cast<uint32_t>(lower), static_cast<uint32_t>(lower >> 32), static_cast<uint32_t>(upper)};
-    };
-    const std::array<uint32_t, 3> want = to_words(expected);
-    const std::array<uint32_t, 3> mask = to_words(fields);
+    const auto [want_lower, want_upper] = expected.apply_offset(bits);
+    const auto [mask_lower, mask_upper] = fields.apply_offset(bits);
+    // Blackhole's 96-bit register, as the (lower, upper) pair apply_offset packs.
     const volatile uint32_t *reg = reinterpret_cast<const volatile uint32_t *>(
         static_cast<const uint8_t *>(tlb_config_) + window_id * tlbs.cfg_reg_size_bytes);
-    std::array<uint32_t, 3> read{};
-    const bool landed = utils::poll_until(
-        [&]() {
-            bool match = true;
-            for (size_t i = 0; i < read.size(); i++) {
-                read[i] = reg[i];
-                match = match && (read[i] & mask[i]) == want[i];
-            }
-            return match;
-        },
-        timeout::MMIO_OP_TIMEOUT,
-        std::chrono::duration_cast<std::chrono::microseconds>(timeout::MMIO_OP_TIMEOUT),
-        std::chrono::microseconds(1));
+    const uint64_t lower = reg[0] | uint64_t{reg[1]} << 32;
+    const uint64_t upper = reg[2];
     UMD_ASSERT(
-        landed,
+        (lower & mask_lower) == want_lower && (upper & mask_upper) == want_upper,
         error::RuntimeError,
         fmt::format(
-            "TLB window {} of device {} did not read back its configuration (expected {:#x} {:#x} {:#x} under mask "
-            "{:#x} {:#x} {:#x}, read {:#x} {:#x} {:#x}).",
+            "TLB window {} of device {} did not read back its configuration (expected {:#x} {:#x} under mask {:#x} "
+            "{:#x}, read {:#x} {:#x}).",
             window_id,
             target_id_,
-            want[0],
-            want[1],
-            want[2],
-            mask[0],
-            mask[1],
-            mask[2],
-            read[0],
-            read[1],
-            read[2]));
+            want_lower,
+            want_upper,
+            mask_lower,
+            mask_upper,
+            lower,
+            upper));
 
     log_debug(
         LogUMD, "Peer window of device {} aims at {:#x} on core {}.", target_id_, target.addr, target.core_start.str());

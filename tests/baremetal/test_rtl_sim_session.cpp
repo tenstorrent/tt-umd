@@ -258,24 +258,27 @@ TEST_F(RtlSimSessionTest, ServesWithoutLaunching) {
 
 // A remote simulator reaches the host over whichever interface routes to it, which need not be the one
 // the hostname resolves to locally (127.0.1.1 on a default Ubuntu host), so the host listens on all.
-// Dialing 127.0.0.1 shows that only where the hostname resolves to another address.
+// Dialing 127.0.0.1 shows that only where the hostname doesn't resolve to it, including where it
+// doesn't resolve at all.
 TEST_F(RtlSimSessionTest, ListensOnEveryInterface) {
     char hostname[256];
     ASSERT_EQ(gethostname(hostname, sizeof(hostname)), 0);
     addrinfo hints{};
     hints.ai_family = AF_INET;
     addrinfo* resolved = nullptr;
-    ASSERT_EQ(getaddrinfo(hostname, nullptr, &hints, &resolved), 0);
-    const bool hostname_is_loopback =
-        ntohl(reinterpret_cast<sockaddr_in*>(resolved->ai_addr)->sin_addr.s_addr) == INADDR_LOOPBACK;
-    freeaddrinfo(resolved);
+    bool hostname_is_loopback = false;
+    if (getaddrinfo(hostname, nullptr, &hints, &resolved) == 0) {
+        hostname_is_loopback =
+            ntohl(reinterpret_cast<sockaddr_in*>(resolved->ai_addr)->sin_addr.s_addr) == INADDR_LOOPBACK;
+        freeaddrinfo(resolved);
+    }
     if (hostname_is_loopback) {
         GTEST_SKIP() << "The hostname resolves to 127.0.0.1, so dialing it can't tell which interfaces are served.";
     }
 
     unsetenv("TT_SIMULATOR_LOCALHOST");
-    const std::string address = add_socket("ut_a");
-    const std::string loopback_address = "tcp://127.0.0.1:" + address.substr(address.rfind(':') + 1);
+    add_socket("ut_a");
+    const std::string loopback_address = "tcp://127.0.0.1:" + std::string(std::getenv("NNG_SOCKET_LOCAL_PORT_ut_a"));
     RtlSimSession session(dir_, {"ut_a"}, /*launch_simulator=*/false);
 
     std::unique_ptr<MockRemote> remote;

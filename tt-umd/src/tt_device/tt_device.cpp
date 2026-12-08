@@ -11,6 +11,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <thread>
 #include <tt-logger/tt-logger.hpp>
 #include <utility>
@@ -22,7 +23,6 @@
 #include "tt-umd/arch/architecture_tlbs.hpp"
 #include "tt-umd/arch/wormhole_implementation.hpp"
 #include "tt-umd/coordinates/att/att_resolver.hpp"
-#include "tt-umd/driver_atomics.hpp"
 #include "tt-umd/pcie/pci_device.hpp"
 #include "tt-umd/pcie/silicon_tlb_window.hpp"
 #include "tt-umd/soc_arch_descriptor.hpp"
@@ -383,17 +383,12 @@ void TTDevice::advance_device_execution() {
     }
 }
 
-uint32_t TTDevice::get_risc_reset_state(CoreCoord core) {
-    uint32_t tensix_risc_state;
-    read_ctrl(
-        &tensix_risc_state, core, get_architecture_implementation()->get_tensix_soft_reset_addr(), sizeof(uint32_t));
-
-    return tensix_risc_state;
-}
-
-void TTDevice::set_risc_reset_state(CoreCoord core, const uint32_t risc_flags) {
-    write_ctrl(&risc_flags, core, get_architecture_implementation()->get_tensix_soft_reset_addr(), sizeof(uint32_t));
-    tt_driver_atomics::sfence();
+RiscType TTDevice::get_risc_reset_state(CoreCoord core, NocId noc) {
+    std::optional<RiscType> state = get_risc_reset()->get_risc_reset_state(resolve_coordinate(core, noc), noc);
+    if (!state.has_value()) {
+        UMD_THROW(error::RuntimeError, "RISC reset state cannot be read on this device.");
+    }
+    return *state;
 }
 
 RiscReset *TTDevice::get_risc_reset() {

@@ -369,8 +369,7 @@ void TopologyDiscoveryBase::discover_remote_devices() {
                 continue;
             }
 
-            const RiscType risc_reset_state = tt_device->get_architecture_implementation()->get_soft_reset_risc_type(
-                tt_device->get_risc_reset_state(eth_core));
+            const RiscType risc_reset_state = tt_device->get_risc_reset_state(eth_core);
             if ((risc_reset_state & RiscType::ERISC0) != RiscType::NONE) {
                 log_debug(
                     LogUMD,

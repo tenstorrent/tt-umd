@@ -69,16 +69,22 @@ inline constexpr const char* ENV_ELF = "TT_UMD_DRISC_ELF";
 inline constexpr const char* ENV_MSI_ADDR = "TT_UMD_MSI_ADDR";
 inline constexpr const char* ENV_MSI_DATA = "TT_UMD_MSI_DATA";
 
-// L1 layout and protocol of the DRISC data mover program, ABI v4 (its layout.h). Keep in sync.
+// L1 layout and protocol of the DRISC data mover program, ABI v5 (its layout.h). Keep in sync.
 //
 // The host fills the configuration fields of Ctrl, then submits a command by writing it to ring slot n % RING_SLOTS
 // with seq = n and raising Ctrl::doorbell to n + 1. The program completes commands in order and, once their data is
 // acknowledged (R) or in DRAM (W), writes a Done record to host memory. A raw write is a 4 B NOC write of Wake::data to
 // (PCIe tile, Wake::addr), which is how a device raises an MSI; it is sent once per Wake::kick increment, or once when
 // command Wake::wake is done.
+//
+// Host addresses take one of two forms, both decoded by the PCIe tile from bits 57:0 and bit 60: an IOVA (bit 60
+// clear), passed upstream untranslated, or a NOC window address (bit 60 set), translated by one of the KMD's iATU
+// windows. ABI v5 is the first to send bits 57:36.
 namespace mover {
 
-inline constexpr uint32_t VERSION = 4;
+inline constexpr uint32_t VERSION = 5;
+// The host address bits the program sends: 57:0 and 60.
+inline constexpr uint64_t HOST_ADDRESS_MASK = 0x13FF'FFFF'FFFF'FFFFULL;
 inline constexpr uint32_t CTRL_BASE = 0x40;
 inline constexpr uint32_t CODE_BASE = 0x100;
 inline constexpr uint32_t CODE_END = 0x2000;
@@ -361,15 +367,18 @@ protected:
         tt_device_->set_power_state(PowerState::LOW);
     }
 
-    // A pinned host buffer the DRISC can reach through its NOC address, held until the program has stopped.
+    // A pinned host buffer the DRISC can reach through its NOC window address, held until the program has stopped.
     SysmemBuffer& host_buffer(size_t size) {
-        host_buffers_.push_back(tt_device_->get_system_memory_allocator()->allocate_buffer(size, true));
-        SysmemBuffer& buffer = *host_buffers_.back();
-        // The program's NOC address registers carry address bits 35:0 and bit 60, the host memory window.
-        const uint64_t noc_address = buffer.get_noc_address().value();
-        if ((noc_address >> 32) & ~0x1000'000FULL) {
-            throw std::runtime_error(fmt::format("Host NOC address 0x{:x} is out of the DRISC's reach.", noc_address));
-        }
+        SysmemBuffer& buffer = pinned_buffer(size, true);
+        check_reach(buffer.get_noc_address().value());
+        return buffer;
+    }
+
+    // A pinned host buffer without a NOC window: the DRISC reaches it through its IOVA. Held until the program has
+    // stopped.
+    SysmemBuffer& iova_buffer(size_t size) {
+        SysmemBuffer& buffer = pinned_buffer(size, false);
+        check_reach(buffer.get_iova());
         return buffer;
     }
 
@@ -515,6 +524,17 @@ protected:
 
 private:
     // Refuses to run unless (0,0) is bank 0's free subchannel and bank 0 is enabled.
+    SysmemBuffer& pinned_buffer(size_t size, bool bind_to_noc) {
+        host_buffers_.push_back(tt_device_->get_system_memory_allocator()->allocate_buffer(size, bind_to_noc));
+        return *host_buffers_.back();
+    }
+
+    static void check_reach(uint64_t host_address) {
+        if ((host_address & ~mover::HOST_ADDRESS_MASK) != 0) {
+            throw std::runtime_error(fmt::format("Host address 0x{:x} is out of the DRISC's reach.", host_address));
+        }
+    }
+
     void check_drisc_is_free() {
         FirmwareTelemetryReader* telemetry = tt_device_->get_firmware_telemetry_reader();
         if (telemetry->is_entry_available(TAG_GDDR_MRISC_NOC2AXI_PORT)) {

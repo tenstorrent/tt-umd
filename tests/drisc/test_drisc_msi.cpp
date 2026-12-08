@@ -113,8 +113,6 @@ TEST_P(DriscRawWriteTest, LandsAsExactlyFourBytes) {
     std::memset(page.get_va(), UNTOUCHED, PAGE_SIZE);
     const uint64_t addr =
         path == HostPath::BUS_ADDRESS ? page.get_iova(offset) : page.get_noc_address().value() + offset;
-    // Without bit 60 the program sends address bits 35:0 only.
-    ASSERT_TRUE(path == HostPath::NOC_WINDOW || (addr >> 36) == 0) << "IOVA 0x" << std::hex << addr;
 
     set_raw_write_target(addr, VALUE);
     ASSERT_TRUE(kick());
@@ -217,6 +215,7 @@ TEST_F(DriscMsiTest, WakeTicketForLastOfQueuedCommands) {
     constexpr uint32_t SIZE = 1024 * 1024;
     SysmemBuffer& host = host_buffer(mover::RING_SLOTS * SIZE);
     std::vector<mover::Cmd> cmds;
+    cmds.reserve(mover::RING_SLOTS);
     for (uint32_t i = 0; i < mover::RING_SLOTS; i++) {
         cmds.push_back(
             command(mover::OP_D2H, SIZE, READ_SRC + i * SIZE, host.get_noc_address().value() + uint64_t{i} * SIZE));

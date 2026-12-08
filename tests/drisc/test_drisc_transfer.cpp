@@ -171,6 +171,7 @@ TEST_P(DriscQueueTest, Reads) {
     auto* data = static_cast<uint8_t*>(host.get_va());
     std::memset(data, UNTOUCHED, host.get_size());
     std::vector<mover::Cmd> cmds;
+    cmds.reserve(placements.size());
     for (const Placement& p : placements) {
         cmds.push_back(
             command(mover::OP_D2H, p.size, READ_SRC + p.dram_offset, host.get_noc_address().value() + p.host_offset));

@@ -19,6 +19,7 @@
 #include "simulation/simulator_paths.hpp"
 #include "tt-umd/simulation/simulation_client.hpp"
 #include "tt-umd/soc_arch_descriptor.hpp"
+#include "tt-umd/soc_arch_descriptor_factory.hpp"
 #include "tt-umd/utils/error.hpp"
 
 namespace tt::umd {
@@ -97,7 +98,7 @@ SocDescriptor build_soc_descriptor(const SimulationServerDeviceInfo& device_info
     chip_info.harvesting_masks.pcie_harvesting_mask = device_info.pcie_harvesting_mask;
 
     if (device_info.soc_descriptor_yaml.empty()) {
-        return SocDescriptor(std::make_shared<SocArchDescriptor>(static_cast<tt::ARCH>(device_info.arch)), chip_info);
+        return SocDescriptor(create_soc_arch_descriptor(static_cast<tt::ARCH>(device_info.arch)), chip_info);
     }
 
     // SocArchDescriptor constructs only from a path, so materialize the served YAML to a unique temp

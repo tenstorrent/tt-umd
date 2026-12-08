@@ -273,6 +273,14 @@ protected:
     virtual tt_xy_pair get_harvested_tensix_grid_size() const;
     virtual tt_xy_pair get_harvested_dram_grid_size() const;
 
+    /**
+     * Cores of a memory type in NOC0, channel by channel, and their (channels, subchannels) grid; get_cores() and
+     * get_grid_size() answer DRAM and L3 through these. The base serves DRAM and throws for any other type, so an
+     * architecture with another memory type overrides both.
+     */
+    virtual std::vector<CoreCoord> get_memory_cores(CoreType type) const;
+    virtual tt_xy_pair get_memory_grid_size(CoreType type) const;
+
     /*
      * By default, translated coordinates are the same as noc0 coordinates.
      * This will be true for all architectures if noc_translation_enabled is false.

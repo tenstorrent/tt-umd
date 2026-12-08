@@ -63,9 +63,21 @@ void TTSimRiscReset::deassert_risc_reset(
     update_reset_register(core, selected_riscs, /*set_bits=*/false);
 }
 
-std::optional<RiscType> TTSimRiscReset::get_risc_reset_state(
-    [[maybe_unused]] tt_xy_pair core, [[maybe_unused]] NocId noc_id) {
-    return std::nullopt;
+std::optional<RiscType> TTSimRiscReset::get_risc_reset_state(tt_xy_pair core, [[maybe_unused]] NocId noc_id) {
+    std::lock_guard<std::recursive_mutex> lock(device_lock_);
+    const uint64_t soft_reset_addr = architecture_impl_->get_tensix_soft_reset_addr();
+    const CoreCoord translated_core{core.x, core.y};
+
+    // With inverted polarity a cleared bit means held in reset, so flip the bits before decoding.
+    if (inverted_reset_polarity_) {
+        uint64_t reset_value = 0;
+        device_->read_data(&reset_value, translated_core, soft_reset_addr, sizeof(reset_value));
+        return architecture_impl_->get_soft_reset_risc_type(static_cast<uint32_t>(~reset_value));
+    }
+
+    uint32_t reset_value = 0;
+    device_->read_data(&reset_value, translated_core, soft_reset_addr, sizeof(reset_value));
+    return architecture_impl_->get_soft_reset_risc_type(reset_value);
 }
 
 }  // namespace tt::umd

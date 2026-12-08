@@ -13,9 +13,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
-#include <fstream>
 #include <memory>
-#include <sstream>
 #include <string>
 #include <thread>
 #include <tuple>
@@ -36,27 +34,6 @@ constexpr int MSI_COUNT = 10;
 // and keeps MSIs from arriving close enough together to merge into one interrupt.
 constexpr auto SETTLE = std::chrono::milliseconds(20);
 constexpr uint8_t UNTOUCHED = 0xCD;
-
-// Sum over CPUs of the tenstorrent line in /proc/interrupts, or -1 if the KMD registered no interrupt.
-int64_t interrupt_count() {
-    std::ifstream file("/proc/interrupts");
-    std::string line;
-    while (std::getline(file, line)) {
-        if (line.find("tenstorrent") == std::string::npos) {
-            continue;
-        }
-        std::istringstream fields(line);
-        std::string irq;
-        fields >> irq;
-        int64_t sum = 0;
-        std::string field;
-        while (fields >> field && field.find_first_not_of("0123456789") == std::string::npos) {
-            sum += std::stoll(field);
-        }
-        return sum;
-    }
-    return -1;
-}
 
 int64_t wait_interrupt_count_above(int64_t count, std::chrono::milliseconds timeout) {
     const auto deadline = std::chrono::steady_clock::now() + timeout;

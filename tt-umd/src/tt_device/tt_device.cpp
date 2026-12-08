@@ -10,6 +10,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <memory>
 #include <thread>
 #include <tt-logger/tt-logger.hpp>
@@ -49,6 +50,7 @@
 #include "tt-umd/utils/semver.hpp"
 #include "tt-umd/utils/timeouts.hpp"
 #include "tt_device/protocol/dma_interface.hpp"
+#include "tt_device/protocol/pcie_dma/drisc_dma_queue.hpp"
 #include "tt_device/protocol/pcie_protocol.hpp"
 #include "tt_device/protocol/remote_protocol.hpp"
 #include "utils.hpp"
@@ -215,6 +217,20 @@ std::unique_ptr<TlbWindow> TTDevice::get_io_window(tlb_data config, TlbMapping m
 // SimulationTTDevice overrides. That split is what lets the backends behind it change shape -- e.g.
 // the concrete windows implementing IoWindow directly, without TlbWindow as an intermediate base --
 // without touching this signature or any caller.
+std::unique_ptr<DmaQueue> TTDevice::create_dma_queue() {
+    UMD_ASSERT(
+        !is_remote() && get_arch() == tt::ARCH::BLACKHOLE && get_communication_device_type() == IODeviceType::PCIe,
+        error::RuntimeError,
+        "DMA queues run only on a local Blackhole over PCIe.");
+    const char *elf_path = std::getenv(DriscMover::ENV_ELF);
+    UMD_ASSERT(
+        elf_path != nullptr,
+        error::RuntimeError,
+        fmt::format("DMA queues read through a DRISC program; set {} to its ELF file.", DriscMover::ENV_ELF));
+    // The queue must not outlive this device.
+    return std::make_unique<DriscDmaQueue>(this, elf_path);
+}
+
 std::unique_ptr<IoWindow> TTDevice::create_io_window(
     TargetIoWindowConfig target, HostIoWindowConfig host, IoOrdering ordering) {
     // A grid is only addressable in the translated space: without it the corners name NOC coordinates,

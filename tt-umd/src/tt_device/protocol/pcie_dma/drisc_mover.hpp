@@ -165,6 +165,9 @@ static_assert(offsetof(Wake, sent) == 0x20);
  */
 class DriscMover {
 public:
+    /** Environment variable that names the program's ELF file. */
+    static constexpr const char* ENV_ELF = "TT_UMD_DRISC_ELF";
+
     /** The program's loadable segments in one zero-filled image of L1 from CODE_BASE, written in one go. */
     struct L1Image {
         uint32_t entry = 0;

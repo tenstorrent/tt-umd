@@ -100,6 +100,7 @@ target_sources(
         src/tt_device/protocol/remote_protocol.cpp
         src/tt_device/protocol/pcie_dma/wormhole_dma_transfer.cpp
         src/tt_device/protocol/pcie_dma/blackhole_dma_transfer.cpp
+        src/tt_device/protocol/pcie_dma/drisc_dma_queue.cpp
         src/tt_device/protocol/pcie_dma/drisc_mover.cpp
         src/tt_device/protocol/pcie_dma/io_uring.cpp
         src/firmware/firmware_info_provider_implementation.cpp

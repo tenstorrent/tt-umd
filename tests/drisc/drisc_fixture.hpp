@@ -12,8 +12,10 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <fstream>
 #include <limits>
 #include <memory>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -37,12 +39,33 @@ inline const CoreCoord BANK0_ENDPOINT = CoreCoord(0, 11, CoreType::DRAM, CoordSy
 
 // Environment variables that point the tests at the DRISC program and, for the MSI tests, at the MSI the host
 // assigned to the card (only root can read it from config space).
-inline constexpr const char* ENV_ELF = "TT_UMD_DRISC_ELF";
+inline constexpr const char* ENV_ELF = DriscMover::ENV_ELF;
 inline constexpr const char* ENV_MSI_ADDR = "TT_UMD_MSI_ADDR";
 inline constexpr const char* ENV_MSI_DATA = "TT_UMD_MSI_DATA";
 
 // The program's layout and protocol, under the name the tests use.
 namespace mover = ::tt::umd::drisc_mover;
+
+// Sum over CPUs of the tenstorrent line in /proc/interrupts, or -1 if the KMD registered no interrupt.
+inline int64_t interrupt_count() {
+    std::ifstream file("/proc/interrupts");
+    std::string line;
+    while (std::getline(file, line)) {
+        if (line.find("tenstorrent") == std::string::npos) {
+            continue;
+        }
+        std::istringstream fields(line);
+        std::string irq;
+        fields >> irq;
+        int64_t sum = 0;
+        std::string field;
+        while (fields >> field && field.find_first_not_of("0123456789") == std::string::npos) {
+            sum += std::stoll(field);
+        }
+        return sum;
+    }
+    return -1;
+}
 
 // Test data whose every word depends on its byte offset in the transfer, so data that lands in the wrong place cannot
 // pass for right.

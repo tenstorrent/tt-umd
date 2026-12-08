@@ -318,11 +318,13 @@ public:
     [[nodiscard]] size_t dma_zero_copy_max_size(uint64_t device_addr) const;
 
     /**
-     * @brief Creates a queue that runs Host-to-Device DMA writes in the kernel driver.
+     * @brief Creates a queue that runs DMA copies between the host and this device in the background.
      *
-     * A device can have several queues; the driver runs their writes in the order they were submitted.
+     * On a local Blackhole, reads come from DRAM bank 0 and run on a data mover program loaded into a DRAM tile's
+     * RISC-V core from the ELF file that TT_UMD_DRISC_ELF names. Only one such queue can exist per device at a time,
+     * across processes. Its writes are not available yet.
      *
-     * @throws error::RuntimeError if the device or the driver can't run DMA in the kernel.
+     * @throws error::RuntimeError if the device or the driver can't run a queue, or another queue exists.
      */
     [[nodiscard]] std::unique_ptr<DmaQueue> create_dma_queue();
 

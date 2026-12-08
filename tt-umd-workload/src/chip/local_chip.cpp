@@ -596,7 +596,7 @@ void LocalChip::set_remote_transfer_ethernet_cores(const std::unordered_set<Core
 void LocalChip::set_remote_transfer_ethernet_cores(const std::set<uint32_t>&) {}
 
 void LocalChip::set_membar_flag(
-    const std::vector<CoreCoord>& cores, const uint32_t barrier_value, const uint32_t barrier_addr) {
+    const std::vector<CoreCoord>& cores, const uint32_t barrier_value, const uint64_t barrier_addr) {
     tt_driver_atomics::sfence();  // Ensure that writes before this do not get reordered
     std::unordered_set<CoreCoord> cores_synced = {};
     std::vector<uint32_t> barrier_val_vec = {barrier_value};
@@ -638,7 +638,7 @@ void LocalChip::set_membar_flag(
     tt_driver_atomics::mfence();
 }
 
-void LocalChip::insert_host_to_device_barrier(const std::vector<CoreCoord>& cores, const uint32_t barrier_addr) {
+void LocalChip::insert_host_to_device_barrier(const std::vector<CoreCoord>& cores, const uint64_t barrier_addr) {
     // Ensure that this memory barrier is atomic across processes/threads.
     auto lock = LockManager::acquire_mutex(
         MutexType::MEM_BARRIER, tt_device_->get_communication_device_id(), tt_device_->get_communication_device_type());

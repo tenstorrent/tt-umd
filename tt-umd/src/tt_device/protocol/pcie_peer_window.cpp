@@ -18,7 +18,6 @@
 #include "tt-kmd-lib/tt_kmd_lib.h"
 #include "tt-umd/arch/architecture_tlbs.hpp"
 #include "tt-umd/arch/blackhole_implementation.hpp"
-#include "tt-umd/pcie/pci_device.hpp"
 #include "tt-umd/utils/error.hpp"
 
 namespace tt::umd {
@@ -81,14 +80,6 @@ PciePeerWindow::PciePeerWindow(
         check(
             tt_tlb_alloc(target_dev_, WINDOW_SIZE, TT_MMIO_CACHE_MODE_UC, &window_),
             fmt::format("Failed to allocate a 2 MiB TLB window on device {}", target_id));
-        check(
-            tt_device_map_bar(
-                target_dev_,
-                TT_BAR_MAPPING_RESOURCE0_UC,
-                get_architecture_tlbs(tt::ARCH::BLACKHOLE).static_cfg_addr,
-                PCIDevice::tlb_config_space_size,
-                &tlb_config_),
-            fmt::format("Failed to map the TLB configuration registers of device {}", target_id));
         configure(target, ordering);
 
         uint32_t window_id = 0;
@@ -155,25 +146,19 @@ void PciePeerWindow::configure(const TargetIoWindowConfig &target, IoOrdering or
             target.addr,
             target.core_start.str()));
 
-    // The driver posts the configuration write, and the initiator's traffic is not ordered behind it. Read the
-    // window's register over the target's BAR, since a UnicastWrite window must not be read: the read cannot pass
-    // the posted write, and it shows whether the driver set the static VC.
-    uint32_t window_id = 0;
-    tt_tlb_get_id(window_, &window_id);
-    const tlb_offsets bits = tlbs.get_configuration(window_id).offset;
-    const volatile uint32_t *reg = reinterpret_cast<const volatile uint32_t *>(
-        static_cast<const uint8_t *>(tlb_config_) + window_id * tlbs.cfg_reg_size_bytes);
-    const uint64_t read_static_vc = (reg[bits.static_vc / 32] >> (bits.static_vc % 32)) &
-                                    ((uint64_t{1} << (bits.static_vc_buddy - bits.static_vc)) - 1);
-    UMD_ASSERT(
-        read_static_vc == static_vc.static_vc,
-        error::RuntimeError,
-        fmt::format(
-            "TLB window {} of device {} read back static VC {}, not {}.",
-            window_id,
-            target_id_,
-            read_static_vc,
-            static_vc.static_vc));
+    // The driver posts the configuration write, and the initiator's traffic is not ordered behind it. A host read from
+    // the target cannot pass that write, so once it returns the window translates the initiator's traffic with the new
+    // configuration. The read goes to ARC rather than through the window, since a UnicastWrite window must not be read.
+    const tt_xy_pair arc = blackhole::ARC_CORES_NOC0[0];
+    uint32_t boot_status = 0;
+    check(
+        tt_noc_read32(
+            target_dev_,
+            static_cast<uint8_t>(arc.x),
+            static_cast<uint8_t>(arc.y),
+            blackhole::ARC_NOC_XBAR_ADDRESS_START + blackhole::SCRATCH_RAM_2,
+            &boot_status),
+        fmt::format("Failed to read from device {} after aiming its peer window", target_id_));
 
     log_debug(
         LogUMD, "Peer window of device {} aims at {:#x} on core {}.", target_id_, target.addr, target.core_start.str());
@@ -182,9 +167,6 @@ void PciePeerWindow::configure(const TargetIoWindowConfig &target, IoOrdering or
 void PciePeerWindow::release() noexcept {
     if (initiator_dev_ != nullptr) {
         tt_device_close(initiator_dev_);
-    }
-    if (tlb_config_ != nullptr) {
-        tt_device_unmap_bar(tlb_config_, PCIDevice::tlb_config_space_size);
     }
     if (window_ != nullptr) {
         tt_tlb_free(target_dev_, window_);

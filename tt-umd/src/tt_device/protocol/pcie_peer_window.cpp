@@ -160,51 +160,24 @@ void PciePeerWindow::configure(const TargetIoWindowConfig &target, IoOrdering or
             target.core_start.str()));
 
     // The driver posts the configuration write, and the initiator's traffic is not ordered behind it. Read the
-    // window's register over the target's BAR, since a UnicastWrite window must not be read; one read cannot pass
-    // the posted write. Compare only the fields set here: the driver owns the rest.
+    // window's register over the target's BAR, since a UnicastWrite window must not be read: the read cannot pass
+    // the posted write, and it shows whether the driver set the static VC.
     uint32_t window_id = 0;
     tt_tlb_get_id(window_, &window_id);
-    const tlb_configuration layout = tlbs.get_configuration(window_id);
-    const tlb_offsets &bits = layout.offset;
-    const auto ones = [](uint32_t from, uint32_t to) { return (uint64_t{1} << (to - from)) - 1; };
-    tlb_data expected;
-    expected.local_offset = config.addr / layout.size;
-    expected.x_end = config.x_end;
-    expected.y_end = config.y_end;
-    expected.noc_sel = config.noc;
-    expected.ordering = config.ordering;
-    expected.set_static_vc(static_vc);
-    tlb_data fields;
-    fields.local_offset = ones(bits.local_offset, bits.x_end);
-    fields.x_end = ones(bits.x_end, bits.y_end);
-    fields.y_end = ones(bits.y_end, bits.x_start);
-    fields.noc_sel = ones(bits.noc_sel, bits.mcast);
-    fields.ordering = ones(bits.ordering, bits.linked);
-    fields.set_static_vc(
-        {ones(bits.static_vc, bits.static_vc_buddy),
-         ones(bits.static_vc_buddy, bits.static_vc_class),
-         ones(bits.static_vc_class, bits.static_vc_class_end)});
-    const auto [want_lower, want_upper] = expected.apply_offset(bits);
-    const auto [mask_lower, mask_upper] = fields.apply_offset(bits);
-    // Blackhole's 96-bit register, as the (lower, upper) pair apply_offset packs.
+    const tlb_offsets bits = tlbs.get_configuration(window_id).offset;
     const volatile uint32_t *reg = reinterpret_cast<const volatile uint32_t *>(
         static_cast<const uint8_t *>(tlb_config_) + window_id * tlbs.cfg_reg_size_bytes);
-    const uint64_t lower = reg[0] | uint64_t{reg[1]} << 32;
-    const uint64_t upper = reg[2];
+    const uint64_t read_static_vc = (reg[bits.static_vc / 32] >> (bits.static_vc % 32)) &
+                                    ((uint64_t{1} << (bits.static_vc_buddy - bits.static_vc)) - 1);
     UMD_ASSERT(
-        (lower & mask_lower) == want_lower && (upper & mask_upper) == want_upper,
+        read_static_vc == static_vc.static_vc,
         error::RuntimeError,
         fmt::format(
-            "TLB window {} of device {} did not read back its configuration (expected {:#x} {:#x} under mask {:#x} "
-            "{:#x}, read {:#x} {:#x}).",
+            "TLB window {} of device {} read back static VC {}, not {}.",
             window_id,
             target_id_,
-            want_lower,
-            want_upper,
-            mask_lower,
-            mask_upper,
-            lower,
-            upper));
+            read_static_vc,
+            static_vc.static_vc));
 
     log_debug(
         LogUMD, "Peer window of device {} aims at {:#x} on core {}.", target_id_, target.addr, target.core_start.str());

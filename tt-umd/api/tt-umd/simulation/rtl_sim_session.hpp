@@ -4,6 +4,8 @@
 
 #pragma once
 
+#include <sys/types.h>
+
 #include <chrono>
 #include <cstddef>
 #include <filesystem>
@@ -25,7 +27,8 @@ class RtlSimChannel;
  * named at construction, which must be distinct, and the ones added before start(), which serves
  * them all. With launch_simulator false, it only serves its sockets and another process launches
  * run.sh (the run then spans several host processes). RtlSimCommunicator speaks the device protocol
- * over one of these sockets; a device is handed its socket as an RtlSimSocket.
+ * over one of these sockets; a device is handed its socket as an RtlSimSocket. run.sh keeps running
+ * for the whole run: its ending before every socket acked means the simulator failed to start.
  */
 class RtlSimSession {
 public:
@@ -37,7 +40,8 @@ public:
     /**
      * Create every listener, launch run.sh if launching, then wait for the ack on each socket in
      * order. Once only.
-     * Throws if there is no socket, or a socket does not ack within @p ack_timeout.
+     * Throws if there is no socket, a socket does not ack within @p ack_timeout, or the launched
+     * run.sh ends before every socket acked.
      */
     void start(std::chrono::milliseconds ack_timeout = timeout::RTL_SIM_ACK_TIMEOUT);
 
@@ -64,6 +68,8 @@ private:
     std::vector<std::shared_ptr<RtlSimChannel>> channels_;
     bool launch_simulator_;
     bool started_ = false;
+    // 0 when this session doesn't launch run.sh.
+    pid_t launcher_pid_ = 0;
 };
 
 /**

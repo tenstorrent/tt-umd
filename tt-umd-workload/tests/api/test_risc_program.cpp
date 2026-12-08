@@ -405,10 +405,10 @@ TEST(TestRiscProgram, ClusterDestructorClosesDevice) {
             << "BRISC is not running, so the destructor has nothing to undo";
     }
 
-    // init_tt_device() is required: without the SocDescriptor it builds, the device cannot translate tensix_core.
+    // init_device() is required: without the SocDescriptor it builds, the device cannot translate tensix_core.
     std::unique_ptr<TTDevice> tt_device = create_tt_device(pci_device_id);
     tt_device->set_power_state(PowerState::HIGH);
-    tt_device->init_tt_device();
+    tt_device->init_device();
 
     const RiscType reset_state = tt_device->get_risc_reset_state(tensix_core);
 

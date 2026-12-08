@@ -305,7 +305,7 @@ void TTSimTTDevice::tile_write_bytes(tt_xy_pair core, uint64_t addr, const void*
         static_cast<uint32_t>(core.x), static_cast<uint32_t>(core.y), addr, mem_ptr, static_cast<uint32_t>(size));
 }
 
-void TTSimTTDevice::noc_multicast_write(
+void TTSimTTDevice::write_to_core_range(
     const void* src, size_t size, CoreCoord core_start, CoreCoord core_end, uint64_t addr, NocId noc_id) {
     // Without a TLB window there is no NOC multicast to reach, so emulate it.
     if (!should_use_cached_tlb_window()) {

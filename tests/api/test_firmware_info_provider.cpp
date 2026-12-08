@@ -88,7 +88,7 @@ public:
         for (int pci_device_id : pci_device_ids) {
             auto tt_device = create_tt_device(pci_device_id);
             tt_device->set_power_state(PowerState::HIGH);
-            tt_device->init_tt_device();
+            tt_device->init_device();
             ASSERT_NE(tt_device->get_firmware_info_provider(), nullptr);
             tt_devices_.push_back(std::move(tt_device));
         }
@@ -145,8 +145,8 @@ TEST_F(TestFirmwareInfoProvider, BoardId) {
         EXPECT_NE(board_id, 0);
 
         // Board ID should map to a known board type.
-        BoardType board_type = BoardType::UNKNOWN;
-        ASSERT_NO_THROW(board_type = get_board_type_from_board_id(board_id.value()));
+        const BoardType board_type = get_board_type_from_board_id(board_id.value());
+        EXPECT_NE(board_type, BoardType::UNKNOWN);
 
         log_info(tt::LogUMD, "board_type={}", board_type_to_string(board_type));
     }
@@ -846,7 +846,7 @@ TEST_F(TestFirmwareInfoProvider, RuntimeTelemetryBufferAddressAndSize) {
     for (int pci_device_id : pci_device_ids) {
         std::unique_ptr<TTDevice> tt_device = create_tt_device(pci_device_id);
         tt_device->set_power_state(PowerState::HIGH);
-        tt_device->init_tt_device();
+        tt_device->init_device();
 
         // These two features were moved from FirmwareInfoProvider to DeviceFirmware.
         DeviceFirmware* firmware = tt_device->get_device_firmware();

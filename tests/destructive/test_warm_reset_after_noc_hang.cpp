@@ -70,7 +70,7 @@ TEST_F(WarmResetAfterNocHangTest, TTDeviceWarmResetAfterNocHang) {
 
     std::unique_ptr<TTDevice> tt_device = create_tt_device(pci_device_ids.at(0));
     tt_device->set_power_state(PowerState::HIGH);
-    tt_device->init_tt_device();
+    tt_device->init_device();
 
     const SocDescriptor& soc_desc = tt_device->get_soc_descriptor();
 
@@ -78,7 +78,7 @@ TEST_F(WarmResetAfterNocHangTest, TTDeviceWarmResetAfterNocHang) {
 
     // send to core 15, 15 which will hang the NOC
     noc_hung_ = true;
-    tt_device->write_to_device(data.data(), xy_pair{15, 15}, address, data.size());
+    tt_device->write_data(data.data(), xy_pair{15, 15}, address, data.size());
 
     // TODO: Remove this check when it is figured out why there is no hang detected on Blackhole.
     if (tt_device->get_arch() == tt::ARCH::WORMHOLE_B0) {
@@ -102,13 +102,13 @@ TEST_F(WarmResetAfterNocHangTest, TTDeviceWarmResetAfterNocHang) {
 
     tt_device = create_tt_device(pci_device_ids.at(0));
     tt_device->set_power_state(PowerState::HIGH);
-    tt_device->init_tt_device();
+    tt_device->init_device();
 
-    tt_device->write_to_device(zero_data.data(), tensix_core, SAFE_IO_L1_ADDRESS, zero_data.size());
+    tt_device->write_data(zero_data.data(), tensix_core, SAFE_IO_L1_ADDRESS, zero_data.size());
 
-    tt_device->write_to_device(data.data(), tensix_core, SAFE_IO_L1_ADDRESS, data.size());
+    tt_device->write_data(data.data(), tensix_core, SAFE_IO_L1_ADDRESS, data.size());
 
-    tt_device->read_from_device(readback_data.data(), tensix_core, SAFE_IO_L1_ADDRESS, readback_data.size());
+    tt_device->read_data(readback_data.data(), tensix_core, SAFE_IO_L1_ADDRESS, readback_data.size());
 
     ASSERT_EQ(data, readback_data);
 

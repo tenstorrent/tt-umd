@@ -794,17 +794,42 @@ int tt_tlb_export_dmabuf(tt_device_t* dev, tt_tlb_t* tlb, uint64_t offset, uint6
     return 0;
 }
 
-int tt_device_set_power_state(tt_device_t* dev, uint16_t power_flags) {
+int tt_device_set_power_state(tt_device_t* dev, uint16_t power_flags, uint8_t flags_count) {
+    // The validity field has only 4 bits for the flags count.
+    if (flags_count > 0xF) {
+        return -EINVAL;
+    }
+
     struct tenstorrent_power_state ps = {0};
     ps.argsz = sizeof(ps);
     ps.flags = 0;
-    ps.validity = TT_POWER_VALIDITY(4, 0);
+    ps.validity = (__u8)TT_POWER_VALIDITY(flags_count, 0);
     ps.power_flags = power_flags;
 
     if (ioctl(dev->fd, TENSTORRENT_IOCTL_SET_POWER_STATE, &ps) != 0) {
         return -errno;
     }
 
+    return 0;
+}
+
+int tt_device_map_peer_bar(
+    tt_device_t* dev, tt_device_t* peer, uint32_t bar, uint32_t offset, uint32_t length, uint64_t* out_dma_addr) {
+    if (dev == NULL || peer == NULL || out_dma_addr == NULL) {
+        return -EINVAL;
+    }
+
+    struct tenstorrent_map_peer_bar map = {0};
+    map.in.peer_fd = peer->fd;
+    map.in.peer_bar_index = bar;
+    map.in.peer_bar_offset = offset;
+    map.in.peer_bar_length = length;
+
+    if (ioctl(dev->fd, TENSTORRENT_IOCTL_MAP_PEER_BAR, &map) != 0) {
+        return -errno;
+    }
+
+    *out_dma_addr = map.out.dma_address;
     return 0;
 }
 

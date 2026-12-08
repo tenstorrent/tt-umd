@@ -171,11 +171,11 @@ void Chip::set_clock_state(DevicePowerState state) {
 }
 
 void Chip::noc_multicast_write(const void* src, size_t size, CoreCoord core_start, CoreCoord core_end, uint64_t addr) {
-    get_tt_device()->noc_multicast_write(src, size, core_start, core_end, addr, get_selected_noc_id());
+    get_tt_device()->write_to_core_range(src, size, core_start, core_end, addr, get_selected_noc_id());
 }
 
 void Chip::noc_multicast_write(const void* src, size_t size, uint64_t addr) {
-    get_tt_device()->noc_multicast_write(src, size, addr, get_selected_noc_id());
+    get_tt_device()->write_to_core_range(src, size, addr, get_selected_noc_id());
 }
 
 }  // namespace tt::umd

@@ -50,17 +50,15 @@ TEST(ApiTTDeviceTest, BasicTTDeviceIO) {
     for (int pci_device_id : pci_device_ids) {
         std::unique_ptr<TTDevice> tt_device = create_tt_device(pci_device_id);
         tt_device->set_power_state(PowerState::HIGH);
-        tt_device->init_tt_device();
+        tt_device->init_device();
 
         const SocDescriptor& soc_desc = tt_device->get_soc_descriptor();
 
         CoreCoord tensix_core = soc_desc.get_cores(CoreType::TENSIX, CoordSystem::TRANSLATED)[0];
 
-        tt_device->write_to_device(
-            data_write.data(), tensix_core, SAFE_IO_L1_ADDRESS, data_write.size() * sizeof(uint32_t));
+        tt_device->write_data(data_write.data(), tensix_core, SAFE_IO_L1_ADDRESS, data_write.size() * sizeof(uint32_t));
 
-        tt_device->read_from_device(
-            data_read.data(), tensix_core, SAFE_IO_L1_ADDRESS, data_read.size() * sizeof(uint32_t));
+        tt_device->read_data(data_read.data(), tensix_core, SAFE_IO_L1_ADDRESS, data_read.size() * sizeof(uint32_t));
 
         ASSERT_EQ(data_write, data_read);
 
@@ -80,20 +78,20 @@ TEST(ApiTTDeviceTest, TTDeviceRegIO) {
     for (int pci_device_id : pci_device_ids) {
         std::unique_ptr<TTDevice> tt_device = create_tt_device(pci_device_id);
         tt_device->set_power_state(PowerState::HIGH);
-        tt_device->init_tt_device();
+        tt_device->init_device();
         uint64_t address = get_architecture_registers(tt_device->get_arch()).riscv_debug_bus_cntl_reg;
 
         const SocDescriptor& soc_desc = tt_device->get_soc_descriptor();
 
         CoreCoord tensix_core = soc_desc.get_cores(CoreType::TENSIX, CoordSystem::TRANSLATED)[0];
 
-        tt_device->write_to_device(data_write0.data(), tensix_core, address, data_write0.size() * sizeof(uint32_t));
-        tt_device->read_from_device(data_read.data(), tensix_core, address, data_read.size() * sizeof(uint32_t));
+        tt_device->write_data(data_write0.data(), tensix_core, address, data_write0.size() * sizeof(uint32_t));
+        tt_device->read_data(data_read.data(), tensix_core, address, data_read.size() * sizeof(uint32_t));
         ASSERT_EQ(data_write0, data_read);
         data_read = std::vector<uint32_t>(data_write0.size(), 0);
 
-        tt_device->write_to_device(data_write1.data(), tensix_core, address, data_write1.size() * sizeof(uint32_t));
-        tt_device->read_from_device(data_read.data(), tensix_core, address, data_read.size() * sizeof(uint32_t));
+        tt_device->write_data(data_write1.data(), tensix_core, address, data_write1.size() * sizeof(uint32_t));
+        tt_device->read_data(data_read.data(), tensix_core, address, data_read.size() * sizeof(uint32_t));
         ASSERT_EQ(data_write1, data_read);
         data_read = std::vector<uint32_t>(data_write0.size(), 0);
 
@@ -104,16 +102,16 @@ TEST(ApiTTDeviceTest, TTDeviceRegIO) {
 TEST(ApiTTDeviceTest, TTDeviceReg64BitAccessThrowsOutsideQuasar) {
     for (int pci_device_id : PCIDevice::enumerate_devices()) {
         std::unique_ptr<TTDevice> tt_device = create_tt_device(pci_device_id);
-        tt_device->init_tt_device();
+        tt_device->init_device();
         if (tt_device->get_arch() == tt::ARCH::QUASAR) {
             continue;
         }
         CoreCoord tensix_core = tt_device->get_soc_descriptor().get_cores(CoreType::TENSIX, CoordSystem::TRANSLATED)[0];
 
         uint64_t buf = 0;
-        EXPECT_ANY_THROW(tt_device->read_from_device_reg(
+        EXPECT_ANY_THROW(tt_device->read_ctrl(
             &buf, tensix_core, SAFE_IO_L1_ADDRESS, sizeof(buf), NocId::NOC0, RegisterAccessWidth::BITS64));
-        EXPECT_ANY_THROW(tt_device->write_to_device_reg(
+        EXPECT_ANY_THROW(tt_device->write_ctrl(
             &buf, tensix_core, SAFE_IO_L1_ADDRESS, sizeof(buf), NocId::NOC0, RegisterAccessWidth::BITS64));
     }
 }
@@ -124,18 +122,18 @@ TEST(ApiTTDeviceTest, TTDeviceRegUnalignedThrows) {
     for (int pci_device_id : pci_device_ids) {
         std::unique_ptr<TTDevice> tt_device = create_tt_device(pci_device_id);
         tt_device->set_power_state(PowerState::HIGH);
-        tt_device->init_tt_device();
+        tt_device->init_device();
 
         const SocDescriptor& soc_desc = tt_device->get_soc_descriptor();
         CoreCoord tensix_core = soc_desc.get_cores(CoreType::TENSIX, CoordSystem::TRANSLATED)[0];
 
         uint32_t buf = 0;
 
-        EXPECT_ANY_THROW(tt_device->write_to_device_reg(&buf, tensix_core, SAFE_IO_L1_ADDRESS + 1, sizeof(buf)));
-        EXPECT_ANY_THROW(tt_device->read_from_device_reg(&buf, tensix_core, SAFE_IO_L1_ADDRESS + 1, sizeof(buf)));
+        EXPECT_ANY_THROW(tt_device->write_ctrl(&buf, tensix_core, SAFE_IO_L1_ADDRESS + 1, sizeof(buf)));
+        EXPECT_ANY_THROW(tt_device->read_ctrl(&buf, tensix_core, SAFE_IO_L1_ADDRESS + 1, sizeof(buf)));
 
-        EXPECT_ANY_THROW(tt_device->write_to_device_reg(&buf, tensix_core, SAFE_IO_L1_ADDRESS, 5));
-        EXPECT_ANY_THROW(tt_device->read_from_device_reg(&buf, tensix_core, SAFE_IO_L1_ADDRESS, 5));
+        EXPECT_ANY_THROW(tt_device->write_ctrl(&buf, tensix_core, SAFE_IO_L1_ADDRESS, 5));
+        EXPECT_ANY_THROW(tt_device->read_ctrl(&buf, tensix_core, SAFE_IO_L1_ADDRESS, 5));
 
         tt_device->set_power_state(PowerState::LOW);
     }
@@ -146,7 +144,7 @@ TEST(ApiTTDeviceTest, TTDeviceGetBoardType) {
     for (int pci_device_id : pci_device_ids) {
         std::unique_ptr<TTDevice> tt_device = create_tt_device(pci_device_id);
         tt_device->set_power_state(PowerState::HIGH);
-        tt_device->init_tt_device();
+        tt_device->init_device();
 
         BoardType board_type = tt_device->get_board_type();
 
@@ -183,7 +181,7 @@ TEST(ApiTTDeviceTest, TTDeviceMultipleThreadsIO) {
     for (int pci_device_id : pci_device_ids) {
         std::unique_ptr<TTDevice> tt_device = create_tt_device(pci_device_id);
         tt_device->set_power_state(PowerState::HIGH);
-        tt_device->init_tt_device();
+        tt_device->init_device();
         const SocDescriptor& soc_desc = tt_device->get_soc_descriptor();
 
         CoreCoord tensix_core = soc_desc.get_cores(CoreType::TENSIX, CoordSystem::TRANSLATED)[0];
@@ -191,10 +189,10 @@ TEST(ApiTTDeviceTest, TTDeviceMultipleThreadsIO) {
         std::thread thread0([&]() {
             std::vector<uint32_t> data_read(data_write.size(), 0);
             for (uint32_t loop = 0; loop < num_loops; loop++) {
-                tt_device->write_to_device(
+                tt_device->write_data(
                     data_write.data(), tensix_core, address_thread0, data_write.size() * sizeof(uint32_t));
 
-                tt_device->read_from_device(
+                tt_device->read_data(
                     data_read.data(), tensix_core, address_thread0, data_read.size() * sizeof(uint32_t));
 
                 ASSERT_EQ(data_write, data_read);
@@ -206,10 +204,10 @@ TEST(ApiTTDeviceTest, TTDeviceMultipleThreadsIO) {
         std::thread thread1([&]() {
             std::vector<uint32_t> data_read(data_write.size(), 0);
             for (uint32_t loop = 0; loop < num_loops; loop++) {
-                tt_device->write_to_device(
+                tt_device->write_data(
                     data_write.data(), tensix_core, address_thread1, data_write.size() * sizeof(uint32_t));
 
-                tt_device->read_from_device(
+                tt_device->read_data(
                     data_read.data(), tensix_core, address_thread1, data_read.size() * sizeof(uint32_t));
 
                 ASSERT_EQ(data_write, data_read);
@@ -250,18 +248,18 @@ TEST(ApiTTDeviceTest, TestRemoteTTDevice) {
             cluster->get_chip(remote_chip_id)->get_soc_descriptor().get_cores(CoreType::TENSIX);
 
         for (const CoreCoord& tensix_core : tensix_cores) {
-            remote_tt_device->write_to_device(zero_out_buffer.data(), tensix_core, SAFE_IO_L1_ADDRESS, buf_size);
+            remote_tt_device->write_data(zero_out_buffer.data(), tensix_core, SAFE_IO_L1_ADDRESS, buf_size);
 
             // Setting initial value of vector explicitly to 1, to be sure it's not 0 in any case.
             std::vector<uint8_t> readback_buf(buf_size, 1);
 
-            remote_tt_device->read_from_device(readback_buf.data(), tensix_core, SAFE_IO_L1_ADDRESS, buf_size);
+            remote_tt_device->read_data(readback_buf.data(), tensix_core, SAFE_IO_L1_ADDRESS, buf_size);
 
             EXPECT_EQ(zero_out_buffer, readback_buf);
 
-            remote_tt_device->write_to_device(pattern_buf.data(), tensix_core, SAFE_IO_L1_ADDRESS, buf_size);
+            remote_tt_device->write_data(pattern_buf.data(), tensix_core, SAFE_IO_L1_ADDRESS, buf_size);
 
-            remote_tt_device->read_from_device(readback_buf.data(), tensix_core, SAFE_IO_L1_ADDRESS, buf_size);
+            remote_tt_device->read_data(readback_buf.data(), tensix_core, SAFE_IO_L1_ADDRESS, buf_size);
 
             EXPECT_EQ(pattern_buf, readback_buf);
         }
@@ -336,31 +334,30 @@ TEST(ApiTTDeviceTest, MulticastIO) {
     for (int pci_device_id : pci_device_ids) {
         std::unique_ptr<TTDevice> tt_device = create_tt_device(pci_device_id);
         tt_device->set_power_state(PowerState::HIGH);
-        tt_device->init_tt_device();
+        tt_device->init_device();
 
         for (size_t x = xy_start.x; x <= xy_end.x; x++) {
             for (size_t y = xy_start.y; y <= xy_end.y; y++) {
                 tt_xy_pair tensix_core = {x, y};
 
                 std::vector<uint8_t> zeros(data_write.size(), 0);
-                tt_device->write_to_device(zeros.data(), tensix_core, SAFE_IO_L1_ADDRESS, zeros.size());
+                tt_device->write_data(zeros.data(), tensix_core, SAFE_IO_L1_ADDRESS, zeros.size());
 
                 std::vector<uint8_t> readback_zeros(zeros.size(), 1);
-                tt_device->read_from_device(
-                    readback_zeros.data(), tensix_core, SAFE_IO_L1_ADDRESS, readback_zeros.size());
+                tt_device->read_data(readback_zeros.data(), tensix_core, SAFE_IO_L1_ADDRESS, readback_zeros.size());
 
                 EXPECT_EQ(zeros, readback_zeros);
             }
         }
 
-        tt_device->noc_multicast_write(data_write.data(), data_write.size(), xy_start, xy_end, SAFE_IO_L1_ADDRESS);
+        tt_device->write_to_core_range(data_write.data(), data_write.size(), xy_start, xy_end, SAFE_IO_L1_ADDRESS);
 
         for (size_t x = xy_start.x; x <= xy_end.x; x++) {
             for (size_t y = xy_start.y; y <= xy_end.y; y++) {
                 tt_xy_pair tensix_core = {x, y};
 
                 std::vector<uint8_t> readback(data_write.size());
-                tt_device->read_from_device(readback.data(), tensix_core, SAFE_IO_L1_ADDRESS, readback.size());
+                tt_device->read_data(readback.data(), tensix_core, SAFE_IO_L1_ADDRESS, readback.size());
 
                 EXPECT_EQ(data_write, readback);
             }
@@ -378,7 +375,7 @@ TEST(ApiTTDeviceTest, BroadcastIO) {
     for (int pci_device_id : pci_device_ids) {
         std::unique_ptr<TTDevice> tt_device = create_tt_device(pci_device_id);
         tt_device->set_power_state(PowerState::HIGH);
-        tt_device->init_tt_device();
+        tt_device->init_device();
 
         const SocDescriptor& soc_desc = tt_device->get_soc_descriptor();
         const std::vector<CoreCoord> tensix_cores = soc_desc.get_cores(CoreType::TENSIX, CoordSystem::TRANSLATED);
@@ -386,23 +383,23 @@ TEST(ApiTTDeviceTest, BroadcastIO) {
         // Zero out all tensix cores before broadcasting.
         std::vector<uint32_t> zeros(data_write.size(), 0);
         for (const CoreCoord& core : tensix_cores) {
-            tt_device->write_to_device(zeros.data(), core, SAFE_IO_L1_ADDRESS, zeros.size() * sizeof(uint32_t));
+            tt_device->write_data(zeros.data(), core, SAFE_IO_L1_ADDRESS, zeros.size() * sizeof(uint32_t));
         }
 
         // Verify zeros landed.
         for (const CoreCoord& core : tensix_cores) {
             std::vector<uint32_t> readback(data_write.size(), 1);
-            tt_device->read_from_device(readback.data(), core, SAFE_IO_L1_ADDRESS, readback.size() * sizeof(uint32_t));
+            tt_device->read_data(readback.data(), core, SAFE_IO_L1_ADDRESS, readback.size() * sizeof(uint32_t));
             ASSERT_EQ(zeros, readback) << "Core " << core.str() << " on chip " << pci_device_id
                                        << " should have been zeroed before the broadcast write.";
         }
 
-        tt_device->noc_multicast_write(data_write.data(), data_write.size() * sizeof(uint32_t), SAFE_IO_L1_ADDRESS);
+        tt_device->write_to_core_range(data_write.data(), data_write.size() * sizeof(uint32_t), SAFE_IO_L1_ADDRESS);
 
         // All tensix cores should now have the broadcast data.
         for (const CoreCoord& core : tensix_cores) {
             std::vector<uint32_t> readback(data_write.size());
-            tt_device->read_from_device(readback.data(), core, SAFE_IO_L1_ADDRESS, readback.size() * sizeof(uint32_t));
+            tt_device->read_data(readback.data(), core, SAFE_IO_L1_ADDRESS, readback.size() * sizeof(uint32_t));
             ASSERT_EQ(data_write, readback) << "Core " << core.str() << " on chip " << pci_device_id
                                             << " should have received the broadcast write.";
         }
@@ -436,14 +433,14 @@ TEST(ApiTTDeviceTest, UninitializedError) {
         EXPECT_THROW(tt_device->get_board_type(), err);
         EXPECT_THROW(tt_device->get_asic_location(), err);
         EXPECT_THROW(tt_device->get_asic_temperature(), err);
-        EXPECT_THROW(tt_device->get_clock(), err);
+        EXPECT_THROW(tt_device->get_clock_freq(), err);
         EXPECT_THROW(tt_device->get_max_clock_freq(), err);
         EXPECT_THROW(tt_device->get_firmware_version(), err);
         EXPECT_THROW(tt_device->get_device_firmware()->get_runtime_telemetry_buffer_size(), err);
         EXPECT_THROW(tt_device->get_device_firmware()->get_runtime_telemetry_buffer_address(), err);
 
         // Initialize device.
-        ASSERT_NO_THROW(tt_device->init_tt_device());
+        ASSERT_NO_THROW(tt_device->init_device());
 
         // These methods should work only after successful initialization.
         EXPECT_NO_THROW(tt_device->get_chip_info());
@@ -454,7 +451,7 @@ TEST(ApiTTDeviceTest, UninitializedError) {
         EXPECT_NO_THROW(tt_device->get_board_type());
         EXPECT_NO_THROW(tt_device->get_asic_location());
         EXPECT_NO_THROW(tt_device->get_asic_temperature());
-        EXPECT_NO_THROW(tt_device->get_clock());
+        EXPECT_NO_THROW(tt_device->get_clock_freq());
         EXPECT_NO_THROW(tt_device->get_max_clock_freq());
         EXPECT_NO_THROW(tt_device->get_firmware_version());
     }
@@ -465,7 +462,7 @@ TEST(ApiTTDeviceTest, UninitializedIO) {
     for (int pci_device_id : pci_device_ids) {
         std::unique_ptr<TTDevice> tt_device = create_tt_device(pci_device_id);
         tt_device->set_power_state(PowerState::HIGH);
-        tt_device->init_tt_device();
+        tt_device->init_device();
 
         CoreCoord tensix_core = tt_device->get_soc_descriptor().get_cores(tt::CoreType::TENSIX).at(0);
         xy_pair tensix_core_xy =
@@ -478,11 +475,11 @@ TEST(ApiTTDeviceTest, UninitializedIO) {
 
         constexpr uint32_t value = 0xAABB;
         constexpr uint32_t bad_value = 0xCCDD;
-        EXPECT_NO_THROW(tt_device->write_to_device(&value, tensix_core_xy, SAFE_IO_L1_ADDRESS, sizeof value));
-        EXPECT_THROW(tt_device->write_to_device(&bad_value, tensix_core, SAFE_IO_L1_ADDRESS, sizeof bad_value), err);
+        EXPECT_NO_THROW(tt_device->write_data(&value, tensix_core_xy, SAFE_IO_L1_ADDRESS, sizeof value));
+        EXPECT_THROW(tt_device->write_data(&bad_value, tensix_core, SAFE_IO_L1_ADDRESS, sizeof bad_value), err);
         uint32_t readback = 0;
-        EXPECT_NO_THROW(tt_device->read_from_device(&readback, tensix_core_xy, SAFE_IO_L1_ADDRESS, sizeof value));
-        EXPECT_THROW(tt_device->read_from_device(&readback, tensix_core, SAFE_IO_L1_ADDRESS, sizeof value), err);
+        EXPECT_NO_THROW(tt_device->read_data(&readback, tensix_core_xy, SAFE_IO_L1_ADDRESS, sizeof value));
+        EXPECT_THROW(tt_device->read_data(&readback, tensix_core, SAFE_IO_L1_ADDRESS, sizeof value), err);
         EXPECT_EQ(value, readback);
     }
 }

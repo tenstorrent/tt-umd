@@ -416,12 +416,7 @@ uint64_t WormholeDeviceFirmware::get_legacy_telemetry_noc_addr(NocId noc_id) {
 }
 
 void WormholeDeviceFirmware::set_power_state(PowerState state, NocId noc_id) {
-    // Power domains are only controllable over PCIe; JTAG and remote devices have no PcieInterface,
-    // which matches what TTDevice::set_power_state did by returning early for them.
-    if (pcie_interface_ == nullptr) {
-        return;
-    }
-    pcie_interface_->set_power_state(state);
+    // Wormhole has no power domains to control.
 }
 
 void WormholeDeviceFirmware::set_clock_state(ClockState state, NocId noc_id) {
@@ -491,7 +486,7 @@ void WormholeDeviceFirmware::wait_for_aiclk_value(
     constexpr double AICLK_TOLERANCE_PERCENT = 5.0;
 
     // Polls the telemetry copy rather than the live ARC readout: telemetry lags a clock change, so
-    // returning only once it has caught up keeps every later get_clock read consistent with the
+    // returning only once it has caught up keeps every later get_clock_freq read consistent with the
     // state just set. Read through the provider, which maps the tag per firmware version.
     uint32_t aiclk = 0;
     const bool settled = utils::poll_until(
@@ -540,6 +535,10 @@ ChipInfo WormholeDeviceFirmware::get_chip_info(NocId noc_id) {
     chip_info.noc_translation_enabled = get_noc_translation_enabled(noc_id);
     chip_info.board_id = firmware_info_provider_->get_board_id().value_or(0);
     chip_info.board_type = get_board_type_from_board_id(chip_info.board_id);
+    if (chip_info.board_type == BoardType::UNKNOWN) {
+        log_warning(
+            LogUMD, "Board ID {:#x} does not match any known board type, please report it.", chip_info.board_id);
+    }
     chip_info.asic_location = firmware_info_provider_->get_asic_location().value_or(0);
 
     // Wormhole reports harvesting through an ARC message rather than telemetry, and only the tensix

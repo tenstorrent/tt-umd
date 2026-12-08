@@ -50,7 +50,7 @@ std::unique_ptr<RemoteChip> RemoteChip::create_for_simulation(
         error::RuntimeError,
         "RemoteTTDevice passed to RemoteChip::create_for_simulation must have a RemoteCommunication.");
     // A remote TTDevice that topology discovery reached was initialized there; one built from a declared topology
-    // never runs through init_tt_device(), so its SocDescriptor is supplied to create_simulation_remote_tt_device()
+    // never runs through init_device(), so its SocDescriptor is supplied to create_simulation_remote_tt_device()
     // instead. Either way the TTDevice carries one, so get_soc_descriptor() can keep delegating to it like every
     // other chip.
     return std::unique_ptr<RemoteChip>(new RemoteChip(local_chip, std::move(remote_tt_device), chip_info));
@@ -91,19 +91,19 @@ void RemoteChip::close_device() {
 }
 
 void RemoteChip::write_to_device(CoreCoord core, const void* src, uint64_t l1_dest, size_t size, IoOrdering ordering) {
-    tt_device_->write_to_device(src, core, l1_dest, size, get_selected_noc_id());
+    tt_device_->write_data(src, core, l1_dest, size, get_selected_noc_id());
 }
 
 void RemoteChip::read_from_device(CoreCoord core, void* dest, uint64_t l1_src, size_t size, IoOrdering ordering) {
-    tt_device_->read_from_device(dest, core, l1_src, size, get_selected_noc_id());
+    tt_device_->read_data(dest, core, l1_src, size, get_selected_noc_id());
 }
 
 void RemoteChip::write_to_device_reg(CoreCoord core, const void* src, uint64_t reg_dest, uint32_t size) {
-    tt_device_->write_to_device_reg(src, core, reg_dest, size, get_selected_noc_id());
+    tt_device_->write_ctrl(src, core, reg_dest, size, get_selected_noc_id());
 }
 
 void RemoteChip::read_from_device_reg(CoreCoord core, void* dest, uint64_t reg_src, uint32_t size) {
-    tt_device_->read_from_device_reg(dest, core, reg_src, size, get_selected_noc_id());
+    tt_device_->read_ctrl(dest, core, reg_src, size, get_selected_noc_id());
 }
 
 void RemoteChip::dma_write_to_device(const void* src, size_t size, CoreCoord core, uint64_t addr) {
@@ -135,7 +135,7 @@ void RemoteChip::deassert_risc_resets() {
     local_chip_->deassert_risc_resets();
 }
 
-int RemoteChip::get_clock() { return tt_device_->get_clock(); }
+int RemoteChip::get_clock() { return tt_device_->get_clock_freq(); }
 
 size_t RemoteChip::get_num_host_channels() { return 0; }
 

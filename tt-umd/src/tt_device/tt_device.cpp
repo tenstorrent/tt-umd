@@ -26,6 +26,7 @@
 #include "tt-umd/pcie/pci_device.hpp"
 #include "tt-umd/pcie/silicon_tlb_window.hpp"
 #include "tt-umd/soc_arch_descriptor.hpp"
+#include "tt-umd/soc_arch_descriptor_factory.hpp"
 #include "tt-umd/soc_descriptor.hpp"
 #include "tt-umd/tt_device/firmware/device_firmware.hpp"
 #include "tt-umd/tt_device/hang_detection/hang_detector.hpp"
@@ -64,7 +65,7 @@ TTDevice::TTDevice(std::unique_ptr<TTDeviceModel> model) : model_(std::move(mode
 
 DeviceFirmware *TTDevice::get_device_firmware() const { return model_->get_device_firmware(); }
 
-void TTDevice::init_tt_device(const std::chrono::milliseconds timeout_ms, NocId noc) {
+void TTDevice::init_device(const std::chrono::milliseconds timeout_ms, NocId noc) {
     ZoneScopedC(tracy::Color::DarkGreen);
     if (model_->get_pcie_interface() != nullptr) {
         is_bus_hung();
@@ -241,21 +242,20 @@ std::unique_ptr<IoWindow> TTDevice::create_io_window(
     return window;
 }
 
-void TTDevice::read_from_device(
-    void *mem_ptr, CoreCoord core, uint64_t addr, size_t size, NocId noc, IoOrdering ordering) {
+void TTDevice::read_data(void *mem_ptr, CoreCoord core, uint64_t addr, size_t size, NocId noc, IoOrdering ordering) {
     ZoneScopedC(tracy::Color::Orange);
     const auto [xy, target] = resolve_target(core, addr, size, noc);
     get_device_protocol()->read_data(mem_ptr, xy, target, size, noc, ordering);
 }
 
-void TTDevice::write_to_device(
+void TTDevice::write_data(
     const void *mem_ptr, CoreCoord core, uint64_t addr, size_t size, NocId noc, IoOrdering ordering) {
     ZoneScopedC(tracy::Color::Orange);
     const auto [xy, target] = resolve_target(core, addr, size, noc);
     get_device_protocol()->write_data(mem_ptr, xy, target, size, noc, ordering);
 }
 
-void TTDevice::read_from_device_reg(
+void TTDevice::read_ctrl(
     void *mem_ptr, CoreCoord core, uint64_t addr, size_t size, NocId noc, RegisterAccessWidth width) {
     ZoneScopedC(tracy::Color::Orange);
     validate_register_access_width(get_arch(), width);
@@ -263,7 +263,7 @@ void TTDevice::read_from_device_reg(
     get_device_protocol()->read_ctrl(mem_ptr, xy, target, size, noc, width);
 }
 
-void TTDevice::write_to_device_reg(
+void TTDevice::write_ctrl(
     const void *mem_ptr, CoreCoord core, uint64_t addr, size_t size, NocId noc, RegisterAccessWidth width) {
     ZoneScopedC(tracy::Color::Orange);
     validate_register_access_width(get_arch(), width);
@@ -298,6 +298,8 @@ FirmwareInfoProvider *TTDevice::get_firmware_info_provider() const {
     }
     return info_provider;
 }
+
+std::unique_ptr<DeviceEventReader> TTDevice::create_event_reader() { return model_->create_event_reader(); }
 
 FirmwareBundleVersion TTDevice::get_firmware_version(NocId noc) {
     return get_firmware_info_provider()->get_firmware_version(noc);
@@ -365,7 +367,7 @@ uint32_t TTDevice::get_max_clock_freq(NocId noc) const {
     return get_firmware_info_provider()->get_max_clock_freq().value_or(0);
 }
 
-uint32_t TTDevice::get_clock(NocId noc) const {
+uint32_t TTDevice::get_clock_freq(NocId noc) const {
     const std::optional<uint32_t> aiclk = get_firmware_info_provider()->get_clock_freq(get_selected_noc_id());
     if (!aiclk.has_value()) {
         UMD_THROW(error::RuntimeError, "AICLK telemetry not available for this device.");
@@ -383,15 +385,14 @@ void TTDevice::advance_device_execution() {
 
 uint32_t TTDevice::get_risc_reset_state(CoreCoord core) {
     uint32_t tensix_risc_state;
-    read_from_device_reg(
+    read_ctrl(
         &tensix_risc_state, core, get_architecture_implementation()->get_tensix_soft_reset_addr(), sizeof(uint32_t));
 
     return tensix_risc_state;
 }
 
 void TTDevice::set_risc_reset_state(CoreCoord core, const uint32_t risc_flags) {
-    write_to_device_reg(
-        &risc_flags, core, get_architecture_implementation()->get_tensix_soft_reset_addr(), sizeof(uint32_t));
+    write_ctrl(&risc_flags, core, get_architecture_implementation()->get_tensix_soft_reset_addr(), sizeof(uint32_t));
     tt_driver_atomics::sfence();
 }
 
@@ -415,7 +416,7 @@ tt_xy_pair TTDevice::get_arc_core() const { return get_arc_core(is_selected_noc1
 
 tt_xy_pair TTDevice::get_arc_core(const NocId noc) const { return get_device_firmware()->get_firmware_noc_coord(noc); }
 
-void TTDevice::noc_multicast_write(
+void TTDevice::write_to_core_range(
     const void *src, size_t size, CoreCoord core_start, CoreCoord core_end, uint64_t addr, NocId noc) {
     UMD_ASSERT(
         get_soc_descriptor().noc_translation_enabled,
@@ -450,14 +451,14 @@ void TTDevice::noc_multicast_write(
     }
 }
 
-void TTDevice::noc_multicast_write(const void *src, size_t size, uint64_t addr, NocId noc) {
+void TTDevice::write_to_core_range(const void *src, size_t size, uint64_t addr, NocId noc) {
     UMD_ASSERT(
         get_soc_descriptor().noc_translation_enabled,
         error::RuntimeError,
         "Multicast not implemented for devices without NOC translation enabled.");
     auto [start, end] =
         get_soc_descriptor().get_bounding_rectangle((noc == NocId::NOC0) ? CoordSystem::NOC0 : CoordSystem::NOC1);
-    noc_multicast_write(src, size, start, end, addr, noc);
+    write_to_core_range(src, size, start, end, addr, noc);
 }
 
 void TTDevice::multicast_write_via_unicast(
@@ -474,7 +475,7 @@ void TTDevice::multicast_write_via_unicast(
     const SocDescriptor &soc_descriptor = get_soc_descriptor();
     for (const CoreCoord &core : soc_descriptor.get_cores(CoreType::TENSIX, CoordSystem::TRANSLATED)) {
         if (core.x >= x_min && core.x <= x_max && core.y >= y_min && core.y <= y_max) {
-            write_to_device(src, core, addr, size, noc);
+            write_data(src, core, addr, size, noc);
         }
     }
 }
@@ -485,6 +486,16 @@ int TTDevice::export_dmabuf(CoreCoord core, uint64_t addr, size_t size, IoOrderi
         UMD_THROW(error::RuntimeError, "Exporting a dma-buf is not supported for this device.");
     }
     return peer_dma_interface->export_window(resolve_coordinate(core, noc), addr, size, ordering, noc);
+}
+
+std::unique_ptr<PeerWindow> TTDevice::export_window_to_device(
+    int device_id, CoreCoord core, uint64_t addr, size_t size, IoOrdering ordering, NocId noc) {
+    PeerDmaInterface *peer_dma_interface = model_->get_peer_dma_interface();
+    if (!peer_dma_interface) {
+        UMD_THROW(error::RuntimeError, "Exporting a window to another device is not supported for this device.");
+    }
+    return peer_dma_interface->export_window_to_device(
+        device_id, resolve_coordinate(core, noc), addr, size, ordering, noc);
 }
 
 void TTDevice::dma_write(const void *src, uint64_t dst_addr, size_t size, CoreCoord core, NocId noc) {
@@ -499,7 +510,7 @@ void TTDevice::dma_write(const void *src, uint64_t dst_addr, size_t size, CoreCo
     }
 
     // DMA unavailable, fall back to regular write.
-    write_to_device(src, core, dst_addr, size, noc);
+    write_data(src, core, dst_addr, size, noc);
 }
 
 void TTDevice::dma_read(void *dst, uint64_t src_addr, size_t size, CoreCoord core, NocId noc) {
@@ -514,7 +525,7 @@ void TTDevice::dma_read(void *dst, uint64_t src_addr, size_t size, CoreCoord cor
     }
 
     // DMA unavailable, fall back to regular read.
-    read_from_device(dst, core, src_addr, size, noc);
+    read_data(dst, core, src_addr, size, noc);
 }
 
 void TTDevice::dma_write_to_core_range(
@@ -532,7 +543,7 @@ void TTDevice::dma_write_to_core_range(
     }
 
     // DMA unavailable, fall back to regular multicast write.
-    noc_multicast_write(src, size, core_start, core_end, dst_addr, noc);
+    write_to_core_range(src, size, core_start, core_end, dst_addr, noc);
 }
 
 void TTDevice::dma_read_zero_copy(uint64_t dst_iova, uint64_t src_addr, size_t size, CoreCoord core, NocId noc) {
@@ -590,7 +601,7 @@ const SocDescriptor &TTDevice::get_soc_descriptor() const {
 
 void TTDevice::construct_soc_descriptor(const std::shared_ptr<SocArchDescriptor> &soc_arch_descriptor, NocId noc) {
     if (soc_arch_descriptor == nullptr) {
-        soc_descriptor_ = SocDescriptor(std::make_shared<SocArchDescriptor>(get_arch()), get_chip_info(noc));
+        soc_descriptor_ = SocDescriptor(create_soc_arch_descriptor(get_arch()), get_chip_info(noc));
     } else {
         soc_descriptor_ = SocDescriptor(soc_arch_descriptor, get_chip_info(noc));
     }
@@ -638,7 +649,7 @@ std::pair<xy_pair, uint64_t> TTDevice::resolve_target(CoreCoord core, uint64_t a
     // The descriptor is only consulted to translate a coordinate into NOC0, or to look up a core
     // type the caller left unspecified. A caller supplying both has already said everything the
     // resolver asks for, and reaching for the descriptor anyway would make every folded access
-    // depend on init_tt_device() having run -- a precondition the I/O path should not carry, and
+    // depend on init_device() having run -- a precondition the I/O path should not carry, and
     // one an architecture whose firmware cannot report chip info may never satisfy.
     if (core.coord_system == CoordSystem::NOC0 && core.core_type != CoreType::UNSPECIFIED) {
         return {xy_pair(0, 0), resolver->resolve(tt_xy_pair(core.x, core.y), core.core_type, addr, size)};

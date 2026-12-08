@@ -38,7 +38,7 @@ inline bool has_remote_chips() {
         return false;
     }
     std::unique_ptr<TTDevice> tt_device = create_tt_device(pci_device_ids[0]);
-    tt_device->init_tt_device();
+    tt_device->init_device();
 
     auto board_type = tt_device->get_board_type();
     return board_type == tt::BoardType::N300;

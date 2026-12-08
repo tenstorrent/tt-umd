@@ -96,6 +96,7 @@ target_sources(
         src/tt_device/firmware/wormhole_arc_window.cpp
         src/tt_device/firmware/wormhole_device_firmware.cpp
         src/tt_device/protocol/pcie_protocol.cpp
+        src/tt_device/protocol/pcie_peer_window.cpp
         src/tt_device/protocol/kmd_protocol.cpp
         src/tt_device/protocol/remote_protocol.cpp
         src/tt_device/protocol/pcie_dma/wormhole_dma_transfer.cpp
@@ -104,6 +105,7 @@ target_sources(
         src/firmware/firmware_utils.cpp
         src/types/risc_type.cpp
         src/soc_arch_descriptor.cpp
+        src/soc_arch_descriptor_factory.cpp
         src/soc_descriptor.cpp
         src/coordinates/wormhole_coordinate_manager.cpp
         src/coordinates/blackhole_coordinate_manager.cpp
@@ -113,12 +115,15 @@ target_sources(
         src/firmware_telemetry/wormhole_arc_telemetry_reader.cpp
         src/firmware_telemetry/blackhole_arc_telemetry_reader.cpp
         src/firmware_telemetry/smbus_arc_telemetry_reader.cpp
+        src/device_events/kmd_device_event_listener.cpp
+        src/device_events/kmd_device_event_reader.cpp
         src/noc_access.cpp
         src/warm_reset.cpp
         src/warm_reset_with_recovery.cpp
         src/types/xy_pair.cpp
         src/utils/lock_manager.cpp
         src/utils/kmd_mutex.cpp
+        src/utils/noc_cleanup_write.cpp
         src/topology/topology_discovery.cpp
         src/topology/topology_discovery_blackhole.cpp
         src/topology/topology_discovery_wormhole.cpp
@@ -187,6 +192,8 @@ if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.23)
                 api/tt-umd/firmware_telemetry/arc_telemetry_reader.hpp
                 api/tt-umd/firmware_telemetry/firmware_telemetry_reader.hpp
                 api/tt-umd/firmware_telemetry/smbus_arc_telemetry_reader.hpp
+                api/tt-umd/device_events/device_event_listener.hpp
+                api/tt-umd/device_events/device_event_reader.hpp
                 api/tt-umd/coordinates/att/att_map.hpp
                 api/tt-umd/coordinates/att/att_window.hpp
                 api/tt-umd/coordinates/att/att_resolver.hpp
@@ -195,12 +202,6 @@ if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.23)
                 api/tt-umd/coordinates/att/configs/horizon_x2_att_map.hpp
                 api/tt-umd/coordinates/att/configs/horizon_x2_columns_att_map.hpp
                 api/tt-umd/arch/blackhole_implementation.hpp
-                api/tt-umd/chip_helpers/host_mem_channels.hpp
-                api/tt-umd/chip_helpers/sysmem_manager.hpp
-                api/tt-umd/chip_helpers/simulation_sysmem_manager.hpp
-                api/tt-umd/chip_helpers/silicon_sysmem_manager.hpp
-                api/tt-umd/chip_helpers/system_memory_allocator.hpp
-                api/tt-umd/chip_helpers/sysmem_buffer.hpp
                 api/tt-umd/system_memory/host_mem_channels.hpp
                 api/tt-umd/system_memory/sysmem_manager.hpp
                 api/tt-umd/system_memory/simulation_sysmem_manager.hpp
@@ -223,6 +224,7 @@ if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.23)
                 api/tt-umd/utils/semver.hpp
                 api/tt-umd/utils/kmd_mutex.hpp
                 api/tt-umd/cluster_description.hpp
+                api/tt-umd/utils/noc_cleanup_write.hpp
                 api/tt-umd/cluster_descriptor.hpp
                 api/tt-umd/types/core_coordinates.hpp
                 api/tt-umd/tt_device/tt_device.hpp
@@ -265,6 +267,7 @@ if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.23)
                 api/tt-umd/simulation/simulation_server_protocol.hpp
                 api/tt-umd/simulation/tt_sim_communicator.hpp
                 api/tt-umd/soc_arch_descriptor.hpp
+                api/tt-umd/soc_arch_descriptor_factory.hpp
                 api/tt-umd/soc_descriptor.hpp
                 api/tt-umd/topology/topology_discovery.hpp
                 api/tt-umd/topology/topology_discovery_options.hpp

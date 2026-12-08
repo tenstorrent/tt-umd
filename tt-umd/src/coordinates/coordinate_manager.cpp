@@ -161,18 +161,21 @@ CoreCoord CoordinateManager::translate_coord_to(
                 to_str(core_coord.coord_system)));
     }
 
-    tt_xy_pair noc0_coord = noc0_coord_it->second;
-    auto coord_it = from_noc0_map.find({noc0_coord, target_coord_system});
+    return translate_from_noc0(noc0_coord_it->second, target_coord_system, core_coord.core_type);
+}
+
+CoreCoord CoordinateManager::translate_from_noc0(
+    const tt_xy_pair noc0, const CoordSystem target, const CoreType core_type) const {
+    auto coord_it = from_noc0_map.find({noc0, target});
     if (coord_it == from_noc0_map.end()) {
         UMD_THROW(
             error::RuntimeError,
             fmt::format(
-                "No core coordinate found for system {} at location: ({}, {}, {}, {})",
-                to_str(target_coord_system),
-                core_coord.x,
-                core_coord.y,
-                to_str(core_coord.core_type),
-                to_str(core_coord.coord_system)));
+                "No core coordinate found for system {} at NOC0 location: ({}, {}, {})",
+                to_str(target),
+                noc0.x,
+                noc0.y,
+                to_str(core_type)));
     }
     return coord_it->second;
 }

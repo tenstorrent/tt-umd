@@ -35,6 +35,7 @@
 #include "tt-umd/firmware/firmware_utils.hpp"
 #include "tt-umd/pcie/pci_device.hpp"
 #include "tt-umd/soc_arch_descriptor.hpp"
+#include "tt-umd/soc_arch_descriptor_factory.hpp"
 #include "tt-umd/soc_descriptor.hpp"
 #include "tt-umd/topology/topology_discovery_error.hpp"
 #include "tt-umd/topology/topology_discovery_options.hpp"
@@ -128,7 +129,7 @@ std::unique_ptr<TopologyDiscoveryBase> TopologyDiscoveryBase::create_topology_di
 
     std::shared_ptr<SocArchDescriptor> soc_arch_descriptor = nullptr;
     if (options.soc_descriptor_path.empty()) {
-        soc_arch_descriptor = std::make_shared<SocArchDescriptor>(current_arch);
+        soc_arch_descriptor = create_soc_arch_descriptor(current_arch);
     } else {
         soc_arch_descriptor = std::make_shared<SocArchDescriptor>(options.soc_descriptor_path);
         if (soc_arch_descriptor->get_arch() != current_arch) {
@@ -200,7 +201,7 @@ std::pair<std::unique_ptr<ClusterDescriptor>, std::map<ChipId, std::unique_ptr<T
 
 bool TopologyDiscoveryBase::init_device(TTDevice* tt_device, ChipId chip_id, const std::chrono::milliseconds timeout) {
     try {
-        tt_device->init_tt_device(timeout, options.noc);
+        tt_device->init_device(timeout, options.noc);
     } catch (error::UmdBaseException& err) {
         if (options.device_init_failure_action == TopologyDiscoveryOptions::Action::THROW) {
             throw;

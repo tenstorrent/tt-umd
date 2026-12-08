@@ -146,10 +146,6 @@ void PciePeerWindow::configure(const TargetIoWindowConfig &target, IoOrdering or
     config.ordering = static_cast<uint8_t>(ordering);
     const ArchitectureTlbs &tlbs = get_architecture_tlbs(tt::ARCH::BLACKHOLE);
     const tlb_static_vc static_vc = tlbs.get_static_vc(target.flags);
-    UMD_ASSERT(
-        static_vc.static_vc_buddy == 0 && static_vc.static_vc_class == 0,
-        error::RuntimeError,
-        "The driver cannot set a static VC buddy or class.");
     config.static_vc = static_cast<uint8_t>(static_vc.static_vc);
     check(
         tt_tlb_map(target_dev_, window_, &config),

@@ -39,8 +39,8 @@ void Chip::set_default_params(ARCH arch) {
     // Default initialize l1_address_params based on detected arch.
     l1_address_params = arch_impl->get_l1_address_params();
 
-    // Default initialize dram_address_params.
-    dram_address_params = {0u};
+    // Default initialize dram_address_params based on detected arch.
+    dram_address_params = arch_impl->get_dram_address_params();
 }
 
 void Chip::set_barrier_address_params(const BarrierAddressParams& barrier_address_params) {

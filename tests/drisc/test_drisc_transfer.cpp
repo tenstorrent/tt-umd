@@ -9,6 +9,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 #include <tt-logger/tt-logger.hpp>
@@ -16,6 +17,7 @@
 #include <vector>
 
 #include "drisc_fixture.hpp"
+#include "tt-umd/utils/error.hpp"
 
 using namespace tt::umd;
 using namespace tt::umd::drisc_test;
@@ -91,6 +93,17 @@ TEST_F(DriscTest, StopRestoresNoc2AxiMode) {
     stop_program();
 
     EXPECT_EQ(read_ctrl().niu_cfg_0_run[0] & NIU_CFG_0_NOC2AXI, NIU_CFG_0_NOC2AXI);
+}
+
+// Only one data mover program runs on the DRISC at a time, across processes too: a second one is refused and leaves
+// the first running.
+TEST_F(DriscTest, SecondMoverIsRefused) {
+    const DriscMover::L1Image image = DriscMover::read_elf(std::getenv(ENV_ELF));
+
+    EXPECT_THROW(
+        DriscMover(tt_device_.get(), image, done_buf_->get_noc_address().value()),
+        error::UmdException<error::RuntimeError>);
+    EXPECT_EQ(read_ctrl().magic, mover::MAGIC_ALIVE);
 }
 
 // 1 GiB in one command each way: W from host memory into bank 0, then R back into the cleared host buffer.

@@ -32,6 +32,8 @@ enum class MutexType {
     CHIP_IN_USE,
     // Used for guarding PCIe DMA operations against concurrent access from multiple processes.
     PCIE_DMA,
+    // Held while a DRISC data mover program is loaded, so that no one else loads one over it.
+    DRISC_MOVER,
 };
 
 // Name of a mutex type, for logging and diagnostics.
@@ -65,6 +67,7 @@ public:
         MutexType::MEM_BARRIER,
         MutexType::CHIP_IN_USE,
         MutexType::PCIE_DMA,
+        MutexType::DRISC_MOVER,
     };
 
     // Mutex types that are initialized system-wide (no device_id).

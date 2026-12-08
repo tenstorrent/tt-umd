@@ -27,6 +27,7 @@ const std::unordered_map<MutexType, std::string> MUTEX_TYPE_TO_STRING = {
     {MutexType::CREATE_ETH_MAP, "CREATE_ETH_MAP"},
     {MutexType::CHIP_IN_USE, "CHIP_IN_USE"},
     {MutexType::PCIE_DMA, "PCIE_DMA"},
+    {MutexType::DRISC_MOVER, "DRISC_MOVER"},
 };
 
 std::string get_mutex_name(MutexType mutex_type, int device_id, IODeviceType device_type) {
@@ -44,6 +45,7 @@ const std::unordered_map<MutexType, uint8_t> MUTEX_TYPE_TO_KMD_LOCK_INDEX = {
     {MutexType::MEM_BARRIER, 19},
     {MutexType::CHIP_IN_USE, 20},
     {MutexType::PCIE_DMA, 21},
+    {MutexType::DRISC_MOVER, 22},
 };
 
 uint8_t get_kmd_lock_index(MutexType mutex_type) {

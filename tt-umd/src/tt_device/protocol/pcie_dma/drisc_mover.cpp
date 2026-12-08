@@ -17,12 +17,14 @@
 #include "tt-umd/io_window/io_window.hpp"
 #include "tt-umd/soc_descriptor.hpp"
 #include "tt-umd/tt_device/tt_device.hpp"
+#include "tt-umd/types/communication_protocol.hpp"
 #include "tt-umd/types/core_coordinates.hpp"
 #include "tt-umd/types/io_window_config.hpp"
 #include "tt-umd/types/noc_id.hpp"
 #include "tt-umd/types/risc_type.hpp"
 #include "tt-umd/types/telemetry.hpp"
 #include "tt-umd/utils/error.hpp"
+#include "tt-umd/utils/lock_manager.hpp"
 
 namespace tt::umd {
 
@@ -133,6 +135,14 @@ std::string DriscMover::describe(const drisc_mover::Ctrl& c) {
 }
 
 DriscMover::DriscMover(TTDevice* tt_device, const L1Image& image, uint64_t host_done) : tt_device_(tt_device) {
+    const int device_id = tt_device_->get_communication_device_id();
+    const IODeviceType device_type = tt_device_->get_communication_device_type();
+    LockManager::initialize_mutex(MutexType::DRISC_MOVER, device_id, device_type);
+    lock_ = LockManager::try_acquire_mutex(MutexType::DRISC_MOVER, device_id, device_type);
+    UMD_ASSERT(
+        lock_.owns_lock(),
+        error::RuntimeError,
+        fmt::format("DRISC (0,0) of device {} is running another data mover program.", device_id));
     check_drisc_is_free();
     const SocDescriptor& soc = tt_device_->get_soc_descriptor();
     const CoreCoord drisc = soc.translate_coord_to(DRISC_CORE, CoordSystem::TRANSLATED);

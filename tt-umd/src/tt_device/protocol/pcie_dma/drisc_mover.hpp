@@ -8,8 +8,11 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <vector>
+
+#include "tt-umd-utils/mutex_interface.hpp"
 
 namespace tt::umd {
 
@@ -202,8 +205,9 @@ public:
      * @param tt_device A Blackhole device. Must outlive this object.
      * @param host_done Host address, either form, of the 64 B the program writes its Done record to. Must stay
      *        pinned until the program has stopped.
-     * @throws error::RuntimeError if the DRISC isn't free on this card, or the program doesn't come up as ABI
-     *         VERSION. The DRISC is then held in reset.
+     * @throws error::RuntimeError if another DriscMover, in this process or another, holds the DRISC; if the DRISC
+     *         isn't free on this card; or if the program doesn't come up as ABI VERSION, in which case the DRISC is
+     *         held in reset.
      */
     DriscMover(TTDevice* tt_device, const L1Image& image, uint64_t host_done);
 
@@ -264,6 +268,8 @@ private:
     void write_wake(size_t field_offset, uint32_t value);
 
     TTDevice* tt_device_;
+    // Released after the destructor has stopped the program.
+    std::unique_lock<MutexInterface> lock_;
     std::unique_ptr<IoWindow> uc_;
     std::unique_ptr<IoWindow> wc_;
     bool running_ = false;

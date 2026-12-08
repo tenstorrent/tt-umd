@@ -354,7 +354,6 @@ if(TT_UMD_BUILD_SIMULATION)
         PRIVATE
             flatbuffers::flatbuffers
             nng
-            uv_a
     )
 endif()
 

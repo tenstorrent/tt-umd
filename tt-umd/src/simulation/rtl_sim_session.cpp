@@ -4,11 +4,14 @@
 
 #include "tt-umd/simulation/rtl_sim_session.hpp"
 
+#include <fcntl.h>
 #include <fmt/format.h>
 #include <nng/nng.h>
-#include <uv.h>
+#include <spawn.h>
+#include <unistd.h>
 
 #include <algorithm>
+#include <cstring>
 #include <limits>
 #include <set>
 #include <tt-logger/tt-logger.hpp>
@@ -23,37 +26,29 @@ namespace tt::umd {
 namespace {
 
 void spawn_simulator(const std::filesystem::path &simulator_directory) {
-    const std::string run_script = simulator_directory / "run.sh";
+    std::string run_script = simulator_directory / "run.sh";
     UMD_ASSERT(
         std::filesystem::exists(run_script),
         error::RuntimeError,
         fmt::format("Simulator binary not found at: {}", run_script));
 
-    uv_loop_t *loop = uv_default_loop();
+    posix_spawn_file_actions_t file_actions;
+    posix_spawn_file_actions_init(&file_actions);
+    posix_spawn_file_actions_addopen(&file_actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0);
 
-    uv_stdio_container_t child_stdio[3];
-    child_stdio[0].flags = UV_IGNORE;
-    child_stdio[1].flags = UV_INHERIT_FD;
-    child_stdio[1].data.fd = 1;
-    child_stdio[2].flags = UV_INHERIT_FD;
-    child_stdio[2].data.fd = 2;
+    posix_spawnattr_t attributes;
+    posix_spawnattr_init(&attributes);
+    // A session of its own, so signals sent to UMD's process group, like a terminal's Ctrl+C, don't
+    // reach the simulator.
+    posix_spawnattr_setflags(&attributes, static_cast<short>(POSIX_SPAWN_SETSID));
 
-    uv_process_options_t child_options = {nullptr};
-    child_options.file = run_script.c_str();
-    child_options.flags = UV_PROCESS_DETACHED;
-    child_options.stdio_count = 3;
-    child_options.stdio = child_stdio;
-
-    uv_process_t child_p;
-    int rv = uv_spawn(loop, &child_p, &child_options);
-    UMD_ASSERT(rv == 0, error::RuntimeError, fmt::format("Failed to spawn simulator process: {}", uv_strerror(rv)));
-    log_info(tt::LogEmulationDriver, "Simulator process spawned with PID: {}", child_p.pid);
-
-    // Stop tracking the detached child before child_p goes out of scope; otherwise libuv's SIGCHLD
-    // handling writes into this stack frame when run.sh exits.
-    uv_close(reinterpret_cast<uv_handle_t *>(&child_p), nullptr);
-    uv_run(loop, UV_RUN_DEFAULT);
-    uv_loop_close(loop);
+    char *const argv[] = {run_script.data(), nullptr};
+    pid_t pid = 0;
+    const int rv = posix_spawn(&pid, run_script.c_str(), &file_actions, &attributes, argv, environ);
+    posix_spawnattr_destroy(&attributes);
+    posix_spawn_file_actions_destroy(&file_actions);
+    UMD_ASSERT(rv == 0, error::RuntimeError, fmt::format("Failed to spawn simulator process: {}", std::strerror(rv)));
+    log_info(tt::LogEmulationDriver, "Simulator process spawned with PID: {}", pid);
 }
 
 }  // namespace

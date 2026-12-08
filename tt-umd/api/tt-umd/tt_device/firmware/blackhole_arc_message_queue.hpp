@@ -73,7 +73,7 @@ public:
         const ArcMessageType message_type,
         std::vector<uint32_t>& return_values,
         const std::vector<uint32_t>& args = {},
-        const std::chrono::milliseconds timeout_ms = timeout::ARC_MESSAGE_TIMEOUT,
+        const std::chrono::milliseconds timeout_ms = timeout::FIRMWARE_MESSAGE_TIMEOUT,
         const NocId noc_id = NocId::DEFAULT_NOC);
 
     static std::unique_ptr<BlackholeArcMessageQueue> get_blackhole_arc_message_queue(

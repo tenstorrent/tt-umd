@@ -18,6 +18,7 @@
 
 #include "tt-umd/arch/architecture_implementation.hpp"
 #include "tt-umd/arch/architecture_registers.hpp"
+#include "tt-umd/device_events/device_event_reader.hpp"
 #include "tt-umd/firmware/firmware_info_provider.hpp"
 #include "tt-umd/firmware_telemetry/arc_telemetry_reader.hpp"
 #include "tt-umd/firmware_telemetry/firmware_telemetry_reader.hpp"
@@ -31,6 +32,7 @@
 #include "tt-umd/tt_device/protocol/device_protocol.hpp"
 #include "tt-umd/tt_device/protocol/jtag_interface.hpp"
 #include "tt-umd/tt_device/protocol/pcie_interface.hpp"
+#include "tt-umd/tt_device/protocol/peer_dma_interface.hpp"
 #include "tt-umd/tt_device/protocol/remote_interface.hpp"
 #include "tt-umd/tt_device_model/tt_device_model.hpp"
 #include "tt-umd/types/arch.hpp"
@@ -39,6 +41,7 @@
 #include "tt-umd/types/core_coordinates.hpp"
 #include "tt-umd/types/dma.hpp"
 #include "tt-umd/types/eth_training_status.hpp"
+#include "tt-umd/types/io_window_config.hpp"
 #include "tt-umd/types/noc_id.hpp"
 #include "tt-umd/types/power_state.hpp"
 #include "tt-umd/types/register_access_width.hpp"
@@ -120,7 +123,7 @@ public:
     };
 
     /**
-     * Check if the PCIe communication is hung.
+     * Check if the bus communication is hung.
      *
      * Reads a known register over BAR and compares the result against the hang
      * signature. If the device is not locally accessible (e.g. JTAG or remote),
@@ -130,8 +133,8 @@ public:
      *                   HANG_READ_VALUE so callers can simply invoke is_bus_hung()
      *                   after any BAR read that returned a suspicious value.
      * @param action     What to do when a hang is confirmed. Defaults to Throw.
-     * @return true if the PCIe communication appears hung (only reachable with ReturnValue).
-     * @throws std::runtime_error if a confirmed hang is detected and action is Throw.
+     * @return true if the bus communication appears hung (only reachable with ReturnValue).
+     * @throws BusHangError if a confirmed hang is detected and action is Throw.
      */
     bool is_bus_hung(uint32_t data_read = HANG_READ_VALUE, HangAction action = HangAction::THROW);
 
@@ -145,7 +148,7 @@ public:
      * @param noc     NOC to check (NOC0 or NOC1).
      * @param action  What to do when a hang is confirmed. Defaults to Throw.
      * @return true if the NOC appears hung (only reachable with ReturnValue).
-     * @throws std::runtime_error if a confirmed hang is detected and action is Throw.
+     * @throws NocHangError if a confirmed hang is detected and action is Throw.
      */
     bool is_noc_hung(NocId noc, HangAction action = HangAction::THROW);
 
@@ -153,14 +156,14 @@ public:
     // on any code path that is performance critical. It is used to read/write the data needed
     // to get the information to form cluster of chips, or just use base TTDevice functions.
     // A transport that cannot honour the requested ordering serves it as IoOrdering::STRICT.
-    virtual void read_from_device(
+    virtual void read_data(
         void *mem_ptr,
         CoreCoord core,
         uint64_t addr,
         size_t size,
         NocId noc = NocId::DEFAULT_NOC,
         IoOrdering ordering = IoOrdering::STRICT);
-    virtual void write_to_device(
+    virtual void write_data(
         const void *mem_ptr,
         CoreCoord core,
         uint64_t addr,
@@ -170,14 +173,14 @@ public:
 
     // Register reads/writes reach the device as one access of the given width per register; addr and size must
     // be multiples of that width. 64-bit accesses are supported only on Quasar.
-    virtual void read_from_device_reg(
+    virtual void read_ctrl(
         void *mem_ptr,
         CoreCoord core,
         uint64_t addr,
         size_t size,
         NocId noc = NocId::DEFAULT_NOC,
         RegisterAccessWidth width = RegisterAccessWidth::BITS32);
-    virtual void write_to_device_reg(
+    virtual void write_ctrl(
         const void *mem_ptr,
         CoreCoord core,
         uint64_t addr,
@@ -326,7 +329,7 @@ public:
      * @param core_end ending core coordinates (x,y) of the multicast write
      * @param addr address on the device where data will be written
      */
-    virtual void noc_multicast_write(
+    virtual void write_to_core_range(
         const void *src,
         size_t size,
         CoreCoord core_start,
@@ -341,7 +344,7 @@ public:
      * @param size number of bytes
      * @param addr address on the device where data will be written
      */
-    virtual void noc_multicast_write(const void *src, size_t size, uint64_t addr, NocId noc = NocId::DEFAULT_NOC);
+    virtual void write_to_core_range(const void *src, size_t size, uint64_t addr, NocId noc = NocId::DEFAULT_NOC);
 
     ChipInfo get_chip_info([[maybe_unused]] NocId noc = NocId::DEFAULT_NOC);
 
@@ -349,22 +352,37 @@ public:
 
     /**
      * Interface to the device's management firmware. Owned by the model, so never null; created
-     * with the device, initialized by init_tt_device() through DeviceFirmware::init_firmware().
+     * with the device, initialized by init_device() through DeviceFirmware::init_firmware().
      */
     DeviceFirmware *get_device_firmware() const;
 
     /**
      * @brief Waits for the device's management firmware to signal that it is fully initialized and operational.
      *
-     * Part of init_tt_device(), which also builds the SocDescriptor; call this alone only when the firmware
+     * Part of init_device(), which also builds the SocDescriptor; call this alone only when the firmware
      * has to be up before the rest of the initialization.
      *
      * @param timeout_ms Maximum duration to wait for the firmware startup sequence.
-     * Defaults to @ref timeout::ARC_STARTUP_TIMEOUT.
+     * Defaults to @ref timeout::FIRMWARE_STARTUP_TIMEOUT.
      * @param noc Physical network to route the transaction over. Defaults to NocId::DEFAULT_NOC.
      */
     void init_firmware(
-        const std::chrono::milliseconds timeout_ms = timeout::ARC_STARTUP_TIMEOUT, NocId noc = NocId::DEFAULT_NOC);
+        const std::chrono::milliseconds timeout_ms = timeout::FIRMWARE_STARTUP_TIMEOUT, NocId noc = NocId::DEFAULT_NOC);
+
+    /**
+     * @brief Sends a command to the device's management firmware and waits for the result.
+     *
+     * @param msg_code Command identifier understood by the firmware.
+     * @param args Arguments for the command (device-specific limits apply).
+     * @param timeout Timeout for the command to complete.
+     * @param noc Physical network to route the transaction over. Defaults to NocId::DEFAULT_NOC.
+     * @return DeviceCommandResult The exit code and any return values from the firmware.
+     */
+    DeviceCommandResult send_device_command(
+        uint32_t msg_code,
+        const std::vector<uint32_t> &args = {},
+        std::chrono::milliseconds timeout = timeout::FIRMWARE_MESSAGE_TIMEOUT,
+        NocId noc = NocId::DEFAULT_NOC);
 
     /**
      * @brief Waits for the specified Ethernet core to complete its link training sequence.
@@ -397,11 +415,19 @@ public:
     FirmwareInfoProvider *get_firmware_info_provider() const;
 
     /**
+     * @brief Creates a reader for this device's event records.
+     *
+     * @return A new reader, or nullptr if the device or its driver does not deliver events.
+     */
+    std::unique_ptr<DeviceEventReader> create_event_reader();
+
+    /**
      * @brief Requests a hardware power domain state change.
      *
-     * Claims or releases full power domains. No-op for remote devices.
+     * Claims or releases full power domains. No-op for remote devices. Leaves the clock request made by
+     * set_clock_state() untouched, so the two can be called in any order.
      *
-     * @param state The requested power state (BUSY or IDLE).
+     * @param state The requested power state (HIGH or LOW).
      * @param noc NOC to route through (if the feature is routed through NOC).
      */
     virtual void set_power_state(PowerState state, NocId noc = NocId::DEFAULT_NOC);
@@ -410,7 +436,10 @@ public:
      * @brief Sets the device clock frequency.
      *
      * Controls the AICLK frequency the device runs at. Distinct from set_power_state(), which
-     * manages hardware power domains.
+     * manages hardware power domains and can be combined with it in any order.
+     *
+     * Waits for AICLK to reach the requested value, and only warns if it does not settle: the firmware keeps
+     * AICLK at maximum while any other client requests it, so an IDLE request may never reach the minimum.
      *
      * @param state The target clock state (BUSY = max frequency, IDLE = min frequency).
      * @param noc NOC to route through (if the feature is routed through NOC).
@@ -421,10 +450,10 @@ public:
      * @brief Retrieves the current AICLK frequency, read from the telemetry the firmware publishes.
      *
      * @return uint32_t Current AICLK frequency in MHz.
-     * @throws error::UninitializedDeviceError before init_tt_device() has run.
+     * @throws error::UninitializedDeviceError before init_device() has run.
      * @throws error::RuntimeError if the firmware publishes no AICLK telemetry.
      */
-    uint32_t get_clock([[maybe_unused]] NocId noc = NocId::DEFAULT_NOC) const;
+    uint32_t get_clock_freq([[maybe_unused]] NocId noc = NocId::DEFAULT_NOC) const;
 
     uint32_t get_max_clock_freq([[maybe_unused]] NocId noc = NocId::DEFAULT_NOC) const;
 
@@ -465,8 +494,8 @@ public:
 
     bool is_remote() const;
 
-    void init_tt_device(
-        std::chrono::milliseconds timeout_ms = timeout::ARC_STARTUP_TIMEOUT,
+    void init_device(
+        std::chrono::milliseconds timeout_ms = timeout::FIRMWARE_STARTUP_TIMEOUT,
         [[maybe_unused]] NocId noc = NocId::DEFAULT_NOC);
 
     uint64_t get_refclk_counter([[maybe_unused]] NocId noc = NocId::DEFAULT_NOC) const;
@@ -474,6 +503,12 @@ public:
     int get_communication_device_id() const;
 
     IODeviceType get_communication_device_type() const;
+
+    /**
+     * @brief Returns the NUMA node associated with this device.
+     * @return int NUMA node ID, or -1 if the device is not PCIe-connected or the system is non-NUMA.
+     */
+    int get_numa_node() const;
 
     /**
      * @brief Returns which baby RISCs are currently held in soft reset.
@@ -545,18 +580,11 @@ public:
      * See @ref TargetIoWindowConfig.
      * @param host Host-side properties (caching strategy and requested size).
      * See @ref HostIoWindowConfig.
+     * @param ordering Transaction ordering mode to apply to the mapping.
      * @return An exclusively owned handle to the newly created @ref IoWindow.
      */
-    std::unique_ptr<IoWindow> create_io_window(TargetIoWindowConfig target, HostIoWindowConfig host);
-
-    /**
-     * Same as the overload above, with the transaction ordering mode applied to the mapping made
-     * explicit instead of defaulting to @ref IoOrdering::STRICT.
-     *
-     * @param ordering Transaction ordering mode to apply to the mapping.
-     */
     std::unique_ptr<IoWindow> create_io_window(
-        TargetIoWindowConfig target, HostIoWindowConfig host, IoOrdering ordering);
+        TargetIoWindowConfig target, HostIoWindowConfig host, IoOrdering ordering = IoOrdering::STRICT);
 
     /**
      * The access points this device owns: their ordinals in its IP's layout (docs/IP_LAYOUT.md).
@@ -602,14 +630,90 @@ public:
         IoOrdering ordering = IoOrdering::RELAXED,
         NocId noc = NocId::DEFAULT_NOC);
 
+    /**
+     * Make a NOC-addressable region of this device reachable by device @p device_id over peer-to-peer PCIe. See
+     * PeerDmaInterface::export_window_to_device for the contract.
+     *
+     * @throws error::RuntimeError if this device has no PeerDmaInterface.
+     */
+    std::unique_ptr<PeerWindow> export_window_to_device(
+        int device_id,
+        CoreCoord core,
+        uint64_t addr,
+        size_t size,
+        IoOrdering ordering = IoOrdering::RELAXED,
+        NocId noc = NocId::DEFAULT_NOC);
+
     static void set_sigbus_safe_handler(bool set_safe_handler);
 
     const SocDescriptor &get_soc_descriptor() const;
 
+    // Pre-spec names, kept until external users migrate. The overridable ones stay virtual, so a subclass that still
+    // overrides an old name receives the calls made through it.
+    [[deprecated("Use init_device()")]] void init_tt_device(
+        std::chrono::milliseconds timeout_ms = timeout::FIRMWARE_STARTUP_TIMEOUT, NocId noc = NocId::DEFAULT_NOC) {
+        init_device(timeout_ms, noc);
+    }
+
+    [[deprecated("Use read_data()")]] virtual void read_from_device(
+        void *mem_ptr,
+        CoreCoord core,
+        uint64_t addr,
+        size_t size,
+        NocId noc = NocId::DEFAULT_NOC,
+        IoOrdering ordering = IoOrdering::STRICT) {
+        read_data(mem_ptr, core, addr, size, noc, ordering);
+    }
+
+    [[deprecated("Use write_data()")]] virtual void write_to_device(
+        const void *mem_ptr,
+        CoreCoord core,
+        uint64_t addr,
+        size_t size,
+        NocId noc = NocId::DEFAULT_NOC,
+        IoOrdering ordering = IoOrdering::STRICT) {
+        write_data(mem_ptr, core, addr, size, noc, ordering);
+    }
+
+    [[deprecated("Use read_ctrl()")]] virtual void read_from_device_reg(
+        void *mem_ptr,
+        CoreCoord core,
+        uint64_t addr,
+        size_t size,
+        NocId noc = NocId::DEFAULT_NOC,
+        RegisterAccessWidth width = RegisterAccessWidth::BITS32) {
+        read_ctrl(mem_ptr, core, addr, size, noc, width);
+    }
+
+    [[deprecated("Use write_ctrl()")]] virtual void write_to_device_reg(
+        const void *mem_ptr,
+        CoreCoord core,
+        uint64_t addr,
+        size_t size,
+        NocId noc = NocId::DEFAULT_NOC,
+        RegisterAccessWidth width = RegisterAccessWidth::BITS32) {
+        write_ctrl(mem_ptr, core, addr, size, noc, width);
+    }
+
+    [[deprecated("Use write_to_core_range()")]] virtual void noc_multicast_write(
+        const void *src,
+        size_t size,
+        CoreCoord core_start,
+        CoreCoord core_end,
+        uint64_t addr,
+        NocId noc = NocId::DEFAULT_NOC) {
+        write_to_core_range(src, size, core_start, core_end, addr, noc);
+    }
+
+    [[deprecated("Use write_to_core_range()")]] virtual void noc_multicast_write(
+        const void *src, size_t size, uint64_t addr, NocId noc = NocId::DEFAULT_NOC) {
+        write_to_core_range(src, size, addr, noc);
+    }
+
 protected:
-    // Emulates a NOC multicast write by issuing a unicast write_to_device to every core in the
+    // Emulates a NOC multicast write by issuing a unicast write_data to every core in the
     // [core_start, core_end] grid. Simulation backends have no hardware multicast, so they delegate
-    // their noc_multicast_write override here instead of duplicating the fallback loop.
+    // their write_to_core_range override here instead of duplicating the fallback loop.
     void multicast_write_via_unicast(
         const void *src,
         size_t size,

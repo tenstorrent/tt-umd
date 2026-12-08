@@ -63,6 +63,8 @@ public:
     MOCK_METHOD(std::optional<uint32_t>, get_lane_count, (), (const, override));
     MOCK_METHOD(std::optional<int>, get_physical_slot, (), (const, override));
     MOCK_METHOD(void, set_power_state, (PowerState), (override));
+    MOCK_METHOD(bool, supports_power_state_requests, (), (const, override));
+    MOCK_METHOD(void, set_power_state, (uint16_t, uint16_t), (override));
 };
 
 class MockJtagInterface : public JtagInterface {
@@ -76,7 +78,7 @@ public:
 class MockRemoteInterface : public RemoteInterface {
 public:
     MOCK_METHOD(RemoteCommunication*, get_remote_communication, (), (override));
-    MOCK_METHOD(void, wait_for_non_mmio_flush, (), (override));
+    MOCK_METHOD(void, wait_for_non_mmio_flush, (NocId noc_id), (override));
 };
 
 }  // namespace tt::umd::test_utils

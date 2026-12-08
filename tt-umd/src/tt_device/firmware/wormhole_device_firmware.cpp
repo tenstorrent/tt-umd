@@ -334,7 +334,7 @@ DeviceCommandResult WormholeDeviceFirmware::send_device_command(
     // On a remote device the writes above travel over ethernet; make sure they have landed before the
     // trigger bit is set. A no-op for a local device.
     if (remote_interface_ != nullptr) {
-        remote_interface_->wait_for_non_mmio_flush();
+        remote_interface_->wait_for_non_mmio_flush(noc_id);
     }
 
     uint32_t misc = 0;
@@ -343,10 +343,10 @@ DeviceCommandResult WormholeDeviceFirmware::send_device_command(
     while (misc & (1 << 16)) {
         utils::check_timeout(
             trigger_start,
-            timeout::ARC_TRIGGER_CLEAR_TIMEOUT,
+            timeout::FIRMWARE_TRIGGER_CLEAR_TIMEOUT,
             fmt::format(
                 "Timed out after waiting {} ms for ARC to clear trigger bit on device {}",
-                timeout::ARC_TRIGGER_CLEAR_TIMEOUT.count(),
+                timeout::FIRMWARE_TRIGGER_CLEAR_TIMEOUT.count(),
                 device_id_));
         read_from_arc_apb(&misc, wormhole::ARC_RESET_ARC_MISC_CNTL_OFFSET, sizeof(uint32_t), noc_id);
     }
@@ -377,7 +377,7 @@ DeviceCommandResult WormholeDeviceFirmware::send_device_command(
                 pcie_interface_->bar_read32(get_architecture_registers(tt::ARCH::WORMHOLE_B0).noc_node_id_bar_offset) ==
                     HANG_READ_VALUE) {
                 UMD_THROW(
-                    error::PcieHangError, get_io_device_type(), device_id_, tt::ARCH::WORMHOLE_B0, HANG_READ_VALUE);
+                    error::BusHangError, get_io_device_type(), device_id_, tt::ARCH::WORMHOLE_B0, HANG_READ_VALUE);
             }
             log_warning(LogUMD, "On device {}, message code {:#x} not recognized by FW", device_id_, msg_code);
             exit_code = HANG_READ_VALUE;
@@ -402,7 +402,7 @@ uint64_t WormholeDeviceFirmware::get_legacy_telemetry_noc_addr(NocId noc_id) {
     const DeviceCommandResult result = send_device_command(
         wormhole::ARC_MSG_COMMON_PREFIX | static_cast<uint32_t>(wormhole::arc_message_type::GET_SMBUS_TELEMETRY_ADDR),
         {0, 0},
-        timeout::ARC_MESSAGE_TIMEOUT,
+        timeout::FIRMWARE_MESSAGE_TIMEOUT,
         noc_id);
 
     // Firmware that does not recognize the message leaves no answer behind, so there is nothing to
@@ -416,12 +416,7 @@ uint64_t WormholeDeviceFirmware::get_legacy_telemetry_noc_addr(NocId noc_id) {
 }
 
 void WormholeDeviceFirmware::set_power_state(PowerState state, NocId noc_id) {
-    // Power domains are only controllable over PCIe; JTAG and remote devices have no PcieInterface,
-    // which matches what TTDevice::set_power_state did by returning early for them.
-    if (pcie_interface_ == nullptr) {
-        return;
-    }
-    pcie_interface_->set_power_state(state);
+    // Wormhole has no power domains to control.
 }
 
 void WormholeDeviceFirmware::set_clock_state(ClockState state, NocId noc_id) {
@@ -446,7 +441,7 @@ void WormholeDeviceFirmware::set_clock_state(ClockState state, NocId noc_id) {
             UMD_THROW(error::RuntimeError, "Unrecognized clock state.");
     }
 
-    DeviceCommandResult result = send_device_command(msg_code, {0, 0}, timeout::ARC_MESSAGE_TIMEOUT, noc_id);
+    DeviceCommandResult result = send_device_command(msg_code, {0, 0}, timeout::FIRMWARE_MESSAGE_TIMEOUT, noc_id);
     UMD_ASSERT(
         result.exit_code == 0,
         error::RuntimeError,
@@ -491,7 +486,7 @@ void WormholeDeviceFirmware::wait_for_aiclk_value(
     constexpr double AICLK_TOLERANCE_PERCENT = 5.0;
 
     // Polls the telemetry copy rather than the live ARC readout: telemetry lags a clock change, so
-    // returning only once it has caught up keeps every later get_clock read consistent with the
+    // returning only once it has caught up keeps every later get_clock_freq read consistent with the
     // state just set. Read through the provider, which maps the tag per firmware version.
     uint32_t aiclk = 0;
     const bool settled = utils::poll_until(
@@ -540,6 +535,10 @@ ChipInfo WormholeDeviceFirmware::get_chip_info(NocId noc_id) {
     chip_info.noc_translation_enabled = get_noc_translation_enabled(noc_id);
     chip_info.board_id = firmware_info_provider_->get_board_id().value_or(0);
     chip_info.board_type = get_board_type_from_board_id(chip_info.board_id);
+    if (chip_info.board_type == BoardType::UNKNOWN) {
+        log_warning(
+            LogUMD, "Board ID {:#x} does not match any known board type, please report it.", chip_info.board_id);
+    }
     chip_info.asic_location = firmware_info_provider_->get_asic_location().value_or(0);
 
     // Wormhole reports harvesting through an ARC message rather than telemetry, and only the tensix
@@ -547,7 +546,7 @@ ChipInfo WormholeDeviceFirmware::get_chip_info(NocId noc_id) {
     DeviceCommandResult result = send_device_command(
         wormhole::ARC_MSG_COMMON_PREFIX | static_cast<uint32_t>(wormhole::arc_message_type::ARC_GET_HARVESTING),
         {0, 0},
-        timeout::ARC_MESSAGE_TIMEOUT,
+        timeout::FIRMWARE_MESSAGE_TIMEOUT,
         noc_id);
     if (result.exit_code != 0) {
         UMD_THROW(

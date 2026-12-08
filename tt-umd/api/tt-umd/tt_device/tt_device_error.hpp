@@ -79,15 +79,15 @@ struct NocHangError : UmdError<NocHangData> {
     NocHangError(const TTDevice& tt_device, NocId noc_id);
 };
 
-struct PcieHangData : TTDeviceData {
+struct BusHangData : TTDeviceData {
     uint32_t data_read;
 };
 
-struct PcieHangError : UmdError<PcieHangData> {
-    PcieHangError(const TTDevice& tt_device, uint32_t data_read);
+struct BusHangError : UmdError<BusHangData> {
+    BusHangError(const TTDevice& tt_device, uint32_t data_read);
 
     // For components that report the same condition without holding a TTDevice.
-    PcieHangError(IODeviceType io_device_type, ChipId chip_id, tt::ARCH arch, uint32_t data_read);
+    BusHangError(IODeviceType io_device_type, ChipId chip_id, tt::ARCH arch, uint32_t data_read);
 };
 
 struct UninitializedDeviceError : UmdError<TTDeviceData> {

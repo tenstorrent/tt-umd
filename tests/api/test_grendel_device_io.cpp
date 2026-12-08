@@ -150,14 +150,14 @@ protected:
         require_readable(noc == NocId::SYSTEM_NOC ? addr - SMC_LOCAL_BASE + SMC_SPA_BASE : addr);
 
         uint32_t value = 0;
-        device_->read_from_device(&value, ORIGIN, addr, sizeof(value), noc);
+        device_->read_data(&value, ORIGIN, addr, sizeof(value), noc);
         return value;
     }
 
     void write32(uint64_t addr, uint32_t value, NocId noc = NocId::NOC0) {
         require_writable(noc == NocId::SYSTEM_NOC ? addr - SMC_LOCAL_BASE + SMC_SPA_BASE : addr);
 
-        device_->write_to_device(&value, ORIGIN, addr, sizeof(value), noc);
+        device_->write_data(&value, ORIGIN, addr, sizeof(value), noc);
     }
 
     /** Round-trips a pattern through a scratch register and puts back what was there. */
@@ -249,8 +249,7 @@ TEST_F(GrendelDeviceIOTest, RejectsACoordinateOtherThanTheOrigin) {
     constexpr CoreCoord elsewhere{1, 1, tt::CoreType::UNSPECIFIED, tt::CoordSystem::LITERAL};
     uint32_t value = 0;
 
-    EXPECT_THROW(
-        device_->read_from_device(&value, elsewhere, cold_scratch(1), sizeof(value), NocId::NOC0), std::exception);
+    EXPECT_THROW(device_->read_data(&value, elsewhere, cold_scratch(1), sizeof(value), NocId::NOC0), std::exception);
 }
 
 // Everything above moves one word per call, which leaves the protocol's decomposition of a larger
@@ -273,7 +272,7 @@ TEST_F(GrendelDeviceIOTest, ReadsTheScratchBankInOneTransfer) {
     }
 
     std::vector<uint32_t> seen(WRITABLE_COLD_SCRATCH_WORDS, 0);
-    device_->read_from_device(seen.data(), ORIGIN, base, bytes, NocId::NOC0);
+    device_->read_data(seen.data(), ORIGIN, base, bytes, NocId::NOC0);
 
     for (size_t word = 0; word < seen.size(); word++) {
         EXPECT_EQ(seen[word], 0xb10c0000u | (FIRST_WRITABLE_COLD_SCRATCH + word)) << "word " << word;
@@ -298,7 +297,7 @@ TEST_F(GrendelDeviceIOTest, WritesTheScratchBankInOneTransfer) {
     for (uint32_t i = FIRST_WRITABLE_COLD_SCRATCH; i <= LAST_WRITABLE_COLD_SCRATCH; i++) {
         written.push_back(0xb70c0000 | i);
     }
-    device_->write_to_device(written.data(), ORIGIN, base, bytes, NocId::NOC0);
+    device_->write_data(written.data(), ORIGIN, base, bytes, NocId::NOC0);
 
     for (uint32_t i = FIRST_WRITABLE_COLD_SCRATCH; i <= LAST_WRITABLE_COLD_SCRATCH; i++) {
         EXPECT_EQ(read32(cold_scratch(i)), 0xb70c0000u | i) << "register " << i;

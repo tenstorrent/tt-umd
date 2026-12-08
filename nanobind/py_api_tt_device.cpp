@@ -275,8 +275,8 @@ void bind_tt_device(nb::module_ &m) {
             release_gil())
         .def(
             "init_tt_device",
-            &TTDevice::init_tt_device,
-            nb::arg("timeout_ms") = timeout::ARC_STARTUP_TIMEOUT,
+            &TTDevice::init_device,
+            nb::arg("timeout_ms") = timeout::FIRMWARE_STARTUP_TIMEOUT,
             nb::arg("noc_id") = NocId::DEFAULT_NOC,
             release_gil())
         .def("get_soc_descriptor", &TTDevice::get_soc_descriptor, release_gil())
@@ -321,7 +321,7 @@ void bind_tt_device(nb::module_ &m) {
                 uint32_t value = 0;
                 {
                     nb::gil_scoped_release release;
-                    self.read_from_device(&value, core, addr, sizeof(uint32_t), get_selected_noc_id());
+                    self.read_data(&value, core, addr, sizeof(uint32_t), get_selected_noc_id());
                 }
                 return value;
             },
@@ -341,7 +341,7 @@ void bind_tt_device(nb::module_ &m) {
                 tt_xy_pair core = {core_x, core_y};
                 {
                     nb::gil_scoped_release release;
-                    self.write_to_device(&value, core, addr, sizeof(uint32_t), get_selected_noc_id());
+                    self.write_data(&value, core, addr, sizeof(uint32_t), get_selected_noc_id());
                 }
             },
             nb::arg("core_x"),
@@ -362,7 +362,7 @@ void bind_tt_device(nb::module_ &m) {
                 std::vector<uint8_t> buffer(size);
                 {
                     nb::gil_scoped_release release;
-                    self.read_from_device(buffer.data(), core, addr, size, get_selected_noc_id());
+                    self.read_data(buffer.data(), core, addr, size, get_selected_noc_id());
                 }
                 return nb::bytes(reinterpret_cast<const char *>(buffer.data()), buffer.size());
             },
@@ -386,7 +386,7 @@ void bind_tt_device(nb::module_ &m) {
                 tt_xy_pair core = {core_x, core_y};
                 {
                     nb::gil_scoped_release release;
-                    self.read_from_device(data_ptr, core, addr, data_size, get_selected_noc_id());
+                    self.read_data(data_ptr, core, addr, data_size, get_selected_noc_id());
                 }
             },
             nb::arg("core_x"),
@@ -410,7 +410,7 @@ void bind_tt_device(nb::module_ &m) {
                 tt_xy_pair core = {core_x, core_y};
                 {
                     nb::gil_scoped_release release;
-                    self.write_to_device(buffer.readable_data(), core, addr, buffer.size(), get_selected_noc_id());
+                    self.write_data(buffer.readable_data(), core, addr, buffer.size(), get_selected_noc_id());
                 }
             },
             nb::arg("core_x"),
@@ -433,7 +433,7 @@ void bind_tt_device(nb::module_ &m) {
                 std::vector<uint8_t> buffer(size);
                 {
                     nb::gil_scoped_release release;
-                    self.read_from_device_reg(buffer.data(), core, addr, size, get_selected_noc_id());
+                    self.read_ctrl(buffer.data(), core, addr, size, get_selected_noc_id());
                 }
                 return nb::bytes(reinterpret_cast<const char *>(buffer.data()), buffer.size());
             },
@@ -456,7 +456,7 @@ void bind_tt_device(nb::module_ &m) {
                 tt_xy_pair core = {core_x, core_y};
                 {
                     nb::gil_scoped_release release;
-                    self.write_to_device_reg(buffer.readable_data(), core, addr, buffer.size(), get_selected_noc_id());
+                    self.write_ctrl(buffer.readable_data(), core, addr, buffer.size(), get_selected_noc_id());
                 }
             },
             nb::arg("core_x"),
@@ -487,7 +487,7 @@ void bind_tt_device(nb::module_ &m) {
             nb::arg("data_read") = HANG_READ_VALUE,
             nb::arg("action") = TTDevice::HangAction::THROW,
             release_gil(),
-            "Check if the PCIe communication is hung.")
+            "Check if the bus communication is hung.")
         .def(
             "is_noc_hung",
             &TTDevice::is_noc_hung,
@@ -613,7 +613,7 @@ void bind_tt_device(nb::module_ &m) {
                 DeviceCommandResult result;
                 {
                     nb::gil_scoped_release release;
-                    result = self.get_device_firmware()->send_device_command(
+                    result = self.send_device_command(
                         msg_code, args, std::chrono::milliseconds(timeout_ms), get_selected_noc_id());
                 }
                 return std::make_tuple(
@@ -647,7 +647,7 @@ void bind_tt_device(nb::module_ &m) {
                 tt_xy_pair core = {core_x, core_y};
                 {
                     nb::gil_scoped_release release;
-                    self.read_from_device(data_ptr, core, addr, data_size, get_selected_noc_id());
+                    self.read_data(data_ptr, core, addr, data_size, get_selected_noc_id());
                 }
             },
             nb::arg("noc_id"),
@@ -731,7 +731,7 @@ void bind_tt_device(nb::module_ &m) {
             nb::rv_policy::reference_internal,
             "Get the SocDescriptor associated with this simulation device.")
 
-        .def("get_clock", &TTSimTTDevice::get_clock, release_gil(), "Get the clock frequency.")
+        .def("get_clock", &TTSimTTDevice::get_clock_freq, release_gil(), "Get the clock frequency.")
         .def(
             "get_min_clock_freq", &TTSimTTDevice::get_min_clock_freq, release_gil(), "Get the minimum clock frequency.")
         .def_rw("bar0_base", &TTSimTTDevice::bar0_base, "Base address for BAR0.")

@@ -40,14 +40,14 @@ using namespace tt::umd;
  * Helper that reads data from a device core using the appropriate mechanism for the
  * current architecture. On Wormhole B0, PCIe DMA reads are required/preferred, so
  * dma_read is used. On other architectures (including Blackhole), the standard
- * read_from_device path is used instead.
+ * read_data path is used instead.
  */
 void read_data_based_on_architecture(
     TTDevice& tt_device, CoreCoord core, void* mem_ptr, uint64_t address, size_t size) {
     if (tt_device.get_arch() == tt::ARCH::WORMHOLE_B0) {
         tt_device.dma_read(mem_ptr, address, size, core);
     } else {
-        tt_device.read_from_device(mem_ptr, core, address, size);
+        tt_device.read_data(mem_ptr, core, address, size);
     }
 }
 
@@ -232,7 +232,7 @@ TEST(Multiprocess, WorkloadVSMonitor) {
         std::cout << "Creating low level monitor cluster" << std::endl;
         std::unique_ptr<TTDevice> tt_device = create_tt_device(pci_device_ids.at(0));
         tt_device->set_power_state(PowerState::HIGH);
-        tt_device->init_tt_device();
+        tt_device->init_device();
 
         const SocDescriptor& soc_desc = tt_device->get_soc_descriptor();
         CoreCoord arc_core = soc_desc.get_cores(CoreType::ARC, CoordSystem::TRANSLATED)[0];
@@ -240,7 +240,7 @@ TEST(Multiprocess, WorkloadVSMonitor) {
         std::cout << "Running only reads for low level monitor cluster, without device start " << std::endl;
         for (int loop = 0; loop < NUM_LOOPS; loop++) {
             uint32_t example_read;
-            tt_device->read_from_device(&example_read, arc_core, 0x8003042C, sizeof(uint32_t));
+            tt_device->read_data(&example_read, arc_core, 0x8003042C, sizeof(uint32_t));
         }
         std::cout << "Destroying low level monitor cluster" << std::endl;
         tt_device->set_power_state(PowerState::LOW);
@@ -258,7 +258,7 @@ TEST(Multiprocess, LongLivedMonitor) {
         std::cout << "Creating low level monitor cluster" << std::endl;
         std::unique_ptr<TTDevice> tt_device = create_tt_device(pci_device_ids.at(0));
         tt_device->set_power_state(PowerState::HIGH);
-        tt_device->init_tt_device();
+        tt_device->init_device();
 
         const SocDescriptor& soc_desc = tt_device->get_soc_descriptor();
         CoreCoord arc_core = soc_desc.get_cores(CoreType::ARC, CoordSystem::TRANSLATED)[0];
@@ -266,7 +266,7 @@ TEST(Multiprocess, LongLivedMonitor) {
         std::cout << "Running only reads for low level monitor cluster, without device start " << std::endl;
         for (int loop = 0; loop < NUM_LOOPS; loop++) {
             uint32_t example_read;
-            tt_device->read_from_device(&example_read, arc_core, 0x8003042C, sizeof(uint32_t));
+            tt_device->read_data(&example_read, arc_core, 0x8003042C, sizeof(uint32_t));
         }
         std::cout << "Destroying low level monitor cluster" << std::endl;
         tt_device->set_power_state(PowerState::LOW);
@@ -299,10 +299,10 @@ TEST(Multiprocess, ClusterAndTTDeviceTest) {
             std::vector<uint32_t> data_write_t0 = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10};
             std::vector<uint32_t> data_read(data_write_t0.size(), 0);
             for (uint32_t loop = 0; loop < num_loops; loop++) {
-                tt_device->write_to_device(
+                tt_device->write_data(
                     data_write_t0.data(), tensix_core, address_thread0, data_write_t0.size() * sizeof(uint32_t));
 
-                tt_device->read_from_device(
+                tt_device->read_data(
                     data_read.data(), tensix_core, address_thread0, data_read.size() * sizeof(uint32_t));
 
                 ASSERT_EQ(data_write_t0, data_read);
@@ -358,7 +358,7 @@ TEST(Multiprocess, DMAWriteReadRaceCondition) {
             // Each process creates its own TTDevice object with the same PCIDevice.
             std::unique_ptr<TTDevice> tt_device = create_tt_device(test_device_id);
             tt_device->set_power_state(PowerState::HIGH);
-            tt_device->init_tt_device();
+            tt_device->init_device();
 
             const SocDescriptor& soc_desc = tt_device->get_soc_descriptor();
             CoreCoord tensix_core = soc_desc.get_cores(CoreType::TENSIX, CoordSystem::TRANSLATED)[0];
@@ -433,7 +433,7 @@ TEST(Multiprocess, DISABLED_DMAWriteReadRaceConditionProcessIsolation) {
             // Each process creates its own TTDevice object with the same PCIDevice.
             std::unique_ptr<TTDevice> tt_device = create_tt_device(test_device_id);
             tt_device->set_power_state(PowerState::HIGH);
-            tt_device->init_tt_device();
+            tt_device->init_device();
 
             const SocDescriptor& soc_desc = tt_device->get_soc_descriptor();
             CoreCoord tensix_core = soc_desc.get_cores(CoreType::TENSIX, CoordSystem::TRANSLATED)[0];
@@ -573,7 +573,7 @@ protected:
         CoreCoord core;
         {
             std::unique_ptr<TTDevice> probe_device = create_tt_device(pci_device_id);
-            probe_device->init_tt_device();
+            probe_device->init_device();
             std::vector<CoreCoord> cores =
                 probe_device->get_soc_descriptor().get_cores(CoreType::TENSIX, CoordSystem::TRANSLATED);
             CoreCoord translated_core = cores.at(worker_id % cores.size());
@@ -597,7 +597,7 @@ protected:
             std::fill(payload.begin(), payload.end(), encode_tag(worker_id, core.x, core.y, iteration));
             std::fill(readback.begin(), readback.end(), 0);
 
-            tt_device->write_to_device(payload.data(), core, SCRATCH_ADDR, NUM_BYTES);
+            tt_device->write_data(payload.data(), core, SCRATCH_ADDR, NUM_BYTES);
             tt_device->dma_read(readback.data(), SCRATCH_ADDR, NUM_BYTES, core);
 
             // Readback should exactly match what we just wrote; a mismatch's tag reveals whether

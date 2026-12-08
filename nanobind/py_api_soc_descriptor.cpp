@@ -44,6 +44,7 @@ void bind_soc_descriptor(nb::module_ &m) {
         .value("HARVESTED", CoreType::HARVESTED)
         .value("ETH", CoreType::ETH)
         .value("WORKER", CoreType::WORKER)
+        .value("L3", CoreType::L3)
         .value("UNSPECIFIED", CoreType::UNSPECIFIED)
         .def(
             "__str__", [](CoreType ct) { return to_str(ct); }, release_gil())

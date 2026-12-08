@@ -141,7 +141,7 @@ int Chip::arc_msg(
 
     // The ArcMessenger path this replaces read the thread-selected NOC itself; keep that.
     DeviceCommandResult result =
-        get_tt_device()->get_device_firmware()->send_device_command(msg_code, args, timeout_ms, get_selected_noc_id());
+        get_tt_device()->send_device_command(msg_code, args, timeout_ms, get_selected_noc_id());
     const uint32_t exit_code = result.exit_code;
     for (size_t i = 0; i < arc_msg_return_values.size() && i < result.return_values.size(); i++) {
         arc_msg_return_values[i] = result.return_values[i];
@@ -171,11 +171,11 @@ void Chip::set_clock_state(DevicePowerState state) {
 }
 
 void Chip::noc_multicast_write(const void* src, size_t size, CoreCoord core_start, CoreCoord core_end, uint64_t addr) {
-    get_tt_device()->noc_multicast_write(src, size, core_start, core_end, addr, get_selected_noc_id());
+    get_tt_device()->write_to_core_range(src, size, core_start, core_end, addr, get_selected_noc_id());
 }
 
 void Chip::noc_multicast_write(const void* src, size_t size, uint64_t addr) {
-    get_tt_device()->noc_multicast_write(src, size, addr, get_selected_noc_id());
+    get_tt_device()->write_to_core_range(src, size, addr, get_selected_noc_id());
 }
 
 }  // namespace tt::umd

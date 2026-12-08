@@ -21,7 +21,7 @@ sequenceDiagram
     SD->>COM: RtlSimCommunicator in RtlSimSession
     COM->>COM: NNG listen, export NNG_SOCKET_ADDR
     COM->>SIM: spawn run.sh (skipped if TT_UMD_SIMULATOR_LAUNCH=0)
-    SIM-->>COM: ack (EXIT command), wait up to 60 min
+    SIM-->>COM: ack (EXIT command), wait up to 60 min, fail early if run.sh ends
     COM->>COM: start receive thread
   end
   Note over SD,HOST: A host can also serve its device on a socket (opt-in), which makes it the host clients attach to

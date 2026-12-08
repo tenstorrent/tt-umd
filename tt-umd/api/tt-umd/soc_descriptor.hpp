@@ -88,6 +88,17 @@ public:
 
     int get_num_dram_channels() const;
 
+    // Memory channels of a memory core type, DRAM or L3; any other core type throws. A channel's cores are its
+    // subchannels. The DRAM methods are the CoreType::DRAM case of these.
+    // Cores grouped by channel, in NOC0 coordinates.
+    std::vector<std::vector<CoreCoord>> get_memory_cores(CoreType type) const;
+    int get_num_memory_channels(CoreType type) const;
+    CoreCoord get_memory_core_for_channel(
+        CoreType type, int channel, int subchannel, const CoordSystem coord_system = CoordSystem::NOC0) const;
+    // Channel and subchannel of a memory core, whose type is taken from core_coord.
+    std::pair<int, int> get_memory_channel_for_core(
+        const CoreCoord& core_coord, const CoordSystem coord_system = CoordSystem::NOC0) const;
+
     uint32_t get_num_eth_channels() const;
     uint32_t get_num_harvested_eth_channels() const;
 

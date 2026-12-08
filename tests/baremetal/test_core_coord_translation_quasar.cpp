@@ -236,8 +236,8 @@ TEST(CoreType, L3ToStr) { EXPECT_EQ(to_str(CoreType::L3), "L3"); }
 
 TEST(CoreType, L3CoordStr) { EXPECT_EQ(CoreCoord(0, 0, CoreType::L3, CoordSystem::NOC0).str(), "m0-0 (NOC0)"); }
 
-// Models an architecture whose L3 cache shares DRAM's NOC0 location and keeps the two apart by overriding
-// translate_from_noc0.
+// Models an architecture whose L3 cache shares DRAM's NOC0 location: it keeps the two apart by overriding
+// translate_from_noc0 and serves L3 by overriding the memory core hooks.
 class SharedLocationCoordinateManager : public QuasarCoordinateManager {
 public:
     SharedLocationCoordinateManager() :
@@ -271,6 +271,20 @@ protected:
         return from_noc0_by_type.at({noc0, target, core_type});
     }
 
+    std::vector<CoreCoord> get_memory_cores(const CoreType type) const override {
+        if (type == CoreType::L3) {
+            return {CoreCoord(0, 0, CoreType::L3, CoordSystem::NOC0)};
+        }
+        return QuasarCoordinateManager::get_memory_cores(type);
+    }
+
+    tt_xy_pair get_memory_grid_size(const CoreType type) const override {
+        if (type == CoreType::L3) {
+            return {1, 1};
+        }
+        return QuasarCoordinateManager::get_memory_grid_size(type);
+    }
+
 private:
     std::map<std::tuple<tt_xy_pair, CoordSystem, CoreType>, CoreCoord> from_noc0_by_type;
 };
@@ -284,4 +298,13 @@ TEST(CoordinateManager, TranslateFromNoc0OverrideKeepsCoreTypeAtSharedLocation) 
     EXPECT_EQ(
         coordinate_manager.translate_coord_to(CoreCoord(0, 0, CoreType::DRAM, CoordSystem::LOGICAL), CoordSystem::NOC0),
         CoreCoord(0, 0, CoreType::DRAM, CoordSystem::NOC0));
+}
+
+TEST(CoordinateManager, MemoryOverrideServesL3ThroughGetCores) {
+    const SharedLocationCoordinateManager coordinate_manager;
+
+    EXPECT_EQ(
+        coordinate_manager.get_cores(CoreType::L3),
+        std::vector<CoreCoord>{CoreCoord(0, 0, CoreType::L3, CoordSystem::NOC0)});
+    EXPECT_EQ(coordinate_manager.get_grid_size(CoreType::L3), tt_xy_pair(1, 1));
 }

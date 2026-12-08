@@ -105,6 +105,7 @@ target_sources(
         src/firmware/firmware_utils.cpp
         src/types/risc_type.cpp
         src/soc_arch_descriptor.cpp
+        src/soc_arch_descriptor_factory.cpp
         src/soc_descriptor.cpp
         src/coordinates/wormhole_coordinate_manager.cpp
         src/coordinates/blackhole_coordinate_manager.cpp
@@ -266,6 +267,7 @@ if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.23)
                 api/tt-umd/simulation/simulation_server_protocol.hpp
                 api/tt-umd/simulation/tt_sim_communicator.hpp
                 api/tt-umd/soc_arch_descriptor.hpp
+                api/tt-umd/soc_arch_descriptor_factory.hpp
                 api/tt-umd/soc_descriptor.hpp
                 api/tt-umd/topology/topology_discovery.hpp
                 api/tt-umd/topology/topology_discovery_options.hpp

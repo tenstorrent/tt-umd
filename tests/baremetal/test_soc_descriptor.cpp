@@ -12,6 +12,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "tests/test_utils/fetch_local_files.hpp"
@@ -145,6 +146,29 @@ TEST(SocDescriptor, SocDescriptorDRAMChannels) {
             core_index++;
         }
     }
+}
+
+TEST(SocDescriptor, MemoryChannelsQuasarDram) {
+    SocDescriptor soc_desc(std::make_shared<SocArchDescriptor>(tt::ARCH::QUASAR));
+
+    EXPECT_EQ(soc_desc.get_num_memory_channels(CoreType::DRAM), 8);
+    EXPECT_EQ(soc_desc.get_memory_cores(CoreType::DRAM)[1][2], CoreCoord(0, 3, CoreType::DRAM, CoordSystem::NOC0));
+    EXPECT_EQ(
+        soc_desc.get_memory_core_for_channel(CoreType::DRAM, 1, 2), CoreCoord(0, 3, CoreType::DRAM, CoordSystem::NOC0));
+    EXPECT_EQ(
+        soc_desc.get_memory_channel_for_core(CoreCoord(0, 3, CoreType::DRAM, CoordSystem::NOC0)), std::make_pair(1, 2));
+}
+
+TEST(SocDescriptor, MemoryChannelsQuasarL3NotSupported) {
+    SocDescriptor soc_desc(std::make_shared<SocArchDescriptor>(tt::ARCH::QUASAR));
+
+    EXPECT_THROW(soc_desc.get_memory_cores(CoreType::L3), std::runtime_error);
+}
+
+TEST(SocDescriptor, MemoryChannelsRejectNonMemoryCoreType) {
+    SocDescriptor soc_desc(std::make_shared<SocArchDescriptor>(tt::ARCH::QUASAR));
+
+    EXPECT_THROW(soc_desc.get_num_memory_channels(CoreType::TENSIX), std::runtime_error);
 }
 
 // Test ETH translation from logical to noc0 coordinates.

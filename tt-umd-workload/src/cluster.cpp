@@ -41,6 +41,7 @@
 #include "simulation/rtl_sim_ip_layout_devices.hpp"
 #include "simulation/simulator_paths.hpp"
 #include "tt-umd/simulation/tt_sim_communicator.hpp"
+#include "tt-umd/tt_device/protocol/pcie_interface.hpp"
 #include "tt-umd/tt_device/simulation_device_factory.hpp"
 #include "tt-umd/tt_device/tt_device_factory.hpp"
 #include "tt-umd/tt_device/tt_sim_tt_device.hpp"
@@ -53,7 +54,6 @@
 #include "tt-umd-workload/simulation/simulation_chip.hpp"
 #include "tt-umd/cluster_descriptor.hpp"
 #include "tt-umd/io_window/io_window.hpp"
-#include "tt-umd/pcie/pci_device.hpp"
 #include "tt-umd/simulation/simulation_connector.hpp"
 #include "tt-umd/soc_arch_descriptor_factory.hpp"
 #include "tt-umd/soc_descriptor.hpp"
@@ -68,6 +68,7 @@
 #include "tt-umd/types/noc_id.hpp"
 #include "tt-umd/types/xy_pair.hpp"
 #include "tt-umd/utils/error.hpp"
+#include "tt-umd/utils/kmd_versions.hpp"
 #include "tt-umd/utils/semver.hpp"
 
 namespace tt::umd {
@@ -113,15 +114,13 @@ void Cluster::log_pci_device_summary() {
         return;
     }
 
-    // The IOMMU state is a host property of each PCIe device, so it is read from PCI enumeration. A simulated
-    // chip is not enumerated and has no state to report.
-    const std::map<int, PciDeviceInfo> pci_devices_info = PCIDevice::enumerate_devices_info();
+    // A chip reached over something other than PCIe has no IOMMU state to report.
     auto iommu_enabled = [&](ChipId chip_id) -> std::optional<bool> {
-        auto device_info = pci_devices_info.find(chips_.at(chip_id)->get_tt_device()->get_communication_device_id());
-        if (device_info == pci_devices_info.end()) {
+        PcieInterface* pcie_interface = chips_.at(chip_id)->get_tt_device()->get_pcie_interface();
+        if (pcie_interface == nullptr) {
             return std::nullopt;
         }
-        return PCIDevice::detect_iommu(device_info->second);
+        return pcie_interface->get_device_info().iommu_enabled;
     };
 
     const std::optional<bool> first_iommu_state = iommu_enabled(*local_chip_ids_.begin());
@@ -130,7 +129,7 @@ void Cluster::log_pci_device_summary() {
     }
 
     bool expected_iommu_state = *first_iommu_state;
-    std::string kmd_version = PCIDevice::read_kmd_version().to_string();
+    std::string kmd_version = get_kmd_version().to_string();
 
     // Check IOMMU status consistency across all devices.
     bool all_devices_same_iommu_state = true;

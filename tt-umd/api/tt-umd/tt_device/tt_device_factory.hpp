@@ -6,6 +6,7 @@
 
 #include <memory>
 
+#include "tt-umd/pcie/pcie_device_info.hpp"
 #include "tt-umd/types/communication_protocol.hpp"
 
 namespace tt::umd {
@@ -32,6 +33,16 @@ std::unique_ptr<TTDevice> create_tt_device(
     IODeviceType device_type = IODeviceType::PCIe,
     bool use_safe_api = false,
     const std::shared_ptr<SocArchDescriptor>& soc_arch_descriptor = nullptr);
+
+/**
+ * @brief PCIe identity and placement of a locally attached device, read without opening it.
+ *
+ * Reports the same data as the opened device's PcieInterface::get_device_info(). Throws if no
+ * device with that number is attached.
+ *
+ * @param device_number A PCIe device number (as enumerated for IODeviceType::PCIe).
+ */
+PcieDeviceInfo get_tt_device_pcie_info(int device_number);
 
 /**
  * @brief Creates a TTDevice for a device reached over ethernet through a local one.

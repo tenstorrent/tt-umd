@@ -17,11 +17,26 @@ namespace tt::umd::test_utils {
 inline constexpr uint32_t TEST_EVENT_RECORD_MSG = 0x91 | (0x1 << 8);
 inline constexpr uint16_t EVENT_TYPE_TEST = 0x0000;
 
-// Arguments of TEST_EVENT_RECORD_MSG (struct test_event_record_submsg). Firmware publishes `repeat` records and
-// stamps record i with data[2] = data2 + i. It accepts only EVENT_TYPE_TEST.
-inline std::vector<uint32_t> test_event_record_args(
-    uint16_t source, uint32_t repeat, uint32_t cause, uint32_t data0, uint32_t data1, uint32_t data2) {
-    return {EVENT_TYPE_TEST | (static_cast<uint32_t>(source) << 16), repeat, cause, data0, data1, data2};
+// Fields of TEST_EVENT_RECORD_MSG (struct test_event_record_submsg), named so that callers set only the ones they
+// check. Firmware publishes `repeat` records and stamps record i with data[2] = data2 + i.
+struct TestEventRecordRequest {
+    uint16_t source = 0;
+    uint32_t repeat = 1;
+    uint32_t cause = 0;
+    uint32_t data0 = 0;
+    uint32_t data1 = 0;
+    uint32_t data2 = 0;
+};
+
+// The record type is fixed, since firmware accepts only EVENT_TYPE_TEST.
+inline std::vector<uint32_t> test_event_record_args(const TestEventRecordRequest& request) {
+    return {
+        EVENT_TYPE_TEST | (static_cast<uint32_t>(request.source) << 16),
+        request.repeat,
+        request.cause,
+        request.data0,
+        request.data1,
+        request.data2};
 }
 
 // How long a read waits for a record the test has just published.

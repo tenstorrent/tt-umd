@@ -75,15 +75,6 @@ WormholeDeviceFirmware::WormholeDeviceFirmware(
     // protocol faulted there before the assert could report it.
     device_id_ = device_protocol_->get_mmio_id();
 
-    // Wormhole serializes all ARC traffic on one system-wide mutex rather than a per-device one. The case that would
-    // break a per-device lock is two local chips reaching the same remote chip at once - concurrent messages could
-    // then interleave on that remote chip's ARC, since each would be holding a different device's lock. As the code
-    // is written that does not arise: a remote chip is only ever reached through its own local counterpart, so the
-    // local chip's lock does serialize everything that reaches it. UMD assumes that stays true.
-    // Keeping the lock system-wide therefore costs more than it buys, and it is the one ARC path that cannot move to
-    // a KMD resource lock, which exists per local device and has no system-wide form.
-    LockManager::initialize_mutex(MutexType::ARC_MSG);
-
     // The ARC core is at a fixed NOC0 coordinate on Wormhole, so both coordinates are known without
     // reading anything from the device.
     arc_core_noc0_ = wormhole::ARC_CORES_NOC0[0];
@@ -309,7 +300,10 @@ DeviceCommandResult WormholeDeviceFirmware::send_device_command(
 
     // TODO: This lock is deprecated, and will be removed once all clients update the code and start locking using the
     // lock above. It prevents two clients running on different UMD versions from not synchronizing on the same lock.
-    // See the constructor for why it is system-wide, and why that is wider than what the code actually needs.
+    // It is system-wide rather than per device, which is wider than the code needs: the case that would break a
+    // per-device lock is two local chips reaching the same remote chip at once, and a remote chip is only ever reached
+    // through its own local counterpart. UMD assumes that stays true. It is also the one ARC path that cannot move to
+    // a KMD resource lock, which exists per local device and has no system-wide form.
     auto lock_global = LockManager::acquire_mutex(MutexType::ARC_MSG);
 
     uint32_t fw_arg = arg0 | (arg1 << 16);

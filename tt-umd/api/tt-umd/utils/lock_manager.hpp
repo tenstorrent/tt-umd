@@ -52,15 +52,16 @@ public:
         MutexType::CREATE_ETH_MAP,
     };
 
-    // Every function below sets the lock up on first use, so initialize_mutex() is needed only to pay that cost ahead
-    // of time.
+    // Every function below sets the lock up on first use, so there is nothing to initialize first.
 
     // This set of functions is used to manage mutexes which are system wide and not chip specific.
-    static void initialize_mutex(MutexType mutex_type);
+    [[deprecated("Locks are set up on first use; acquire, try or probe the lock directly.")]] static void
+    initialize_mutex(MutexType mutex_type);
     [[nodiscard]] static std::unique_lock<MutexInterface> acquire_mutex(MutexType mutex_type);
 
     // This set of functions is used to manage mutexes which are chip specific.
-    static void initialize_mutex(MutexType mutex_type, int device_id, IODeviceType device_type);
+    [[deprecated("Locks are set up on first use; acquire, try or probe the lock directly.")]] static void
+    initialize_mutex(MutexType mutex_type, int device_id, IODeviceType device_type);
     // The mutex itself, for a caller that takes it through std::unique_lock or probes it.
     static MutexInterface& get_mutex(MutexType mutex_type, int device_id, IODeviceType device_type);
     [[nodiscard]] static std::unique_lock<MutexInterface> acquire_mutex(

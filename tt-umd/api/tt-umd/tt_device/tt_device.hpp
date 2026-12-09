@@ -648,7 +648,8 @@ public:
         uint64_t addr,
         size_t size,
         IoOrdering ordering = IoOrdering::RELAXED,
-        NocId noc = NocId::DEFAULT_NOC);
+        NocId noc = NocId::DEFAULT_NOC,
+        WindowFlags flags = WindowFlags::None);
 
     static void set_sigbus_safe_handler(bool set_safe_handler);
 

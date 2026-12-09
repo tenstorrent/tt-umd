@@ -42,10 +42,12 @@ public:
      *
      * Drain the initiator's traffic first: traffic in flight lands wherever the window points when it arrives.
      *
-     * @param target One core in translated coordinates, with a NOC and no flags. Its address must keep the current
-     * offset within the window (on Blackhole, within its 2 MiB block), since the mapping covers a fixed part of it.
+     * @param target One core in translated coordinates, with a NOC, and with WindowFlags::Bidirectional or
+     * WindowFlags::UnicastWrite as its only flag. Its address must keep the current offset within the window (on
+     * Blackhole, within its 2 MiB block), since the mapping covers a fixed part of it.
      * @param ordering Ordering of the initiator's transactions through the window.
-     * @throws error::RuntimeError if @p target breaks these rules or the kernel driver cannot aim the window.
+     * @throws error::RuntimeError if @p target breaks these rules or the kernel driver cannot aim the window. After
+     * a throw, where the window points is unknown until a later configure() succeeds.
      */
     virtual void configure(const TargetIoWindowConfig &target, IoOrdering ordering) = 0;
 
@@ -86,12 +88,23 @@ public:
      * for a peer (on Blackhole, one 2 MiB-aligned 2 MiB block).
      * @param ordering Ordering of the initiator's transactions through the window.
      * @param noc_id NOC to route the initiator's traffic over.
+     * @param flags The traffic the window carries: WindowFlags::Bidirectional, or WindowFlags::UnicastWrite for a
+     * window the initiator only writes through, which keeps those writes to the target ordered against each other.
+     * The initiator must never read through a UnicastWrite window: the read would travel on the writes' static VC,
+     * and on Blackhole reads and writes on one static VC can crash the host.
      * @return The window; see PeerWindow for its lifetime.
      * @throws error::RuntimeError if this device cannot map windows for a peer, @p device_id is not another device
-     * of the same architecture, the range breaks these rules, or the kernel driver cannot provide or map the window.
+     * of the same architecture, the range breaks these rules, @p flags is neither of those two, or the kernel driver
+     * cannot provide or map the window.
      */
     virtual std::unique_ptr<PeerWindow> export_window_to_device(
-        int device_id, tt_xy_pair core, uint64_t addr, size_t size, IoOrdering ordering, NocId noc_id) = 0;
+        int device_id,
+        tt_xy_pair core,
+        uint64_t addr,
+        size_t size,
+        IoOrdering ordering,
+        NocId noc_id,
+        WindowFlags flags) = 0;
 };
 
 }  // namespace tt::umd

@@ -26,6 +26,7 @@
 #include "tt-umd/pcie/pci_device.hpp"
 #include "tt-umd/pcie/silicon_tlb_window.hpp"
 #include "tt-umd/soc_arch_descriptor.hpp"
+#include "tt-umd/soc_arch_descriptor_factory.hpp"
 #include "tt-umd/soc_descriptor.hpp"
 #include "tt-umd/tt_device/firmware/device_firmware.hpp"
 #include "tt-umd/tt_device/hang_detection/hang_detector.hpp"
@@ -492,13 +493,13 @@ int TTDevice::export_dmabuf(CoreCoord core, uint64_t addr, size_t size, IoOrderi
 }
 
 std::unique_ptr<PeerWindow> TTDevice::export_window_to_device(
-    int device_id, CoreCoord core, uint64_t addr, size_t size, IoOrdering ordering, NocId noc) {
+    int device_id, CoreCoord core, uint64_t addr, size_t size, IoOrdering ordering, NocId noc, WindowFlags flags) {
     PeerDmaInterface *peer_dma_interface = model_->get_peer_dma_interface();
     if (!peer_dma_interface) {
         UMD_THROW(error::RuntimeError, "Exporting a window to another device is not supported for this device.");
     }
     return peer_dma_interface->export_window_to_device(
-        device_id, resolve_coordinate(core, noc), addr, size, ordering, noc);
+        device_id, resolve_coordinate(core, noc), addr, size, ordering, noc, flags);
 }
 
 void TTDevice::dma_write(const void *src, uint64_t dst_addr, size_t size, CoreCoord core, NocId noc) {
@@ -604,7 +605,7 @@ const SocDescriptor &TTDevice::get_soc_descriptor() const {
 
 void TTDevice::construct_soc_descriptor(const std::shared_ptr<SocArchDescriptor> &soc_arch_descriptor, NocId noc) {
     if (soc_arch_descriptor == nullptr) {
-        soc_descriptor_ = SocDescriptor(std::make_shared<SocArchDescriptor>(get_arch()), get_chip_info(noc));
+        soc_descriptor_ = SocDescriptor(create_soc_arch_descriptor(get_arch()), get_chip_info(noc));
     } else {
         soc_descriptor_ = SocDescriptor(soc_arch_descriptor, get_chip_info(noc));
     }

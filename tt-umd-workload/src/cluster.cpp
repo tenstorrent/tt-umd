@@ -550,9 +550,7 @@ Cluster::Cluster(ClusterOptions options) {
                 const bool is_ttsim_build =
                     (options.chip_type == ChipType::SIMULATION && options.simulator_directory.extension() == ".so");
                 const std::string cluster_desc_path =
-                    is_ttsim_build
-                        ? SimulationChip::get_cluster_descriptor_path_from_simulator_path(options.simulator_directory)
-                        : "";
+                    is_ttsim_build ? get_simulator_cluster_descriptor_path(options.simulator_directory) : "";
 
                 if (is_ttsim_build && std::filesystem::exists(cluster_desc_path)) {
                     // Resolve the simulator's soc_descriptor.yaml as well, so the per-chip SocDescriptors built

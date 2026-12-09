@@ -39,6 +39,7 @@
 #include "tt-umd/soc_descriptor.hpp"
 #include "tt-umd/topology/topology_discovery_error.hpp"
 #include "tt-umd/topology/topology_discovery_options.hpp"
+#include "tt-umd/tt_device/protocol/pcie_interface.hpp"
 #include "tt-umd/tt_device/remote_communication.hpp"
 #include "tt-umd/tt_device/simulation_device_factory.hpp"
 #include "tt-umd/tt_device/tt_device.hpp"
@@ -87,6 +88,11 @@ std::optional<uint32_t> simulated_pci_bdf(TTDevice* tt_device) {
     }
 #endif
     return std::nullopt;
+}
+
+// Spelled the way PCIDevice spells a BDF, so descriptors from every source compare equal.
+std::string format_pci_bdf(uint32_t domain, uint32_t bus, uint32_t device, uint32_t function) {
+    return fmt::format("{:04x}:{:02x}:{:02x}.{:x}", domain, bus, device, function);
 }
 
 // Probe the architecture from the host bus. Returns ARCH::Invalid when the bus has no devices.
@@ -518,19 +524,16 @@ void TopologyDiscoveryBase::tunnel_remote_devices_over_all_gateway_links() {
 std::unique_ptr<ClusterDescriptor> TopologyDiscoveryBase::fill_cluster_descriptor_info() {
     ClusterDescription description;
 
-    // Workaround: a simulator reports PCIe with process-local ids, so skip host enumeration in simulation.
+    // Workaround: a simulator reports PCIe with process-local ids, so skip the host query in simulation.
     const bool has_host_pci_devices = options.io_device_type == IODeviceType::PCIe && !options.simulation.has_value();
-    const std::map<int, PciDeviceInfo> pci_devices_info =
-        has_host_pci_devices ? PCIDevice::enumerate_devices_info() : std::map<int, PciDeviceInfo>{};
 
-    // A remote device reports the communication id of the gateway it is reached through, so looking
-    // it up here would attribute the gateway's BDF and bus to it. Only local devices have one.
-    auto local_pci_info = [&pci_devices_info](TTDevice* tt_device) -> const PciDeviceInfo* {
-        if (tt_device->is_remote()) {
-            return nullptr;
+    // Asked of the open device rather than the host bus, so a platform with its own kernel driver reports its
+    // devices too. A remote device is reached through a gateway and has no PCIe link of its own.
+    auto local_pci_info = [has_host_pci_devices](TTDevice* tt_device) -> std::optional<PcieDeviceInfo> {
+        if (!has_host_pci_devices || tt_device->is_remote() || tt_device->get_pcie_interface() == nullptr) {
+            return std::nullopt;
         }
-        auto it = pci_devices_info.find(tt_device->get_communication_device_id());
-        return it == pci_devices_info.end() ? nullptr : &it->second;
+        return tt_device->get_pcie_interface()->get_device_info();
     };
 
     for (const auto& [current_device_asic_id, tt_device] : devices) {
@@ -559,8 +562,9 @@ std::unique_ptr<ClusterDescriptor> TopologyDiscoveryBase::fill_cluster_descripto
             chip.mmio_device_id = tt_device->get_communication_device_id();
         }
 
-        if (const PciDeviceInfo* pci_info = local_pci_info(tt_device.get())) {
-            chip.pci_bus_id = pci_info->pci_bus;
+        const std::optional<PcieDeviceInfo> pci_info = local_pci_info(tt_device.get());
+        if (pci_info.has_value()) {
+            chip.pci_bus_id = pci_info->bus;
         } else if (const std::optional<uint32_t> bdf = simulated_pci_bdf(tt_device.get())) {
             // Whatever bus the simulator placed the endpoint on, so tray and ASIC positions derive
             // from it as they do from a real bus id.
@@ -568,15 +572,14 @@ std::unique_ptr<ClusterDescriptor> TopologyDiscoveryBase::fill_cluster_descripto
         }
 
         // A simulated device reports PCIe but has no PCIDevice behind it, so its BDF is the one its
-        // simulator image enumerated, spelled the way PCIDevice spells a real one.
+        // simulator image enumerated.
         if (options.io_device_type == IODeviceType::PCIe && !tt_device->is_remote()) {
-            if (const PciDeviceInfo* pci_info = local_pci_info(tt_device.get())) {
-                chip.pci_bdf = pci_info->pci_bdf;
-                chip.pcie_lane_count = pci_info->get_current_link_width();
+            if (pci_info.has_value()) {
+                chip.pci_bdf = format_pci_bdf(pci_info->domain, pci_info->bus, pci_info->device, pci_info->function);
+                chip.pcie_lane_count = pci_info->lane_count;
             } else if (const std::optional<uint32_t> bdf = simulated_pci_bdf(tt_device.get())) {
                 // A simulated link has no trained lane count.
-                chip.pci_bdf =
-                    fmt::format("{:04x}:{:02x}:{:02x}.{:x}", 0, (*bdf >> 8) & 0xFF, (*bdf >> 3) & 0x1F, *bdf & 0x7);
+                chip.pci_bdf = format_pci_bdf(0, (*bdf >> 8) & 0xFF, (*bdf >> 3) & 0x1F, *bdf & 0x7);
             }
         }
 

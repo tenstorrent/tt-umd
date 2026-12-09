@@ -218,9 +218,6 @@ LocalChip::LocalChip(
     l1_address_params = tt_device_->get_architecture_implementation()->get_l1_address_params();
     tt_device_->set_power_state(PowerState::HIGH);
     wait_chip_to_be_ready();
-
-    // start_device() and the memory barriers take these locks whatever the transport.
-    initialize_default_chip_mutexes();
 }
 
 LocalChip::~LocalChip() {
@@ -237,27 +234,6 @@ LocalChip::~LocalChip() {
     cached_uc_tlb_window.reset();
     unmap_host_mem_channels();
     tt_device_.reset();
-}
-
-void LocalChip::initialize_default_chip_mutexes() {
-    // These mutexes are intended to be based on physical devices/pci-intf not logical. Set these up ahead of
-    // time here (during device init) since it's unsafe to modify shared state during multithreaded runtime.
-    // cleanup_mutexes_in_shm is tied to clean_system_resources from the constructor. The main process is
-    // responsible for initializing the driver with this field set to cleanup after an aborted process.
-    int device_id = tt_device_->get_communication_device_id();
-    IODeviceType device_type = tt_device_->get_communication_device_type();
-
-    // Initialize non-MMIO mutexes for WH devices regardless of number of chips, since these may be used for
-    // ethernet broadcast
-    if (tt_device_->get_arch() == tt::ARCH::WORMHOLE_B0) {
-        LockManager::initialize_mutex(MutexType::REMOTE_ARC_MSG, device_id, device_type);
-    }
-
-    // Initialize interprocess mutexes to make host -> device memory barriers atomic.
-    LockManager::initialize_mutex(MutexType::MEM_BARRIER, device_id, device_type);
-
-    // Initialize mutex guarding initialized chips.
-    LockManager::initialize_mutex(MutexType::CHIP_IN_USE, device_id, device_type);
 }
 
 void LocalChip::initialize_membars(uint32_t dram_subchannel) {

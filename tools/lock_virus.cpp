@@ -52,7 +52,6 @@ static void report_state(const std::string& mutex_name, const std::optional<Lock
 
 static void report_device_locks(int device_id, IODeviceType device_type) {
     for (MutexType mutex_type : LockManager::CHIP_SPECIFIC_MUTEX_TYPES) {
-        LockManager::initialize_mutex(mutex_type, device_id, device_type);
         report_state(to_string(mutex_type), LockManager::probe_mutex(mutex_type, device_id, device_type));
     }
 }
@@ -90,12 +89,10 @@ static void spin_forever() {
 
 static void hold_lock(MutexType mutex_type, std::optional<int> device_id, IODeviceType device_type) {
     if (device_id.has_value()) {
-        LockManager::initialize_mutex(mutex_type, *device_id, device_type);
         auto lock = LockManager::acquire_mutex(mutex_type, *device_id, device_type);
         log_info(tt::LogUMD, "Holding lock — press Ctrl-C to release.");
         spin_forever();
     } else {
-        LockManager::initialize_mutex(mutex_type);
         auto lock = LockManager::acquire_mutex(mutex_type);
         log_info(tt::LogUMD, "Holding lock — press Ctrl-C to release.");
         spin_forever();
@@ -175,7 +172,6 @@ int main(int argc, char* argv[]) {
 
         log_info(tt::LogUMD, "=== System wide locks ===");
         for (MutexType mutex_type : LockManager::SYSTEM_WIDE_MUTEX_TYPES) {
-            LockManager::initialize_mutex(mutex_type);
             report_state(to_string(mutex_type), LockManager::probe_mutex(mutex_type));
         }
 

@@ -107,7 +107,6 @@ private:
     // mutex is unlocked.
     std::optional<std::unique_lock<MutexInterface>> chip_started_lock_;
 
-    void initialize_default_chip_mutexes();
     void initialize_membars(uint32_t dram_subchannel);
 
     void set_membar_flag(

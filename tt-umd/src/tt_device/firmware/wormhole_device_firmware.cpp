@@ -83,8 +83,7 @@ WormholeDeviceFirmware::WormholeDeviceFirmware(
 
     // The per device lock this path is moving to. For a remote device, device_id_ is the local chip used to reach the
     // remote ARC, so REMOTE_ARC_MSG serializes all remote ARC traffic flowing through that same local chip.
-    // Both are claimed up front because acquire_mutex() throws unless the lock was initialized first, and which of the
-    // two is taken is decided per message.
+    // Set up front, before the lock's first use would pick a KMD lock regardless of kmd_lock_available.
     // The type has to describe the same device as device_id_, which for a remote device is the local one the messages
     // travel through. get_io_device_type() answers for this device instead, and calls anything that is not JTAG PCIe,
     // which over a simulated gateway would name the lock after PCIe device -1.

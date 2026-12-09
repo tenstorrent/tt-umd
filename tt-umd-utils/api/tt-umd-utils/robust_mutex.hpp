@@ -14,7 +14,6 @@
 #include <optional>
 #include <string>
 #include <string_view>
-#include <utility>
 
 #include "tt-umd-utils/mutex_interface.hpp"
 
@@ -61,7 +60,7 @@ public:
     // A free lock can only be told apart from a held one by taking it, so probing takes a free lock and gives it
     // straight back. A try_lock() from elsewhere can fail during that moment. A lock whose owner died is recovered and
     // reported as free.
-    std::optional<std::pair<pid_t, pid_t>> probe() override;
+    std::optional<LockOwner> probe() override;
 
 private:
     // A wrapper which holds the flag for whether the mutex has been initialized or not,
@@ -108,9 +107,9 @@ private:
     // Sets owner TID/PID to the calling thread and annotates for TSAN.
     void record_acquisition();
 
-    // The {pid, tid} recorded for the current owner. Read without holding the mutex, so it is a snapshot that may
+    // The owner recorded for the lock. Read without holding the mutex, so it is a snapshot that may
     // already be stale.
-    std::pair<pid_t, pid_t> read_owner() const;
+    LockOwner read_owner() const;
 
     // Used for critical section needed during initialization.
     static pthread_mutex_t multithread_mutex_;

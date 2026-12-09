@@ -55,6 +55,7 @@ namespace tt::umd {
 
 class ArcTelemetryReader;
 class DeviceFirmware;
+class DeviceLocks;
 class RemoteCommunication;
 class SystemMemoryAllocator;
 class DmaInterface;
@@ -106,6 +107,7 @@ public:
     SystemMemoryAllocator *get_system_memory_allocator();
 
     DeviceProtocol *get_device_protocol();
+    DeviceLocks *get_device_locks();
     // Null when the device is not reached over PCIe.
     PcieInterface *get_pcie_interface();
     JtagInterface *get_jtag_interface();

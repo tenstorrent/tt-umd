@@ -36,6 +36,8 @@ public:
 
     RiscReset *get_risc_reset() override { return nullptr; }
 
+    DeviceLocks *get_device_locks() override { return nullptr; }
+
     std::unique_ptr<IoWindow> create_io_window(TargetIoWindowConfig, HostIoWindowConfig, IoOrdering) override {
         return nullptr;
     }

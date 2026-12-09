@@ -18,6 +18,7 @@
 #include "tt_device/firmware/blackhole_device_firmware.hpp"
 #include "tt_device/firmware/simulation_device_firmware.hpp"
 #include "tt_device/firmware/wormhole_device_firmware.hpp"
+#include "tt_device/locks/simulation_device_locks.hpp"
 #include "tt_device/protocol/rtl_sim_protocol.hpp"
 #include "tt_device/protocol/simulation_protocol.hpp"
 #include "tt_device/protocol/tt_sim_protocol.hpp"
@@ -120,6 +121,7 @@ SimulationTTDeviceModel::SimulationTTDeviceModel(
         std::make_unique<TTSimRiscReset>(protocol.get(), arch, inverted_reset_polarity, protocol->get_device_lock());
     TTSimProtocol &tt_sim_protocol = *protocol;
     protocol_ = std::move(protocol);
+    device_locks_ = std::make_unique<SimulationDeviceLocks>(protocol_.get());
     tt_sim_protocol.start(*this);
 }
 
@@ -134,6 +136,7 @@ SimulationTTDeviceModel::SimulationTTDeviceModel(
     risc_reset_ = make_rtl_sim_risc_reset(*protocol, soc_descriptor);
     rtl_sim_protocol_ = protocol.get();
     protocol_ = std::move(protocol);
+    device_locks_ = std::make_unique<SimulationDeviceLocks>(protocol_.get());
     rtl_sim_protocol_->start(sysmem_manager_.get());
 }
 
@@ -183,14 +186,11 @@ void SimulationTTDeviceModel::use_arch_device_firmware(TTSimProtocol &protocol) 
                 &protocol,
                 /*remote_interface=*/nullptr,
                 architecture_impl_.get(),
-                /*kmd_lock_available=*/false));
+                device_locks_.get()));
             break;
         case tt::ARCH::BLACKHOLE:
             install(std::make_unique<BlackholeDeviceFirmware>(
-                &protocol,
-                &protocol,
-                architecture_impl_.get(),
-                /*kmd_lock_available=*/false));
+                &protocol, &protocol, architecture_impl_.get(), device_locks_.get()));
             break;
         default:
             // Quasar models no ARC, no ethernet and no host BAR path, so there is nothing to read
@@ -202,6 +202,8 @@ void SimulationTTDeviceModel::use_arch_device_firmware(TTSimProtocol &protocol) 
 DeviceFirmware *SimulationTTDeviceModel::get_device_firmware() { return device_firmware_.get(); }
 
 RiscReset *SimulationTTDeviceModel::get_risc_reset() { return risc_reset_.get(); }
+
+DeviceLocks *SimulationTTDeviceModel::get_device_locks() { return device_locks_.get(); }
 
 FirmwareTelemetryReader *SimulationTTDeviceModel::get_firmware_telemetry_reader() {
     return telemetry_reader_lookup_ ? telemetry_reader_lookup_() : nullptr;

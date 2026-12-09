@@ -11,6 +11,7 @@ flowchart TB
     TDM --> IOW["IoWindow"]
     TDM --> SMA["SystemMemoryAllocator/Buffer"]
     TDM --> RR["RiscReset"]
+    TDM --> DL["DeviceLocks"]
     TDM -.-> FIP["FirmwareInfoProvider"]
     TDM -.-> EPR["ATT EndpointResolver"]
     TDM -.-> HD["HangDetector"]
@@ -34,5 +35,6 @@ flowchart TB
   TD --> CD
   DP --> UAPI
   SMA --> UAPI
+  DL --> LK
   LK --> UAPI
   LK --> UT

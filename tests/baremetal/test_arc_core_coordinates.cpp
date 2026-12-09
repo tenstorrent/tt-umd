@@ -19,6 +19,7 @@
 #include "tt-umd/types/core_coordinates.hpp"
 #include "tt_device/firmware/blackhole_device_firmware.hpp"
 #include "tt_device/firmware/wormhole_device_firmware.hpp"
+#include "tt_device/locks/simulation_device_locks.hpp"
 
 using namespace tt::umd;
 using namespace tt::umd::test_utils;
@@ -46,14 +47,14 @@ TEST_P(ArcCoreCoordinatesTest, SocDescriptorMatchesDeviceFirmware) {
     NiceMock<MockDeviceProtocol> protocol;
     NiceMock<MockPcieInterface> pcie;
     ON_CALL(pcie, bar_read32(_)).WillByDefault(Return(noc_translation_enabled ? 1u << 14 : 0u));
+    SimulationDeviceLocks device_locks(&protocol);
     const std::unique_ptr<ArchitectureImplementation> architecture_impl = create_architecture_implementation(arch);
     std::unique_ptr<DeviceFirmware> firmware;
     if (arch == tt::ARCH::WORMHOLE_B0) {
-        firmware = std::make_unique<WormholeDeviceFirmware>(
-            &protocol, &pcie, nullptr, architecture_impl.get(), /*kmd_lock_available=*/false);
+        firmware =
+            std::make_unique<WormholeDeviceFirmware>(&protocol, &pcie, nullptr, architecture_impl.get(), &device_locks);
     } else {
-        firmware = std::make_unique<BlackholeDeviceFirmware>(
-            &protocol, &pcie, architecture_impl.get(), /*kmd_lock_available=*/false);
+        firmware = std::make_unique<BlackholeDeviceFirmware>(&protocol, &pcie, architecture_impl.get(), &device_locks);
     }
 
     tt::ChipInfo chip_info;

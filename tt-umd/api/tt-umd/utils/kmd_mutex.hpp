@@ -52,9 +52,6 @@ namespace tt::umd {
 // closed. Keeping the lock on a dedicated handle lets a caller hold the lock, reset the device, then
 // open fresh fds to run a workload. lock() transparently reopens its handle and retries if it
 // observes that a reset happened while it was waiting.
-//
-// It meets the C++ Lockable requirement (lock()/try_lock()/unlock()), so it can be used with RAII
-// helpers like std::lock_guard and std::unique_lock.
 class KmdMutex : public MutexInterface {
 public:
     // @param pci_device_num  N in /dev/tenstorrent/N (a UMD logical device id / PCIDevice number).
@@ -78,9 +75,8 @@ public:
     // unusable), the handle is transparently reopened and the wait is retried.
     void lock() override;
 
-    // Attempts to acquire without blocking. Returns true if acquired, false if held by another
-    // handle.
-    bool try_lock();
+    // A reset noticed while trying is handled the way lock() handles it.
+    bool try_lock() override;
 
     // Tries to acquire the lock (immediately if timeout is zero, otherwise polling until timeout).
     // Returns std::nullopt if the lock was acquired (the caller now holds it). On contention returns a

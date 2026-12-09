@@ -56,26 +56,8 @@ INSTANTIATE_TEST_SUITE_P(
         EventSourceTileCase{"Dram", 0x1311, CoreCoord(17, 12, CoreType::DRAM, CoordSystem::TRANSLATED)}),
     [](const ::testing::TestParamInfo<EventSourceTileCase>& info) { return info.param.name; });
 
-TEST(DeviceEventSource, TileWithoutCoreIsUnknown) {
-    const EventSource source = decode_blackhole_event_source(0x1FFF);
-
-    const auto* unknown = std::get_if<EventSourceUnknown>(&source);
-    ASSERT_NE(unknown, nullptr);
-    EXPECT_EQ(unknown->kind, 0x1);
-    EXPECT_EQ(unknown->payload, 0xFFF);
-}
-
 TEST(DeviceEventSource, DecodesNone) {
     EXPECT_TRUE(std::holds_alternative<EventSourceNone>(decode_blackhole_event_source(0x0000)));
-}
-
-TEST(DeviceEventSource, NoneWithPayloadIsUnknown) {
-    const EventSource source = decode_blackhole_event_source(0x0005);
-
-    const auto* unknown = std::get_if<EventSourceUnknown>(&source);
-    ASSERT_NE(unknown, nullptr);
-    EXPECT_EQ(unknown->kind, 0x0);
-    EXPECT_EQ(unknown->payload, 0x005);
 }
 
 TEST(DeviceEventSource, DecodesArc) {
@@ -90,20 +72,32 @@ TEST(DeviceEventSource, DecodesGddrController) {
     EXPECT_EQ(gddr_controller->index, 5);
 }
 
-TEST(DeviceEventSource, SpareKindIsUnknown) {
-    const EventSource source = decode_blackhole_event_source(0x400B);
+// Sources the decoder can't place keep their raw kind and payload, so a client can still log or handle them.
+struct EventSourceUnknownCase {
+    std::string name;
+    uint16_t source;
+    uint8_t kind;
+    uint16_t payload;
+};
+
+class EventSourceUnknownTest : public ::testing::TestWithParam<EventSourceUnknownCase> {};
+
+TEST_P(EventSourceUnknownTest, KeepsKindAndPayload) {
+    const EventSource source = decode_blackhole_event_source(GetParam().source);
 
     const auto* unknown = std::get_if<EventSourceUnknown>(&source);
     ASSERT_NE(unknown, nullptr);
-    EXPECT_EQ(unknown->kind, 0x4);
-    EXPECT_EQ(unknown->payload, 0x00B);
+    EXPECT_EQ(unknown->kind, GetParam().kind);
+    EXPECT_EQ(unknown->payload, GetParam().payload);
 }
 
-TEST(DeviceEventSource, UnknownKindKeepsKindAndPayload) {
-    const EventSource source = decode_blackhole_event_source(0xE123);
-
-    const auto* unknown = std::get_if<EventSourceUnknown>(&source);
-    ASSERT_NE(unknown, nullptr);
-    EXPECT_EQ(unknown->kind, 0xE);
-    EXPECT_EQ(unknown->payload, 0x123);
-}
+INSTANTIATE_TEST_SUITE_P(
+    DeviceEventSource,
+    EventSourceUnknownTest,
+    ::testing::Values(
+        EventSourceUnknownCase{"TileWithoutCore", 0x1FFF, 0x1, 0xFFF},
+        EventSourceUnknownCase{"NoneWithPayload", 0x0005, 0x0, 0x005},
+        EventSourceUnknownCase{"ArcWithPayload", 0x2001, 0x2, 0x001},
+        EventSourceUnknownCase{"SpareKind", 0x400B, 0x4, 0x00B},
+        EventSourceUnknownCase{"HighKind", 0xE123, 0xE, 0x123}),
+    [](const ::testing::TestParamInfo<EventSourceUnknownCase>& info) { return info.param.name; });

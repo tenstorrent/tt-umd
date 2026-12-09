@@ -38,8 +38,8 @@ SimulationChip::SimulationChip(
     const SocDescriptor& soc_descriptor,
     ChipId chip_id,
     std::unique_ptr<TTDevice> tt_device) :
-    Chip(soc_descriptor.arch),
-    arch_name(soc_descriptor.arch),
+    Chip(soc_descriptor.get_arch()),
+    arch_name(soc_descriptor.get_arch()),
     chip_id_(chip_id),
     simulator_directory_(simulator_directory),
     tt_device_(std::move(tt_device)) {

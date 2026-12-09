@@ -221,7 +221,7 @@ std::unique_ptr<IoWindow> TTDevice::create_io_window(
     // A grid is only addressable in the translated space: without it the corners name NOC coordinates,
     // which harvesting shifts, so the rectangle they bound is not the one the caller asked for.
     UMD_ASSERT(
-        !target.core_end.has_value() || get_soc_descriptor().noc_translation_enabled,
+        !target.core_end.has_value() || get_soc_descriptor().get_noc_translation_enabled(),
         error::RuntimeError,
         "Multicast not implemented for devices without NOC translation enabled.");
 
@@ -410,7 +410,7 @@ void TTDevice::deassert_risc_reset(CoreCoord core, const RiscType selected_riscs
 void TTDevice::write_to_core_range(
     const void *src, size_t size, CoreCoord core_start, CoreCoord core_end, uint64_t addr, NocId noc) {
     UMD_ASSERT(
-        get_soc_descriptor().noc_translation_enabled,
+        get_soc_descriptor().get_noc_translation_enabled(),
         error::RuntimeError,
         "Multicast not implemented for devices without NOC translation enabled.");
     ZoneScopedC(tracy::Color::Orange);
@@ -444,7 +444,7 @@ void TTDevice::write_to_core_range(
 
 void TTDevice::write_to_core_range(const void *src, size_t size, uint64_t addr, NocId noc) {
     UMD_ASSERT(
-        get_soc_descriptor().noc_translation_enabled,
+        get_soc_descriptor().get_noc_translation_enabled(),
         error::RuntimeError,
         "Multicast not implemented for devices without NOC translation enabled.");
     auto [start, end] =

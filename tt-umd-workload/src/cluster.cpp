@@ -166,7 +166,7 @@ void Cluster::log_pci_device_summary() {
 void Cluster::construct_cluster(const uint32_t& num_host_mem_ch_per_mmio_device, const ChipType& chip_type) {
     ZoneScopedC(tracy::Color::DarkGreen);
     // TODO: work on removing this member altogether. Currently assumes all have the same arch.
-    arch_name = chips_.empty() ? tt::ARCH::Invalid : chips_.begin()->second->get_soc_descriptor().arch;
+    arch_name = chips_.empty() ? tt::ARCH::Invalid : chips_.begin()->second->get_soc_descriptor().get_arch();
 
     eth_fw_version = cluster_desc->get_cluster_eth_fw_version();
 
@@ -190,7 +190,7 @@ void Cluster::construct_cluster(const uint32_t& num_host_mem_ch_per_mmio_device,
     // Translated coordinates can be used for broadcast headers if NOC translation is enabled.
     use_translated_coords_for_eth_broadcast = true;
     for (const auto& chip : all_chip_ids_) {
-        use_translated_coords_for_eth_broadcast &= get_soc_descriptor(chip).noc_translation_enabled;
+        use_translated_coords_for_eth_broadcast &= get_soc_descriptor(chip).get_noc_translation_enabled();
     }
 
     // Disable dependency to ethernet firmware for all BH devices and WH devices with all chips having MMIO (e.g. UBB
@@ -254,8 +254,8 @@ std::unique_ptr<RemoteChip> Cluster::create_simulation_remote_chip(
     }
 
     ChipInfo chip_info;
-    chip_info.noc_translation_enabled = soc_desc.noc_translation_enabled;
-    chip_info.harvesting_masks = soc_desc.harvesting_masks;
+    chip_info.noc_translation_enabled = soc_desc.get_noc_translation_enabled();
+    chip_info.harvesting_masks = soc_desc.get_harvesting_masks();
     chip_info.board_type = cluster_desc->get_board_type(chip_id);
     chip_info.board_id = cluster_desc->get_board_id_for_chip(chip_id);
     chip_info.asic_location = cluster_desc->get_asic_location(chip_id);
@@ -412,12 +412,12 @@ SocDescriptor Cluster::construct_soc_descriptor(
 
         // In this case, check that the passed soc descriptor architecture doesn't conflate with the one in the cluster
         // descriptor.
-        if (chip_in_cluster_descriptor && soc_descriptor.arch != cluster_desc->get_arch(chip_id)) {
+        if (chip_in_cluster_descriptor && soc_descriptor.get_arch() != cluster_desc->get_arch(chip_id)) {
             UMD_THROW(
                 error::RuntimeError,
                 fmt::format(
                     "Passed SOC descriptor has {} architecture, but Chip ID {} has {} architecture.",
-                    arch_to_str(soc_descriptor.arch),
+                    arch_to_str(soc_descriptor.get_arch()),
                     chip_id,
                     arch_to_str(cluster_desc->get_arch(chip_id))));
         }
@@ -923,7 +923,7 @@ SimulationConnector::Connection Cluster::describe_simulation_host(
     for (const auto& [chip_id, chip] : chips_) {
         if (auto* sim_device = dynamic_cast<SimulationTTDevice*>(chip->get_tt_device())) {
             connection.backend = sim_device->backend_type();
-            connection.arch = sim_device->get_soc_descriptor().arch;
+            connection.arch = sim_device->get_soc_descriptor().get_arch();
             described = true;
             break;
         }
@@ -1593,7 +1593,7 @@ std::uint32_t Cluster::get_numa_node_for_pcie_device(std::uint32_t device_id) {
 
 std::uint64_t Cluster::get_sysmem_window_noc_base(const ChipId chip_id) const {
     // TODO: Should probably be lowered to TTDevice.
-    tt::ARCH arch = get_soc_descriptor(chip_id).arch;
+    tt::ARCH arch = get_soc_descriptor(chip_id).get_arch();
     if (arch == tt::ARCH::WORMHOLE_B0) {
         return 0x800000000;
     } else if (arch == tt::ARCH::BLACKHOLE) {

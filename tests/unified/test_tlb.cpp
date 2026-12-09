@@ -708,7 +708,7 @@ TEST_F(TestTlb, CreateMulticastIoWindow) {
     constexpr uint32_t pattern = 0xc0ffee00;
 
     std::unique_ptr<Cluster> cluster = test_utils::make_default_test_cluster();
-    if (!cluster->get_soc_descriptor(chip).noc_translation_enabled) {
+    if (!cluster->get_soc_descriptor(chip).get_noc_translation_enabled()) {
         GTEST_SKIP() << "Multicast requires NOC translation.";
     }
     const std::vector<CoreCoord> tensix_cores =

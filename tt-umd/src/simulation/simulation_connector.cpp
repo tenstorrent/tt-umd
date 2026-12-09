@@ -329,7 +329,7 @@ SimulationConnector::Result SimulationConnector::discover(const SimulationConnec
     result.connection.simulator = simulator_path;
     result.connection.backend = backend;
     const SocDescriptor& soc_descriptor = devices.at(chip_id)->get_soc_descriptor();
-    result.connection.arch = soc_descriptor.arch;
+    result.connection.arch = soc_descriptor.get_arch();
     // The host's topology is what the simulator build describes, never one a caller hands in: the
     // simulator was not configured from it, so it could name chips that have no device here.
     if (options.cluster_descriptor != nullptr) {
@@ -340,7 +340,10 @@ SimulationConnector::Result SimulationConnector::discover(const SimulationConnec
             simulator_path.string());
     }
     result.cluster_descriptor = build_topology(
-        describe_cluster(simulator_path).yaml, devices, result.connection.arch, soc_descriptor.noc_translation_enabled);
+        describe_cluster(simulator_path).yaml,
+        devices,
+        result.connection.arch,
+        soc_descriptor.get_noc_translation_enabled());
     // Serve that same topology, so every client that attaches sees the cluster this host reports.
     if (socket) {
         host_device.adopt_socket(std::move(socket), result.cluster_descriptor->serialize());

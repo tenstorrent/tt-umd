@@ -90,6 +90,9 @@ void GrendelTTDevice::write_data(
     size_t size,
     NocId noc_id,
     [[maybe_unused]] IoOrdering ordering) {
+    if (apply_cce_reset_vector_write(mem_ptr, core, addr, size)) {
+        return;
+    }
     std::lock_guard<std::mutex> lock(io_mutex_);
     address_transport_->write(flat_address(core, addr, noc_id), mem_ptr, size);
 }

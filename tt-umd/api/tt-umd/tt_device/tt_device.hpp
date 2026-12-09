@@ -538,6 +538,13 @@ public:
     void deassert_risc_reset(
         CoreCoord core, const RiscType selected_riscs, bool staggered_start = false, NocId noc = NocId::DEFAULT_NOC);
 
+    // DRAM chiplet firmware-load window. Cold reset is already released by bring-up. This releases the
+    // uncore while the harts stay held, then programs the DMRISC remap. The block does not answer
+    // while the uncore is in reset, so a full reset (which asserts the uncore) drops the entries
+    // bring-up wrote. Call this after that assert and before loading firmware or writing reset
+    // vectors; deassert of RiscType::ALL programs the entries again before it releases the harts.
+    void release_dram_cce_uncore_for_firmware_load(CoreCoord core);
+
     /**
      * Allocate a TlbWindow for use by callers.
      *
@@ -700,6 +707,30 @@ public:
     }
 
 protected:
+    // A write aimed at a Quasar/Grendel CCE (DRAM) core inside the CCE_RESET_VECTOR_BASE range
+    // programs the CCE's own tt_cluster_ctrl reset-vector register plane.
+    // Returns true when the write was handled. Any subclass that overrides write_data has to
+    // call this itself, or its CCEs boot from whatever vector bring-up left behind.
+    bool apply_cce_reset_vector_write(const void *mem_ptr, CoreCoord core, uint64_t addr, size_t size);
+
+    // DRAM chiplet register write. core selects the CCE, and the resolver adds that CCE's place in the
+    // DRAM chiplet config window.
+    void write_dram_cce_reset_vector_register(CoreCoord core, uint32_t hart, uint64_t reset_vector);
+
+    // PF_CTRL_RESET assert/release. hart_bits is the PF_CTRL bit mask (bits 1-8 are harts 0-7).
+    // reset_uncore also drives bit 0, with the same polarity as the harts: 1 = released. A full
+    // reset (RiscType::ALL) passes reset_uncore, matching Quasar worker DM uncore; a partial hart
+    // selection leaves the uncore bit unchanged.
+    void apply_dram_cce_pf_ctrl_reset(CoreCoord core, uint64_t hart_bits, bool release, bool reset_uncore);
+
+    // One DMRISC remap entry. Addresses are bytes; the register stores them >> 6.
+    void write_dram_cce_dmrisc_remap_entry(
+        CoreCoord core, uint32_t entry, uint64_t region_start, uint64_t region_end, uint64_t local_base);
+
+    // Entries 0 (config), 1 (both CCE SRAMs) and 2 (this DRAM chiplet's 8 GiB GDDR window). channel is
+    // the CCE's DRAM channel, which selects the DRAM chiplet's SPA instance.
+    void program_dram_cce_dmrisc_remap(CoreCoord core, uint32_t channel);
+
     // Chiplet-local CCE control uses this resolver. Null on devices that are not a DRAM chiplet package.
     void set_grendel_address_resolver(class GrendelNocAddressResolver *resolver);
 
@@ -731,6 +762,15 @@ private:
     DmaInterface *get_dma_interface() const;
 
     RiscReset *get_risc_reset();
+    void read_chiplet_local(CoreCoord core, uint64_t chiplet_local_offset, void *dst, size_t size);
+    void write_chiplet_local(CoreCoord core, uint64_t chiplet_local_offset, const void *src, size_t size);
+
+    // Hart bits only. The uncore stays as bring-up left it: holding that bit stalls the AXI master.
+    void apply_eth_cce_hart_reset(CoreCoord core, uint64_t hart_bits, bool release);
+
+    // A register-width write at local 0 on a Peripheral I/O chiplet ethernet core programs tt_cluster_ctrl.
+    // A larger write at the same address is SRAM. Offset 0 is broadcast to every hart.
+    bool apply_eth_cce_reset_vector_write(const void *mem_ptr, CoreCoord core, uint64_t addr, size_t size);
 
     std::unique_ptr<TTDeviceModel> model_;
     std::optional<SocDescriptor> soc_descriptor_ = std::nullopt;

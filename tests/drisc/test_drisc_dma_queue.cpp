@@ -7,19 +7,27 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
+#include <fstream>
 #include <memory>
+#include <stdexcept>
 #include <string>
+#include <string_view>
 #include <thread>
+#include <tt-logger/tt-logger.hpp>
 #include <vector>
 
 #include "drisc_fixture.hpp"
 #include "tt-kmd-lib/tt_kmd_lib.h"
 #include "tt-umd/tt_device/dma_queue.hpp"
 #include "tt-umd/utils/error.hpp"
+#include "tt_device/protocol/pcie_dma/drisc_dma_queue.hpp"
 
 using namespace tt::umd;
 using namespace tt::umd::drisc_test;
@@ -239,3 +247,257 @@ INSTANTIATE_TEST_SUITE_P(
         RejectedBatch{"PastEndOfBank", {{0x1000, 0xFF00'0000 - 64, 128, BANK0_ENDPOINT}}},
         RejectedBatch{"UnreachableDestination", {{1ULL << 62, SRC, 64, BANK0_ENDPOINT}}}),
     [](const auto& info) { return info.param.name; });
+
+// Benchmarks: latency, CPU time and bandwidth of reads at several spin times, from always sleeping to never sleeping.
+// They run only when TT_UMD_DRISC_BENCH_DIR names a folder for their CSV files.
+//
+// The host buffer's pages matter: device writes into 4 KiB pages miss in the IOMMU and top out near 44 GB/s, while a
+// 1 GiB buffer, which UMD backs with a 1 GiB hugepage when the host has one, takes the link's full rate. So latency is
+// measured on both.
+namespace {
+
+constexpr const char* ENV_BENCH_DIR = "TT_UMD_DRISC_BENCH_DIR";
+// How long a wait spins before it sleeps, in microseconds; -1 never sleeps.
+const std::vector<int64_t> SPIN_US = {0, 10, 13, 25, 50, 100, -1};
+// Spin times of the bandwidth sweep: always sleep, the default, never sleep.
+const std::vector<int64_t> SWEEP_SPIN_US = {0, 13, -1};
+constexpr size_t KIB = 1024;
+constexpr size_t MIB = 1024 * KIB;
+constexpr size_t GIB = 1024 * MIB;
+const std::vector<size_t> LATENCY_SIZES = {
+    1 * KIB,
+    4 * KIB,
+    16 * KIB,
+    64 * KIB,
+    256 * KIB,
+    1 * MIB,
+    4 * MIB,
+    16 * MIB,
+    64 * MIB,
+    128 * MIB,
+    256 * MIB,
+    1 * GIB};
+const std::vector<size_t> BANDWIDTH_SIZES = {
+    4 * KIB, 16 * KIB, 64 * KIB, 256 * KIB, 1 * MIB, 4 * MIB, 16 * MIB, 64 * MIB, 128 * MIB, 256 * MIB, 1 * GIB};
+// Reads per latency point: 2000, or fewer for large reads so that a point moves at most 16 GiB.
+constexpr size_t MAX_TIMED_READS = 2000;
+constexpr size_t MIN_TIMED_READS = 16;
+constexpr size_t BYTES_PER_POINT = 16 * GIB;
+constexpr int BANDWIDTH_RUNS = 3;
+
+size_t timed_reads(size_t size) { return std::clamp(BYTES_PER_POINT / size, MIN_TIMED_READS, MAX_TIMED_READS); }
+
+std::chrono::nanoseconds spin_time(int64_t spin_us) {
+    return spin_us < 0 ? std::chrono::nanoseconds::max() : std::chrono::microseconds(spin_us);
+}
+
+// CPU time of the calling thread, user and kernel: what waiting costs the waiter.
+double thread_cpu_seconds() {
+    timespec now{};
+    clock_gettime(CLOCK_THREAD_CPUTIME_ID, &now);
+    return static_cast<double>(now.tv_sec) + static_cast<double>(now.tv_nsec) * 1e-9;
+}
+
+// Nearest-rank percentile of sorted samples.
+double percentile(const std::vector<double>& sorted, double fraction) {
+    const auto rank = static_cast<size_t>(std::ceil(fraction * static_cast<double>(sorted.size())));
+    return sorted.at(std::max<size_t>(rank, 1) - 1);
+}
+
+}  // namespace
+
+class DriscDmaQueueBench : public DriscDmaQueueTest {
+protected:
+    void SetUp() override {
+        const char* dir = std::getenv(ENV_BENCH_DIR);
+        if (dir == nullptr) {
+            GTEST_SKIP() << "Set " << ENV_BENCH_DIR << " to a folder for the benchmark's CSV files.";
+        }
+        dir_ = dir;
+        DriscDmaQueueTest::SetUp();
+    }
+
+    void use_spin_time(int64_t spin_us) {
+        queue_.reset();
+        queue_ = std::make_unique<DriscDmaQueue>(tt_device_.get(), std::getenv(ENV_ELF), spin_time(spin_us));
+    }
+
+    // Waits until `batches` batches have completed without error.
+    void wait_for(size_t batches) {
+        size_t completed = 0;
+        while (completed < batches) {
+            const std::vector<DmaCompletion> completions = queue_->wait(5s);
+            if (completions.empty()) {
+                throw std::runtime_error("A read did not complete within 5 s.");
+            }
+            for (const DmaCompletion& completion : completions) {
+                if (completion.error != 0) {
+                    throw std::runtime_error("A read failed with error " + std::to_string(completion.error) + ".");
+                }
+            }
+            completed += completions.size();
+        }
+    }
+
+    void read(uint64_t iova, uint64_t src, size_t size) {
+        queue_->submit(std::vector<DmaRead>{{iova, src, size, BANK0_ENDPOINT}}, TAG);
+        wait_for(1);
+    }
+
+    // One read at a time, from submit() to wait() returning it, for each spin time and each size up to max_size, into
+    // a buffer of buffer_size. Writes every sample to <name>.csv and the percentiles, CPU time and interrupts per read
+    // to <name>_summary.csv.
+    void measure_latency(size_t buffer_size, size_t max_size, const std::string& name) {
+        uint64_t iova = 0;
+        host_buffer(buffer_size, &iova);
+        std::ofstream samples(dir_ + "/" + name + ".csv");
+        std::ofstream summary(dir_ + "/" + name + "_summary.csv");
+        samples << "spin_us,size,latency_ns\n";
+        summary << "spin_us,size,reads,p50_us,p90_us,p99_us,mean_us,max_us,cpu_us_per_read,interrupts_per_read\n";
+
+        for (const int64_t spin_us : SPIN_US) {
+            use_spin_time(spin_us);
+            for (const size_t size : LATENCY_SIZES) {
+                if (size > max_size) {
+                    continue;
+                }
+                const size_t reads = timed_reads(size);
+                for (size_t i = 0; i < std::min<size_t>(reads, 50); i++) {
+                    read(iova, 0, size);
+                }
+                std::vector<int64_t> latency_ns;
+                latency_ns.reserve(reads);
+                const int64_t interrupts_before = interrupt_count();
+                const double cpu_before = thread_cpu_seconds();
+                for (size_t i = 0; i < reads; i++) {
+                    const auto start = std::chrono::steady_clock::now();
+                    read(iova, 0, size);
+                    latency_ns.push_back(std::chrono::nanoseconds(std::chrono::steady_clock::now() - start).count());
+                }
+                const double cpu_us = (thread_cpu_seconds() - cpu_before) * 1e6;
+                const auto interrupts = static_cast<double>(interrupt_count() - interrupts_before);
+
+                std::vector<double> latency_us;
+                latency_us.reserve(latency_ns.size());
+                double sum_us = 0;
+                for (const int64_t ns : latency_ns) {
+                    samples << spin_us << "," << size << "," << ns << "\n";
+                    latency_us.push_back(static_cast<double>(ns) / 1e3);
+                    sum_us += latency_us.back();
+                }
+                std::sort(latency_us.begin(), latency_us.end());
+                const auto count = static_cast<double>(reads);
+                summary << spin_us << "," << size << "," << reads << "," << percentile(latency_us, 0.5) << ","
+                        << percentile(latency_us, 0.9) << "," << percentile(latency_us, 0.99) << "," << sum_us / count
+                        << "," << latency_us.back() << "," << cpu_us / count << "," << interrupts / count << "\n";
+                log_info(
+                    tt::LogUMD,
+                    "{}: spin {} us, {} B: p50 {:.1f} us, p99 {:.1f} us, CPU {:.1f} us and {:.2f} interrupts per read.",
+                    name,
+                    spin_us,
+                    size,
+                    percentile(latency_us, 0.5),
+                    percentile(latency_us, 0.99),
+                    cpu_us / count,
+                    interrupts / count);
+            }
+        }
+    }
+
+    std::string dir_;
+};
+
+// Into 4 KiB pages: a buffer just over 256 MiB, off any 2 MiB multiple so that it gets no hugepage either.
+TEST_F(DriscDmaQueueBench, Latency) { measure_latency(256 * MIB + 4 * KIB, 256 * MIB, "latency"); }
+
+// Into a 1 GiB buffer, on a 1 GiB hugepage if the host has one free.
+TEST_F(DriscDmaQueueBench, LatencyOnHugepage) { measure_latency(1 * GIB, 1 * GIB, "latency_hugepage"); }
+
+// Reads of one size submitted back to back, each its own batch, then all waited for, into a 1 GiB buffer. Writes the
+// bandwidth, CPU time of the thread and interrupts to bandwidth.csv.
+TEST_F(DriscDmaQueueBench, Bandwidth) {
+    uint64_t iova = 0;
+    host_buffer(1 * GIB, &iova);
+    std::ofstream csv(dir_ + "/bandwidth.csv");
+    csv << "spin_us,size,reads,run,bytes,wall_s,gb_per_s,thread_cpu_s,cpu_percent,interrupts\n";
+
+    for (const int64_t spin_us : SWEEP_SPIN_US) {
+        use_spin_time(spin_us);
+        for (const size_t size : BANDWIDTH_SIZES) {
+            const size_t reads = std::clamp<size_t>(GIB / size, 4, 16384);
+            for (int run = 0; run < BANDWIDTH_RUNS; run++) {
+                const int64_t interrupts_before = interrupt_count();
+                const double cpu_before = thread_cpu_seconds();
+                const auto start = std::chrono::steady_clock::now();
+                for (size_t i = 0; i < reads; i++) {
+                    const uint64_t offset = (i * size) % GIB;
+                    queue_->submit(std::vector<DmaRead>{{iova + offset, offset, size, BANK0_ENDPOINT}}, i);
+                }
+                wait_for(reads);
+                const std::chrono::duration<double> wall = std::chrono::steady_clock::now() - start;
+                const double cpu = thread_cpu_seconds() - cpu_before;
+                const int64_t interrupts = interrupt_count() - interrupts_before;
+                const double bytes = static_cast<double>(reads * size);
+                csv << spin_us << "," << size << "," << reads << "," << run << "," << reads * size << ","
+                    << wall.count() << "," << bytes / wall.count() / 1e9 << "," << cpu << ","
+                    << 100 * cpu / wall.count() << "," << interrupts << "\n";
+                log_info(
+                    tt::LogUMD,
+                    "bandwidth: spin {} us, {} x {} B: {:.1f} GB/s, CPU {:.0f} %, {} interrupts.",
+                    spin_us,
+                    reads,
+                    size,
+                    bytes / wall.count() / 1e9,
+                    100 * cpu / wall.count(),
+                    interrupts);
+            }
+        }
+    }
+}
+
+// 1 GiB, as one read and as 256 batches of 4 MiB submitted back to back (submit() waits for room in the program's
+// ring), for each spin time. Writes the bandwidth and the CPU time of the thread to long.csv.
+TEST_F(DriscDmaQueueBench, LongTransfers) {
+    constexpr size_t TOTAL = size_t{1} << 30;
+    constexpr size_t BATCH = size_t{4} << 20;
+    constexpr size_t BATCHES = TOTAL / BATCH;
+    constexpr int RUNS = 5;
+    uint64_t iova = 0;
+    host_buffer(TOTAL, &iova);
+    std::ofstream csv(dir_ + "/long.csv");
+    csv << "pattern,spin_us,run,bytes,wall_s,gb_per_s,thread_cpu_s,cpu_percent,interrupts\n";
+
+    for (const int64_t spin_us : SPIN_US) {
+        use_spin_time(spin_us);
+        for (const std::string_view pattern : {"one_read", "batches_4MiB"}) {
+            for (int run = 0; run < RUNS; run++) {
+                const int64_t interrupts_before = interrupt_count();
+                const double cpu_before = thread_cpu_seconds();
+                const auto start = std::chrono::steady_clock::now();
+                if (pattern == "one_read") {
+                    read(iova, 0, TOTAL);
+                } else {
+                    for (size_t batch = 0; batch < BATCHES; batch++) {
+                        queue_->submit(
+                            std::vector<DmaRead>{{iova + batch * BATCH, batch * BATCH, BATCH, BANK0_ENDPOINT}}, batch);
+                    }
+                    wait_for(BATCHES);
+                }
+                const std::chrono::duration<double> wall = std::chrono::steady_clock::now() - start;
+                const double cpu = thread_cpu_seconds() - cpu_before;
+                const int64_t interrupts = interrupt_count() - interrupts_before;
+                csv << pattern << "," << spin_us << "," << run << "," << TOTAL << "," << wall.count() << ","
+                    << static_cast<double>(TOTAL) / wall.count() / 1e9 << "," << cpu << "," << 100 * cpu / wall.count()
+                    << "," << interrupts << "\n";
+                log_info(
+                    tt::LogUMD,
+                    "{}, spin {} us: {:.1f} GB/s, CPU {:.0f} %, {} interrupts.",
+                    pattern,
+                    spin_us,
+                    static_cast<double>(TOTAL) / wall.count() / 1e9,
+                    100 * cpu / wall.count(),
+                    interrupts);
+            }
+        }
+    }
+}

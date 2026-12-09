@@ -31,11 +31,20 @@ class TTDevice;
 class DriscDmaQueue : public DmaQueue {
 public:
     /**
+     * How long wait() spins on the done count before it sleeps, unless the constructor is told otherwise: what a sleep
+     * costs, about 9 us of extra latency plus 4 us of CPU time on a p150 host. Waits that end sooner are cheaper spun;
+     * no wait costs more than twice what the better choice would have.
+     */
+    static constexpr std::chrono::nanoseconds DEFAULT_SPIN_TIME = std::chrono::microseconds(13);
+
+    /**
      * Loads and starts the program from the ELF file at @p elf_path.
      * @param tt_device Must outlive the queue.
+     * @param spin_time How long a wait spins before it sleeps: zero always sleeps, nanoseconds::max() never does.
      * @throws error::RuntimeError if the driver lacks the counter wait, or the program can't run (see DriscMover).
      */
-    DriscDmaQueue(TTDevice* tt_device, const std::string& elf_path);
+    DriscDmaQueue(
+        TTDevice* tt_device, const std::string& elf_path, std::chrono::nanoseconds spin_time = DEFAULT_SPIN_TIME);
 
     ~DriscDmaQueue() override;
 
@@ -80,6 +89,7 @@ private:
     bool program_failed() const;
 
     TTDevice* tt_device_;
+    std::chrono::nanoseconds spin_time_;
     // The queue's own driver handle: it owns the done page and the counter waits on it.
     std::unique_ptr<tt_device_t, int (*)(tt_device_t*)> kmd_{nullptr, tt_device_close};
     std::unique_ptr<void, Unmap> done_page_{nullptr, Unmap{0}};

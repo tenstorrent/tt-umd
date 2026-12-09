@@ -35,8 +35,6 @@ constexpr uint8_t DONE_BUF_INDEX = 0;
 constexpr uint32_t MSI_VECTOR = 0;
 // The largest multiple of 64 a command's 32-bit size holds.
 constexpr uint64_t MAX_COMMAND_SIZE = 0xFFFF'FFC0;
-// Long enough for small reads to finish without the cost of an interrupt and a wake-up.
-constexpr auto SPIN_TIME = std::chrono::microseconds(50);
 // The driver ends every counter wait by its own timeout; this covers the time its completion takes to arrive.
 constexpr auto COUNTER_WAIT_SLACK = milliseconds(1000);
 // How long destruction waits for the batches in flight before it stops the program anyway.
@@ -46,7 +44,8 @@ constexpr auto DRAIN_TIMEOUT = std::chrono::seconds(10);
 
 void DriscDmaQueue::Unmap::operator()(void* mapping) const { munmap(mapping, size); }
 
-DriscDmaQueue::DriscDmaQueue(TTDevice* tt_device, const std::string& elf_path) : tt_device_(tt_device), ring_(2) {
+DriscDmaQueue::DriscDmaQueue(TTDevice* tt_device, const std::string& elf_path, std::chrono::nanoseconds spin_time) :
+    tt_device_(tt_device), spin_time_(spin_time), ring_(2) {
     const std::string path = fmt::format("/dev/tenstorrent/{}", tt_device_->get_communication_device_id());
     tt_device_t* kmd = nullptr;
     int result = tt_device_open(path.c_str(), &kmd, 0);
@@ -183,7 +182,8 @@ void DriscDmaQueue::collect(std::vector<DmaCompletion>& completions) {
 }
 
 void DriscDmaQueue::wait_for_done(uint32_t target, steady_clock::time_point deadline) {
-    const auto spin_end = std::min(deadline, steady_clock::now() + SPIN_TIME);
+    const auto start = steady_clock::now();
+    const auto spin_end = deadline - start <= spin_time_ ? deadline : start + spin_time_;
     while (!reached(target) && !program_failed() && steady_clock::now() < spin_end) {
     }
     while (!reached(target) && !program_failed()) {

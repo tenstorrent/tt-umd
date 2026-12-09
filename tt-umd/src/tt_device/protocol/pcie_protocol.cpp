@@ -184,6 +184,20 @@ std::optional<uint32_t> PcieProtocol::get_lane_count() const {
 
 std::optional<int> PcieProtocol::get_physical_slot() const { return pci_device_->get_device_info().physical_slot; }
 
+PcieDeviceInfo PcieProtocol::get_device_info() const {
+    const PciDeviceInfo info = pci_device_->get_device_info();
+    return PcieDeviceInfo{
+        .domain = info.pci_domain,
+        .bus = info.pci_bus,
+        .device = info.pci_device,
+        .function = info.pci_function,
+        .subsystem_id = info.subsystem_id,
+        .numa_node = pci_device_->get_numa_node(),
+        .physical_slot = info.physical_slot,
+        .lane_count = info.get_current_link_width(),
+    };
+}
+
 std::unique_ptr<SiliconTlbWindow> PcieProtocol::allocate_tlb_window(size_t size, TlbMapping mapping) {
     if (size != 0) {
         return std::make_unique<SiliconTlbWindow>(pci_device_->allocate_tlb(size, mapping));

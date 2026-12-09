@@ -89,8 +89,8 @@ PcieProtocol::~PcieProtocol() {
         }
         in_flight_dma_->pcie_dma_lock.unlock();
     } catch (...) {
-        // The shared memory half of the lock refuses a release from a thread other than the owner. It is
-        // recovered once the owner thread exits.
+        // A destructor must not throw. A lock whose release failed stays held through this process's KMD handle
+        // until the process exits and the handle is closed.
         in_flight_dma_->pcie_dma_lock.release();
     }
 }

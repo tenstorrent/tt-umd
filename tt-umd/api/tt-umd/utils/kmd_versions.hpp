@@ -68,6 +68,13 @@ inline constexpr SemVer KMD_RESET_MAPPING_INVALIDATION = SemVer(2, 6, 0);
 inline constexpr SemVer KMD_GALAXY_SECONDARY_BUS_RESET = SemVer(2, 7, 0);
 
 /**
+ * KMD version 2.13.0 reports whether device DMA is cache-coherent with the host (GET_DEVICE_INFO
+ * TENSTORRENT_DEVICE_INFO_DMA_NONCOHERENT) and can map a DMA buffer bottom-up in the NOC window
+ * (ALLOCATE_DMA_BUF_NOC_BOTTOM_UP). Older drivers report nothing, and UMD assumes coherent DMA.
+ */
+inline constexpr SemVer KMD_DMA_COHERENCE_INFO = SemVer(2, 13, 0);
+
+/**
  * KMD version 2.14.0 introduced the TENSTORRENT_IOCTL_READ_EVENTS IOCTL, which delivers device event records raised
  * by firmware and by KMD.
  */

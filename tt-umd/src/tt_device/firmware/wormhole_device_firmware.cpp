@@ -141,6 +141,9 @@ void WormholeDeviceFirmware::init_firmware(std::chrono::milliseconds timeout_ms,
         arc_core_noc0_,
         arc_core_noc1_,
         firmware_telemetry_reader_.get(),
+        [this](void* mem_ptr, uint64_t arc_addr_offset, size_t size, NocId noc_id) {
+            read_from_arc_csm(mem_ptr, arc_addr_offset, size, noc_id);
+        },
         legacy_telemetry_noc_addr);
 }
 

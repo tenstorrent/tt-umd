@@ -54,6 +54,7 @@ std::vector<DramChipletChannel> parse_dram_chiplet_channels(const YAML::Node& no
     std::vector<DramChipletChannel> channels(channel_count);
     std::vector<char> seen(channel_count, 0);
     std::unordered_set<uint32_t> instances;
+    std::unordered_set<uint32_t> taps;
     for (const auto& entry : node) {
         UMD_ASSERT(
             entry["channel"] && entry["instance"] && entry["chiplet"],
@@ -77,6 +78,13 @@ std::vector<DramChipletChannel> parse_dram_chiplet_channels(const YAML::Node& no
             is_dram_chiplet_id(parsed.chiplet),
             error::RuntimeError,
             fmt::format("dram_chiplet_channels chiplet '{}' is not a DRAM chiplet id such as m0.", parsed.chiplet));
+        if (entry["tap"]) {
+            parsed.tap = entry["tap"].as<uint32_t>();
+            UMD_ASSERT(
+                taps.insert(*parsed.tap).second,
+                error::RuntimeError,
+                fmt::format("dram_chiplet_channels tap {} is listed more than once.", *parsed.tap));
+        }
         if (entry["routes"]) {
             UMD_ASSERT(
                 entry["routes"].IsSequence(), error::RuntimeError, "dram_chiplet_channels routes must be a sequence.");
@@ -90,6 +98,10 @@ std::vector<DramChipletChannel> parse_dram_chiplet_channels(const YAML::Node& no
         }
         channels[channel] = std::move(parsed);
     }
+    UMD_ASSERT(
+        taps.empty() || taps.size() == channels.size(),
+        error::RuntimeError,
+        "dram_chiplet_channels tap is set on every entry or on none.");
 
     for (const auto& channel : channels) {
         for (const auto& route : channel.routes) {
@@ -554,6 +566,15 @@ void SocArchDescriptor::load_from_yaml(YAML::Node& device_descriptor_yaml) {
         }
         ether_chiplet_ =
             parse_ether_chiplet(device_descriptor_yaml["ether_chiplet"], eth_cores_, eth_l1_size_, occupied);
+        for (const auto& channel : dram_chiplet_channels_) {
+            UMD_ASSERT(
+                !ether_chiplet_.tap.has_value() || channel.tap != ether_chiplet_.tap,
+                error::RuntimeError,
+                fmt::format(
+                    "ether_chiplet tap {} is also the tap of DRAM chiplet {}.",
+                    ether_chiplet_.tap.value_or(0),
+                    channel.chiplet));
+        }
     }
 
     if (device_descriptor_yaml["features"].IsDefined()) {

@@ -226,6 +226,7 @@ if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.23)
                 api/tt-umd/coordinates/coordinate_manager.hpp
                 api/tt-umd/logging/config.hpp
                 api/tt-umd/utils/lock_manager.hpp
+                api/tt-umd/utils/mutex_type.hpp
                 api/tt-umd/utils/kmd_versions.hpp
                 api/tt-umd/driver_atomics.hpp
                 api/tt-umd/pcie/pci_device.hpp

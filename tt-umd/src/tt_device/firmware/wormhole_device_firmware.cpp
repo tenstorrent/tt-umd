@@ -152,20 +152,6 @@ FirmwareInfoProvider* WormholeDeviceFirmware::get_firmware_info_provider() const
     return firmware_info_provider_.get();
 }
 
-std::optional<uint64_t> WormholeDeviceFirmware::get_runtime_telemetry_buffer_address(NocId noc_id) {
-    if (firmware_info_provider_ == nullptr) {
-        UMD_THROW(error::UninitializedDeviceError, get_io_device_type(), device_id_, tt::ARCH::WORMHOLE_B0);
-    }
-    return firmware_info_provider_->get_runtime_telemetry_buffer_address(noc_id);
-}
-
-std::optional<uint32_t> WormholeDeviceFirmware::get_runtime_telemetry_buffer_size(NocId noc_id) {
-    if (firmware_info_provider_ == nullptr) {
-        UMD_THROW(error::UninitializedDeviceError, get_io_device_type(), device_id_, tt::ARCH::WORMHOLE_B0);
-    }
-    return firmware_info_provider_->get_runtime_telemetry_buffer_size(noc_id);
-}
-
 void WormholeDeviceFirmware::wait_firmware_ready(std::chrono::milliseconds timeout_ms, NocId noc_id) {
     // Deliberate difference from the deleted TTDevice wait: its JTAG reads were pinned to the NOC0
     // ARC coordinate over the default NOC whatever NOC the caller asked for. Every read here uses

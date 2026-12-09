@@ -125,20 +125,6 @@ FirmwareInfoProvider* BlackholeDeviceFirmware::get_firmware_info_provider() cons
     return firmware_info_provider_.get();
 }
 
-std::optional<uint64_t> BlackholeDeviceFirmware::get_runtime_telemetry_buffer_address(NocId noc_id) {
-    if (firmware_info_provider_ == nullptr) {
-        UMD_THROW(error::UninitializedDeviceError, get_io_device_type(), device_id_, tt::ARCH::BLACKHOLE);
-    }
-    return firmware_info_provider_->get_runtime_telemetry_buffer_address(noc_id);
-}
-
-std::optional<uint32_t> BlackholeDeviceFirmware::get_runtime_telemetry_buffer_size(NocId noc_id) {
-    if (firmware_info_provider_ == nullptr) {
-        UMD_THROW(error::UninitializedDeviceError, get_io_device_type(), device_id_, tt::ARCH::BLACKHOLE);
-    }
-    return firmware_info_provider_->get_runtime_telemetry_buffer_size(noc_id);
-}
-
 DeviceCommandResult BlackholeDeviceFirmware::send_device_command(
     uint32_t msg_code, const std::vector<uint32_t>& args, std::chrono::milliseconds timeout, NocId noc_id) {
     // No commands before the firmware is up: the queue descriptor it publishes during boot is what

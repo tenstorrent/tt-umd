@@ -38,8 +38,8 @@ struct EventSourceGddrController {
     uint16_t index;
 };
 
-// A kind this version doesn't know, a payload its kind doesn't allow, or tile coordinates at which the chip has no
-// core.
+// A kind this version doesn't know, a nonzero payload for a kind that has none (none, ARC), or tile coordinates at
+// which the chip has no core. A GDDR controller index is passed on as firmware reports it.
 struct EventSourceUnknown {
     uint8_t kind;
     uint16_t payload;

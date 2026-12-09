@@ -28,7 +28,10 @@ class RtlSimChannel;
  * them all. With launch_simulator false, it only serves its sockets and another process launches
  * run.sh (the run then spans several host processes). RtlSimCommunicator speaks the device protocol
  * over one of these sockets; a device is handed its socket as an RtlSimSocket. run.sh keeps running
- * for the whole run: its ending before every socket acked means the simulator failed to start.
+ * for the whole run: its ending before every socket acked means the simulator failed to start. Unless
+ * every socket's devices told the simulator to exit, run.sh's process group is stopped when the
+ * session ends, and also when this process ends without destroying it, as on Ctrl+C or a crash:
+ * SIGTERM, so a launcher can cancel its job, and SIGKILL if it hasn't ended 30 seconds later.
  */
 class RtlSimSession {
 public:
@@ -36,6 +39,11 @@ public:
         const std::filesystem::path& simulator_directory,
         const std::vector<std::string>& sockets = {},
         bool launch_simulator = true);
+
+    ~RtlSimSession();
+
+    RtlSimSession(const RtlSimSession&) = delete;
+    RtlSimSession& operator=(const RtlSimSession&) = delete;
 
     /**
      * Create every listener, launch run.sh if launching, then wait for the ack on each socket in
@@ -68,8 +76,10 @@ private:
     std::vector<std::shared_ptr<RtlSimChannel>> channels_;
     bool launch_simulator_;
     bool started_ = false;
-    // 0 when this session doesn't launch run.sh.
-    pid_t launcher_pid_ = 0;
+    // The process that runs run.sh, and this process's end of its socket; 0 and -1 when this session
+    // doesn't launch run.sh.
+    pid_t supervisor_pid_ = 0;
+    int supervisor_fd_ = -1;
 };
 
 /**

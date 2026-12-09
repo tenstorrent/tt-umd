@@ -414,10 +414,6 @@ public:
 
     FirmwareTelemetryReader *get_firmware_telemetry_reader() const;
 
-    tt_xy_pair get_arc_core() const;
-
-    tt_xy_pair get_arc_core(const NocId noc) const;
-
     FirmwareInfoProvider *get_firmware_info_provider() const;
 
     /**
@@ -519,19 +515,11 @@ public:
     /**
      * @brief Returns which baby RISCs are currently held in soft reset.
      * @param core Target core coordinates.
+     * @param noc NOC to route through (if the feature is routed through NOC).
      * @return Bitmask of RISCs currently in reset.
-     * Marked for deletion. Do not use.
+     * @throws std::runtime_error if the device cannot report the reset state.
      */
-    uint32_t get_risc_reset_state(CoreCoord core);
-
-    /**
-     * Set the soft reset signal for the given riscs. Should be deprecated.
-     *
-     * @param core Core to set soft reset for, in translated coordinates
-     * @param risc_flags bitmask of riscs to set soft reset for
-     * Marked for deletion. Do not use.
-     */
-    void set_risc_reset_state(CoreCoord core, const uint32_t risc_flags);
+    RiscType get_risc_reset_state(CoreCoord core, NocId noc = NocId::DEFAULT_NOC);
 
     /**
      * Assert risc reset for a specific core.

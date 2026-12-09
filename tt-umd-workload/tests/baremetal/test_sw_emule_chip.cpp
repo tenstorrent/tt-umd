@@ -225,7 +225,7 @@ TEST(ApiEmuleClusterTest, WorkerL1LargerThan2MiBDoesNotOverlapTheNextCore) {
 
     // Mark the start of every core's L1, then fill the rest of every core's L1 but the last core's. If a
     // core's L1 runs into the next core's, the fill overwrites that core's mark.
-    const size_t l1_size = static_cast<size_t>(soc.worker_l1_size);
+    const size_t l1_size = static_cast<size_t>(soc.get_worker_l1_size());
     constexpr size_t kMarkSize = 64;
     auto mark = [](size_t core) { return std::vector<uint8_t>(kMarkSize, static_cast<uint8_t>(core + 1)); };
     for (size_t c = 0; c < cores.size(); ++c) {

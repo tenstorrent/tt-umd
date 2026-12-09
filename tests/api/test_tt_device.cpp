@@ -9,6 +9,7 @@
 #include <memory>
 #include <optional>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <unordered_map>
@@ -37,6 +38,8 @@
 #include "tt-umd/types/core_coordinates.hpp"
 #include "tt-umd/types/xy_pair.hpp"
 #include "tt-umd/utils/error.hpp"
+#include "tt-umd/utils/kmd_versions.hpp"
+#include "tt-umd/utils/semver.hpp"
 
 using namespace tt;
 using namespace tt::umd;
@@ -167,6 +170,56 @@ TEST(ApiTTDeviceTest, PcieInterfacePhysicalSlot) {
         }
         EXPECT_EQ(pcie_interface->get_physical_slot(), device_info.physical_slot);
     }
+}
+
+TEST(ApiTTDeviceTest, PcieInterfaceDeviceInfo) {
+    for (const auto& [pci_device_id, pci_info] : PCIDevice::enumerate_devices_info()) {
+        std::unique_ptr<TTDevice> tt_device = TTDevice::create(pci_device_id);
+        PcieInterface* pcie_interface = tt_device->get_pcie_interface();
+        if (pcie_interface == nullptr) {
+            continue;
+        }
+        const PcieDeviceInfo device_info = pcie_interface->get_device_info();
+        EXPECT_EQ(device_info.domain, pci_info.pci_domain);
+        EXPECT_EQ(device_info.bus, pci_info.pci_bus);
+        EXPECT_EQ(device_info.device, pci_info.pci_device);
+        EXPECT_EQ(device_info.function, pci_info.pci_function);
+        EXPECT_EQ(device_info.subsystem_id, pci_info.subsystem_id);
+        EXPECT_EQ(device_info.physical_slot, pci_info.physical_slot);
+        // Tenstorrent cards are at most x16, and a trained link has at least one lane.
+        if (device_info.lane_count.has_value()) {
+            EXPECT_GE(*device_info.lane_count, 1u);
+            EXPECT_LE(*device_info.lane_count, 16u);
+        }
+    }
+}
+
+TEST(ApiTTDeviceTest, PcieInfoBeforeOpenMatchesOpenedDevice) {
+    for (int pci_device_id : PCIDevice::enumerate_devices()) {
+        const PcieDeviceInfo info_before_open = get_tt_device_pcie_info(pci_device_id);
+
+        std::unique_ptr<TTDevice> tt_device = create_tt_device(pci_device_id);
+        PcieInterface* pcie_interface = tt_device->get_pcie_interface();
+        ASSERT_NE(pcie_interface, nullptr);
+        const PcieDeviceInfo opened_info = pcie_interface->get_device_info();
+        EXPECT_EQ(info_before_open.domain, opened_info.domain);
+        EXPECT_EQ(info_before_open.bus, opened_info.bus);
+        EXPECT_EQ(info_before_open.device, opened_info.device);
+        EXPECT_EQ(info_before_open.function, opened_info.function);
+        EXPECT_EQ(info_before_open.subsystem_id, opened_info.subsystem_id);
+        EXPECT_EQ(info_before_open.iommu_enabled, opened_info.iommu_enabled);
+    }
+}
+
+TEST(ApiTTDeviceTest, PcieInfoBeforeOpenThrowsForMissingDevice) {
+    EXPECT_THROW(get_tt_device_pcie_info(9999), std::runtime_error);
+}
+
+TEST(ApiTTDeviceTest, KmdVersionReportedWithDevicePresent) {
+    if (PCIDevice::enumerate_devices().empty()) {
+        GTEST_SKIP() << "No PCI devices found.";
+    }
+    EXPECT_NE(get_kmd_version(), SemVer(0, 0, 0));
 }
 
 TEST(ApiTTDeviceTest, TTDeviceMultipleThreadsIO) {
@@ -415,7 +468,7 @@ TEST(ApiTTDeviceTest, UninitializedError) {
         tt_device->set_power_state(PowerState::HIGH);
 
         // These methods should work without initialization.
-        EXPECT_NO_THROW(tt_device->get_arc_core());
+        EXPECT_NO_THROW(tt_device->get_device_firmware()->get_firmware_noc_coord(NocId::NOC0));
         EXPECT_NO_THROW(tt_device->get_arch());
         EXPECT_NO_THROW(tt_device->get_architecture_implementation());
         EXPECT_NO_THROW(tt_device->get_min_clock_freq());

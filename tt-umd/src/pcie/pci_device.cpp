@@ -33,6 +33,7 @@
 #include <vector>
 
 #include "pcie/power_state.hpp"
+#include "pcie/sysfs.hpp"
 #include "tt-kmd-lib/pci_ids.h"
 #include "tt-kmd-lib/tt_kmd_lib.h"
 #include "tt-umd-utils/internal/polling.hpp"
@@ -50,43 +51,13 @@ namespace tt::umd {
 
 template <typename T>
 static std::optional<T> try_read_sysfs(const PciDeviceInfo &device_info, const std::string &attribute_name) {
-    const auto sysfs_path = fmt::format(
+    return try_read_sysfs<T>(fmt::format(
         "/sys/bus/pci/devices/{:04x}:{:02x}:{:02x}.{:x}/{}",
         device_info.pci_domain,
         device_info.pci_bus,
         device_info.pci_device,
         device_info.pci_function,
-        attribute_name);
-    std::ifstream attribute_file(sysfs_path);
-    std::string value_str;
-    // operator>> reads single-byte types as characters, so those are parsed as numbers and range-checked.
-    using ParsedT = std::conditional_t<sizeof(T) == 1, unsigned int, T>;
-    ParsedT value;
-
-    if (!attribute_file.is_open() || !std::getline(attribute_file, value_str)) {
-        return std::nullopt;
-    }
-
-    std::istringstream iss(value_str);
-
-    // Handle hexadecimal input for integer types.
-    if constexpr (std::is_integral_v<T>) {
-        if (value_str.substr(0, 2) == "0x") {
-            iss >> std::hex;
-        }
-    }
-
-    if (!(iss >> value)) {
-        return std::nullopt;
-    }
-
-    if constexpr (sizeof(T) == 1) {
-        if (value > std::numeric_limits<T>::max()) {
-            return std::nullopt;
-        }
-    }
-
-    return static_cast<T>(value);
+        attribute_name));
 }
 
 template <typename T>
@@ -112,11 +83,7 @@ T read_sysfs(const PciDeviceInfo &device_info, const std::string &attribute_name
 }
 
 bool PCIDevice::detect_iommu(const PciDeviceInfo &device_info) {
-    auto iommu_type = try_read_sysfs<std::string>(device_info, "iommu_group/type");
-    if (iommu_type) {
-        return iommu_type->substr(0, 3) == "DMA";  // DMA or DMA-FQ
-    }
-    return false;
+    return is_iommu_enabled_for_pcie_bdf(device_info.pci_bdf);
 }
 
 // Read on each call rather than cached, since the link can retrain to a different width.
@@ -144,49 +111,6 @@ static std::optional<uint8_t> try_read_config_byte(const PciDeviceInfo &device_i
 static std::string get_pci_bdf(
     const uint16_t pci_domain, const uint16_t pci_bus, const uint16_t pci_device, const uint16_t pci_function) {
     return fmt::format("{:04x}:{:02x}:{:02x}.{:x}", pci_domain, pci_bus, pci_device, pci_function);
-}
-
-static std::optional<int> get_physical_slot_for_pcie_bdf(const std::string &target_bdf) {
-    std::string base_path = "/sys/bus/pci/slots";
-
-    for (const auto &entry : std::filesystem::directory_iterator(base_path)) {
-        if (!entry.is_directory()) {
-            continue;
-        }
-
-        std::string dir_name = entry.path().filename().string();
-        if (!tt::umd::utils::is_integer_string(dir_name)) {
-            continue;
-        }
-
-        int slot_number = std::stoi(dir_name);
-        std::string address_file_path = entry.path().string() + "/address";
-
-        if (!std::filesystem::exists(address_file_path)) {
-            continue;
-        }
-
-        std::ifstream address_file(address_file_path);
-        if (!address_file.is_open()) {
-            continue;
-        }
-
-        std::string bdf;
-        if (!std::getline(address_file, bdf)) {
-            continue;
-        }
-
-        bdf.erase(bdf.find_last_not_of(" \n\r\t") + 1);
-
-        // Append the pci_function 0, as our PCI devices are single function.
-        bdf += ".0";
-
-        if (bdf == target_bdf) {
-            return slot_number;
-        }
-    }
-
-    return std::nullopt;
 }
 
 PciDeviceInfo PCIDevice::read_device_info(const std::string &device_path) {
@@ -801,20 +725,7 @@ void PCIDevice::unmap_for_dma(void *buffer, size_t size) {
     log_debug(LogUMD, "Unpinning pages for DMA: virtual address {:#x} and size {:#x}", virtual_address, size);
 }
 
-SemVer PCIDevice::read_kmd_version() {
-    constexpr std::string_view path = "/sys/module/tenstorrent/version";
-    std::ifstream file{std::string(path)};
-
-    if (!file.is_open()) {
-        log_warning(LogUMD, "Failed to open file: {}", path);
-        return SemVer{0, 0, 0};
-    }
-
-    std::string version_str;
-    std::getline(file, version_str);
-
-    return SemVer(version_str);
-}
+SemVer PCIDevice::read_kmd_version() { return get_kmd_version(); }
 
 SemVer PCIDevice::read_kernel_version() {
     struct utsname uts {};

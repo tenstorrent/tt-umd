@@ -7,9 +7,14 @@
 #include <sys/types.h>  // pid_t
 
 #include <optional>
-#include <utility>
 
 namespace tt::umd {
+
+// Who holds a lock, as far as its backend can tell. 0 stands for whichever of the two it cannot identify.
+struct LockOwner {
+    pid_t pid = 0;
+    pid_t tid = 0;
+};
 
 // Common interface of UMD's cross-process locking backends, so that a lock can be guarded by whichever
 // backend suits it without its users having to know which one. See docs/LOCKING.md for how the
@@ -45,10 +50,10 @@ public:
 
     virtual void unlock() = 0;
 
-    // Reports whether the lock is held, and never leaves it held. Returns std::nullopt if it is free, otherwise the
-    // owning {pid, tid}, with 0 for whichever of the two the backend cannot identify. The answer can be stale by the
-    // time it is returned, so it is for inspecting a lock, not for deciding whether to take it: try_lock() does that.
-    virtual std::optional<std::pair<pid_t, pid_t>> probe() = 0;
+    // Reports whether the lock is held, and never leaves it held. Returns std::nullopt if it is free, otherwise its
+    // owner. The answer can be stale by the time it is returned, so it is for inspecting a lock, not for deciding
+    // whether to take it: try_lock() does that.
+    virtual std::optional<LockOwner> probe() = 0;
 };
 
 }  // namespace tt::umd

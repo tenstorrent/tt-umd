@@ -145,7 +145,7 @@ void KmdMutex::lock() {
     }
 }
 
-std::optional<std::pair<pid_t, pid_t>> KmdMutex::probe() {
+std::optional<LockOwner> KmdMutex::probe() {
     UMD_ASSERT(device_ != nullptr, error::RuntimeError, "KmdMutex::probe() called before initialize()");
 
     uint32_t state = 0;
@@ -167,9 +167,9 @@ std::optional<std::pair<pid_t, pid_t>> KmdMutex::probe() {
         return std::nullopt;
     }
     if ((state & TT_LOCK_STATE_HELD_BY_SELF) != 0) {
-        return std::make_pair(getpid(), static_cast<pid_t>(0));
+        return LockOwner{getpid(), 0};
     }
-    return std::make_pair(static_cast<pid_t>(0), static_cast<pid_t>(0));
+    return LockOwner{};
 }
 
 void KmdMutex::unlock() {

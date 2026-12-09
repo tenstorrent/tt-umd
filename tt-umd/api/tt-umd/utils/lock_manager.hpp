@@ -9,7 +9,6 @@
 #include <mutex>
 #include <optional>
 #include <string>
-#include <utility>
 #include <vector>
 
 #include "tt-umd-utils/mutex_interface.hpp"
@@ -95,20 +94,19 @@ public:
         MutexType mutex_type, int device_id, IODeviceType device_type);
 
     // Reports whether a mutex is currently held, as MutexInterface::probe() does.
-    static std::optional<std::pair<pid_t, pid_t>> probe_mutex(MutexType mutex_type);
-    static std::optional<std::pair<pid_t, pid_t>> probe_mutex(
-        MutexType mutex_type, int device_id, IODeviceType device_type);
+    static std::optional<LockOwner> probe_mutex(MutexType mutex_type);
+    static std::optional<LockOwner> probe_mutex(MutexType mutex_type, int device_id, IODeviceType device_type);
 
 private:
     // Locks backed by a shared memory RobustMutex, addressed by their name.
     static void initialize_robust_mutex(const std::string& mutex_name);
     static std::unique_lock<MutexInterface> acquire_robust_mutex(const std::string& mutex_name);
-    static std::optional<std::pair<pid_t, pid_t>> probe_robust_mutex(const std::string& mutex_name);
+    static std::optional<LockOwner> probe_robust_mutex(const std::string& mutex_name);
 
     // Locks backed by a KMD resource lock on the device owning the lock table.
     static void initialize_kmd_mutex(MutexType mutex_type, int pci_device_num);
     static std::unique_lock<MutexInterface> acquire_kmd_mutex(MutexType mutex_type, int pci_device_num);
-    static std::optional<std::pair<pid_t, pid_t>> probe_kmd_mutex(MutexType mutex_type, int pci_device_num);
+    static std::optional<LockOwner> probe_kmd_mutex(MutexType mutex_type, int pci_device_num);
 };
 
 }  // namespace tt::umd

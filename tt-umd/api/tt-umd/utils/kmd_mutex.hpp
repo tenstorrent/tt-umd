@@ -9,7 +9,6 @@
 #include <cstdint>
 #include <optional>
 #include <string>
-#include <utility>
 
 #include "tt-umd-utils/mutex_interface.hpp"
 
@@ -78,9 +77,9 @@ public:
     bool try_lock() override;
 
     // Reads the lock's state from KMD without taking it. KMD tracks which handle holds a lock, not which thread, and
-    // does not name another handle's process: a lock held through this handle is reported as {this process, 0}, and
-    // one held through any other handle as {0, 0}.
-    std::optional<std::pair<pid_t, pid_t>> probe() override;
+    // does not name another handle's process: a lock held through this handle is reported with this process's pid,
+    // and one held through any other handle with neither.
+    std::optional<LockOwner> probe() override;
 
     // Releases the lock. It is also released automatically when this object (and thus its handle) is
     // destroyed, or when the owning process exits.

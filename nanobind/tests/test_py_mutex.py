@@ -43,9 +43,8 @@ def test_robust_mutex(mutex_name):
     with mutex:
         owner = contender.probe()
         assert owner is not None, "A second view acquired a lock that was already held"
-        owner_pid, owner_tid = owner
-        assert owner_pid == os.getpid()
-        assert owner_tid != 0
+        assert owner.pid == os.getpid()
+        assert owner.tid != 0
 
     assert contender.probe() is None, "Lock was not released"
 
@@ -64,9 +63,9 @@ def test_kmd_mutex():
         assert (
             not contender.try_lock()
         ), "A second handle acquired a lock that was already held"
-        assert contender.probe() == (
-            0,
-            0,
+        owner = contender.probe()
+        assert (
+            owner.pid == 0 and owner.tid == 0
         ), "A holder behind another handle should be unknown"
 
     assert contender.probe() is None, "Lock was not released"

@@ -5,6 +5,7 @@
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 
+#include <cstddef>
 #include <memory>
 #include <string>
 
@@ -29,6 +30,8 @@ namespace {
 struct ArcCoreCase {
     tt::ARCH arch;
     bool noc_translation_enabled;
+    // A full Blackhole always has two ETH cores harvested; the ARC core does not depend on which.
+    size_t eth_harvesting_mask = 0;
 };
 
 // Code without access to the device firmware finds the ARC core through the SocDescriptor; it must
@@ -36,7 +39,7 @@ struct ArcCoreCase {
 class ArcCoreCoordinatesTest : public ::testing::TestWithParam<ArcCoreCase> {};
 
 TEST_P(ArcCoreCoordinatesTest, SocDescriptorMatchesDeviceFirmware) {
-    const auto [arch, noc_translation_enabled] = GetParam();
+    const auto [arch, noc_translation_enabled, eth_harvesting_mask] = GetParam();
 
     // Opened over JTAG, where Blackhole reads its NOC translation bit (14 of NIU_CFG) through mmio_read32.
     NiceMock<MockDeviceProtocol> protocol;
@@ -54,6 +57,7 @@ TEST_P(ArcCoreCoordinatesTest, SocDescriptorMatchesDeviceFirmware) {
 
     tt::ChipInfo chip_info;
     chip_info.noc_translation_enabled = noc_translation_enabled;
+    chip_info.harvesting_masks.eth_harvesting_mask = eth_harvesting_mask;
     const SocDescriptor soc_descriptor(create_soc_arch_descriptor(arch), chip_info);
     const CoreCoord arc_core = soc_descriptor.get_cores(tt::CoreType::ARC).at(0);
 
@@ -71,8 +75,8 @@ INSTANTIATE_TEST_SUITE_P(
     ::testing::Values(
         ArcCoreCase{tt::ARCH::WORMHOLE_B0, false},
         ArcCoreCase{tt::ARCH::WORMHOLE_B0, true},
-        ArcCoreCase{tt::ARCH::BLACKHOLE, false},
-        ArcCoreCase{tt::ARCH::BLACKHOLE, true}),
+        ArcCoreCase{tt::ARCH::BLACKHOLE, false, (1 << 8) | (1 << 5)},
+        ArcCoreCase{tt::ARCH::BLACKHOLE, true, (1 << 8) | (1 << 5)}),
     [](const ::testing::TestParamInfo<ArcCoreCase>& info) {
         return tt::arch_to_str(info.param.arch) +
                (info.param.noc_translation_enabled ? "_translation_on" : "_translation_off");

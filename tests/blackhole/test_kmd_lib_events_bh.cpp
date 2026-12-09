@@ -74,7 +74,8 @@ protected:
         uint16_t source, uint16_t repeat, uint32_t cause, uint32_t data0, uint32_t data1, uint32_t data2) {
         DeviceCommandResult result = tt_device->get_device_firmware()->send_device_command(
             TEST_EVENT_RECORD_MSG,
-            test_event_record_args(source, repeat, cause, data0, data1, data2),
+            test_event_record_args(
+                {.source = source, .repeat = repeat, .cause = cause, .data0 = data0, .data1 = data1, .data2 = data2}),
             timeout::FIRMWARE_MESSAGE_TIMEOUT);
         ASSERT_EQ(result.exit_code, 0u);
     }

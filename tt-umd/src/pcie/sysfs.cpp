@@ -13,6 +13,12 @@
 
 namespace tt::umd {
 
+bool is_iommu_enabled_for_pcie_bdf(const std::string &bdf) {
+    const std::optional<std::string> iommu_type =
+        try_read_sysfs<std::string>("/sys/bus/pci/devices/" + bdf + "/iommu_group/type");
+    return iommu_type.has_value() && iommu_type->substr(0, 3) == "DMA";  // DMA or DMA-FQ
+}
+
 std::optional<int> get_physical_slot_for_pcie_bdf(const std::string &target_bdf) {
     std::string base_path = "/sys/bus/pci/slots";
 

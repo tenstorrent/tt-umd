@@ -83,11 +83,7 @@ T read_sysfs(const PciDeviceInfo &device_info, const std::string &attribute_name
 }
 
 bool PCIDevice::detect_iommu(const PciDeviceInfo &device_info) {
-    auto iommu_type = try_read_sysfs<std::string>(device_info, "iommu_group/type");
-    if (iommu_type) {
-        return iommu_type->substr(0, 3) == "DMA";  // DMA or DMA-FQ
-    }
-    return false;
+    return is_iommu_enabled_for_pcie_bdf(device_info.pci_bdf);
 }
 
 // Read on each call rather than cached, since the link can retrain to a different width.

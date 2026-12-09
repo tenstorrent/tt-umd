@@ -207,6 +207,7 @@ TEST(ApiTTDeviceTest, PcieInfoBeforeOpenMatchesOpenedDevice) {
         EXPECT_EQ(info_before_open.device, opened_info.device);
         EXPECT_EQ(info_before_open.function, opened_info.function);
         EXPECT_EQ(info_before_open.subsystem_id, opened_info.subsystem_id);
+        EXPECT_EQ(info_before_open.iommu_enabled, opened_info.iommu_enabled);
     }
 }
 

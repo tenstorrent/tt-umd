@@ -50,6 +50,7 @@ PcieDeviceInfo get_tt_device_pcie_info(int device_number) {
     info.numa_node = try_read_sysfs<int>(pci_dir / "numa_node").value_or(-1);
     info.physical_slot = get_physical_slot_for_pcie_bdf(bdf);
     info.lane_count = try_read_sysfs<uint32_t>(pci_dir / "current_link_width");
+    info.iommu_enabled = is_iommu_enabled_for_pcie_bdf(bdf);
     return info;
 }
 

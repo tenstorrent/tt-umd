@@ -4,11 +4,11 @@
 
 #include "tt-umd/device_events/device_event_source.hpp"
 
-#include <exception>
 #include <optional>
 
 #include "tt-umd/soc_descriptor.hpp"
 #include "tt-umd/types/xy_pair.hpp"
+#include "tt-umd/utils/error.hpp"
 
 namespace tt::umd {
 
@@ -26,10 +26,11 @@ constexpr uint16_t TILE_Y_SHIFT = 6;
 constexpr uint16_t TILE_X_MASK = 0x3F;
 
 std::optional<CoreCoord> find_translated_core(const SocDescriptor& soc_descriptor, const tt_xy_pair location) {
-    // SocDescriptor has no lookup that doesn't throw for an empty location.
+    // SocDescriptor has no lookup that doesn't throw for an empty location. For TRANSLATED coordinates, RuntimeError
+    // means only that no core is there; anything else still propagates.
     try {
         return soc_descriptor.get_coord_at(location, CoordSystem::TRANSLATED);
-    } catch (const std::exception&) {
+    } catch (const error::RuntimeError&) {
         return std::nullopt;
     }
 }

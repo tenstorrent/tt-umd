@@ -16,6 +16,7 @@
 #include <thread>
 #include <utility>
 
+#include "tt-umd-utils/mutex_interface.hpp"
 #include "tt-umd/tt_device/protocol/device_protocol.hpp"
 #include "tt-umd/tt_device/protocol/pcie_interface.hpp"
 #include "tt-umd/tt_device/protocol/peer_dma_interface.hpp"
@@ -23,7 +24,6 @@
 #include "tt-umd/types/dma.hpp"
 #include "tt-umd/types/io_window_config.hpp"
 #include "tt-umd/types/xy_pair.hpp"
-#include "tt-umd/utils/lock_manager.hpp"
 #include "tt_device/protocol/dma_interface.hpp"
 #include "tt_device/protocol/io_window_factory.hpp"
 #include "tt_device/protocol/pcie_dma/dma_transfer.hpp"
@@ -34,6 +34,7 @@ enum class ARCH;
 
 namespace tt::umd {
 
+class DeviceLocks;
 class IoWindow;
 class PCIDevice;
 class SiliconTlbWindow;
@@ -54,10 +55,15 @@ class PcieProtocol : public DeviceProtocol,
                      public IoWindowFactory,
                      public PeerDmaInterface {
 public:
+    // device_locks are the device's own, which keep other processes off its DMA engine. They are borrowed and must
+    // outlive the protocol.
     // io_timeout_hang_check is consulted with the in-flight op's NOC when an MMIO op overruns its timeout:
     // true confirms a hung NOC and aborts the op, false lets it continue.
     PcieProtocol(
-        std::unique_ptr<PCIDevice> pci_device, bool use_safe_api, std::function<bool(NocId)> io_timeout_hang_check);
+        std::unique_ptr<PCIDevice> pci_device,
+        DeviceLocks* device_locks,
+        bool use_safe_api,
+        std::function<bool(NocId)> io_timeout_hang_check);
 
     ~PcieProtocol() override;
 
@@ -182,6 +188,7 @@ private:
     static constexpr uint32_t BAR0_OFFSET = 0x1FD00000;
 
     std::unique_ptr<PCIDevice> pci_device_;
+    DeviceLocks* device_locks_;
     DmaTransferStrategy dma_strategy_;
     bool use_safe_api_;
     std::mutex io_lock_;

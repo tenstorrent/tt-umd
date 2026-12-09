@@ -34,9 +34,10 @@ BlackholeTTDeviceModel::BlackholeTTDeviceModel(
     pci_device_num_ = pci_device->get_device_num();
     // The protocol's timeout check looks the detector up only when an op overruns. Until it exists, an
     // overrun is not judged a hang, as when no check is wired.
-    auto pcie_protocol = std::make_unique<PcieProtocol>(std::move(pci_device), use_safe_api, [this](NocId noc) -> bool {
-        return hang_detector_ != nullptr && hang_detector_->is_noc_hung(noc).value_or(false);
-    });
+    auto pcie_protocol = std::make_unique<PcieProtocol>(
+        std::move(pci_device), device_locks_.get(), use_safe_api, [this](NocId noc) -> bool {
+            return hang_detector_ != nullptr && hang_detector_->is_noc_hung(noc).value_or(false);
+        });
     PcieProtocol *pcie = pcie_protocol.get();
     pcie_interface_ = pcie;
     dma_interface_ = pcie;

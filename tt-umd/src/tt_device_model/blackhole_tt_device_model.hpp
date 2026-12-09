@@ -73,6 +73,7 @@ public:
 private:
     std::shared_ptr<SocArchDescriptor> soc_arch_descriptor_;
     std::unique_ptr<ArchitectureImplementation> architecture_impl_;
+    // Declared before the protocol, which borrows them.
     std::unique_ptr<KmdDeviceLocks> device_locks_;
 
     std::unique_ptr<DeviceProtocol> protocol_;

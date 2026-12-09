@@ -16,7 +16,6 @@
 #include <utility>
 
 #include "tt-umd/soc_descriptor.hpp"
-#include "tt-umd/tt_device/sw_emule_tt_device.hpp"
 #include "tt-umd/types/arch.hpp"
 #include "tt-umd/types/cluster_descriptor_types.hpp"
 #include "tt-umd/types/core_coordinates.hpp"
@@ -190,7 +189,7 @@ namespace tt::umd {
 
 using namespace sw_emule_compat;
 
-std::unordered_map<tt_xy_pair, size_t> build_worker_slot_map(const SocDescriptor& soc_descriptor) {
+std::unordered_map<tt_xy_pair, size_t> SWEmuleDeviceMemory::worker_slot_map(const SocDescriptor& soc_descriptor) {
     // TRANSLATED, the naming a core's backing is looked up in. The descriptor's core order is a deterministic walk,
     // so this map is identical in every process given the same descriptor and harvesting masks, which is what makes
     // a slot index a portable identity.
@@ -249,7 +248,7 @@ SWEmuleDeviceMemory::SWEmuleDeviceMemory(const SocDescriptor& soc_descriptor, st
     // The full bank: DRAM backings are ordinary overcommitted mappings, and Wormhole views address up to 1 GB into a
     // 2 GB bank.
     dram_bank_size_(soc_descriptor.dram_bank_size),
-    slot_of_(build_worker_slot_map(soc_descriptor)),
+    slot_of_(worker_slot_map(soc_descriptor)),
     shm_harvest_mask_(fold_harvest_masks(soc_descriptor.harvesting_masks)) {
     // Only Tensix workers use the pool, so their count bounds it exactly; the pool sits in the scarce low-4 GB window.
     const size_t pool_size = slot_of_.size();

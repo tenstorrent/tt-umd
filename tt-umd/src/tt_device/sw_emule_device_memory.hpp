@@ -34,6 +34,9 @@ public:
     SWEmuleDeviceMemory(const SWEmuleDeviceMemory&) = delete;
     SWEmuleDeviceMemory& operator=(const SWEmuleDeviceMemory&) = delete;
 
+    // TRANSLATED Tensix core -> worker-pool slot, in the SoC descriptor's deterministic order.
+    static std::unordered_map<tt_xy_pair, size_t> worker_slot_map(const SocDescriptor& soc_descriptor);
+
     // A host store into the core at xy, as named on noc. Past the core's memory the store reaches tt-emule's
     // register model when it has one.
     void write(tt_xy_pair xy, NocId noc, uint64_t addr, const void* src, size_t size);

@@ -13,6 +13,7 @@ classDiagram
   LocalChip *-- TTDevice : owns
   RemoteChip *-- TTDevice : owns
   SWEmuleChip *-- SWEmuleTTDevice : owns
+  SWEmuleChip ..> SWEmuleTTDeviceModel : builds it, reads the emulated memory
   RemoteChip --> Chip : gateway (LocalChip or SimulationChip)
 
   class TTDevice {

@@ -9,21 +9,33 @@
 #include <memory>
 #include <optional>
 #include <set>
+#include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 #include "tt-umd/soc_descriptor.hpp"
 #include "tt-umd/system_memory/host_mem_channels.hpp"
-#include "tt-umd/tt_device/sw_emule_tt_device.hpp"
+#include "tt-umd/system_memory/simulation_sysmem_manager.hpp"
 #include "tt-umd/types/noc_id.hpp"
 #include "tt-umd/utils/error.hpp"
+#include "tt_device/sw_emule_device_memory.hpp"
+#include "tt_device/sw_emule_tt_device.hpp"
+#include "tt_device_model/sw_emule_tt_device_model.hpp"
 
 namespace tt::umd {
 
+std::unordered_map<tt_xy_pair, size_t> build_worker_slot_map(const SocDescriptor& soc_descriptor) {
+    return SWEmuleDeviceMemory::worker_slot_map(soc_descriptor);
+}
+
 SWEmuleChip::SWEmuleChip(
     const SocDescriptor& soc_descriptor, std::optional<uint64_t> chip_uid, uint32_t num_host_mem_channels) :
-    Chip(soc_descriptor.arch),
-    tt_device_(std::make_unique<SWEmuleTTDevice>(soc_descriptor, chip_uid, num_host_mem_channels)) {}
+    Chip(soc_descriptor.arch) {
+    auto model = std::make_unique<SWEmuleTTDeviceModel>(soc_descriptor, chip_uid, num_host_mem_channels);
+    emule_model_ = model.get();
+    tt_device_ = std::make_unique<SWEmuleTTDevice>(std::move(model), soc_descriptor);
+}
 
 SWEmuleChip::~SWEmuleChip() = default;
 
@@ -31,11 +43,15 @@ void SWEmuleChip::start_device(uint32_t) {}
 
 void SWEmuleChip::close_device() {}
 
-SWEmuleTTDevice* SWEmuleChip::get_tt_device() { return tt_device_.get(); }
+TTDevice* SWEmuleChip::get_tt_device() { return tt_device_.get(); }
 
-SystemMemoryAllocator* SWEmuleChip::get_system_memory_allocator() { return tt_device_->get_system_memory_allocator(); }
+SystemMemoryAllocator* SWEmuleChip::get_system_memory_allocator() {
+    return emule_model_->get_system_memory_allocator();
+}
 
-const HostMemChannels* SWEmuleChip::get_host_mem_channels() { return tt_device_->get_host_mem_channels(); }
+const HostMemChannels* SWEmuleChip::get_host_mem_channels() {
+    return emule_model_->get_system_memory_allocator()->get_host_mem_channels();
+}
 
 size_t SWEmuleChip::get_num_host_channels() { return get_host_mem_channels()->get_num_channels(); }
 
@@ -112,5 +128,29 @@ int SWEmuleChip::get_numa_node() { return 0; }
 void SWEmuleChip::set_remote_transfer_ethernet_cores(const std::unordered_set<CoreCoord>&) {}
 
 void SWEmuleChip::set_remote_transfer_ethernet_cores(const std::set<uint32_t>&) {}
+
+uint32_t SWEmuleChip::l1_size() const { return emule_model_->get_memory().l1_size(); }
+
+uint64_t SWEmuleChip::dram_bank_size() const { return emule_model_->get_memory().dram_bank_size(); }
+
+tt_emule::Core* SWEmuleChip::get_core(tt_xy_pair translated_core_xy) {
+    return emule_model_->get_memory().get_core(translated_core_xy);
+}
+
+tt_emule::Core* SWEmuleChip::get_dram_channel_backing(uint32_t channel) {
+    return emule_model_->get_memory().get_dram_channel_backing(channel);
+}
+
+std::optional<size_t> SWEmuleChip::slot_of(tt_xy_pair translated_core_xy) const {
+    return emule_model_->get_memory().slot_of(translated_core_xy);
+}
+
+size_t SWEmuleChip::num_pool_slots() const { return emule_model_->get_memory().num_pool_slots(); }
+
+uint64_t SWEmuleChip::shm_harvest_mask() const { return emule_model_->get_memory().shm_harvest_mask(); }
+
+void* SWEmuleChip::get_mapped_host_ptr(uint64_t noc_addr) {
+    return emule_model_->get_system_memory_allocator()->get_mapped_host_ptr(noc_addr);
+}
 
 }  // namespace tt::umd

@@ -27,7 +27,6 @@
 #include "tt-umd/system_memory/host_mem_channels.hpp"
 #include "tt-umd/system_memory/sysmem_buffer.hpp"
 #include "tt-umd/system_memory/system_memory_allocator.hpp"
-#include "tt-umd/tt_device/sw_emule_tt_device.hpp"
 #include "tt-umd/types/host_memory.hpp"
 #include "tt-umd/types/io_window_config.hpp"
 #include "tt-umd/types/noc_id.hpp"
@@ -473,11 +472,12 @@ TEST(ApiEmuleClusterTest, TTDeviceDataPathReachesTheChip) {
     }
 }
 
-// The device stands on its own: what it writes over one NOC it reads back over the other, and its memory is the one
-// the emulator reaches through get_core.
-TEST(ApiEmuleClusterTest, SWEmuleTTDeviceOwnsTheCoreMemory) {
+// What the chip's TTDevice writes over one NOC it reads back over the other, in the memory the emulator reaches
+// through get_core.
+TEST(ApiEmuleClusterTest, TTDeviceReachesTheEmulatedCoreMemory) {
     const SocDescriptor soc = blackhole_soc();
-    SWEmuleTTDevice device(soc);
+    SWEmuleChip chip(soc);
+    TTDevice& device = *chip.get_tt_device();
     const CoreCoord core = soc.get_cores(CoreType::TENSIX, CoordSystem::TRANSLATED)[0];
 
     const uint32_t word = 0x5EED1234;
@@ -485,5 +485,5 @@ TEST(ApiEmuleClusterTest, SWEmuleTTDeviceOwnsTheCoreMemory) {
     uint32_t seen = 0;
     device.read_data(&seen, core, 0x400, sizeof(seen), NocId::NOC1);
     EXPECT_EQ(seen, word);
-    EXPECT_EQ(*reinterpret_cast<const uint32_t*>(device.get_core(tt_xy_pair(core.x, core.y))->l1_ptr(0x400)), word);
+    EXPECT_EQ(*reinterpret_cast<const uint32_t*>(chip.get_core(tt_xy_pair(core.x, core.y))->l1_ptr(0x400)), word);
 }

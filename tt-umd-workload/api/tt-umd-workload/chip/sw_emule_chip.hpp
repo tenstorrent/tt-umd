@@ -10,22 +10,39 @@
 #include <memory>
 #include <optional>
 #include <set>
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
 #include "tt-umd-workload/chip/chip.hpp"
 #include "tt-umd/soc_descriptor.hpp"
-#include "tt-umd/tt_device/sw_emule_tt_device.hpp"
+#include "tt-umd/tt_device/tt_device.hpp"
+#include "tt-umd/types/xy_pair.hpp"
+
+namespace tt_emule {
+class Core;
+}  // namespace tt_emule
 
 namespace tt::umd {
 
 class HostMemChannels;
+class SWEmuleTTDeviceModel;
 
-/// A chip tt-emule emulates in this process: a pass-through over its SWEmuleTTDevice, which owns the emulated memory.
-/// Barriers, resets and power management are no-ops.
+// TRANSLATED Tensix core -> worker-pool slot, in the SoC descriptor's deterministic order.
+//
+// A free function: a rank resolving a fabric write into a chip another process owns has that chip's SocDescriptor
+// but no device for it, and must derive the same layout to index the peer's shared segment.
+std::unordered_map<tt_xy_pair, size_t> build_worker_slot_map(const SocDescriptor& soc_descriptor);
+
+/// A chip tt-emule emulates in this process: a pass-through over its TTDevice. The device's model owns the emulated
+/// memory: one tt_emule::Core per core, worker L1 carved out of one pool at slots the SoC descriptor fixes, so a slot
+/// index is an identity another process can resolve when the pool is shared (TT_EMULE_CHIP_SHM). Barriers, resets
+/// and power management are no-ops.
 class SWEmuleChip : public Chip {
 public:
-    // See SWEmuleTTDevice for chip_uid.
+    // chip_uid is the chip's globally stable unique id, which names the shared L1 segment under TT_EMULE_CHIP_SHM. It
+    // must not be the ChipId, which each process renumbers from 0 for its visible chips, and it is std::nullopt when
+    // the chip has no stable identity: an id synthesized per process would name a colliding segment.
     explicit SWEmuleChip(
         const SocDescriptor& soc_descriptor,
         std::optional<uint64_t> chip_uid = std::nullopt,
@@ -37,7 +54,7 @@ public:
     void start_device(uint32_t dram_membar_subchannel = 0) override;
     void close_device() override;
 
-    SWEmuleTTDevice* get_tt_device() override;
+    TTDevice* get_tt_device() override;
     SystemMemoryAllocator* get_system_memory_allocator() override;
 
     const SocDescriptor& get_soc_descriptor() const override { return tt_device_->get_soc_descriptor(); }
@@ -81,27 +98,33 @@ public:
     void set_remote_transfer_ethernet_cores(const std::unordered_set<CoreCoord>& cores) override;
     void set_remote_transfer_ethernet_cores(const std::set<uint32_t>& channels) override;
 
-    // The device's emulated memory, as the emulator reaches it. See SWEmuleTTDevice.
-    uint32_t l1_size() const { return tt_device_->l1_size(); }
+    // The emulated memory, as the emulator reaches it.
+    uint32_t l1_size() const;
+    uint64_t dram_bank_size() const;
 
-    uint64_t dram_bank_size() const { return tt_device_->dram_bank_size(); }
+    // The backing of a worker core in TRANSLATED coordinates, created on first use.
+    tt_emule::Core* get_core(tt_xy_pair translated_core_xy);
 
-    tt_emule::Core* get_core(tt_xy_pair translated_core_xy) { return tt_device_->get_core(translated_core_xy); }
+    // The single backing of a DRAM channel, which every NOC endpoint of the channel reaches.
+    tt_emule::Core* get_dram_channel_backing(uint32_t channel);
 
-    tt_emule::Core* get_dram_channel_backing(uint32_t channel) { return tt_device_->get_dram_channel_backing(channel); }
+    // Pool slot of a worker core in TRANSLATED coordinates, or nullopt if it has none.
+    std::optional<size_t> slot_of(tt_xy_pair translated_core_xy) const;
 
-    std::optional<size_t> slot_of(tt_xy_pair translated_core_xy) const {
-        return tt_device_->slot_of(translated_core_xy);
-    }
+    // Slots in the worker pool; times the pool's slot size this is the shared segment's exact size.
+    size_t num_pool_slots() const;
 
-    size_t num_pool_slots() const { return tt_device_->num_pool_slots(); }
+    // The harvesting masks as they name this chip's shared segment.
+    uint64_t shm_harvest_mask() const;
 
-    uint64_t shm_harvest_mask() const { return tt_device_->shm_harvest_mask(); }
-
-    void* get_mapped_host_ptr(uint64_t noc_addr) { return tt_device_->get_mapped_host_ptr(noc_addr); }
+    // The host address behind the NOC address of a live buffer from get_system_memory_allocator(), or nullptr. An
+    // emulated core's access to host memory resolves through this.
+    void* get_mapped_host_ptr(uint64_t noc_addr);
 
 private:
-    std::unique_ptr<SWEmuleTTDevice> tt_device_;
+    // Owned by tt_device_, which outlives every use through this chip.
+    SWEmuleTTDeviceModel* emule_model_ = nullptr;
+    std::unique_ptr<TTDevice> tt_device_;
 };
 
 }  // namespace tt::umd

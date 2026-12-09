@@ -42,8 +42,6 @@ TEST(TestLockManager, ChipSpecificPcieLockIsHeldInKmd) {
     RobustMutex shm_lock(mem_barrier_lock_name(device_num));
     shm_lock.initialize();
 
-    LockManager::initialize_mutex(MutexType::MEM_BARRIER, device_num, IODeviceType::PCIe);
-
     {
         auto lock = LockManager::acquire_mutex(MutexType::MEM_BARRIER, device_num, IODeviceType::PCIe);
 
@@ -87,8 +85,6 @@ TEST(TestLockManager, ChipSpecificPcieLockCanOptOutOfKmd) {
 TEST(TestLockManager, TryAcquireTakesAFreeLockAndReportsAHeldOne) {
     // A device id no test hardware uses, so a stale lock file cannot make this test look wrong.
     constexpr int UNUSED_DEVICE_ID = 4242;
-    LockManager::initialize_mutex(MutexType::MEM_BARRIER, UNUSED_DEVICE_ID, IODeviceType::JTAG);
-
     {
         auto lock = LockManager::try_acquire_mutex(MutexType::MEM_BARRIER, UNUSED_DEVICE_ID, IODeviceType::JTAG);
         ASSERT_TRUE(lock.owns_lock()) << "A free lock should have been acquired";
@@ -107,8 +103,6 @@ TEST(TestLockManager, TryAcquireTakesAFreeLockAndReportsAHeldOne) {
 // A lock already held is reported as busy rather than waited for.
 TEST(TestLockManager, TryAcquireDoesNotWaitForAHeldLock) {
     constexpr int UNUSED_DEVICE_ID = 4243;
-    LockManager::initialize_mutex(MutexType::MEM_BARRIER, UNUSED_DEVICE_ID, IODeviceType::JTAG);
-
     auto held = LockManager::acquire_mutex(MutexType::MEM_BARRIER, UNUSED_DEVICE_ID, IODeviceType::JTAG);
     ASSERT_TRUE(held.owns_lock());
 

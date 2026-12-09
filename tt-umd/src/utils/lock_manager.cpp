@@ -4,6 +4,7 @@
 
 #include "tt-umd/utils/lock_manager.hpp"
 
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -71,114 +72,91 @@ MutexRegistry& get_registry() {
     return *registry;
 }
 
-void add_mutex(const std::string& mutex_name, std::unique_ptr<MutexInterface> mutex) {
+// Hands out the mutex registered under mutex_name, setting it up through create() if this process has not used it
+// yet. The reference stays valid because entries are only ever added. The registry guard is held for the lookup only,
+// never while taking the mutex itself.
+MutexInterface& get_or_create_mutex(
+    const std::string& mutex_name, const std::function<std::unique_ptr<MutexInterface>()>& create) {
     MutexRegistry& registry = get_registry();
 
     {
         std::lock_guard<std::mutex> guard(registry.guard);
-        if (registry.mutexes.find(mutex_name) != registry.mutexes.end()) {
-            // Whoever needed this lock first has already set it up. Initializing is not owning, so this is the expected
-            // outcome whenever more than one object works with the same device.
-            return;
+        auto it = registry.mutexes.find(mutex_name);
+        if (it != registry.mutexes.end()) {
+            return *it->second;
         }
     }
 
     // Setting a mutex up talks to the OS - a shared memory one takes a blocking flock, a KMD one opens the device - so
     // it happens outside the registry guard. Holding the guard across it would stall every other thread that only
     // wanted to look a lock up, and looking one up is on the IO paths.
+    std::unique_ptr<MutexInterface> mutex = create();
     mutex->initialize();
 
     std::lock_guard<std::mutex> guard(registry.guard);
     // Another thread may have set the same lock up in the meantime, in which case theirs is the one in the registry and
     // ours is dropped here. Setting the same one up twice is harmless: both backends make that safe.
-    registry.mutexes.try_emplace(mutex_name, std::move(mutex));
+    return *registry.mutexes.try_emplace(mutex_name, std::move(mutex)).first->second;
 }
 
-// Looking a mutex up hands out a reference into the registry, which stays valid because entries are only ever added.
-// The registry guard is held for the lookup only, never while taking the mutex itself.
-MutexInterface& get_initialized_mutex(const std::string& mutex_name) {
-    MutexRegistry& registry = get_registry();
-    std::lock_guard<std::mutex> guard(registry.guard);
+MutexInterface& get_robust_mutex(const std::string& mutex_name) {
+    return get_or_create_mutex(mutex_name, [&]() { return std::make_unique<RobustMutex>(mutex_name); });
+}
 
-    auto it = registry.mutexes.find(mutex_name);
-    if (it == registry.mutexes.end()) {
-        UMD_THROW(error::RuntimeError, "Mutex not initialized: " + mutex_name);
+MutexInterface& get_kmd_mutex(MutexType mutex_type, int pci_device_num) {
+    return get_or_create_mutex(get_mutex_name(mutex_type, pci_device_num, IODeviceType::PCIe), [&]() {
+        return std::make_unique<KmdMutex>(pci_device_num, get_kmd_lock_index(mutex_type));
+    });
+}
+
+MutexInterface& get_system_wide_mutex(MutexType mutex_type) {
+    return get_robust_mutex(MUTEX_TYPE_TO_STRING.at(mutex_type));
+}
+
+MutexInterface& get_chip_specific_mutex(MutexType mutex_type, int device_id, IODeviceType device_type) {
+    if (device_type == IODeviceType::PCIe) {
+        return get_kmd_mutex(mutex_type, device_id);
     }
-    return *it->second;
+    return get_robust_mutex(get_mutex_name(mutex_type, device_id, device_type));
 }
 
 }  // namespace
 
 std::string to_string(MutexType mutex_type) { return MUTEX_TYPE_TO_STRING.at(mutex_type); }
 
-void LockManager::initialize_mutex(MutexType mutex_type) {
-    initialize_robust_mutex(MUTEX_TYPE_TO_STRING.at(mutex_type));
-}
+void LockManager::initialize_mutex(MutexType mutex_type) { get_system_wide_mutex(mutex_type); }
 
 void LockManager::initialize_mutex(
     MutexType mutex_type, int device_id, IODeviceType device_type, bool kmd_lock_available) {
-    if (device_type == IODeviceType::PCIe && kmd_lock_available) {
-        initialize_kmd_mutex(mutex_type, device_id);
-    } else {
-        // Registered under the name initialize_kmd_mutex() would have used, which is the one
-        // acquire_mutex() looks a PCIe lock up by.
-        initialize_robust_mutex(get_mutex_name(mutex_type, device_id, device_type));
+    if (device_type == IODeviceType::PCIe && !kmd_lock_available) {
+        // Registered under the name get_kmd_mutex() would have used, which is the one every later lookup of this
+        // PCIe lock goes by, so they find this lock instead of creating a KMD one.
+        get_robust_mutex(get_mutex_name(mutex_type, device_id, device_type));
+        return;
     }
+    get_chip_specific_mutex(mutex_type, device_id, device_type);
 }
 
 std::unique_lock<MutexInterface> LockManager::acquire_mutex(MutexType mutex_type) {
-    return acquire_robust_mutex(MUTEX_TYPE_TO_STRING.at(mutex_type));
+    return std::unique_lock(get_system_wide_mutex(mutex_type));
 }
 
 std::unique_lock<MutexInterface> LockManager::acquire_mutex(
     MutexType mutex_type, int device_id, IODeviceType device_type) {
-    if (device_type == IODeviceType::PCIe) {
-        return acquire_kmd_mutex(mutex_type, device_id);
-    }
-    return acquire_robust_mutex(get_mutex_name(mutex_type, device_id, device_type));
+    return std::unique_lock(get_chip_specific_mutex(mutex_type, device_id, device_type));
 }
 
 std::unique_lock<MutexInterface> LockManager::try_acquire_mutex(
     MutexType mutex_type, int device_id, IODeviceType device_type) {
-    return std::unique_lock(
-        get_initialized_mutex(get_mutex_name(mutex_type, device_id, device_type)), std::try_to_lock);
+    return std::unique_lock(get_chip_specific_mutex(mutex_type, device_id, device_type), std::try_to_lock);
 }
 
 std::optional<LockOwner> LockManager::probe_mutex(MutexType mutex_type) {
-    return probe_robust_mutex(MUTEX_TYPE_TO_STRING.at(mutex_type));
+    return get_system_wide_mutex(mutex_type).probe();
 }
 
 std::optional<LockOwner> LockManager::probe_mutex(MutexType mutex_type, int device_id, IODeviceType device_type) {
-    if (device_type == IODeviceType::PCIe) {
-        return probe_kmd_mutex(mutex_type, device_id);
-    }
-    return probe_robust_mutex(get_mutex_name(mutex_type, device_id, device_type));
-}
-
-void LockManager::initialize_robust_mutex(const std::string& mutex_name) {
-    add_mutex(mutex_name, std::make_unique<RobustMutex>(mutex_name));
-}
-
-std::unique_lock<MutexInterface> LockManager::acquire_robust_mutex(const std::string& mutex_name) {
-    return std::unique_lock(get_initialized_mutex(mutex_name));
-}
-
-std::optional<LockOwner> LockManager::probe_robust_mutex(const std::string& mutex_name) {
-    return get_initialized_mutex(mutex_name).probe();
-}
-
-void LockManager::initialize_kmd_mutex(MutexType mutex_type, int pci_device_num) {
-    add_mutex(
-        get_mutex_name(mutex_type, pci_device_num, IODeviceType::PCIe),
-        std::make_unique<KmdMutex>(pci_device_num, get_kmd_lock_index(mutex_type)));
-}
-
-std::unique_lock<MutexInterface> LockManager::acquire_kmd_mutex(MutexType mutex_type, int pci_device_num) {
-    return std::unique_lock(get_initialized_mutex(get_mutex_name(mutex_type, pci_device_num, IODeviceType::PCIe)));
-}
-
-std::optional<LockOwner> LockManager::probe_kmd_mutex(MutexType mutex_type, int pci_device_num) {
-    return get_initialized_mutex(get_mutex_name(mutex_type, pci_device_num, IODeviceType::PCIe)).probe();
+    return get_chip_specific_mutex(mutex_type, device_id, device_type).probe();
 }
 
 }  // namespace tt::umd

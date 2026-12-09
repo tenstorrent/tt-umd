@@ -72,9 +72,7 @@ PcieProtocol::PcieProtocol(
     pci_device_(std::move(pci_device)),
     dma_strategy_(create_dma_strategy(pci_device_->get_arch())),
     use_safe_api_(use_safe_api),
-    io_timeout_hang_check_(std::move(io_timeout_hang_check)) {
-    LockManager::initialize_mutex(MutexType::PCIE_DMA, pci_device_->get_device_num(), IODeviceType::PCIe);
-}
+    io_timeout_hang_check_(std::move(io_timeout_hang_check)) {}
 
 PcieProtocol::~PcieProtocol() {
     if (!in_flight_dma_.has_value()) {

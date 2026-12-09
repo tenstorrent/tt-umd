@@ -64,10 +64,7 @@ BlackholeDeviceFirmware::BlackholeDeviceFirmware(
     // protocol faulted there before the assert could report it.
     device_id_ = device_protocol_->get_mmio_id();
 
-    // acquire_mutex() throws unless the mutex was initialized first, so claim it up front. For a
-    // PCIe device this is the same key BlackholeArcMessenger uses (its device-number argument
-    // defaults the type to PCIe), so this path and the messenger - still alive for tests - exclude
-    // each other; the messenger never worked over JTAG, where this adds the missing key.
+    // Set up front, before the lock's first use would pick a KMD lock regardless of kmd_lock_available.
     LockManager::initialize_mutex(MutexType::ARC_MSG, device_id_, get_io_device_type(), kmd_lock_available);
 
     // Resolve both ARC coordinates once. The NOC translation state they depend on is fixed for the

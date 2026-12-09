@@ -94,6 +94,9 @@ eth_l1_size:
 
 arch_name: QUASAR
 
+# Chiplet-local AXI behind chippy. Omitting this selects full_package.
+address_space: chiplet_local
+
 # Channel is not the SPA instance or the chippy id; both are recorded here.
 # The package wires M0 D2D1 to M1 D2D0. M0 D2D0 has no DRAM chiplet peer.
 dram_chiplet_channels:

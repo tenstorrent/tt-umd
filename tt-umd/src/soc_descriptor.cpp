@@ -410,6 +410,10 @@ std::string SocDescriptor::serialize() const {
     out << YAML::Key << "dram_bank_size" << YAML::Value << dram_bank_size;
     out << YAML::Key << "eth_l1_size" << YAML::Value << eth_l1_size;
     out << YAML::Key << "arch_name" << YAML::Value << tt::arch_to_str(arch);
+    // Omitted reads back as full_package, so only the non-default value is written.
+    if (get_arch_descriptor().get_grendel_address_space() == GrendelAddressSpace::ChipletLocal) {
+        out << YAML::Key << "address_space" << YAML::Value << "chiplet_local";
+    }
 
     const auto &dram_chiplet_channels = get_arch_descriptor().get_dram_chiplet_channels();
     if (!dram_chiplet_channels.empty()) {

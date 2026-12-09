@@ -505,6 +505,7 @@ TEST(SocArchDescriptor, DramChiplet2xRecordsPackageRoutes) {
 TEST(SocArchDescriptor, PackageRecordsEtherChipletHsioTile) {
     const SocArchDescriptor desc(test_utils::get_soc_desc_path("mmk.yaml"));
     EXPECT_EQ(desc.get_arch(), tt::ARCH::QUASAR);
+    EXPECT_EQ(desc.get_grendel_address_space(), GrendelAddressSpace::ChipletLocal);
     ASSERT_EQ(desc.get_dram_chiplet_channels().size(), 2u);
     EXPECT_EQ(desc.get_dram_chiplet_channels()[0].chiplet, "m0");
     EXPECT_EQ(desc.get_dram_chiplet_channels()[1].chiplet, "m1");

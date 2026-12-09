@@ -8,11 +8,12 @@
 #include <fmt/format.h>
 #include <nng/nng.h>
 #include <spawn.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #include <algorithm>
 #include <cstring>
-#include <limits>
+#include <optional>
 #include <set>
 #include <tt-logger/tt-logger.hpp>
 #include <utility>
@@ -25,7 +26,9 @@ namespace tt::umd {
 
 namespace {
 
-void spawn_simulator(const std::filesystem::path &simulator_directory) {
+constexpr std::chrono::milliseconds LAUNCHER_CHECK_INTERVAL{1000};
+
+pid_t spawn_simulator(const std::filesystem::path &simulator_directory) {
     std::string run_script = simulator_directory / "run.sh";
     UMD_ASSERT(
         std::filesystem::exists(run_script),
@@ -49,6 +52,19 @@ void spawn_simulator(const std::filesystem::path &simulator_directory) {
     posix_spawn_file_actions_destroy(&file_actions);
     UMD_ASSERT(rv == 0, error::RuntimeError, fmt::format("Failed to spawn simulator process: {}", std::strerror(rv)));
     log_info(tt::LogEmulationDriver, "Simulator process spawned with PID: {}", pid);
+    return pid;
+}
+
+// How the launcher @p pid ended, reaping it; nullopt while it still runs.
+std::optional<std::string> launcher_end(pid_t pid) {
+    int status = 0;
+    if (waitpid(pid, &status, WNOHANG) != pid) {
+        return std::nullopt;
+    }
+    if (WIFSIGNALED(status)) {
+        return fmt::format("was killed by signal {}", WTERMSIG(status));
+    }
+    return fmt::format("exited with status {}", WEXITSTATUS(status));
 }
 
 }  // namespace
@@ -88,7 +104,7 @@ void RtlSimSession::start(std::chrono::milliseconds ack_timeout) {
     }
 
     if (launch_simulator_) {
-        spawn_simulator(simulator_directory_);
+        launcher_pid_ = spawn_simulator(simulator_directory_);
     }
 
     for (auto &host : hosts_) {
@@ -98,10 +114,28 @@ void RtlSimSession::start(std::chrono::milliseconds ack_timeout) {
     for (size_t i = 0; i < sockets_.size(); i++) {
         log_info(tt::LogEmulationDriver, "Waiting for ack msg from remote on socket '{}'...", sockets_[i]);
         void *buf_ptr = nullptr;
-        // NNG takes the timeout as an int of milliseconds.
-        const int timeout_ms = static_cast<int>(
-            std::clamp<std::chrono::milliseconds::rep>(ack_timeout.count(), 0, std::numeric_limits<int>::max()));
-        size_t buf_size = hosts_[i]->recv_from_device(&buf_ptr, timeout_ms);
+        size_t buf_size = 0;
+        // Wait in short steps to check on the launcher in between: a launcher that ended means the
+        // simulator will never ack, so the start fails right away rather than after ack_timeout.
+        const auto deadline = std::chrono::steady_clock::now() + ack_timeout;
+        while (buf_size == 0 && std::chrono::steady_clock::now() < deadline) {
+            const auto step = std::min<std::chrono::milliseconds>(
+                LAUNCHER_CHECK_INTERVAL,
+                std::chrono::duration_cast<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now()));
+            buf_size = hosts_[i]->recv_from_device(&buf_ptr, static_cast<int>(step.count()));
+            if (buf_size == 0 && launcher_pid_ != 0) {
+                const std::optional<std::string> ended = launcher_end(launcher_pid_);
+                UMD_ASSERT(
+                    !ended.has_value(),
+                    error::RuntimeError,
+                    fmt::format(
+                        "Simulator launcher {} {} before the simulator acked on socket '{}'; check the "
+                        "simulator log.",
+                        (simulator_directory_ / "run.sh").string(),
+                        ended.value_or(""),
+                        sockets_[i]));
+            }
+        }
         UMD_ASSERT(
             buf_size != 0,
             error::RuntimeError,
@@ -109,7 +143,7 @@ void RtlSimSession::start(std::chrono::milliseconds ack_timeout) {
                 "No ack from remote on socket '{}' (timed out after {} ms, or the receive failed); check the "
                 "simulator log.",
                 sockets_[i],
-                timeout_ms));
+                ack_timeout.count()));
         const bool is_ack = GetDeviceRequestResponse(buf_ptr)->command() == DEVICE_COMMAND_EXIT;
         nng_free(buf_ptr, buf_size);
         UMD_ASSERT(

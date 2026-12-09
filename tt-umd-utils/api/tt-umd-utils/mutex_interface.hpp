@@ -6,7 +6,6 @@
 
 #include <sys/types.h>  // pid_t
 
-#include <chrono>
 #include <optional>
 #include <utility>
 
@@ -46,9 +45,10 @@ public:
 
     virtual void unlock() = 0;
 
-    // Tries to acquire the lock, waiting up to timeout. Returns std::nullopt if the lock was acquired,
-    // otherwise the owning {pid, tid} if the backend can identify the owner, {0, 0} if it cannot.
-    virtual std::optional<std::pair<pid_t, pid_t>> probe_lock(std::chrono::seconds timeout) = 0;
+    // Reports whether the lock is held, and never leaves it held. Returns std::nullopt if it is free, otherwise the
+    // owning {pid, tid}, with 0 for whichever of the two the backend cannot identify. The answer can be stale by the
+    // time it is returned, so it is for inspecting a lock, not for deciding whether to take it: try_lock() does that.
+    virtual std::optional<std::pair<pid_t, pid_t>> probe() = 0;
 };
 
 }  // namespace tt::umd

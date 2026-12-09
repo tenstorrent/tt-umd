@@ -94,15 +94,6 @@ void add_mutex(const std::string& mutex_name, std::unique_ptr<MutexInterface> mu
     registry.mutexes.try_emplace(mutex_name, std::move(mutex));
 }
 
-// Probing has to acquire a free mutex to find out it was free, so release it again to keep probing a query.
-std::optional<std::pair<pid_t, pid_t>> probe_and_release(MutexInterface& mutex) {
-    std::optional<std::pair<pid_t, pid_t>> owner = mutex.probe_lock(std::chrono::seconds(0));
-    if (!owner.has_value()) {
-        mutex.unlock();
-    }
-    return owner;
-}
-
 // Looking a mutex up hands out a reference into the registry, which stays valid because entries are only ever added.
 // The registry guard is held for the lookup only, never while taking the mutex itself.
 MutexInterface& get_initialized_mutex(const std::string& mutex_name) {
@@ -174,7 +165,7 @@ std::unique_lock<MutexInterface> LockManager::acquire_robust_mutex(const std::st
 }
 
 std::optional<std::pair<pid_t, pid_t>> LockManager::probe_robust_mutex(const std::string& mutex_name) {
-    return probe_and_release(get_initialized_mutex(mutex_name));
+    return get_initialized_mutex(mutex_name).probe();
 }
 
 void LockManager::initialize_kmd_mutex(MutexType mutex_type, int pci_device_num) {
@@ -188,7 +179,7 @@ std::unique_lock<MutexInterface> LockManager::acquire_kmd_mutex(MutexType mutex_
 }
 
 std::optional<std::pair<pid_t, pid_t>> LockManager::probe_kmd_mutex(MutexType mutex_type, int pci_device_num) {
-    return probe_and_release(get_initialized_mutex(get_mutex_name(mutex_type, pci_device_num, IODeviceType::PCIe)));
+    return get_initialized_mutex(get_mutex_name(mutex_type, pci_device_num, IODeviceType::PCIe)).probe();
 }
 
 }  // namespace tt::umd

@@ -5,8 +5,10 @@
 #pragma once
 
 #include <memory>
+#include <vector>
 
 #include "tt-umd/pcie/pcie_device_info.hpp"
+#include "tt-umd/types/arch.hpp"
 #include "tt-umd/types/communication_protocol.hpp"
 
 namespace tt::umd {
@@ -17,12 +19,33 @@ class SocDescriptor;
 class TTDevice;
 
 /**
+ * @brief Lists the locally attached devices reachable over a transport.
+ *
+ * Initializes no device and maps no device memory, so it is cheap and safe to call before any device exists.
+ *
+ * @param device_type Transport to look for devices on.
+ * @return Device numbers, each one accepted by create_tt_device() with the same device_type.
+ */
+std::vector<int> enumerate_tt_devices(IODeviceType device_type = IODeviceType::PCIe);
+
+/**
+ * @brief Reports the architecture of a locally attached device without initializing it.
+ *
+ * Maps no device memory and talks to no firmware, so it is cheap and safe to call before any
+ * device exists.
+ *
+ * @param device_number A device number from enumerate_tt_devices() with the same device_type.
+ * @param device_type Transport the device is reached over.
+ */
+tt::ARCH get_tt_device_arch(int device_number, IODeviceType device_type = IODeviceType::PCIe);
+
+/**
  * @brief Creates a TTDevice for a locally attached device.
  *
  * Probes the architecture over the requested transport, builds the model for it, and hands that
  * model to the device.
  *
- * @param device_number The PCIe device number.
+ * @param device_number A device number from enumerate_tt_devices().
  * @param device_type Transport to reach the device over.
  * @param use_safe_api Enables the I/O API that recovers from SIGBUS. PCIe only.
  * @param soc_arch_descriptor Architecture descriptor to build with; the architecture's own is used
@@ -40,7 +63,7 @@ std::unique_ptr<TTDevice> create_tt_device(
  * Reports the same data as the opened device's PcieInterface::get_device_info(). Throws if no
  * device with that number is attached.
  *
- * @param device_number A PCIe device number (as enumerated for IODeviceType::PCIe).
+ * @param device_number A device number from enumerate_tt_devices(IODeviceType::PCIe).
  */
 PcieDeviceInfo get_tt_device_pcie_info(int device_number);
 

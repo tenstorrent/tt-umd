@@ -47,7 +47,7 @@ std::unique_ptr<TTDevice> create_simulation_tt_device(
 /**
  * Enumerate a simulator image's host-visible endpoints and create one device per endpoint.
  *
- * The counterpart, for a backend with no OS device enumeration, of PCIDevice::enumerate_devices()
+ * The counterpart, for a backend with no OS device enumeration, of enumerate_tt_devices()
  * followed by create_tt_device() per device. The image reports how many chips it models, so the
  * caller does not have to be told by a cluster descriptor.
  *

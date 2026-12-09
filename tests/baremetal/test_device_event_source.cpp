@@ -10,7 +10,7 @@
 #include <variant>
 
 #include "tests/test_utils/fetch_local_files.hpp"
-#include "tt-umd-workload/device_event_source.hpp"
+#include "tt-umd/device_events/device_event_source.hpp"
 #include "tt-umd/soc_arch_descriptor.hpp"
 #include "tt-umd/soc_descriptor.hpp"
 #include "tt-umd/types/cluster_descriptor_types.hpp"

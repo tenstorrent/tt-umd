@@ -4,6 +4,7 @@ set(BAREMETAL_TESTS_SRCS
     test_pci_device_ctor_failure.cpp
     test_kmd_lib_noc_io.cpp
     test_kmd_lib_events.cpp
+    test_device_event_source.cpp
     test_att_window.cpp
     test_att_resolver.cpp
     test_grendel_att_map.cpp

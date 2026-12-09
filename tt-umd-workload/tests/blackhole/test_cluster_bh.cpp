@@ -573,8 +573,9 @@ TEST(ClusterBH, EventListenerReportsRecordsUnderChipId) {
     EXPECT_EQ(batches[0].chip_id, chip_id);
     ASSERT_EQ(batches[0].batch.events.size(), 1u);
     EXPECT_EQ(batches[0].batch.events[0].data[2], 17u);
-    ASSERT_EQ(batches[0].sources.size(), 1u);
-    const auto* tile = std::get_if<EventSourceTile>(&batches[0].sources.front());
+    const EventSource source =
+        decode_event_source(batches[0].batch.events[0].source, cluster->get_soc_descriptor(chip_id));
+    const auto* tile = std::get_if<EventSourceTile>(&source);
     ASSERT_NE(tile, nullptr);
     EXPECT_EQ(tile->core, CoreCoord(1, 2, CoreType::TENSIX, CoordSystem::TRANSLATED));
 }

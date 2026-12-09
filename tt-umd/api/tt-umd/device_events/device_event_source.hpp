@@ -48,7 +48,8 @@ struct EventSourceUnknown {
 using EventSource =
     std::variant<EventSourceNone, EventSourceTile, EventSourceArc, EventSourceGddrController, EventSourceUnknown>;
 
-// Decodes the DeviceEvent::source of an event raised by the chip that soc_descriptor describes.
+// Decodes the DeviceEvent::source of an event raised by the chip that soc_descriptor describes. To decode events after
+// the descriptor's owner, such as a Cluster, is gone, pass a copy taken while it was alive.
 EventSource decode_event_source(uint16_t source, const SocDescriptor& soc_descriptor);
 
 }  // namespace tt::umd

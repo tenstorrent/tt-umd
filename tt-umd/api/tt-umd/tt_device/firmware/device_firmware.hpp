@@ -187,6 +187,22 @@ public:
      * @return uint64_t The current reference clock tick count.
      */
     virtual uint64_t get_refclk_counter([[maybe_unused]] NocId noc_id = NocId::DEFAULT_NOC) = 0;
+
+    /**
+     * @brief Retrieves the address of the runtime telemetry buffer; nullopt where the device has none.
+     */
+    [[deprecated("Use FirmwareInfoProvider::get_runtime_telemetry_buffer_address()")]] virtual std::optional<uint64_t>
+    get_runtime_telemetry_buffer_address([[maybe_unused]] NocId noc_id = NocId::DEFAULT_NOC) {
+        return std::nullopt;
+    }
+
+    /**
+     * @brief Retrieves the size of the runtime telemetry buffer; nullopt where the device has none.
+     */
+    [[deprecated("Use FirmwareInfoProvider::get_runtime_telemetry_buffer_size()")]] virtual std::optional<uint32_t>
+    get_runtime_telemetry_buffer_size([[maybe_unused]] NocId noc_id = NocId::DEFAULT_NOC) {
+        return std::nullopt;
+    }
 };
 
 }  // namespace tt::umd

@@ -25,6 +25,7 @@
 #include "tt-umd/simulation/simulation_connector.hpp"
 #include "tt-umd/simulation/simulation_device_identity.hpp"
 #include "tt-umd/simulation/simulation_server_protocol.hpp"
+#include "tt-umd/simulation/simulator_paths.hpp"
 #include "tt-umd/soc_descriptor.hpp"
 #include "tt-umd/tt_device/tt_device.hpp"
 #include "tt-umd/types/cluster_types.hpp"
@@ -150,7 +151,7 @@ TEST(SimulationConnector, HostServesClientMemoryOverSocket) {
     client.attach();
 
     // Host writes directly; the client reads the same location over the socket.
-    host->write_to_device(pattern.data(), tensix, addr, pattern.size());
+    host->write_data(pattern.data(), tensix, addr, pattern.size());
     SimulationServerRequest read_req;
     read_req.command = SimulationServerCommand::READ;
     read_req.x = static_cast<uint32_t>(noc.x);
@@ -175,7 +176,7 @@ TEST(SimulationConnector, HostServesClientMemoryOverSocket) {
     EXPECT_EQ(write_resp.status, 0);
 
     std::vector<uint8_t> readback(pattern2.size());
-    host->read_from_device(readback.data(), tensix, addr2, pattern2.size());
+    host->read_data(readback.data(), tensix, addr2, pattern2.size());
     EXPECT_EQ(readback, pattern2);
 }
 
@@ -228,7 +229,7 @@ TEST(SimulationConnector, HostServesDeviceInfoOverSocket) {
 }
 
 // End to end through the client device: hosting from the .so and then discovering the socket
-// *directory* yields a client-mode device whose read_from_device/write_to_device marshal over the
+// *directory* yields a client-mode device whose read_data/write_data marshal over the
 // socket. What the client writes the host sees, and what the host writes the client reads back.
 // Requires TT_UMD_SIMULATOR.
 TEST(SimulationConnector, ClientDeviceReadsAndWritesOverSocket) {
@@ -263,17 +264,17 @@ TEST(SimulationConnector, ClientDeviceReadsAndWritesOverSocket) {
     // Client writes over the socket; the host sees it on the real backend.
     const std::vector<uint8_t> from_client = {0xDE, 0xAD, 0xBE, 0xEF};
     constexpr uint64_t addr = 0x1000;
-    client->write_to_device(from_client.data(), tensix, addr, from_client.size());
+    client->write_data(from_client.data(), tensix, addr, from_client.size());
     std::vector<uint8_t> host_readback(from_client.size());
-    host->read_from_device(host_readback.data(), tensix, addr, from_client.size());
+    host->read_data(host_readback.data(), tensix, addr, from_client.size());
     EXPECT_EQ(host_readback, from_client);
 
     // Host writes; the client reads it back over the socket.
     const std::vector<uint8_t> from_host = {0x55, 0x66, 0x77, 0x88, 0x99};
     constexpr uint64_t addr2 = 0x2000;
-    host->write_to_device(from_host.data(), tensix, addr2, from_host.size());
+    host->write_data(from_host.data(), tensix, addr2, from_host.size());
     std::vector<uint8_t> client_readback(from_host.size());
-    client->read_from_device(client_readback.data(), tensix, addr2, from_host.size());
+    client->read_data(client_readback.data(), tensix, addr2, from_host.size());
     EXPECT_EQ(client_readback, from_host);
 }
 
@@ -300,7 +301,7 @@ TEST(SimulationConnector, HostAndClientClustersShareDeviceMemory) {
     // reaches every chip the image models -- including, on wh_x2, one reached over ethernet that has
     // no simulator socket of its own for a client to attach to. Name chip 0 in that case, and only
     // that case, so the host serves exactly the chips the client can reconstruct.
-    if (!std::filesystem::exists(SimulationChip::get_cluster_descriptor_path_from_simulator_path(simulator_path))) {
+    if (!std::filesystem::exists(get_simulator_cluster_descriptor_path(simulator_path))) {
         host_options.target_devices = {0};
     }
     Cluster host_cluster(host_options);
@@ -667,8 +668,7 @@ TEST(SimulationConnector, ReportsTheTopologyOfAHost) {
     const SimulationConnector::Result result = SimulationConnector::discover(options);
 
     ASSERT_NE(result.cluster_descriptor, nullptr);
-    const std::filesystem::path shipped =
-        SimulationChip::get_cluster_descriptor_path_from_simulator_path(simulator_path);
+    const std::filesystem::path shipped = get_simulator_cluster_descriptor_path(simulator_path);
     if (std::filesystem::exists(shipped)) {
         // The build's topology may name more chips than the host opens.
         EXPECT_EQ(

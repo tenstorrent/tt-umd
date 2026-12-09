@@ -27,6 +27,7 @@
 #include "tt-umd/simulation/simulation_client.hpp"
 #include "tt-umd/simulation/simulation_device_identity.hpp"
 #include "tt-umd/simulation/tt_sim_communicator.hpp"
+#include "tt-umd/soc_arch_descriptor_factory.hpp"
 #include "tt-umd/soc_descriptor.hpp"
 #include "tt-umd/system_memory/simulation_sysmem_manager.hpp"
 #include "tt-umd/tt_device/protocol/tt_sim_protocol.hpp"
@@ -90,8 +91,8 @@ std::unique_ptr<TTSimTTDevice> TTSimTTDevice::create_for_chip(
         chip_info.harvesting_masks.eth_harvesting_mask = 0x3000;
     }
     const std::string soc_desc_path = find_simulator_soc_descriptor_path(simulator_directory);
-    auto soc_arch_descriptor = soc_desc_path.empty() ? std::make_shared<SocArchDescriptor>(arch)
-                                                     : std::make_shared<SocArchDescriptor>(soc_desc_path);
+    auto soc_arch_descriptor =
+        soc_desc_path.empty() ? create_soc_arch_descriptor(arch) : std::make_shared<SocArchDescriptor>(soc_desc_path);
     SocDescriptor soc_descriptor = SocDescriptor(soc_arch_descriptor, chip_info);
     return std::make_unique<TTSimTTDevice>(
         simulator_directory, soc_descriptor, chip_id, num_host_mem_channels, num_chips, pci_bdf);
@@ -305,7 +306,7 @@ void TTSimTTDevice::tile_write_bytes(tt_xy_pair core, uint64_t addr, const void*
         static_cast<uint32_t>(core.x), static_cast<uint32_t>(core.y), addr, mem_ptr, static_cast<uint32_t>(size));
 }
 
-void TTSimTTDevice::noc_multicast_write(
+void TTSimTTDevice::write_to_core_range(
     const void* src, size_t size, CoreCoord core_start, CoreCoord core_end, uint64_t addr, NocId noc_id) {
     // Without a TLB window there is no NOC multicast to reach, so emulate it.
     if (!should_use_cached_tlb_window()) {

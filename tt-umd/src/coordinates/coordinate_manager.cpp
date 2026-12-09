@@ -161,18 +161,21 @@ CoreCoord CoordinateManager::translate_coord_to(
                 to_str(core_coord.coord_system)));
     }
 
-    tt_xy_pair noc0_coord = noc0_coord_it->second;
-    auto coord_it = from_noc0_map.find({noc0_coord, target_coord_system});
+    return translate_from_noc0(noc0_coord_it->second, target_coord_system, core_coord.core_type);
+}
+
+CoreCoord CoordinateManager::translate_from_noc0(
+    const tt_xy_pair noc0, const CoordSystem target, const CoreType core_type) const {
+    auto coord_it = from_noc0_map.find({noc0, target});
     if (coord_it == from_noc0_map.end()) {
         UMD_THROW(
             error::RuntimeError,
             fmt::format(
-                "No core coordinate found for system {} at location: ({}, {}, {}, {})",
-                to_str(target_coord_system),
-                core_coord.x,
-                core_coord.y,
-                to_str(core_coord.core_type),
-                to_str(core_coord.coord_system)));
+                "No core coordinate found for system {} at NOC0 location: ({}, {}, {})",
+                to_str(target),
+                noc0.x,
+                noc0.y,
+                to_str(core_type)));
     }
     return coord_it->second;
 }
@@ -553,7 +556,8 @@ std::vector<CoreCoord> CoordinateManager::get_cores(const CoreType core_type) co
         case CoreType::TENSIX:
             return get_tensix_cores();
         case CoreType::DRAM:
-            return get_dram_cores();
+        case CoreType::L3:
+            return get_memory_cores(core_type);
         case CoreType::ETH:
             return get_eth_cores();
         case CoreType::PCIE:
@@ -573,12 +577,30 @@ std::vector<CoreCoord> CoordinateManager::get_cores(const CoreType core_type) co
 
 tt_xy_pair CoordinateManager::get_dram_grid_size() const { return dram_grid_size; }
 
+static void assert_memory_type_supported(const CoreType type) {
+    UMD_ASSERT(
+        type == CoreType::DRAM,
+        error::RuntimeError,
+        fmt::format("Memory type {} is not supported on this architecture.", to_str(type)));
+}
+
+std::vector<CoreCoord> CoordinateManager::get_memory_cores(const CoreType type) const {
+    assert_memory_type_supported(type);
+    return get_dram_cores();
+}
+
+tt_xy_pair CoordinateManager::get_memory_grid_size(const CoreType type) const {
+    assert_memory_type_supported(type);
+    return get_dram_grid_size();
+}
+
 tt_xy_pair CoordinateManager::get_grid_size(const CoreType core_type) const {
     switch (core_type) {
         case CoreType::TENSIX:
             return get_tensix_grid_size();
         case CoreType::DRAM:
-            return get_dram_grid_size();
+        case CoreType::L3:
+            return get_memory_grid_size(core_type);
         case CoreType::ARC:
             return arc_grid_size;
         case CoreType::PCIE:

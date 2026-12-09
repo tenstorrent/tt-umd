@@ -40,7 +40,7 @@ protected:
         pci_device_id_ = pci_device_ids[0];
         tt_device_ = create_tt_device(pci_device_id_);
         tt_device_->set_power_state(PowerState::HIGH);
-        tt_device_->init_tt_device();
+        tt_device_->init_device();
         core_ = tt_device_->get_soc_descriptor().get_cores(CoreType::TENSIX, CoordSystem::TRANSLATED)[0];
     }
 
@@ -51,7 +51,7 @@ protected:
     void reopen_device() {
         tt_device_ = create_tt_device(pci_device_id_);
         tt_device_->set_power_state(PowerState::HIGH);
-        tt_device_->init_tt_device();
+        tt_device_->init_device();
     }
 
     int pci_device_id_ = 0;
@@ -62,26 +62,26 @@ protected:
 TEST_F(ApiNocCleanupWriteTest, WritesWhenDestroyed) {
     for (uint8_t noc : {uint8_t{0}, uint8_t{1}}) {
         uint32_t value = 0;
-        tt_device_->write_to_device(&value, core_, SAFE_IO_L1_ADDRESS, sizeof(value));
+        tt_device_->write_data(&value, core_, SAFE_IO_L1_ADDRESS, sizeof(value));
         {
             NocCleanupWrite cleanup_write = make_cleanup_write(noc, 0xc1ea4);
-            tt_device_->read_from_device(&value, core_, SAFE_IO_L1_ADDRESS, sizeof(value));
+            tt_device_->read_data(&value, core_, SAFE_IO_L1_ADDRESS, sizeof(value));
             EXPECT_EQ(value, 0) << "NOC " << int{noc};
         }
-        tt_device_->read_from_device(&value, core_, SAFE_IO_L1_ADDRESS, sizeof(value));
+        tt_device_->read_data(&value, core_, SAFE_IO_L1_ADDRESS, sizeof(value));
         EXPECT_EQ(value, 0xc1ea4) << "NOC " << int{noc};
     }
 }
 
 TEST_F(ApiNocCleanupWriteTest, WritesAfterTheClientDropsItsPowerVote) {
     uint32_t value = 0;
-    tt_device_->write_to_device(&value, core_, SAFE_IO_L1_ADDRESS, sizeof(value));
+    tt_device_->write_data(&value, core_, SAFE_IO_L1_ADDRESS, sizeof(value));
     {
         NocCleanupWrite cleanup_write = make_cleanup_write(0, 0xc1ea4);
         tt_device_.reset();
     }
     reopen_device();
-    tt_device_->read_from_device(&value, core_, SAFE_IO_L1_ADDRESS, sizeof(value));
+    tt_device_->read_data(&value, core_, SAFE_IO_L1_ADDRESS, sizeof(value));
     EXPECT_EQ(value, 0xc1ea4);
 }
 
@@ -102,20 +102,20 @@ TEST_F(ApiNocCleanupWriteTest, DramCoreWriteLandsWhenTheDeviceIsIdle) {
     constexpr uint64_t drisc_l1_word = 0x2000000000ULL + 0x1F000;
     for (uint8_t noc : {uint8_t{0}, uint8_t{1}}) {
         uint32_t value = 0;
-        tt_device_->write_to_device(&value, core, drisc_l1_word, sizeof(value));
+        tt_device_->write_data(&value, core, drisc_l1_word, sizeof(value));
         {
             NocCleanupWrite cleanup_write(pci_device_id_, core, noc, drisc_l1_word, 0xc1ea4);
             tt_device_.reset();
         }
         reopen_device();
-        tt_device_->read_from_device(&value, core, drisc_l1_word, sizeof(value));
+        tt_device_->read_data(&value, core, drisc_l1_word, sizeof(value));
         EXPECT_EQ(value, 0xc1ea4) << "NOC " << int{noc};
     }
 }
 
 TEST_F(ApiNocCleanupWriteTest, ClearedWriteIsNotSent) {
     uint32_t value = 0;
-    tt_device_->write_to_device(&value, core_, SAFE_IO_L1_ADDRESS, sizeof(value));
+    tt_device_->write_data(&value, core_, SAFE_IO_L1_ADDRESS, sizeof(value));
     tt_device_t* device = nullptr;
     ASSERT_EQ(tt_device_open(fmt::format("/dev/tenstorrent/{}", pci_device_id_).c_str(), &device, 0), 0);
     ASSERT_EQ(
@@ -124,7 +124,7 @@ TEST_F(ApiNocCleanupWriteTest, ClearedWriteIsNotSent) {
         0);
     EXPECT_EQ(tt_device_clear_noc_cleanup(device), 0);
     ASSERT_EQ(tt_device_close(device), 0);
-    tt_device_->read_from_device(&value, core_, SAFE_IO_L1_ADDRESS, sizeof(value));
+    tt_device_->read_data(&value, core_, SAFE_IO_L1_ADDRESS, sizeof(value));
     EXPECT_EQ(value, 0);
 }
 

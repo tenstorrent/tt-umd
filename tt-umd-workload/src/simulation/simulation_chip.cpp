@@ -33,15 +33,6 @@ std::unique_ptr<SimulationChip> SimulationChip::create(
     return std::make_unique<SimulationChip>(simulator_directory, soc_descriptor, chip_id, std::move(tt_device));
 }
 
-std::string SimulationChip::get_soc_descriptor_path_from_simulator_path(const std::filesystem::path& simulator_path) {
-    return get_simulator_soc_descriptor_path(simulator_path);
-}
-
-std::string SimulationChip::get_cluster_descriptor_path_from_simulator_path(
-    const std::filesystem::path& simulator_path) {
-    return get_simulator_cluster_descriptor_path(simulator_path);
-}
-
 SimulationChip::SimulationChip(
     const std::filesystem::path& simulator_directory,
     const SocDescriptor& soc_descriptor,
@@ -71,7 +62,7 @@ void SimulationChip::close_device() {}
 void SimulationChip::write_to_device(
     CoreCoord core, const void* src, uint64_t l1_dest, size_t size, IoOrdering ordering) {
     std::lock_guard<std::mutex> lock(device_lock);
-    tt_device_->write_to_device(
+    tt_device_->write_data(
         src,
         get_soc_descriptor().translate_chip_coord_to_translated(core, get_selected_noc_id()),
         l1_dest,
@@ -81,7 +72,7 @@ void SimulationChip::write_to_device(
 
 void SimulationChip::read_from_device(CoreCoord core, void* dest, uint64_t l1_src, size_t size, IoOrdering ordering) {
     std::lock_guard<std::mutex> lock(device_lock);
-    tt_device_->read_from_device(
+    tt_device_->read_data(
         dest,
         get_soc_descriptor().translate_chip_coord_to_translated(core, get_selected_noc_id()),
         l1_src,
@@ -107,7 +98,7 @@ void SimulationChip::deassert_risc_reset(CoreCoord core, const RiscType selected
 
 void SimulationChip::write_to_device_reg(CoreCoord core, const void* src, uint64_t reg_dest, uint32_t size) {
     std::lock_guard<std::mutex> lock(device_lock);
-    tt_device_->write_to_device_reg(
+    tt_device_->write_ctrl(
         src,
         get_soc_descriptor().translate_chip_coord_to_translated(core, get_selected_noc_id()),
         reg_dest,
@@ -117,7 +108,7 @@ void SimulationChip::write_to_device_reg(CoreCoord core, const void* src, uint64
 
 void SimulationChip::read_from_device_reg(CoreCoord core, void* dest, uint64_t reg_src, uint32_t size) {
     std::lock_guard<std::mutex> lock(device_lock);
-    tt_device_->read_from_device_reg(
+    tt_device_->read_ctrl(
         dest,
         get_soc_descriptor().translate_chip_coord_to_translated(core, get_selected_noc_id()),
         reg_src,

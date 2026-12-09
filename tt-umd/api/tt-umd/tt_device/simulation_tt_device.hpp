@@ -59,14 +59,14 @@ public:
         std::function<void()> shutdown_handler = {});
 
     // --- TTDevice overrides whose behavior is identical across both simulation backends ---
-    void read_from_device(
+    void read_data(
         void* mem_ptr,
         CoreCoord core,
         uint64_t addr,
         size_t size,
         NocId noc_id = NocId::DEFAULT_NOC,
         IoOrdering ordering = IoOrdering::STRICT) override;
-    void write_to_device(
+    void write_data(
         const void* mem_ptr,
         CoreCoord core,
         uint64_t addr,
@@ -78,14 +78,14 @@ public:
     // simulator through the same entry points, clocked synchronously from the calling thread under
     // device_lock, so ordering is already guaranteed. Delegate to the bulk path -- the base
     // implementations would route through DeviceProtocol, which a simulation model does not provide.
-    void read_from_device_reg(
+    void read_ctrl(
         void* mem_ptr,
         CoreCoord core,
         uint64_t addr,
         size_t size,
         NocId noc_id = NocId::DEFAULT_NOC,
         RegisterAccessWidth width = RegisterAccessWidth::BITS32) override;
-    void write_to_device_reg(
+    void write_ctrl(
         const void* mem_ptr,
         CoreCoord core,
         uint64_t addr,
@@ -101,14 +101,14 @@ public:
         CoreCoord core_end,
         NocId noc_id = NocId::DEFAULT_NOC) override;
 
-    void noc_multicast_write(
+    void write_to_core_range(
         const void* src,
         size_t size,
         CoreCoord core_start,
         CoreCoord core_end,
         uint64_t addr,
         NocId noc_id = NocId::DEFAULT_NOC) override;
-    void noc_multicast_write(const void* src, size_t size, uint64_t addr, NocId noc_id) override;
+    void write_to_core_range(const void* src, size_t size, uint64_t addr, NocId noc_id) override;
 
     std::unique_ptr<TlbWindow> get_io_window(tlb_data config, TlbMapping mapping, size_t size) override;
 
@@ -165,9 +165,9 @@ protected:
     virtual std::unique_ptr<TlbWindow> create_tlb_window(
         int tlb_index, size_t size, TlbMapping mapping, tlb_data config) = 0;
 
-    // --- read/write_from_device hooks ---
+    // --- read_data/write_data hooks ---
     //
-    // read_from_device/write_to_device translate the CoreCoord once (via
+    // read_data/write_data translate the CoreCoord once (via
     // translate_chip_coord_to_translated) before dispatching, so the `core` handed to every hook
     // below is already a TRANSLATED coordinate -- do not translate it again.
 
@@ -214,15 +214,15 @@ protected:
 
     // Set only in client mode: the remote host this device talks to, instead of owning a local
     // backend. Pulled up here from the derived devices (both held an identical member) since it is
-    // the client-mode counterpart of the shared lifecycle; a follow-up wires read_from_device /
-    // write_to_device to dispatch through it. Null in host/local mode.
+    // the client-mode counterpart of the shared lifecycle; a follow-up wires read_data /
+    // write_data to dispatch through it. Null in host/local mode.
     std::unique_ptr<SimulationClient> client_;
 
     SimulationTTDeviceModel* simulation_model_ = nullptr;
 
 private:
     // Serves one socket request against this host device: decodes the wire request, runs it
-    // through read_from_device/write_to_device -- the client has already translated coordinates,
+    // through read_data/write_data -- the client has already translated coordinates,
     // so they are passed as LITERAL (no re-translation) -- and encodes the reply. Runs on the
     // socket's connection threads; read/write take device_lock, so concurrent host + client
     // access is serialized. The socket layer stays protocol-agnostic; this is where the protocol
@@ -234,7 +234,7 @@ private:
     // afterwards, so the serving threads read it without locking.
     std::string served_cluster_descriptor_yaml_;
 
-    // The device serves one of two disjoint roles; read_from_device/write_to_device dispatch on
+    // The device serves one of two disjoint roles; read_data/write_data dispatch on
     // this rather than a bare client_ null-check so the intent is named at the call site.
     bool client_mode() const { return client_ != nullptr; }
 

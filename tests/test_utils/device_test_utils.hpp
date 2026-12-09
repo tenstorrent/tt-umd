@@ -38,7 +38,7 @@ inline bool has_remote_chips() {
         return false;
     }
     std::unique_ptr<TTDevice> tt_device = create_tt_device(pci_device_ids[0]);
-    tt_device->init_tt_device();
+    tt_device->init_device();
 
     auto board_type = tt_device->get_board_type();
     return board_type == tt::BoardType::N300;
@@ -81,7 +81,7 @@ inline std::unique_ptr<Cluster> make_default_test_cluster(ClusterOptions options
     }
     if (const char* sim_path = std::getenv("TT_UMD_SIMULATOR")) {
         // A multichip simulator's topology is auto-discovered by the Cluster from a cluster_descriptor.yaml
-        // placed beside the .so (see SimulationChip::get_cluster_descriptor_path_from_simulator_path); no
+        // placed beside the .so (see get_simulator_cluster_descriptor_path); no
         // test-side env var is needed.
         options = get_default_sim_cluster_options(sim_path, std::nullopt, std::move(options));
     }
@@ -122,8 +122,8 @@ inline std::string convert_to_comma_separated_string(const std::unordered_set<T>
 }
 
 inline bool is_iommu_available() {
-    const auto devices_info = PCIDevice::enumerate_devices_info();
-    return !devices_info.empty() && PCIDevice::detect_iommu(devices_info.begin()->second);
+    const std::vector<int> pci_device_ids = PCIDevice::enumerate_devices();
+    return !pci_device_ids.empty() && get_tt_device_pcie_info(pci_device_ids.front()).iommu_enabled;
 }
 
 inline bool is_virtual_machine() {

@@ -39,7 +39,7 @@ NocCleanupWrite::NocCleanupWrite(int pci_device_num, const CoreCoord& core, uint
         fmt::format("tt_device_open() failed for NOC cleanup device {}: {}", device_path_, strerror(-result)));
     // A DRAM core's L1 stays reachable when the device is idle, so only other cores need a vote.
     if ((open_flags & O_APPEND) != 0 && core.core_type != CoreType::DRAM) {
-        result = tt_device_set_power_state(device_, busy_power_flags);
+        result = tt_device_set_power_state(device_, BUSY_POWER_FLAGS, KMD_POWER_FLAG_BITS);
         if (result != 0) {
             tt_device_close(device_);
             device_ = nullptr;

@@ -79,6 +79,8 @@ target_sources(
         src/hugepage.cpp
         src/logging/config.cpp
         src/pcie/pci_device.cpp
+        src/pcie/sysfs.cpp
+        src/pcie/tt_kmd_device_queries.cpp
         src/types/tlb.cpp
         src/cluster_descriptor.cpp
         src/tt_device/tt_device.cpp
@@ -96,6 +98,7 @@ target_sources(
         src/tt_device/firmware/wormhole_arc_window.cpp
         src/tt_device/firmware/wormhole_device_firmware.cpp
         src/tt_device/protocol/pcie_protocol.cpp
+        src/tt_device/protocol/pcie_peer_window.cpp
         src/tt_device/protocol/kmd_protocol.cpp
         src/tt_device/protocol/remote_protocol.cpp
         src/tt_device/protocol/pcie_dma/wormhole_dma_transfer.cpp
@@ -104,6 +107,7 @@ target_sources(
         src/firmware/firmware_utils.cpp
         src/types/risc_type.cpp
         src/soc_arch_descriptor.cpp
+        src/soc_arch_descriptor_factory.cpp
         src/soc_descriptor.cpp
         src/coordinates/wormhole_coordinate_manager.cpp
         src/coordinates/blackhole_coordinate_manager.cpp
@@ -175,6 +179,19 @@ if(TT_UMD_BUILD_SIMULATION)
     target_compile_definitions(tt-umd-base PUBLIC TT_UMD_BUILD_SIMULATION)
 endif()
 
+if(TT_UMD_BUILD_EMULE)
+    target_sources(
+        tt-umd-base
+        PRIVATE
+            src/io_window/sw_emule_io_window.cpp
+            src/tt_device/protocol/sw_emule_protocol.cpp
+            src/tt_device/sw_emule_device_memory.cpp
+            src/tt_device/sw_emule_tt_device.cpp
+            src/tt_device_model/sw_emule_tt_device_model.cpp
+    )
+    target_link_libraries(tt-umd-base PRIVATE tt-emule::headers)
+endif()
+
 if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.23)
     target_sources(
         tt-umd-base
@@ -212,6 +229,7 @@ if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.23)
                 api/tt-umd/utils/kmd_versions.hpp
                 api/tt-umd/driver_atomics.hpp
                 api/tt-umd/pcie/pci_device.hpp
+                api/tt-umd/pcie/pcie_device_info.hpp
                 api/tt-umd/pcie/silicon_tlb_window.hpp
                 api/tt-umd/pcie/tlb_window.hpp
                 api/tt-umd/pcie/tlb_handle.hpp
@@ -260,11 +278,13 @@ if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.23)
                 api/tt-umd/types/register_access_width.hpp
                 api/tt-umd/types/risc_type.hpp
                 api/tt-umd/simulation/simulation_connector.hpp
+                api/tt-umd/simulation/simulator_paths.hpp
                 api/tt-umd/simulation/simulation_client.hpp
                 api/tt-umd/simulation/simulation_device_identity.hpp
                 api/tt-umd/simulation/simulation_server_protocol.hpp
                 api/tt-umd/simulation/tt_sim_communicator.hpp
                 api/tt-umd/soc_arch_descriptor.hpp
+                api/tt-umd/soc_arch_descriptor_factory.hpp
                 api/tt-umd/soc_descriptor.hpp
                 api/tt-umd/topology/topology_discovery.hpp
                 api/tt-umd/topology/topology_discovery_options.hpp

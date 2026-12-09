@@ -8,6 +8,9 @@
 
 namespace tt::umd {
 
+/** @brief Version of the installed kernel-mode driver, or 0.0.0 if none is loaded. */
+SemVer get_kmd_version();
+
 /**
  * The minimum KMD version that can be used to interact with Tenstorrent devices in UMD.
  */

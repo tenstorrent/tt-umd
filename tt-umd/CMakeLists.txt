@@ -222,6 +222,7 @@ if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.23)
                 api/tt-umd/system_memory/system_memory_allocator.hpp
                 api/tt-umd/system_memory/sysmem_buffer.hpp
                 api/tt-umd/coordinates/coordinate_manager.hpp
+                api/tt-umd/coordinates/noc_address_resolver.hpp
                 api/tt-umd/logging/config.hpp
                 api/tt-umd/utils/lock_manager.hpp
                 api/tt-umd/utils/kmd_versions.hpp
@@ -312,6 +313,8 @@ if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.23)
                 api/tt-umd/types/xy_pair.hpp
                 api/tt-umd/arch/wormhole_implementation.hpp
                 api/tt-umd/arch/grendel_implementation.hpp
+                # Backward-compat forwarding header for the pre-rename "umd/device/..." include path.
+                api/umd/device/coordinates/noc_address_resolver.hpp
     )
 endif()
 

@@ -41,10 +41,12 @@ FirmwareInfoProviderImplementation::FirmwareInfoProviderImplementation(
     xy_pair arc_core_noc0,
     xy_pair arc_core_noc1,
     FirmwareTelemetryReader* telemetry,
+    ArcReader read_arc,
     std::optional<uint64_t> legacy_telemetry_noc_addr) :
     arch_(arch),
     device_protocol_(device_protocol),
     telemetry_(telemetry),
+    read_arc_(std::move(read_arc)),
     arc_core_noc0_(arc_core_noc0),
     arc_core_noc1_(arc_core_noc1),
     legacy_telemetry_noc_addr_(legacy_telemetry_noc_addr.value_or(SmBusArcTelemetryReader::DEFAULT_TELEMETRY_NOC_ADDR)),
@@ -54,6 +56,9 @@ FirmwareInfoProviderImplementation::FirmwareInfoProviderImplementation(
     }
     if (device_protocol_ == nullptr) {
         UMD_THROW(error::RuntimeError, "DeviceProtocol cannot be nullptr.");
+    }
+    if (!read_arc_) {
+        UMD_THROW(error::RuntimeError, "ArcReader cannot be empty.");
     }
 
     firmware_feature_map = create_firmware_feature_map(arch, firmware_version);
@@ -65,6 +70,7 @@ FirmwareInfoProviderImplementation::FirmwareInfoProviderImplementation(
     xy_pair arc_core_noc0,
     xy_pair arc_core_noc1,
     FirmwareTelemetryReader* telemetry,
+    ArcReader read_arc,
     std::optional<uint64_t> legacy_telemetry_noc_addr) {
     if (telemetry == nullptr) {
         UMD_THROW(error::RuntimeError, "FirmwareTelemetryReader cannot be nullptr.");
@@ -92,6 +98,7 @@ FirmwareInfoProviderImplementation::FirmwareInfoProviderImplementation(
                 arc_core_noc0,
                 arc_core_noc1,
                 telemetry,
+                std::move(read_arc),
                 legacy_telemetry_noc_addr);
         default:
             UMD_THROW(error::RuntimeError, "Unsupported architecture for FirmwareInfoProvider.");
@@ -1168,14 +1175,7 @@ std::optional<uint64_t> FirmwareInfoProviderImplementation::get_runtime_telemetr
             if (firmware_version < FirmwareBundleVersion(19, 13, 0)) {
                 return std::nullopt;
             }
-            device_protocol_->read_ctrl(
-                &address,
-                noc_id == NocId::NOC1 ? arc_core_noc1_ : arc_core_noc0_,
-                wormhole::ARC_NOC_ADDRESS_START + wormhole::ARC_CSM_NOC_XBAR_OFFSET_START +
-                    wormhole::RUNTIME_TELEMETRY_ADDR_OFFSET,
-                sizeof(address),
-                noc_id,
-                RegisterAccessWidth::BITS32);
+            read_arc_(&address, wormhole::RUNTIME_TELEMETRY_ADDR_OFFSET, sizeof(address), noc_id);
             // Firmware publishes an ARC-local address; without ARC_NOC_ADDRESS_START the ARC tile routes the
             // access to DRAM instead of CSM. 0 means unpublished and is passed through unchanged.
             return address == 0 ? 0 : wormhole::ARC_NOC_ADDRESS_START + address;
@@ -1183,13 +1183,7 @@ std::optional<uint64_t> FirmwareInfoProviderImplementation::get_runtime_telemetr
             if (firmware_version < FirmwareBundleVersion(19, 12, 0)) {
                 return std::nullopt;
             }
-            device_protocol_->read_ctrl(
-                &address,
-                noc_id == NocId::NOC1 ? arc_core_noc1_ : arc_core_noc0_,
-                blackhole::ARC_NOC_XBAR_ADDRESS_START + blackhole::SCRATCH_RAM_22,
-                sizeof(address),
-                noc_id,
-                RegisterAccessWidth::BITS32);
+            read_arc_(&address, blackhole::SCRATCH_RAM_22, sizeof(address), noc_id);
             return address;
         default:
             return std::nullopt;
@@ -1203,26 +1197,13 @@ std::optional<uint32_t> FirmwareInfoProviderImplementation::get_runtime_telemetr
             if (firmware_version < FirmwareBundleVersion(19, 13, 0)) {
                 return std::nullopt;
             }
-            device_protocol_->read_ctrl(
-                &size,
-                noc_id == NocId::NOC1 ? arc_core_noc1_ : arc_core_noc0_,
-                wormhole::ARC_NOC_ADDRESS_START + wormhole::ARC_CSM_NOC_XBAR_OFFSET_START +
-                    wormhole::RUNTIME_TELEMETRY_SIZE_OFFSET,
-                sizeof(size),
-                noc_id,
-                RegisterAccessWidth::BITS32);
+            read_arc_(&size, wormhole::RUNTIME_TELEMETRY_SIZE_OFFSET, sizeof(size), noc_id);
             return size;
         case ARCH::BLACKHOLE:
             if (firmware_version < FirmwareBundleVersion(19, 12, 0)) {
                 return std::nullopt;
             }
-            device_protocol_->read_ctrl(
-                &size,
-                noc_id == NocId::NOC1 ? arc_core_noc1_ : arc_core_noc0_,
-                blackhole::ARC_NOC_XBAR_ADDRESS_START + blackhole::SCRATCH_RAM_23,
-                sizeof(size),
-                noc_id,
-                RegisterAccessWidth::BITS32);
+            read_arc_(&size, blackhole::SCRATCH_RAM_23, sizeof(size), noc_id);
             return size;
         default:
             return std::nullopt;

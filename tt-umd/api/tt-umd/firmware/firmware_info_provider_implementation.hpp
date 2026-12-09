@@ -4,7 +4,9 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <utility>
@@ -36,6 +38,10 @@ class FirmwareTelemetryReader;
  */
 class FirmwareInfoProviderImplementation : public FirmwareInfoProvider {
 public:
+    // Reads from the ARC region where the firmware publishes the runtime telemetry buffer locator: CSM on Wormhole,
+    // APB scratch on Blackhole. arc_addr_offset is relative to that region.
+    using ArcReader = std::function<void(void* mem_ptr, uint64_t arc_addr_offset, size_t size, NocId noc_id)>;
+
     // legacy_telemetry_noc_addr is where the firmware reported it published the legacy Wormhole
     // telemetry block. Some 18.4-18.7 features have no new-telemetry equivalent and are read from
     // that block, so the address is kept for as long as those reads can happen. Without it the block
@@ -46,6 +52,7 @@ public:
         xy_pair arc_core_noc0,
         xy_pair arc_core_noc1,
         FirmwareTelemetryReader* telemetry,
+        ArcReader read_arc,
         std::optional<uint64_t> legacy_telemetry_noc_addr = std::nullopt);
 
     FirmwareInfoProviderImplementation(
@@ -55,6 +62,7 @@ public:
         xy_pair arc_core_noc0,
         xy_pair arc_core_noc1,
         FirmwareTelemetryReader* telemetry,
+        ArcReader read_arc,
         std::optional<uint64_t> legacy_telemetry_noc_addr = std::nullopt);
 
     virtual FirmwareBundleVersion get_firmware_version([[maybe_unused]] NocId noc_id = NocId::DEFAULT_NOC) const;
@@ -216,6 +224,7 @@ private:
     tt::ARCH arch_ = ARCH::Invalid;
     DeviceProtocol* device_protocol_ = nullptr;
     FirmwareTelemetryReader* telemetry_ = nullptr;
+    ArcReader read_arc_;
     xy_pair arc_core_noc0_;
     xy_pair arc_core_noc1_;
 

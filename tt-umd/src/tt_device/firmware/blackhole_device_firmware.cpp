@@ -114,7 +114,14 @@ void BlackholeDeviceFirmware::init_firmware(std::chrono::milliseconds timeout_ms
         device_protocol_, tt::ARCH::BLACKHOLE, arc_core_noc0_, arc_core_noc1_);
 
     firmware_info_provider_ = FirmwareInfoProviderImplementation::create_firmware_info_provider(
-        tt::ARCH::BLACKHOLE, device_protocol_, arc_core_noc0_, arc_core_noc1_, firmware_telemetry_reader_.get());
+        tt::ARCH::BLACKHOLE,
+        device_protocol_,
+        arc_core_noc0_,
+        arc_core_noc1_,
+        firmware_telemetry_reader_.get(),
+        [this](void* mem_ptr, uint64_t arc_addr_offset, size_t size, NocId noc_id) {
+            read_from_arc_apb(mem_ptr, arc_addr_offset, size, noc_id);
+        });
 }
 
 FirmwareTelemetryReader* BlackholeDeviceFirmware::get_firmware_telemetry_reader() const {

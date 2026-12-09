@@ -7,6 +7,7 @@
 #include <fmt/format.h>
 
 #include <cstring>
+#include <stdexcept>
 #include <vector>
 
 #include "mimir.h"  // chippy
@@ -57,16 +58,21 @@ void ChippyMemoryMap::MemoryRegion::read(uint64_t address, void* dst, std::size_
 }
 
 void ChippyMemoryMap::MemoryRegion::write(uint64_t address, const void* src, std::size_t size) {
-    const std::size_t byte_offset = offset(address);
-    if (address % kMinWordSizeBytes == 0 && size % kMinWordSizeBytes == 0) {
-        std::vector<uint8_t> bytes(size);
-        std::memcpy(bytes.data(), src, size);
-        memory->bulk_write_bytes(byte_offset, bytes);
-        return;
+    if (address % kMinWordSizeBytes != 0) {
+        throw std::invalid_argument(
+            fmt::format("Write at 0x{:x} must start on a {}-byte boundary.", address, kMinWordSizeBytes));
     }
-    // chippy's write() takes a non-const void* even though it only reads the buffer.
-    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast)
-    transport->write(size, kMinWordSizeBytes, local_address(address), const_cast<void*>(src));
+    const std::size_t byte_offset = offset(address);
+    const std::size_t partial_bytes = size % kMinWordSizeBytes;
+    std::vector<uint8_t> widened_bytes(size - partial_bytes + (partial_bytes != 0 ? kMinWordSizeBytes : 0));
+    if (preserve_partial_words && partial_bytes != 0) {
+        const std::vector<uint8_t> last_word =
+            memory->bulk_read_bytes(byte_offset + size - partial_bytes, kMinWordSizeBytes);
+        std::memcpy(
+            widened_bytes.data() + widened_bytes.size() - kMinWordSizeBytes, last_word.data(), kMinWordSizeBytes);
+    }
+    std::memcpy(widened_bytes.data(), src, size);
+    memory->bulk_write_bytes(byte_offset, widened_bytes);
 }
 
 void ChippyMemoryMap::add_mimir_regions(
@@ -92,7 +98,7 @@ void ChippyMemoryMap::add_mimir_regions(
         const auto& transport = chiplet_transports[transport_index + mimir_index];
         const uint64_t flat_config_base = windows.config_base + mimir_index * windows.config_stride;
         memory_regions_.push_back(
-            make_region(flat_config_base, kMimirConfigLocalBase, windows.config_stride, transport));
+            make_region(flat_config_base, kMimirConfigLocalBase, windows.config_stride, transport, false));
     }
 
     const uint32_t locations_per_channel = static_cast<uint32_t>(soc_descriptor.get_grid_size(CoreType::DRAM).y);
@@ -107,14 +113,16 @@ void ChippyMemoryMap::add_mimir_regions(
             windows.dram_base + static_cast<uint64_t>(channel) * windows.dram_stride,
             kMimirGddrDramLocalBase,
             windows.dram_stride,
-            chiplet_transport));
+            chiplet_transport,
+            true));
         for (uint32_t location = 0; location < locations_per_channel; ++location) {
             const uint32_t l1_index = soc_descriptor.get_dram_core_index(channel, location);
             memory_regions_.push_back(make_region(
                 windows.dram_l1_base + static_cast<uint64_t>(l1_index) * windows.dram_l1_stride,
                 kMimirCceSramLocalBase + location * kMimirCceSramStride,
                 windows.dram_l1_size,
-                chiplet_transport));
+                chiplet_transport,
+                true));
         }
     }
     transport_index += mimir_count;
@@ -148,12 +156,12 @@ void ChippyMemoryMap::add_keraunos_regions(
     for (const KeraunosCore& core : keraunos.cores) {
         const uint64_t sram = *keraunos.local_window + static_cast<uint64_t>(core.hsio) * *keraunos.tile_stride +
                               static_cast<uint64_t>(core.eth_cce) * sram_size;
-        memory_regions_.push_back(make_region(sram, sram, static_cast<std::size_t>(sram_size), keraunos_transport));
+        memory_regions_.push_back(make_region(sram, sram, static_cast<std::size_t>(sram_size), keraunos_transport, true));
         const uint64_t control = grendel::KERAUNOS_HSIO0_LOCAL_BASE +
                                  static_cast<uint64_t>(core.hsio) * *keraunos.tile_stride +
                                  static_cast<uint64_t>(core.eth_cce) * grendel::MIMIR_CCE_WITHIN_TILE_STRIDE;
         const auto control_size = static_cast<std::size_t>(grendel::MIMIR_CCE_WITHIN_TILE_STRIDE);
-        memory_regions_.push_back(make_region(control, control, control_size, keraunos_transport));
+        memory_regions_.push_back(make_region(control, control, control_size, keraunos_transport, false));
     }
 }
 
@@ -177,13 +185,27 @@ ChippyMemoryMap::ChippyMemoryMap(
 }
 
 ChippyMemoryMap::MemoryRegion ChippyMemoryMap::make_region(
-    uint64_t flat_base, uint64_t local_base, std::size_t size, const std::shared_ptr<Transport>& transport) {
+    uint64_t flat_base,
+    uint64_t local_base,
+    std::size_t size,
+    const std::shared_ptr<Transport>& transport,
+    bool preserve_partial_words) {
+    UMD_ASSERT(
+        flat_base % kMinWordSizeBytes == 0 && local_base % kMinWordSizeBytes == 0 && size % kMinWordSizeBytes == 0,
+        error::RuntimeError,
+        fmt::format(
+            "Memory region flat base {:#x}, local base {:#x} and size {:#x} must be multiples of {} bytes.",
+            flat_base,
+            local_base,
+            size,
+            kMinWordSizeBytes));
     return {
         .flat_base = flat_base,
         .local_base = local_base,
         .transport = transport,
         .memory =
-            std::make_unique<ChippyMemory>(transport.get(), local_base, local_base, use_global_addressing_, size)};
+            std::make_unique<ChippyMemory>(transport.get(), local_base, local_base, use_global_addressing_, size),
+        .preserve_partial_words = preserve_partial_words};
 }
 
 ChippyMemoryMap::MemoryRegion* ChippyMemoryMap::find_memory(uint64_t address, std::size_t size) const {

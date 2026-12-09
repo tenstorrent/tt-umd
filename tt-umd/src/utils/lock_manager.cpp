@@ -149,13 +149,8 @@ std::unique_lock<MutexInterface> LockManager::acquire_mutex(
 
 std::unique_lock<MutexInterface> LockManager::try_acquire_mutex(
     MutexType mutex_type, int device_id, IODeviceType device_type) {
-    MutexInterface& mutex = get_initialized_mutex(get_mutex_name(mutex_type, device_id, device_type));
-
-    // probe_lock() with no timeout is a non-blocking acquire: it takes a free lock, or reports the owner of a held one.
-    if (mutex.probe_lock(std::chrono::seconds(0)).has_value()) {
-        return std::unique_lock(mutex, std::defer_lock);
-    }
-    return std::unique_lock(mutex, std::adopt_lock);
+    return std::unique_lock(
+        get_initialized_mutex(get_mutex_name(mutex_type, device_id, device_type)), std::try_to_lock);
 }
 
 std::optional<std::pair<pid_t, pid_t>> LockManager::probe_mutex(MutexType mutex_type) {

@@ -15,8 +15,8 @@ namespace tt::umd {
 // Common interface of UMD's cross-process locking backends, so that a lock can be guarded by whichever
 // backend suits it without its users having to know which one. See docs/LOCKING.md for how the
 // backends compare.
-// Implementations meet the C++ BasicLockable requirement, so they work with std::lock_guard and
-// std::unique_lock.
+// Implementations meet the C++ Lockable requirement, so they work with std::lock_guard and
+// std::unique_lock, including std::unique_lock's std::try_to_lock.
 //
 // What an implementation owes its callers, and what it does not:
 //   - The mutex is not recursive. A thread already holding it must not take it again.
@@ -40,6 +40,9 @@ public:
     virtual void initialize() = 0;
 
     virtual void lock() = 0;
+
+    // Takes the lock if it is free and returns right away either way. Returns whether it was taken.
+    virtual bool try_lock() = 0;
 
     virtual void unlock() = 0;
 

@@ -15,7 +15,8 @@ namespace tt::umd {
  *
  * Logical ids depend on the enumeration of the calling process (e.g. TT_VISIBLE_DEVICES), while a
  * device number names the same device in every process on the host.
- * Relies on enumerate_tt_devices() returning the same order on every call within the process.
+ * Requires enumerate_tt_devices() to be stable, returning devices in the same order on every call, so that a
+ * logical id names the same device for the lifetime of the process.
  *
  * @return The device number, or std::nullopt if logical_id is out of range.
  */

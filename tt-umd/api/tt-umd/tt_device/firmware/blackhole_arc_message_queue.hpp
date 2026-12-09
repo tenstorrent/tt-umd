@@ -18,10 +18,6 @@
 #include "tt-umd/types/xy_pair.hpp"
 #include "tt-umd/utils/timeouts.hpp"
 
-namespace tt::umd::blackhole {
-enum class ArcMessageType : uint8_t;
-}  // namespace tt::umd::blackhole
-
 using namespace tt::umd::blackhole;
 
 namespace tt::umd {
@@ -68,9 +64,11 @@ public:
 
     /*
      * Send ARC message. The call of send_message is blocking, timeout is to be implemented.
+     * message_word is the request's first word: the message code in its low byte and, for messages
+     * that take one, the submessage ID in the byte above it.
      */
     uint32_t send_message(
-        const ArcMessageType message_type,
+        const uint32_t message_word,
         std::vector<uint32_t>& return_values,
         const std::vector<uint32_t>& args = {},
         const std::chrono::milliseconds timeout_ms = timeout::FIRMWARE_MESSAGE_TIMEOUT,

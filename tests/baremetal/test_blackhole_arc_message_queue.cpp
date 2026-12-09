@@ -98,7 +98,7 @@ protected:
     uint32_t send(
         BlackholeArcMessageQueue& queue, std::vector<uint32_t>& return_values, const std::vector<uint32_t>& args = {}) {
         return queue.send_message(
-            static_cast<ArcMessageType>(blackhole::ArcMessageType::AICLK_GO_BUSY),
+            static_cast<uint32_t>(blackhole::ArcMessageType::AICLK_GO_BUSY),
             return_values,
             args,
             timeout::FIRMWARE_MESSAGE_TIMEOUT,
@@ -146,6 +146,20 @@ TEST_P(BlackholeArcMessageQueueTest, SendMessagePushesRequestAndReturnsResponse)
     // response read pointer, both by one entry.
     EXPECT_EQ(memory_[word_address(REQUEST_WPTR_OFFSET)], 1u);
     EXPECT_EQ(memory_[word_address(RESPONSE_RPTR_OFFSET)], 1u);
+}
+
+// Messages with submessages carry the submessage ID in byte 1 of the first word, so the whole word
+// has to reach firmware, not only the message code.
+TEST_P(BlackholeArcMessageQueueTest, SendMessageKeepsTheSubmessageByte) {
+    BlackholeArcApb apb(&protocol_, &pcie_, /*jtag_interface=*/nullptr);
+    auto queue = make_queue(apb);
+
+    publish_response(/*status=*/0, /*payload=*/0, /*return_values=*/{});
+
+    std::vector<uint32_t> return_values;
+    queue.send_message(0x191, return_values, {}, timeout::FIRMWARE_MESSAGE_TIMEOUT, noc());
+
+    EXPECT_EQ(memory_[word_address(HEADER_LEN)], 0x191u);
 }
 
 TEST_P(BlackholeArcMessageQueueTest, SendMessageTriggersFirmwareInterrupt) {
@@ -236,7 +250,7 @@ TEST_P(BlackholeArcMessageQueueTest, FactoryDecodesTheQueueDescriptor) {
 
     std::vector<uint32_t> return_values;
     queue->send_message(
-        static_cast<ArcMessageType>(blackhole::ArcMessageType::AICLK_GO_BUSY),
+        static_cast<uint32_t>(blackhole::ArcMessageType::AICLK_GO_BUSY),
         return_values,
         {},
         timeout::FIRMWARE_MESSAGE_TIMEOUT,

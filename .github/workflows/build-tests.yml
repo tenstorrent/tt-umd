@@ -259,6 +259,14 @@ jobs:
           rm "$WHL_PATH"
           echo "Compile complete."
 
+      # Validates the generated tt_umd stubs by type checking the code that consumes them.
+      - name: Type check python bindings
+        shell: bash
+        run: |
+          source .venv/bin/activate
+          python -m pip install mypy pytest ${{ env.WHEEL_OUTPUT_DIR }}/*.whl
+          mypy
+
       - name: Move python bindings tests in the same wheel folder
         run: |
           cp -r ${{ env.NANOBIND_TEST_DIR }} ${{ env.WHEEL_OUTPUT_DIR }}/tests

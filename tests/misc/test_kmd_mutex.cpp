@@ -3,10 +3,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include <gtest/gtest.h>
+#include <unistd.h>
 
 #include <mutex>
 #include <optional>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "tt-umd/pcie/pci_device.hpp"
@@ -65,7 +67,6 @@ TEST(TestKmdMutex, SecondHandleCannotAcquireWhileHeld) {
     {
         std::lock_guard<KmdMutex> lock(holder);
         EXPECT_FALSE(contender.try_lock()) << "A second handle acquired a lock that was already held";
-        EXPECT_TRUE(contender.is_locked_by_anyone());
     }
 
     EXPECT_TRUE(contender.try_lock()) << "Lock was not released";
@@ -104,4 +105,26 @@ TEST(TestKmdMutex, HandleInAnotherThreadCannotAcquireWhileHeld) {
     }
 
     EXPECT_TRUE(try_acquire_in_thread()) << "Lock was not released";
+}
+
+// Probing reads the lock's state and leaves it as it was. KMD knows only whether the lock is held through the
+// probing handle, so a holder behind any other handle is reported as unknown.
+TEST(TestKmdMutex, ProbeReportsStateWithoutTakingTheLock) {
+    std::optional<int> device_num = first_device();
+    if (!device_num.has_value()) {
+        GTEST_SKIP() << "No /dev/tenstorrent device present";
+    }
+
+    KmdMutex holder(*device_num, TEST_KMD_LOCK_INDEX);
+    holder.initialize();
+    KmdMutex prober(*device_num, TEST_KMD_LOCK_INDEX);
+    prober.initialize();
+
+    EXPECT_FALSE(prober.probe().has_value()) << "A free lock was reported as held";
+    ASSERT_TRUE(holder.try_lock()) << "Probing a free lock left it held";
+
+    EXPECT_EQ(holder.probe(), std::make_pair(getpid(), 0)) << "The holding handle should be reported as this process";
+    EXPECT_EQ(prober.probe(), std::make_pair(0, 0)) << "A holder behind another handle should be reported as unknown";
+
+    holder.unlock();
 }

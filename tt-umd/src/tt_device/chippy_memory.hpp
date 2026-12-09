@@ -27,8 +27,9 @@ class SocDescriptor;
  * the descriptor names that chiplet. A block that is absent adds no windows.
  *
  * Used by both emu_axi and JTAG2AXI so aligned SRAM/DRAM/config accesses take the same
- * bulk_read_bytes / bulk_write_bytes path. Unaligned or partial transfers fall back to
- * TransportInterface::read/write with a 4-byte minimum word size.
+ * bulk_read_bytes / bulk_write_bytes path. A write must start on a 4-byte boundary. A write whose size
+ * is not a multiple of 4 keeps the other bytes of its last word on memory regions. Partial reads use
+ * TransportInterface::read with a 4-byte minimum word size.
  */
 class ChippyMemoryMap : public FlatAddressTransport {
 public:
@@ -50,6 +51,7 @@ private:
         uint64_t local_base = 0;
         std::shared_ptr<Transport> transport;
         std::unique_ptr<ChippyMemory> memory;
+        bool preserve_partial_words = false;
 
         bool contains(uint64_t address, std::size_t size) const;
         std::size_t offset(uint64_t address) const;
@@ -59,7 +61,11 @@ private:
     };
 
     MemoryRegion make_region(
-        uint64_t flat_base, uint64_t local_base, std::size_t size, const std::shared_ptr<Transport>& transport);
+        uint64_t flat_base,
+        uint64_t local_base,
+        std::size_t size,
+        const std::shared_ptr<Transport>& transport,
+        bool preserve_partial_words);
     MemoryRegion* find_memory(uint64_t address, std::size_t size) const;
     // Each present block consumes the next transports. A missing block consumes none.
     void add_mimir_regions(

@@ -179,6 +179,19 @@ if(TT_UMD_BUILD_SIMULATION)
     target_compile_definitions(tt-umd-base PUBLIC TT_UMD_BUILD_SIMULATION)
 endif()
 
+if(TT_UMD_BUILD_EMULE)
+    target_sources(
+        tt-umd-base
+        PRIVATE
+            src/io_window/sw_emule_io_window.cpp
+            src/tt_device/protocol/sw_emule_protocol.cpp
+            src/tt_device/sw_emule_device_memory.cpp
+            src/tt_device/sw_emule_tt_device.cpp
+            src/tt_device_model/sw_emule_tt_device_model.cpp
+    )
+    target_link_libraries(tt-umd-base PRIVATE tt-emule::headers)
+endif()
+
 if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.23)
     target_sources(
         tt-umd-base

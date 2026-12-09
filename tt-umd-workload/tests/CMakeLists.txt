@@ -13,12 +13,7 @@ target_sources(
         api/test_risc_program.cpp
         api/test_tt_visible_devices.cpp
 )
-target_sources(
-    baremetal_tests
-    PRIVATE
-        baremetal/test_cluster.cpp
-        baremetal/test_device_event_source.cpp
-)
+target_sources(baremetal_tests PRIVATE baremetal/test_cluster.cpp)
 target_sources(unit_tests_blackhole PRIVATE blackhole/test_cluster_bh.cpp)
 target_sources(unified_tests PRIVATE unified/multiprocess.cpp)
 target_sources(

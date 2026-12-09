@@ -10,9 +10,9 @@
 #include <memory>
 #include <vector>
 
-#include "tt-umd-workload/device_event_source.hpp"
 #include "tt-umd/device_events/device_event_listener.hpp"
 #include "tt-umd/device_events/device_event_reader.hpp"
+#include "tt-umd/device_events/device_event_source.hpp"
 #include "tt-umd/soc_descriptor.hpp"
 #include "tt-umd/types/cluster_descriptor_types.hpp"
 

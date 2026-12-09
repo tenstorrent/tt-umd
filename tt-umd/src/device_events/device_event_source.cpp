@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-#include "tt-umd-workload/device_event_source.hpp"
+#include "tt-umd/device_events/device_event_source.hpp"
 
 #include <exception>
 #include <optional>

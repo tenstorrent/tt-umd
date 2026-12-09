@@ -85,6 +85,7 @@ public:
     int get_numa_node() const override;
     std::optional<uint32_t> get_lane_count() const override;
     std::optional<int> get_physical_slot() const override;
+    PcieDeviceInfo get_device_info() const override;
 
     // IoWindowFactory. The window sits over one of this device's TLBs and carries io_timeout_hang_check like the
     // protocol's own windows, so an overrun aborts only on a confirmed NOC hang.
@@ -119,7 +120,13 @@ public:
     // PeerDmaInterface.
     int export_window(tt_xy_pair core, uint64_t addr, size_t size, IoOrdering ordering, NocId noc_id) override;
     std::unique_ptr<PeerWindow> export_window_to_device(
-        int device_id, tt_xy_pair core, uint64_t addr, size_t size, IoOrdering ordering, NocId noc_id) override;
+        int device_id,
+        tt_xy_pair core,
+        uint64_t addr,
+        size_t size,
+        IoOrdering ordering,
+        NocId noc_id,
+        WindowFlags flags) override;
 
 private:
     // A size of 0 takes the smallest window still free.

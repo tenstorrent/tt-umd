@@ -79,6 +79,7 @@ target_sources(
         src/hugepage.cpp
         src/logging/config.cpp
         src/pcie/pci_device.cpp
+        src/pcie/sysfs.cpp
         src/pcie/tt_kmd_device_queries.cpp
         src/types/tlb.cpp
         src/cluster_descriptor.cpp
@@ -106,6 +107,7 @@ target_sources(
         src/firmware/firmware_utils.cpp
         src/types/risc_type.cpp
         src/soc_arch_descriptor.cpp
+        src/soc_arch_descriptor_factory.cpp
         src/soc_descriptor.cpp
         src/coordinates/wormhole_coordinate_manager.cpp
         src/coordinates/blackhole_coordinate_manager.cpp
@@ -214,6 +216,7 @@ if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.23)
                 api/tt-umd/utils/kmd_versions.hpp
                 api/tt-umd/driver_atomics.hpp
                 api/tt-umd/pcie/pci_device.hpp
+                api/tt-umd/pcie/pcie_device_info.hpp
                 api/tt-umd/pcie/silicon_tlb_window.hpp
                 api/tt-umd/pcie/tlb_window.hpp
                 api/tt-umd/pcie/tlb_handle.hpp
@@ -267,6 +270,7 @@ if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.23)
                 api/tt-umd/simulation/simulation_server_protocol.hpp
                 api/tt-umd/simulation/tt_sim_communicator.hpp
                 api/tt-umd/soc_arch_descriptor.hpp
+                api/tt-umd/soc_arch_descriptor_factory.hpp
                 api/tt-umd/soc_descriptor.hpp
                 api/tt-umd/topology/topology_discovery.hpp
                 api/tt-umd/topology/topology_discovery_options.hpp

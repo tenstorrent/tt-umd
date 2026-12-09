@@ -38,17 +38,17 @@ void TTSimRiscReset::update_reset_register(tt_xy_pair core, RiscType selected_ri
     // the register as 64 bits.
     if (inverted_reset_polarity_) {
         uint64_t reset_value = 0;
-        device_->read_from_device(&reset_value, translated_core, soft_reset_addr, sizeof(reset_value));
+        device_->read_data(&reset_value, translated_core, soft_reset_addr, sizeof(reset_value));
         reset_value = set_bits ? (reset_value & ~static_cast<uint64_t>(soft_reset_update))
                                : (reset_value | static_cast<uint64_t>(soft_reset_update));
-        device_->write_to_device(&reset_value, translated_core, soft_reset_addr, sizeof(reset_value));
+        device_->write_data(&reset_value, translated_core, soft_reset_addr, sizeof(reset_value));
         return;
     }
 
     uint32_t reset_value = 0;
-    device_->read_from_device(&reset_value, translated_core, soft_reset_addr, sizeof(reset_value));
+    device_->read_data(&reset_value, translated_core, soft_reset_addr, sizeof(reset_value));
     reset_value = set_bits ? (reset_value | soft_reset_update) : (reset_value & ~soft_reset_update);
-    device_->write_to_device(&reset_value, translated_core, soft_reset_addr, sizeof(reset_value));
+    device_->write_data(&reset_value, translated_core, soft_reset_addr, sizeof(reset_value));
 }
 
 void TTSimRiscReset::assert_risc_reset(tt_xy_pair core, RiscType selected_riscs, [[maybe_unused]] NocId noc_id) {
@@ -63,9 +63,21 @@ void TTSimRiscReset::deassert_risc_reset(
     update_reset_register(core, selected_riscs, /*set_bits=*/false);
 }
 
-std::optional<RiscType> TTSimRiscReset::get_risc_reset_state(
-    [[maybe_unused]] tt_xy_pair core, [[maybe_unused]] NocId noc_id) {
-    return std::nullopt;
+std::optional<RiscType> TTSimRiscReset::get_risc_reset_state(tt_xy_pair core, [[maybe_unused]] NocId noc_id) {
+    std::lock_guard<std::recursive_mutex> lock(device_lock_);
+    const uint64_t soft_reset_addr = architecture_impl_->get_tensix_soft_reset_addr();
+    const CoreCoord translated_core{core.x, core.y};
+
+    // With inverted polarity a cleared bit means held in reset, so flip the bits before decoding.
+    if (inverted_reset_polarity_) {
+        uint64_t reset_value = 0;
+        device_->read_data(&reset_value, translated_core, soft_reset_addr, sizeof(reset_value));
+        return architecture_impl_->get_soft_reset_risc_type(static_cast<uint32_t>(~reset_value));
+    }
+
+    uint32_t reset_value = 0;
+    device_->read_data(&reset_value, translated_core, soft_reset_addr, sizeof(reset_value));
+    return architecture_impl_->get_soft_reset_risc_type(reset_value);
 }
 
 }  // namespace tt::umd

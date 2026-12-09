@@ -11,17 +11,20 @@
 #include <string>
 #include <vector>
 
+#include "tt-umd/types/noc_id.hpp"
 #include "tt-umd/utils/timeouts.hpp"
 
 namespace tt::umd {
 
 class WarmReset {
 public:
+    // noc_id is accepted for API stability but not honored yet: resets still use the thread's selected NOC.
     static bool warm_reset(
         std::vector<int> pci_device_ids = {},
         bool reset_m3 = false,
         bool secondary_bus_reset = true,
-        std::chrono::milliseconds m3_delay = timeout::WARM_RESET_M3_TIMEOUT);
+        std::chrono::milliseconds m3_delay = timeout::WARM_RESET_M3_TIMEOUT,
+        NocId noc_id = NocId::DEFAULT_NOC);
 
     // Resets devices identified by their UMD chip IDs (indices into the list of device numbers as
     // returned by enumerate_tt_devices(), i.e. the N of the driver's character device).
@@ -31,13 +34,15 @@ public:
         const std::vector<int>& chip_ids = {},
         bool reset_m3 = false,
         bool secondary_bus_reset = true,
-        std::chrono::milliseconds m3_delay = timeout::WARM_RESET_M3_TIMEOUT);
+        std::chrono::milliseconds m3_delay = timeout::WARM_RESET_M3_TIMEOUT,
+        NocId noc_id = NocId::DEFAULT_NOC);
 
     static bool warm_reset_pci_bdfs(
         const std::vector<std::string>& pci_bdfs = {},
         bool reset_m3 = false,
         bool secondary_bus_reset = true,
-        std::chrono::milliseconds m3_delay = timeout::WARM_RESET_M3_TIMEOUT);
+        std::chrono::milliseconds m3_delay = timeout::WARM_RESET_M3_TIMEOUT,
+        NocId noc_id = NocId::DEFAULT_NOC);
 
     static bool ubb_warm_reset(const std::chrono::milliseconds timeout_ms = timeout::UBB_WARM_RESET_TIMEOUT);
 

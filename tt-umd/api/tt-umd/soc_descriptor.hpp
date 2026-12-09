@@ -80,6 +80,15 @@ public:
     tt_xy_pair get_grid_size(const CoreType core_type) const;
     tt_xy_pair get_harvested_grid_size(const CoreType core_type) const;
 
+    // L1 memory size per Tensix worker core, in bytes.
+    int get_worker_l1_size() const { return worker_l1_size; }
+
+    // L1 memory size per Ethernet core, in bytes.
+    int get_eth_l1_size() const { return eth_l1_size; }
+
+    // Size of a single DRAM bank, in bytes.
+    uint64_t get_dram_bank_size() const { return dram_bank_size; }
+
     // Smallest rectangle containing every core of core_type, as its {min x, min y} and {max x, max y} corners.
     std::pair<CoreCoord, CoreCoord> get_bounding_rectangle(
         CoordSystem coord_system = CoordSystem::TRANSLATED, CoreType core_type = CoreType::TENSIX) const;
@@ -87,6 +96,17 @@ public:
     std::vector<std::vector<CoreCoord>> get_dram_cores() const;
 
     int get_num_dram_channels() const;
+
+    // Memory channels of a memory core type, DRAM or L3; any other core type throws. A channel's cores are its
+    // subchannels. The DRAM methods are the CoreType::DRAM case of these.
+    // Cores grouped by channel, in NOC0 coordinates.
+    std::vector<std::vector<CoreCoord>> get_memory_cores(CoreType type) const;
+    int get_num_memory_channels(CoreType type) const;
+    CoreCoord get_memory_core_for_channel(
+        CoreType type, int channel, int subchannel, const CoordSystem coord_system = CoordSystem::NOC0) const;
+    // Channel and subchannel of a memory core, whose type is taken from core_coord.
+    std::pair<int, int> get_memory_channel_for_core(
+        const CoreCoord& core_coord, const CoordSystem coord_system = CoordSystem::NOC0) const;
 
     uint32_t get_num_eth_channels() const;
     uint32_t get_num_harvested_eth_channels() const;

@@ -110,6 +110,24 @@ std::optional<uint32_t> TTSimProtocol::get_lane_count() const { return std::null
 
 std::optional<int> TTSimProtocol::get_physical_slot() const { return std::nullopt; }
 
+// The address is the endpoint's BDF inside the simulator image; it reads 0:00.0 before attach() and in the
+// multichip-ABI mode, which reaches chips by id rather than by BDF. The simulator sits on no board or host bus,
+// so it has no subsystem ID, NUMA node, slot, trained link or IOMMU.
+PcieDeviceInfo TTSimProtocol::get_device_info() const {
+    const uint32_t bdf = communicator_ != nullptr ? communicator_->get_pci_bdf().value_or(0) : 0;
+    return PcieDeviceInfo{
+        .domain = 0,
+        .bus = static_cast<uint16_t>((bdf >> 8) & 0xFF),
+        .device = static_cast<uint16_t>((bdf >> 3) & 0x1F),
+        .function = static_cast<uint16_t>(bdf & 0x7),
+        .subsystem_id = 0,
+        .numa_node = -1,
+        .physical_slot = std::nullopt,
+        .lane_count = std::nullopt,
+        .iommu_enabled = false,
+    };
+}
+
 void TTSimProtocol::set_power_state(PowerState /*state*/) {
     // A simulator models no power domains. Silently ignored rather than thrown: the firmware sets a
     // power state during startup, and refusing would fail bringup over something inconsequential.

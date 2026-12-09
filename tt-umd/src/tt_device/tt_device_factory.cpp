@@ -93,7 +93,7 @@ std::unique_ptr<TTDevice> create_simulation_remote_tt_device(
         case tt::ARCH::WORMHOLE_B0: {
             auto device = std::make_unique<TTDevice>(std::make_unique<WormholeTTDeviceModel>(
                 std::move(remote_communication), /*soc_arch_descriptor=*/nullptr));
-            // This device is never run through init_tt_device() (no ARC to probe), so construct_soc_descriptor()
+            // This device is never run through init_device() (no ARC to probe), so construct_soc_descriptor()
             // never overwrites the descriptor set here; set_soc_descriptor keeps the assign-exactly-once invariant.
             device->set_soc_descriptor(soc_descriptor);
             return device;

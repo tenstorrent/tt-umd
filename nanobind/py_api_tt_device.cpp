@@ -275,7 +275,7 @@ void bind_tt_device(nb::module_ &m) {
             release_gil())
         .def(
             "init_tt_device",
-            &TTDevice::init_tt_device,
+            &TTDevice::init_device,
             nb::arg("timeout_ms") = timeout::FIRMWARE_STARTUP_TIMEOUT,
             nb::arg("noc_id") = NocId::DEFAULT_NOC,
             release_gil())
@@ -321,7 +321,7 @@ void bind_tt_device(nb::module_ &m) {
                 uint32_t value = 0;
                 {
                     nb::gil_scoped_release release;
-                    self.read_from_device(&value, core, addr, sizeof(uint32_t), get_selected_noc_id());
+                    self.read_data(&value, core, addr, sizeof(uint32_t), get_selected_noc_id());
                 }
                 return value;
             },
@@ -341,7 +341,7 @@ void bind_tt_device(nb::module_ &m) {
                 tt_xy_pair core = {core_x, core_y};
                 {
                     nb::gil_scoped_release release;
-                    self.write_to_device(&value, core, addr, sizeof(uint32_t), get_selected_noc_id());
+                    self.write_data(&value, core, addr, sizeof(uint32_t), get_selected_noc_id());
                 }
             },
             nb::arg("core_x"),
@@ -362,7 +362,7 @@ void bind_tt_device(nb::module_ &m) {
                 std::vector<uint8_t> buffer(size);
                 {
                     nb::gil_scoped_release release;
-                    self.read_from_device(buffer.data(), core, addr, size, get_selected_noc_id());
+                    self.read_data(buffer.data(), core, addr, size, get_selected_noc_id());
                 }
                 return nb::bytes(reinterpret_cast<const char *>(buffer.data()), buffer.size());
             },
@@ -386,7 +386,7 @@ void bind_tt_device(nb::module_ &m) {
                 tt_xy_pair core = {core_x, core_y};
                 {
                     nb::gil_scoped_release release;
-                    self.read_from_device(data_ptr, core, addr, data_size, get_selected_noc_id());
+                    self.read_data(data_ptr, core, addr, data_size, get_selected_noc_id());
                 }
             },
             nb::arg("core_x"),
@@ -410,7 +410,7 @@ void bind_tt_device(nb::module_ &m) {
                 tt_xy_pair core = {core_x, core_y};
                 {
                     nb::gil_scoped_release release;
-                    self.write_to_device(buffer.readable_data(), core, addr, buffer.size(), get_selected_noc_id());
+                    self.write_data(buffer.readable_data(), core, addr, buffer.size(), get_selected_noc_id());
                 }
             },
             nb::arg("core_x"),
@@ -433,7 +433,7 @@ void bind_tt_device(nb::module_ &m) {
                 std::vector<uint8_t> buffer(size);
                 {
                     nb::gil_scoped_release release;
-                    self.read_from_device_reg(buffer.data(), core, addr, size, get_selected_noc_id());
+                    self.read_ctrl(buffer.data(), core, addr, size, get_selected_noc_id());
                 }
                 return nb::bytes(reinterpret_cast<const char *>(buffer.data()), buffer.size());
             },
@@ -456,7 +456,7 @@ void bind_tt_device(nb::module_ &m) {
                 tt_xy_pair core = {core_x, core_y};
                 {
                     nb::gil_scoped_release release;
-                    self.write_to_device_reg(buffer.readable_data(), core, addr, buffer.size(), get_selected_noc_id());
+                    self.write_ctrl(buffer.readable_data(), core, addr, buffer.size(), get_selected_noc_id());
                 }
             },
             nb::arg("core_x"),
@@ -497,25 +497,15 @@ void bind_tt_device(nb::module_ &m) {
             "Check if the specified NOC is hung.")
         .def(
             "get_risc_reset_state",
-            [](TTDevice &self, uint32_t core_x, uint32_t core_y) -> uint32_t {
+            [](TTDevice &self, uint32_t core_x, uint32_t core_y, NocId noc_id) -> RiscType {
                 tt_xy_pair core = {core_x, core_y};
-                return self.get_risc_reset_state(core);
+                return self.get_risc_reset_state(core, noc_id);
             },
             nb::arg("core_x"),
             nb::arg("core_y"),
+            nb::arg("noc_id") = NocId::DEFAULT_NOC,
             release_gil(),
-            "Get the raw soft reset register value for a core in translated coordinates. ")
-        .def(
-            "set_risc_reset_state",
-            [](TTDevice &self, uint32_t core_x, uint32_t core_y, uint32_t soft_reset_raw_value) -> void {
-                tt_xy_pair core = {core_x, core_y};
-                self.set_risc_reset_state(core, soft_reset_raw_value);
-            },
-            nb::arg("core_x"),
-            nb::arg("core_y"),
-            nb::arg("soft_reset_raw_value"),
-            release_gil(),
-            "Set the raw soft reset register value for a core in translated coordinates. ")
+            "Get which RISCs are held in soft reset for a core in translated coordinates.")
         // TODO: rename dma_read_from_device/dma_write_to_device to dma_read/dma_write to match
         // TTDevice. tt-exalens vendors a UMD version and uplifts on its own schedule, so there's no
         // atomic flip: register the new name as an additional alias here, let tt-exalens's
@@ -647,7 +637,7 @@ void bind_tt_device(nb::module_ &m) {
                 tt_xy_pair core = {core_x, core_y};
                 {
                     nb::gil_scoped_release release;
-                    self.read_from_device(data_ptr, core, addr, data_size, get_selected_noc_id());
+                    self.read_data(data_ptr, core, addr, data_size, get_selected_noc_id());
                 }
             },
             nb::arg("noc_id"),

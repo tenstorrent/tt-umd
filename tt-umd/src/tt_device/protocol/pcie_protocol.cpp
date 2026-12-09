@@ -184,6 +184,21 @@ std::optional<uint32_t> PcieProtocol::get_lane_count() const {
 
 std::optional<int> PcieProtocol::get_physical_slot() const { return pci_device_->get_device_info().physical_slot; }
 
+PcieDeviceInfo PcieProtocol::get_device_info() const {
+    const PciDeviceInfo info = pci_device_->get_device_info();
+    return PcieDeviceInfo{
+        .domain = info.pci_domain,
+        .bus = info.pci_bus,
+        .device = info.pci_device,
+        .function = info.pci_function,
+        .subsystem_id = info.subsystem_id,
+        .numa_node = pci_device_->get_numa_node(),
+        .physical_slot = info.physical_slot,
+        .lane_count = info.get_current_link_width(),
+        .iommu_enabled = pci_device_->is_iommu_enabled(),
+    };
+}
+
 std::unique_ptr<SiliconTlbWindow> PcieProtocol::allocate_tlb_window(size_t size, TlbMapping mapping) {
     if (size != 0) {
         return std::make_unique<SiliconTlbWindow>(pci_device_->allocate_tlb(size, mapping));
@@ -293,7 +308,7 @@ int PcieProtocol::export_window(tt_xy_pair core, uint64_t addr, size_t size, IoO
 }
 
 std::unique_ptr<PeerWindow> PcieProtocol::export_window_to_device(
-    int device_id, tt_xy_pair core, uint64_t addr, size_t size, IoOrdering ordering, NocId noc_id) {
+    int device_id, tt_xy_pair core, uint64_t addr, size_t size, IoOrdering ordering, NocId noc_id, WindowFlags flags) {
     const tt::ARCH arch = pci_device_->get_arch();
     // A Blackhole device's NOC traffic to its own PCIe core goes out on PCIe at the address it carries, so the
     // initiator reaches the window without any outbound address translation set up on its side.
@@ -312,6 +327,7 @@ std::unique_ptr<PeerWindow> PcieProtocol::export_window_to_device(
     target.core_start = core;
     target.addr = addr;
     target.noc = noc_id;
+    target.flags = flags;
     return std::make_unique<PciePeerWindow>(this_device_id, device_id, target, ordering, size);
 }
 

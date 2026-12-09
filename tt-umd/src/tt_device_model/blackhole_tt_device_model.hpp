@@ -15,6 +15,7 @@ class ClassicTileRiscReset;
 class ArchitectureImplementation;
 class HangDetector;
 class IoWindowFactory;
+class KmdDeviceLocks;
 class PCIDevice;
 class SocArchDescriptor;
 class SystemMemoryAllocator;
@@ -40,6 +41,8 @@ public:
     DeviceFirmware *get_device_firmware() override;
 
     RiscReset *get_risc_reset() override;
+
+    DeviceLocks *get_device_locks() override;
 
     FirmwareTelemetryReader *get_firmware_telemetry_reader() override;
 
@@ -70,6 +73,7 @@ public:
 private:
     std::shared_ptr<SocArchDescriptor> soc_arch_descriptor_;
     std::unique_ptr<ArchitectureImplementation> architecture_impl_;
+    std::unique_ptr<KmdDeviceLocks> device_locks_;
 
     std::unique_ptr<DeviceProtocol> protocol_;
     PcieInterface *pcie_interface_ = nullptr;
@@ -85,7 +89,7 @@ private:
     // protocol's PCIDevice alive when it is released.
     std::unique_ptr<HangDetector> hang_detector_;
 
-    // Declared after the transports: it borrows them, so it must be destroyed first.
+    // Declared after the transports and the locks: it borrows them, so it must be destroyed first.
     std::unique_ptr<BlackholeDeviceFirmware> device_firmware_;
 
     // Borrows the protocol and the architecture implementation, so it is declared after them.

@@ -20,6 +20,7 @@
 namespace tt::umd {
 
 class ArchitectureImplementation;
+class DeviceLocks;
 class DeviceProtocol;
 class FirmwareInfoProvider;
 class FirmwareTelemetryReader;
@@ -32,22 +33,18 @@ class RemoteInterface;
  *
  * Built from protocol interfaces: the device protocol it issues NOC accesses through, exactly one of
  * the optional PCIe/JTAG/remote transports (which one is present is how routes are picked), and the
- * architecture implementation for register layout. All non-owning; they belong to the object that
- * owns this one and must outlive it.
+ * architecture implementation for register layout, and the device locks ARC messages are serialized
+ * on. All non-owning; they belong to the object that owns this one and must outlive it.
  */
 class WormholeDeviceFirmware : public DeviceFirmware {
 public:
-    // kmd_lock_available is whether the ARC message lock this device shares with other processes can
-    // be taken through its KMD lock table. On silicon it can, which is the default. A simulated device
-    // models the PCIe surface in-process with no /dev/tenstorrent node behind it, so it passes false
-    // and the lock falls back to shared memory alone.
     WormholeDeviceFirmware(
         DeviceProtocol* device_protocol,
         PcieInterface* pcie_interface,
         JtagInterface* jtag_interface,
         RemoteInterface* remote_interface,
         ArchitectureImplementation* architecture_impl,
-        bool kmd_lock_available = true);
+        DeviceLocks* device_locks);
 
     // Defined in the .cpp, where the owned components' types are complete.
     ~WormholeDeviceFirmware() override;
@@ -157,6 +154,7 @@ private:
     JtagInterface* jtag_interface_ = nullptr;
     RemoteInterface* remote_interface_ = nullptr;
     ArchitectureImplementation* architecture_impl_ = nullptr;
+    DeviceLocks* device_locks_ = nullptr;
 
     // Identifies this device in error payloads; taken from the protocol so it identifies the
     // device, not the silicon model. See DeviceProtocol::get_mmio_id().

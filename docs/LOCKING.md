@@ -54,6 +54,18 @@ convention for ERISC cores; use higher indices for general coordination.
 `KmdMutex`, so that processes sharing only the device still serialize. System wide locks and locks on
 a JTAG device use `RobustMutex`, since a KMD resource lock exists only per local PCIe device.
 
+## Device locks
+
+Code working with a `TTDevice` takes that device's locks from its `DeviceLocks`
+(`TTDevice::get_device_locks()`), a component every `TTDeviceModel` provides. The model picks the
+backend its device can hold locks in: a silicon PCIe device's locks are `KmdMutex`es, while a
+simulated device has no KMD device behind it and gets `RobustMutex`es. A remote device hands out the
+locks of the local device it is reached through, since that is where its traffic contends.
+
+`LockManager` remains for system wide locks and for code that names a device without having a
+`TTDevice`, such as tools. Both draw from the same per-process registry, so a lock is set up once
+however it is reached.
+
 ## Benchmark
 
 Relative performance can be measured with the locks microbenchmark

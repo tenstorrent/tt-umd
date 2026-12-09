@@ -14,6 +14,7 @@
 namespace tt::umd {
 
 class RiscReset;
+class SimulationDeviceLocks;
 class SocDescriptor;
 class TTSimProtocol;
 
@@ -47,6 +48,8 @@ public:
     DeviceFirmware *get_device_firmware() override;
 
     RiscReset *get_risc_reset() override;
+
+    DeviceLocks *get_device_locks() override;
 
     // Installed by the backend device: reset drives state only the backend owns, so the device
     // builds the component and hands it over.
@@ -82,6 +85,8 @@ private:
     std::shared_ptr<SocArchDescriptor> soc_arch_descriptor_;
     std::unique_ptr<ArchitectureImplementation> architecture_impl_;
     std::unique_ptr<TTSimProtocol> tt_sim_protocol_;
+    // Names the device by the protocol's id, so it is declared after the protocol.
+    std::unique_ptr<SimulationDeviceLocks> device_locks_;
     std::unique_ptr<HangDetector> hang_detector_;
     std::unique_ptr<DeviceFirmware> device_firmware_;
     std::unique_ptr<RiscReset> risc_reset_;

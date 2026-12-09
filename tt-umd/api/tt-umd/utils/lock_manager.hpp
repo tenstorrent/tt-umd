@@ -53,22 +53,16 @@ public:
     };
 
     // Every function below sets the lock up on first use, so initialize_mutex() is needed only to pay that cost ahead
-    // of time, or to choose a chip specific lock's backend.
+    // of time.
 
     // This set of functions is used to manage mutexes which are system wide and not chip specific.
     static void initialize_mutex(MutexType mutex_type);
     [[nodiscard]] static std::unique_lock<MutexInterface> acquire_mutex(MutexType mutex_type);
 
     // This set of functions is used to manage mutexes which are chip specific.
-    //
-    // kmd_lock_available says whether the device has a KMD lock table to take the lock through. A silicon
-    // PCIe device does, and gets a KMD resource lock; passing false selects a shared memory lock instead,
-    // for a device that presents a PCIe surface with no KMD device behind it. That choice holds only if it is made
-    // before the lock's first use, which would otherwise have set up a KMD lock.
-    // The device type alone does not settle it: a simulated device reports IODeviceType::PCIe too.
-    // Either way the lock keeps one name, so acquire_mutex() below is unaffected by the choice.
-    static void initialize_mutex(
-        MutexType mutex_type, int device_id, IODeviceType device_type, bool kmd_lock_available = true);
+    static void initialize_mutex(MutexType mutex_type, int device_id, IODeviceType device_type);
+    // The mutex itself, for a caller that takes it through std::unique_lock or probes it.
+    static MutexInterface& get_mutex(MutexType mutex_type, int device_id, IODeviceType device_type);
     [[nodiscard]] static std::unique_lock<MutexInterface> acquire_mutex(
         MutexType mutex_type, int device_id, IODeviceType device_type);
 

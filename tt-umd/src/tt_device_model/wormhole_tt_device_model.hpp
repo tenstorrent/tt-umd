@@ -14,6 +14,7 @@ class ClassicTileRiscReset;
 
 class ArchitectureImplementation;
 class HangDetector;
+class KmdDeviceLocks;
 class IoWindowFactory;
 class PCIDevice;
 class SocArchDescriptor;
@@ -44,6 +45,8 @@ public:
 
     RiscReset *get_risc_reset() override;
 
+    DeviceLocks *get_device_locks() override;
+
     FirmwareTelemetryReader *get_firmware_telemetry_reader() override;
 
     FirmwareInfoProvider *get_firmware_info_provider() override;
@@ -72,6 +75,10 @@ private:
     std::shared_ptr<SocArchDescriptor> soc_arch_descriptor_;
     std::unique_ptr<ArchitectureImplementation> architecture_impl_;
 
+    // Owned over PCIe. A remote device borrows the gateway's instead, so the first is null then.
+    std::unique_ptr<KmdDeviceLocks> kmd_device_locks_;
+    DeviceLocks *device_locks_ = nullptr;
+
     std::unique_ptr<DeviceProtocol> protocol_;
     PcieInterface *pcie_interface_ = nullptr;
     DmaInterface *dma_interface_ = nullptr;
@@ -84,7 +91,7 @@ private:
     // protocol's PCIDevice alive when it is released.
     std::unique_ptr<HangDetector> hang_detector_;
 
-    // Declared after the transports: it borrows them, so it must be destroyed first.
+    // Declared after the transports and the locks: it borrows them, so it must be destroyed first.
     std::unique_ptr<WormholeDeviceFirmware> device_firmware_;
 
     // Borrows the protocol and the architecture implementation, so it is declared after them.

@@ -14,6 +14,7 @@
 #include "tt-umd/types/noc_id.hpp"
 #include "tt_device/firmware/blackhole_device_firmware.hpp"
 #include "tt_device/hang_detection/blackhole_hang_detector.hpp"
+#include "tt_device/locks/kmd_device_locks.hpp"
 #include "tt_device/protocol/io_window_factory.hpp"
 #include "tt_device/protocol/pcie_protocol.hpp"
 #include "tt_device/reset/classic_tile_risc_reset.hpp"
@@ -26,7 +27,8 @@ BlackholeTTDeviceModel::BlackholeTTDeviceModel(
     bool use_safe_api,
     const std::shared_ptr<SocArchDescriptor> &soc_arch_descriptor) :
     soc_arch_descriptor_(resolve_soc_arch_descriptor<tt::ARCH::BLACKHOLE>(soc_arch_descriptor)),
-    architecture_impl_(std::make_unique<BlackholeImplementation>()) {
+    architecture_impl_(std::make_unique<BlackholeImplementation>()),
+    device_locks_(std::make_unique<KmdDeviceLocks>(pci_device->get_device_num())) {
     // The protocol takes ownership of the device; the system memory allocator pins through it.
     PCIDevice *pinning_device = pci_device.get();
     pci_device_num_ = pci_device->get_device_num();
@@ -48,7 +50,7 @@ BlackholeTTDeviceModel::BlackholeTTDeviceModel(
 
     risc_reset_ = std::make_unique<ClassicTileRiscReset>(protocol_.get(), architecture_impl_.get());
     device_firmware_ = std::make_unique<BlackholeDeviceFirmware>(
-        protocol_.get(), pcie_interface_, jtag_interface_, architecture_impl_.get());
+        protocol_.get(), pcie_interface_, jtag_interface_, architecture_impl_.get(), device_locks_.get());
     // The detector probes through a reader the protocol builds, and picks the core it probes from the NOC
     // translation state the firmware reads, so it comes after both.
     hang_detector_ = std::make_unique<BlackholeHangDetector>(
@@ -70,6 +72,8 @@ DeviceProtocol *BlackholeTTDeviceModel::get_device_protocol() { return protocol_
 DeviceFirmware *BlackholeTTDeviceModel::get_device_firmware() { return device_firmware_.get(); }
 
 RiscReset *BlackholeTTDeviceModel::get_risc_reset() { return risc_reset_.get(); }
+
+DeviceLocks *BlackholeTTDeviceModel::get_device_locks() { return device_locks_.get(); }
 
 FirmwareTelemetryReader *BlackholeTTDeviceModel::get_firmware_telemetry_reader() {
     return device_firmware_->get_firmware_telemetry_reader();

@@ -14,6 +14,7 @@
 namespace tt::umd {
 
 class ArchitectureImplementation;
+class KmdDeviceLocks;
 class SocArchDescriptor;
 
 /**
@@ -57,6 +58,8 @@ public:
      */
     RiscReset *get_risc_reset() override;
 
+    DeviceLocks *get_device_locks() override;
+
     /**
      * Null: the driver exposes no DMA path for this architecture yet, so the device cannot reach host memory.
      */
@@ -76,6 +79,7 @@ private:
     // Must come before protocol_: the protocol owns the device, so this records it before the
     // ownership moves. Retained for the windows created here.
     PCIDevice *pci_device_ = nullptr;
+    std::unique_ptr<KmdDeviceLocks> device_locks_;
 
     std::unique_ptr<DeviceProtocol> protocol_;
     std::unique_ptr<DeviceFirmware> device_firmware_;

@@ -76,6 +76,7 @@ private:
     std::unique_ptr<ArchitectureImplementation> architecture_impl_;
 
     // Owned over PCIe. A remote device borrows the gateway's instead, so the first is null then.
+    // Declared before the protocol, which borrows them.
     std::unique_ptr<KmdDeviceLocks> kmd_device_locks_;
     DeviceLocks *device_locks_ = nullptr;
 

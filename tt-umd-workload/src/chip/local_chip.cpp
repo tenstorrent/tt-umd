@@ -31,6 +31,7 @@
 #include "tt-umd/system_memory/silicon_sysmem_manager.hpp"
 #include "tt-umd/system_memory/sysmem_buffer.hpp"
 #include "tt-umd/system_memory/sysmem_manager.hpp"
+#include "tt-umd/tt_device/device_locks.hpp"
 #include "tt-umd/tt_device/tt_device.hpp"
 #include "tt-umd/types/arch.hpp"
 #include "tt-umd/types/cluster_types.hpp"
@@ -275,10 +276,7 @@ void LocalChip::start_device(uint32_t dram_membar_subchannel) {
 
     // TODO: acquire mutex should live in Chip class. Currently we don't have unique id for all chips.
     // The lock here should suffice since we have to open Local chip to have Remote chips initialized.
-    chip_started_lock_.emplace(LockManager::acquire_mutex(
-        MutexType::CHIP_IN_USE,
-        tt_device_->get_communication_device_id(),
-        tt_device_->get_communication_device_type()));
+    chip_started_lock_.emplace(tt_device_->get_device_locks()->get_mutex(MutexType::CHIP_IN_USE));
 
     // A failed start leaves the chip as if it was never started, so it can be closed or started again.
     try {
@@ -616,8 +614,7 @@ void LocalChip::set_membar_flag(
 
 void LocalChip::insert_host_to_device_barrier(const std::vector<CoreCoord>& cores, const uint64_t barrier_addr) {
     // Ensure that this memory barrier is atomic across processes/threads.
-    auto lock = LockManager::acquire_mutex(
-        MutexType::MEM_BARRIER, tt_device_->get_communication_device_id(), tt_device_->get_communication_device_type());
+    std::unique_lock lock(tt_device_->get_device_locks()->get_mutex(MutexType::MEM_BARRIER));
     set_membar_flag(cores, MemBarFlag::SET, barrier_addr);
     set_membar_flag(cores, MemBarFlag::RESET, barrier_addr);
 }

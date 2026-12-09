@@ -35,6 +35,7 @@
 #include "tt-umd/pcie/pci_device.hpp"
 #include "tt-umd/pcie/silicon_tlb_window.hpp"
 #include "tt-umd/pcie/tlb_window.hpp"
+#include "tt-umd/tt_device/device_locks.hpp"
 #include "tt-umd/types/arch.hpp"
 #include "tt-umd/types/tlb.hpp"
 #include "tt-umd/utils/timeouts.hpp"
@@ -68,8 +69,12 @@ size_t PcieProtocol::get_dma_tlb_size(tt::ARCH arch) {
 }
 
 PcieProtocol::PcieProtocol(
-    std::unique_ptr<PCIDevice> pci_device, bool use_safe_api, std::function<bool(NocId)> io_timeout_hang_check) :
+    std::unique_ptr<PCIDevice> pci_device,
+    DeviceLocks* device_locks,
+    bool use_safe_api,
+    std::function<bool(NocId)> io_timeout_hang_check) :
     pci_device_(std::move(pci_device)),
+    device_locks_(device_locks),
     dma_strategy_(create_dma_strategy(pci_device_->get_arch())),
     use_safe_api_(use_safe_api),
     io_timeout_hang_check_(std::move(io_timeout_hang_check)) {}
@@ -547,8 +552,7 @@ bool PcieProtocol::dma_zero_copy_start(
     if (!lock.owns_lock() || in_flight_dma_.has_value()) {
         return false;
     }
-    auto pcie_dma_lock =
-        LockManager::try_acquire_mutex(MutexType::PCIE_DMA, pci_device_->get_device_num(), IODeviceType::PCIe);
+    std::unique_lock pcie_dma_lock(device_locks_->get_mutex(MutexType::PCIE_DMA), std::try_to_lock);
     if (!pcie_dma_lock.owns_lock()) {
         return false;
     }
@@ -599,7 +603,7 @@ DmaTransferState PcieProtocol::dma_zero_copy_check(DmaDirection direction) {
 }
 
 std::unique_lock<MutexInterface> PcieProtocol::lock_dma_engine() {
-    return LockManager::acquire_mutex(MutexType::PCIE_DMA, pci_device_->get_device_num(), IODeviceType::PCIe);
+    return std::unique_lock(device_locks_->get_mutex(MutexType::PCIE_DMA));
 }
 
 std::pair<std::unique_lock<std::mutex>, std::unique_lock<MutexInterface>>

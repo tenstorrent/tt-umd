@@ -13,28 +13,9 @@
 
 #include "tt-umd-utils/mutex_interface.hpp"
 #include "tt-umd/types/communication_protocol.hpp"
+#include "tt-umd/utils/mutex_type.hpp"  // IWYU pragma: export
 
 namespace tt::umd {
-
-enum class MutexType {
-    // Used to serialize communication with the ARC.
-    ARC_MSG,
-    // Used to serialize communication with the remote ARC over ethernet.
-    REMOTE_ARC_MSG,
-    // Used to serialize non-MMIO operations over ethernet.
-    NON_MMIO,
-    // Used to serialize memory barrier operations.
-    MEM_BARRIER,
-    // Used for calling CEM tool.
-    CREATE_ETH_MAP,
-    // Used for guarding against multiple users initializing the same chip.
-    CHIP_IN_USE,
-    // Used for guarding PCIe DMA operations against concurrent access from multiple processes.
-    PCIE_DMA,
-};
-
-// Name of a mutex type, for logging and diagnostics.
-std::string to_string(MutexType mutex_type);
 
 // The locks handed out here are process wide, and the underlying ones system wide, so LockManager holds them in a
 // single registry for the whole process rather than one per owner. A lock is set up the first time it is used, and

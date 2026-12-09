@@ -132,7 +132,11 @@ private:
     // A size of 0 takes the smallest window still free.
     std::unique_ptr<SiliconTlbWindow> allocate_tlb_window(size_t size, TlbMapping mapping);
 
-    TlbWindow* get_cached_tlb_window();
+    // Data IO goes through a write-combining window, register IO and multicast through an uncached one, each
+    // created on first use and reconfigured for every transfer.
+    TlbWindow* get_cached_wc_window();
+    TlbWindow* get_cached_uc_window();
+    TlbWindow* get_cached_window(std::unique_ptr<TlbWindow>& window, TlbMapping mapping);
     TlbWindow* get_cached_dma_tlb_window(const tlb_data& config);
 
     static DmaTransferStrategy create_dma_strategy(tt::ARCH arch);
@@ -184,13 +188,16 @@ private:
     std::unique_ptr<PCIDevice> pci_device_;
     DmaTransferStrategy dma_strategy_;
     bool use_safe_api_;
-    std::mutex io_lock_;
+    // Each guards its cached window, so data IO and register IO don't wait on each other.
+    std::mutex wc_io_lock_;
+    std::mutex uc_io_lock_;
     // Keeps threads of this process off the DMA engine and the DMA TLB window.
     std::mutex dma_mutex_;
     std::optional<InFlightDma> in_flight_dma_;
     // Notified when in_flight_dma_ is cleared, to wake blocking transfers waiting for the engine.
     std::condition_variable dma_idle_;
-    std::unique_ptr<TlbWindow> cached_tlb_window_;
+    std::unique_ptr<TlbWindow> cached_wc_window_;
+    std::unique_ptr<TlbWindow> cached_uc_window_;
     std::unique_ptr<TlbWindow> cached_dma_tlb_window_;
     std::function<bool(NocId)> io_timeout_hang_check_;
 };

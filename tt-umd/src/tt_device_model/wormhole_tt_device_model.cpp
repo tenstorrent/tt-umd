@@ -15,6 +15,7 @@
 #include "tt-umd/types/noc_id.hpp"
 #include "tt_device/firmware/wormhole_device_firmware.hpp"
 #include "tt_device/hang_detection/wormhole_hang_detector.hpp"
+#include "tt_device/locks/kmd_device_locks.hpp"
 #include "tt_device/protocol/io_window_factory.hpp"
 #include "tt_device/protocol/pcie_protocol.hpp"
 #include "tt_device/protocol/remote_protocol.hpp"
@@ -28,7 +29,9 @@ WormholeTTDeviceModel::WormholeTTDeviceModel(
     bool use_safe_api,
     const std::shared_ptr<SocArchDescriptor> &soc_arch_descriptor) :
     soc_arch_descriptor_(resolve_soc_arch_descriptor<tt::ARCH::WORMHOLE_B0>(soc_arch_descriptor)),
-    architecture_impl_(std::make_unique<WormholeImplementation>()) {
+    architecture_impl_(std::make_unique<WormholeImplementation>()),
+    kmd_device_locks_(std::make_unique<KmdDeviceLocks>(pci_device->get_device_num())),
+    device_locks_(kmd_device_locks_.get()) {
     // The protocol takes ownership of the device; the system memory allocator pins through it.
     PCIDevice *pinning_device = pci_device.get();
     // The detector probes through a reader the protocol builds, so it comes after the protocol, and the
@@ -51,14 +54,15 @@ WormholeTTDeviceModel::WormholeTTDeviceModel(
 
     risc_reset_ = std::make_unique<ClassicTileRiscReset>(protocol_.get(), architecture_impl_.get());
     device_firmware_ = std::make_unique<WormholeDeviceFirmware>(
-        protocol_.get(), pcie_interface_, jtag_interface_, remote_interface_, architecture_impl_.get());
+        protocol_.get(), pcie_interface_, jtag_interface_, remote_interface_, architecture_impl_.get(), device_locks_);
 }
 
 WormholeTTDeviceModel::WormholeTTDeviceModel(
     std::unique_ptr<RemoteCommunication> remote_communication,
     const std::shared_ptr<SocArchDescriptor> &soc_arch_descriptor) :
     soc_arch_descriptor_(resolve_soc_arch_descriptor<tt::ARCH::WORMHOLE_B0>(soc_arch_descriptor)),
-    architecture_impl_(std::make_unique<WormholeImplementation>()) {
+    architecture_impl_(std::make_unique<WormholeImplementation>()),
+    device_locks_(remote_communication->get_local_device()->get_device_locks()) {
     auto remote_protocol = std::make_unique<RemoteProtocol>(std::move(remote_communication));
     remote_interface_ = remote_protocol.get();
     protocol_ = std::move(remote_protocol);
@@ -69,7 +73,7 @@ WormholeTTDeviceModel::WormholeTTDeviceModel(
 
     risc_reset_ = std::make_unique<ClassicTileRiscReset>(protocol_.get(), architecture_impl_.get());
     device_firmware_ = std::make_unique<WormholeDeviceFirmware>(
-        protocol_.get(), pcie_interface_, jtag_interface_, remote_interface_, architecture_impl_.get());
+        protocol_.get(), pcie_interface_, jtag_interface_, remote_interface_, architecture_impl_.get(), device_locks_);
 }
 
 // Out-of-line: the unique_ptr members hold forward-declared types, whose deleters need a
@@ -87,6 +91,8 @@ DeviceProtocol *WormholeTTDeviceModel::get_device_protocol() { return protocol_.
 DeviceFirmware *WormholeTTDeviceModel::get_device_firmware() { return device_firmware_.get(); }
 
 RiscReset *WormholeTTDeviceModel::get_risc_reset() { return risc_reset_.get(); }
+
+DeviceLocks *WormholeTTDeviceModel::get_device_locks() { return device_locks_; }
 
 FirmwareTelemetryReader *WormholeTTDeviceModel::get_firmware_telemetry_reader() {
     return device_firmware_->get_firmware_telemetry_reader();

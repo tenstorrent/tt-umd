@@ -17,6 +17,7 @@
 #include "tt_device/firmware/blackhole_device_firmware.hpp"
 #include "tt_device/firmware/simulation_device_firmware.hpp"
 #include "tt_device/firmware/wormhole_device_firmware.hpp"
+#include "tt_device/locks/simulation_device_locks.hpp"
 
 namespace tt::umd {
 
@@ -72,6 +73,7 @@ SimulationTTDeviceModel::SimulationTTDeviceModel(
     soc_arch_descriptor_(resolve(soc_descriptor, soc_arch_descriptor)),
     architecture_impl_(ArchitectureImplementation::create(soc_descriptor.arch)),
     tt_sim_protocol_(std::make_unique<TTSimProtocol>(this)),
+    device_locks_(std::make_unique<SimulationDeviceLocks>(tt_sim_protocol_.get())),
     hang_detector_(std::make_unique<SimulationHangDetector>()),
     device_firmware_(std::make_unique<SimulationDeviceFirmware>(soc_descriptor.arch)),
     sysmem_manager_(std::move(sysmem_manager)) {}
@@ -111,7 +113,7 @@ void SimulationTTDeviceModel::use_arch_device_firmware() {
                 /*jtag_interface=*/nullptr,
                 /*remote_interface=*/nullptr,
                 architecture_impl_.get(),
-                /*kmd_lock_available=*/false));
+                device_locks_.get()));
             break;
         case tt::ARCH::BLACKHOLE:
             install(std::make_unique<BlackholeDeviceFirmware>(
@@ -119,7 +121,7 @@ void SimulationTTDeviceModel::use_arch_device_firmware() {
                 tt_sim_protocol_.get(),
                 /*jtag_interface=*/nullptr,
                 architecture_impl_.get(),
-                /*kmd_lock_available=*/false));
+                device_locks_.get()));
             break;
         default:
             // Quasar models no ARC, no ethernet and no host BAR path, so there is nothing to read
@@ -131,6 +133,8 @@ void SimulationTTDeviceModel::use_arch_device_firmware() {
 DeviceFirmware *SimulationTTDeviceModel::get_device_firmware() { return device_firmware_.get(); }
 
 RiscReset *SimulationTTDeviceModel::get_risc_reset() { return risc_reset_.get(); }
+
+DeviceLocks *SimulationTTDeviceModel::get_device_locks() { return device_locks_.get(); }
 
 void SimulationTTDeviceModel::set_risc_reset(std::unique_ptr<RiscReset> risc_reset) {
     risc_reset_ = std::move(risc_reset);

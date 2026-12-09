@@ -19,6 +19,7 @@
 #include "tt-umd/firmware/firmware_info_provider_implementation.hpp"
 #include "tt-umd/firmware_telemetry/arc_telemetry_reader.hpp"
 #include "tt-umd/firmware_telemetry/firmware_telemetry_reader.hpp"
+#include "tt-umd/tt_device/device_locks.hpp"
 #include "tt-umd/tt_device/firmware/device_firmware.hpp"
 #include "tt-umd/tt_device/protocol/device_protocol.hpp"
 #include "tt-umd/tt_device/protocol/jtag_interface.hpp"
@@ -29,7 +30,6 @@
 #include "tt-umd/types/telemetry.hpp"
 #include "tt-umd/utils/common.hpp"
 #include "tt-umd/utils/error.hpp"
-#include "tt-umd/utils/lock_manager.hpp"
 #include "tt-umd/utils/timeouts.hpp"
 
 namespace tt::umd {
@@ -46,26 +46,25 @@ BlackholeDeviceFirmware::BlackholeDeviceFirmware(
     PcieInterface* pcie_interface,
     JtagInterface* jtag_interface,
     ArchitectureImplementation* architecture_impl,
-    bool kmd_lock_available) :
+    DeviceLocks* device_locks) :
     device_protocol_(device_protocol),
     pcie_interface_(pcie_interface),
     jtag_interface_(jtag_interface),
     architecture_impl_(architecture_impl),
+    device_locks_(device_locks),
     arc_apb_(device_protocol, pcie_interface, jtag_interface) {
     UMD_ASSERT(device_protocol_ != nullptr, error::RuntimeError, "BlackholeDeviceFirmware requires a DeviceProtocol.");
     UMD_ASSERT(
         architecture_impl_ != nullptr,
         error::RuntimeError,
         "BlackholeDeviceFirmware requires an ArchitectureImplementation.");
+    UMD_ASSERT(device_locks_ != nullptr, error::RuntimeError, "BlackholeDeviceFirmware requires DeviceLocks.");
     // The exactly-one-transport invariant that get_io_device_type() and the ARC APB routing rely on
     // is enforced by arc_apb_, which is constructed from the same two interfaces above.
 
     // Read after the checks above, not in the member initialiser list: that runs first, so a null
     // protocol faulted there before the assert could report it.
     device_id_ = device_protocol_->get_mmio_id();
-
-    // Set up front, before the lock's first use would pick a KMD lock regardless of kmd_lock_available.
-    LockManager::initialize_mutex(MutexType::ARC_MSG, device_id_, get_io_device_type(), kmd_lock_available);
 
     // Resolve both ARC coordinates once. The NOC translation state they depend on is fixed for the
     // device's lifetime and is read over BAR/JTAG, so this does not need the firmware to be up.
@@ -131,7 +130,7 @@ DeviceCommandResult BlackholeDeviceFirmware::send_device_command(
     }
 
     // Serializes against other processes messaging the same device's ARC.
-    auto lock = LockManager::acquire_mutex(MutexType::ARC_MSG, device_id_, get_io_device_type());
+    std::unique_lock lock(device_locks_->get_mutex(MutexType::ARC_MSG));
 
     std::vector<uint32_t> return_values;
     uint32_t exit_code = arc_msg_queue_->send_message((ArcMessageType)msg_code, return_values, args, timeout, noc_id);

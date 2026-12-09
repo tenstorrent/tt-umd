@@ -15,6 +15,7 @@
 #include "tt-umd/types/arch.hpp"
 #include "tt_device/firmware/blackhole_device_firmware.hpp"
 #include "tt_device/firmware/wormhole_device_firmware.hpp"
+#include "tt_device/locks/simulation_device_locks.hpp"
 
 using namespace tt::umd;
 using namespace tt::umd::test_utils;
@@ -30,10 +31,10 @@ protected:
     RefclkCounterTest() : architecture_impl_(ArchitectureImplementation::create(GetParam())) {
         if (GetParam() == tt::ARCH::WORMHOLE_B0) {
             firmware_ = std::make_unique<WormholeDeviceFirmware>(
-                &protocol_, nullptr, &jtag_, nullptr, architecture_impl_.get(), /*kmd_lock_available=*/false);
+                &protocol_, nullptr, &jtag_, nullptr, architecture_impl_.get(), &device_locks_);
         } else {
             firmware_ = std::make_unique<BlackholeDeviceFirmware>(
-                &protocol_, nullptr, &jtag_, architecture_impl_.get(), /*kmd_lock_available=*/false);
+                &protocol_, nullptr, &jtag_, architecture_impl_.get(), &device_locks_);
         }
     }
 
@@ -51,6 +52,8 @@ protected:
 
     NiceMock<MockDeviceProtocol> protocol_;
     NiceMock<MockJtagInterface> jtag_;
+    // Reading the counter takes no lock, so any backend serves; this one needs no hardware.
+    SimulationDeviceLocks device_locks_{&protocol_};
     std::unique_ptr<ArchitectureImplementation> architecture_impl_;
     std::unique_ptr<DeviceFirmware> firmware_;
 };

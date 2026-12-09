@@ -11,6 +11,7 @@
 #include "tt-umd/system_memory/simulation_sysmem_manager.hpp"
 #include "tt-umd/tt_device_model/tt_device_model.hpp"
 #include "tt_device/firmware/sw_emule_device_firmware.hpp"
+#include "tt_device/locks/simulation_device_locks.hpp"
 #include "tt_device/protocol/sw_emule_protocol.hpp"
 #include "tt_device/reset/sw_emule_risc_reset.hpp"
 #include "tt_device/sw_emule_device_memory.hpp"
@@ -42,6 +43,8 @@ public:
 
     RiscReset* get_risc_reset() override { return &risc_reset_; }
 
+    DeviceLocks* get_device_locks() override { return &device_locks_; }
+
     std::unique_ptr<IoWindow> create_io_window(
         TargetIoWindowConfig target, HostIoWindowConfig host, IoOrdering ordering) override;
 
@@ -51,6 +54,7 @@ private:
     // Declared before the protocol, which refers to it.
     SWEmuleDeviceMemory memory_;
     SWEmuleProtocol protocol_;
+    SimulationDeviceLocks device_locks_{&protocol_};
     SWEmuleDeviceFirmware device_firmware_;
     SWEmuleRiscReset risc_reset_;
     std::unique_ptr<ArchitectureImplementation> architecture_impl_;

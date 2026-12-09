@@ -10,6 +10,7 @@
 #include "tt-umd/soc_arch_descriptor.hpp"
 #include "tt-umd/types/arch.hpp"
 #include "tt_device/firmware/grendel_device_firmware.hpp"
+#include "tt_device/locks/kmd_device_locks.hpp"
 #include "tt_device/protocol/kmd_protocol.hpp"
 
 namespace tt::umd {
@@ -19,6 +20,7 @@ GrendelTTDeviceModel::GrendelTTDeviceModel(
     soc_arch_descriptor_(resolve_soc_arch_descriptor<tt::ARCH::QUASAR>(soc_arch_descriptor)),
     architecture_impl_(ArchitectureImplementation::create(tt::ARCH::QUASAR)),
     pci_device_(pci_device.get()),
+    device_locks_(std::make_unique<KmdDeviceLocks>(pci_device->get_device_num())),
     protocol_(std::make_unique<KmdProtocol>(std::move(pci_device), mmio_id)),
     device_firmware_(std::make_unique<GrendelDeviceFirmware>()) {}
 
@@ -41,6 +43,8 @@ ArchitectureImplementation *GrendelTTDeviceModel::get_architecture_impl() { retu
 SocArchDescriptor *GrendelTTDeviceModel::get_soc_arch_descriptor() { return soc_arch_descriptor_.get(); }
 
 RiscReset *GrendelTTDeviceModel::get_risc_reset() { return nullptr; }
+
+DeviceLocks *GrendelTTDeviceModel::get_device_locks() { return device_locks_.get(); }
 
 SystemMemoryAllocator *GrendelTTDeviceModel::get_system_memory_allocator() { return nullptr; }
 

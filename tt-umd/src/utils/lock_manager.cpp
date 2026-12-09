@@ -113,28 +113,21 @@ MutexInterface& get_system_wide_mutex(MutexType mutex_type) {
     return get_robust_mutex(MUTEX_TYPE_TO_STRING.at(mutex_type));
 }
 
-MutexInterface& get_chip_specific_mutex(MutexType mutex_type, int device_id, IODeviceType device_type) {
-    if (device_type == IODeviceType::PCIe) {
-        return get_kmd_mutex(mutex_type, device_id);
-    }
-    return get_robust_mutex(get_mutex_name(mutex_type, device_id, device_type));
-}
-
 }  // namespace
 
 std::string to_string(MutexType mutex_type) { return MUTEX_TYPE_TO_STRING.at(mutex_type); }
 
 void LockManager::initialize_mutex(MutexType mutex_type) { get_system_wide_mutex(mutex_type); }
 
-void LockManager::initialize_mutex(
-    MutexType mutex_type, int device_id, IODeviceType device_type, bool kmd_lock_available) {
-    if (device_type == IODeviceType::PCIe && !kmd_lock_available) {
-        // Registered under the name get_kmd_mutex() would have used, which is the one every later lookup of this
-        // PCIe lock goes by, so they find this lock instead of creating a KMD one.
-        get_robust_mutex(get_mutex_name(mutex_type, device_id, device_type));
-        return;
+void LockManager::initialize_mutex(MutexType mutex_type, int device_id, IODeviceType device_type) {
+    get_mutex(mutex_type, device_id, device_type);
+}
+
+MutexInterface& LockManager::get_mutex(MutexType mutex_type, int device_id, IODeviceType device_type) {
+    if (device_type == IODeviceType::PCIe) {
+        return get_kmd_mutex(mutex_type, device_id);
     }
-    get_chip_specific_mutex(mutex_type, device_id, device_type);
+    return get_robust_mutex(get_mutex_name(mutex_type, device_id, device_type));
 }
 
 std::unique_lock<MutexInterface> LockManager::acquire_mutex(MutexType mutex_type) {
@@ -143,12 +136,12 @@ std::unique_lock<MutexInterface> LockManager::acquire_mutex(MutexType mutex_type
 
 std::unique_lock<MutexInterface> LockManager::acquire_mutex(
     MutexType mutex_type, int device_id, IODeviceType device_type) {
-    return std::unique_lock(get_chip_specific_mutex(mutex_type, device_id, device_type));
+    return std::unique_lock(get_mutex(mutex_type, device_id, device_type));
 }
 
 std::unique_lock<MutexInterface> LockManager::try_acquire_mutex(
     MutexType mutex_type, int device_id, IODeviceType device_type) {
-    return std::unique_lock(get_chip_specific_mutex(mutex_type, device_id, device_type), std::try_to_lock);
+    return std::unique_lock(get_mutex(mutex_type, device_id, device_type), std::try_to_lock);
 }
 
 std::optional<LockOwner> LockManager::probe_mutex(MutexType mutex_type) {
@@ -156,7 +149,7 @@ std::optional<LockOwner> LockManager::probe_mutex(MutexType mutex_type) {
 }
 
 std::optional<LockOwner> LockManager::probe_mutex(MutexType mutex_type, int device_id, IODeviceType device_type) {
-    return get_chip_specific_mutex(mutex_type, device_id, device_type).probe();
+    return get_mutex(mutex_type, device_id, device_type).probe();
 }
 
 }  // namespace tt::umd

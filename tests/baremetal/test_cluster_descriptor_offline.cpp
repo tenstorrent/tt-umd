@@ -500,7 +500,7 @@ TEST(ApiClusterDescriptorOfflineTest, CreateFromDescription) {
 
     EXPECT_EQ(cluster_desc->get_number_of_chips(), 1);
     EXPECT_EQ(cluster_desc->get_arch(0), tt::ARCH::BLACKHOLE);
-    EXPECT_EQ(cluster_desc->get_board_type(0), BoardType::UNKNOWN);
+    EXPECT_EQ(cluster_desc->get_board_type(0), BoardType::CUSTOM_BOARD);
     EXPECT_EQ(cluster_desc->get_chips_with_mmio().at(0), 3);
     EXPECT_EQ(cluster_desc->get_chip_pci_bdfs().at(0), "0000:04:00.0");
     EXPECT_TRUE(cluster_desc->get_ethernet_connections().at(0).empty());
@@ -522,8 +522,8 @@ INSTANTIATE_TEST_SUITE_P(
     MockClusterBoardTypeTest,
     ::testing::Values(
         std::make_tuple(tt::ARCH::WORMHOLE_B0, BoardType::N150),
-        std::make_tuple(tt::ARCH::BLACKHOLE, BoardType::UNKNOWN),
-        std::make_tuple(tt::ARCH::QUASAR, BoardType::UNKNOWN)));
+        std::make_tuple(tt::ARCH::BLACKHOLE, BoardType::CUSTOM_BOARD),
+        std::make_tuple(tt::ARCH::QUASAR, BoardType::CUSTOM_BOARD)));
 
 class ClusterDescriptorPcieLaneCountsTest : public ::testing::TestWithParam<std::string> {};
 
@@ -574,8 +574,9 @@ INSTANTIATE_TEST_SUITE_P(
         // Firmware's own extended board ID test vector (0x0100, 0x0781DC0F26410001) packed into the legacy layout.
         0x01000781F2641001));
 
-// A board UMD does not know yet must still be describable, so its board ID decodes to UNKNOWN rather than throwing.
-TEST(BoardIdTest, UnknownUpiMapsToUnknownBoardType) {
+// A board UMD does not know yet must still be describable, so its board ID decodes to CUSTOM_BOARD rather than
+// throwing.
+TEST(BoardIdTest, UnknownUpiMapsToCustomBoardType) {
     // UPI 0x123 is not assigned to any board.
-    EXPECT_EQ(get_board_type_from_board_id(0x123000000000), BoardType::UNKNOWN);
+    EXPECT_EQ(get_board_type_from_board_id(0x123000000000), BoardType::CUSTOM_BOARD);
 }

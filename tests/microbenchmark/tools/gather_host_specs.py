@@ -216,7 +216,7 @@ def detect_board_type_and_arch():
         )
         return "unknown", "unknown"
 
-    board_types.discard("unknown")
+    board_types.discard("custom_board")
     archs.discard("unknown")
     if not board_types:
         print(

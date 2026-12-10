@@ -142,6 +142,7 @@ void RtlSimTlbWindow::configure(const TargetIoWindowConfig& config, IoOrdering o
         make_tlb_config(tlb_handle_->get_arch(), config, ordering, supported_window_flags(), /*carries_ordering=*/true);
     window_flags_ = config.flags & ~WindowFlags::DirectionMask;
     offset_from_aligned_addr_ = configure_tlb_aligned(*tlb_handle_, tlb_config);
+    ordering_ = ordering;
 }
 
 TargetIoWindowConfig RtlSimTlbWindow::get_target_config() const {
@@ -151,7 +152,7 @@ TargetIoWindowConfig RtlSimTlbWindow::get_target_config() const {
         window_flags_);
 }
 
-IoOrdering RtlSimTlbWindow::get_io_ordering() const { return get_tlb_ordering(tlb_handle_->get_config()); }
+IoOrdering RtlSimTlbWindow::get_io_ordering() const { return ordering_; }
 
 size_t RtlSimTlbWindow::get_size() const { return tlb_handle_->get_size() - offset_from_aligned_addr_; }
 

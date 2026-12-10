@@ -55,6 +55,9 @@ private:
     std::unique_ptr<TlbHandle> tlb_handle_;
     // Distance from the TLB-size aligned address the entry maps to the window base.
     uint64_t offset_from_aligned_addr_ = 0;
+    // The simulated handle keeps no ordering, and the simulator serves every access synchronously, so any
+    // ordering is honored; the window reports the one it was configured with.
+    IoOrdering ordering_ = IoOrdering::STRICT;
     TTSimCommunicator* sim_communicator_;
 };
 

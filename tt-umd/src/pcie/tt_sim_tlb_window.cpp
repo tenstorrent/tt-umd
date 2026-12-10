@@ -104,6 +104,7 @@ void TTSimTlbWindow::configure(const TargetIoWindowConfig& config, IoOrdering or
     offset_from_aligned_addr_ = configure_tlb_aligned(
         *tlb_handle_,
         make_tlb_config(tlb_handle_->get_arch(), config, ordering, WindowFlags::None, /*carries_ordering=*/true));
+    ordering_ = ordering;
 }
 
 // configure() accepts no non-direction flag, so there are none to report.
@@ -114,7 +115,7 @@ TargetIoWindowConfig TTSimTlbWindow::get_target_config() const {
         WindowFlags::None);
 }
 
-IoOrdering TTSimTlbWindow::get_io_ordering() const { return get_tlb_ordering(tlb_handle_->get_config()); }
+IoOrdering TTSimTlbWindow::get_io_ordering() const { return ordering_; }
 
 size_t TTSimTlbWindow::get_size() const { return tlb_handle_->get_size() - offset_from_aligned_addr_; }
 

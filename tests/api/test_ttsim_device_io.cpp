@@ -171,6 +171,7 @@ TEST_P(TTSimIoWindowOrdering, CreateIoWindowReadsAndWrites) {
     std::unique_ptr<IoWindow> window =
         tt_device->create_io_window({.core_start = core, .addr = 0x400}, {.size = 4096}, GetParam());
     ASSERT_NE(window, nullptr);
+    EXPECT_EQ(window->get_io_ordering(), GetParam());
 
     window->write32(0, 0);
     ASSERT_EQ(window->read32(0), 0u);

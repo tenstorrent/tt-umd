@@ -123,6 +123,15 @@ TEST_P(RtlSimTlbWindowFlags, TargetConfigReportsTheConfiguredAddress) {
     EXPECT_EQ(window->get_target_config().addr, 0x100200100u);
 }
 
+// The simulated handle keeps no ordering, so the window itself must report the one it was configured with.
+TEST_P(RtlSimTlbWindowFlags, ConfigureReportsTheRequestedOrdering) {
+    auto window = make_window();
+
+    window->configure(make_target(), IoOrdering::POSTED);
+
+    EXPECT_EQ(window->get_io_ordering(), IoOrdering::POSTED);
+}
+
 // An offset near the top of the address space must not wrap past the bounds check into a device access.
 TEST_P(RtlSimTlbWindowFlags, BlockAccessNearAddressSpaceEndThrows) {
     auto window = make_window();

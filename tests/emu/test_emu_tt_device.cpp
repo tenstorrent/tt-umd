@@ -119,10 +119,10 @@ TEST(EmuTTDevice, WriteLandsAtTheResolvedFlatAddress) {
     const CoreCoord smc_core = soc_descriptor.get_cores(CoreType::SMC).front();
     const uint32_t written = 0xC0FFEE01;
 
-    device->write_to_device(&written, smc_core, kSmcSramOffset, sizeof(written));
+    device->write_data(&written, smc_core, kSmcSramOffset, sizeof(written));
 
     uint32_t read_back = 0;
-    device->read_from_device(&read_back, smc_core, kSmcSramOffset, sizeof(read_back));
+    device->read_data(&read_back, smc_core, kSmcSramOffset, sizeof(read_back));
     EXPECT_EQ(read_back, written);
 
     // The flat read uses the address the public resolver names. A device that stored the word at a
@@ -142,13 +142,13 @@ TEST(EmuTTDevice, ConsecutiveOffsetsAddressDistinctWords) {
 
     const uint32_t first = 0xAAAA1111;
     const uint32_t second = 0xBBBB2222;
-    device->write_to_device(&first, smc_core, kSmcSramOffset, sizeof(first));
-    device->write_to_device(&second, smc_core, kSmcSramOffset + sizeof(second), sizeof(second));
+    device->write_data(&first, smc_core, kSmcSramOffset, sizeof(first));
+    device->write_data(&second, smc_core, kSmcSramOffset + sizeof(second), sizeof(second));
 
     uint32_t read_first = 0;
     uint32_t read_second = 0;
-    device->read_from_device(&read_first, smc_core, kSmcSramOffset, sizeof(read_first));
-    device->read_from_device(&read_second, smc_core, kSmcSramOffset + sizeof(read_second), sizeof(read_second));
+    device->read_data(&read_first, smc_core, kSmcSramOffset, sizeof(read_first));
+    device->read_data(&read_second, smc_core, kSmcSramOffset + sizeof(read_second), sizeof(read_second));
 
     EXPECT_EQ(read_first, first);
     EXPECT_EQ(read_second, second);
@@ -169,7 +169,7 @@ TEST(EmuTTDevice, MimirCceSramChannelsDoNotAlias) {
         for (uint32_t location = 0; location < locations_per_channel; ++location) {
             const CoreCoord mimir_cce = soc_descriptor.get_dram_core_for_channel(channel, location, CoordSystem::NOC0);
             const uint32_t value = 0xC0FFEE10 + channel * locations_per_channel + location;
-            device->write_to_device(&value, mimir_cce, address, sizeof(value));
+            device->write_data(&value, mimir_cce, address, sizeof(value));
         }
     }
 
@@ -178,7 +178,7 @@ TEST(EmuTTDevice, MimirCceSramChannelsDoNotAlias) {
             const CoreCoord mimir_cce = soc_descriptor.get_dram_core_for_channel(channel, location, CoordSystem::NOC0);
             const uint32_t expected = 0xC0FFEE10 + channel * locations_per_channel + location;
             uint32_t read_back = 0;
-            device->read_from_device(&read_back, mimir_cce, address, sizeof(read_back));
+            device->read_data(&read_back, mimir_cce, address, sizeof(read_back));
             EXPECT_EQ(read_back, expected);
             const uint64_t flat = resolver_for(soc_descriptor).to_flat_address(mimir_cce, address, NocId::NOC0);
             EXPECT_EQ(static_cast<uint32_t>(read_flat(*device, flat)), expected);
@@ -198,13 +198,13 @@ TEST(EmuTTDevice, SmcSramDoesNotAliasAcrossMimirs) {
     constexpr uint64_t kOffset = kSmcSramOffset + 0x100;
     const uint32_t first = 0x51AC0000;
     const uint32_t second = 0x51AC0001;
-    device->write_to_device(&first, smc_cores[0], kOffset, sizeof(first));
-    device->write_to_device(&second, smc_cores[1], kOffset, sizeof(second));
+    device->write_data(&first, smc_cores[0], kOffset, sizeof(first));
+    device->write_data(&second, smc_cores[1], kOffset, sizeof(second));
 
     const GrendelNocAddressResolver resolver = resolver_for(soc_descriptor);
     for (std::size_t mimir_index = 0; mimir_index < smc_cores.size(); ++mimir_index) {
         uint32_t read_back = 0;
-        device->read_from_device(&read_back, smc_cores[mimir_index], kOffset, sizeof(read_back));
+        device->read_data(&read_back, smc_cores[mimir_index], kOffset, sizeof(read_back));
         const uint32_t expected = mimir_index == 0 ? first : second;
         EXPECT_EQ(read_back, expected);
         const uint64_t flat = resolver.to_flat_address(smc_cores[mimir_index], kOffset, NocId::NOC0);
@@ -231,7 +231,7 @@ TEST(EmuTTDevice, MimirCceResetVectorAndAllHartResetUseTheDevice) {
             // The vector is a register write. Leave the harts held: releasing them fetches this
             // address, and on a SiVal model that fetch never completes. The host AXI master then
             // reports WR_STALL for every later client, including a Metal SRAM write at 0x40000800.
-            device->write_to_device_reg(
+            device->write_ctrl(
                 &expected_vector, mimir_cce, grendel::CCE_RESET_VECTOR_BASE, sizeof(expected_vector), NocId::NOC0);
 
             // Hart 0 is broadcast to every hart.
@@ -313,7 +313,7 @@ TEST(EmuTTDevice, KeraunosHartResetLeavesTheUncore) {
         const uint64_t uncore_before = read_flat(*device, reset_addr) & grendel::CCE_UNCORE_RELEASED;
 
         const uint32_t written = 0xA5A50000u + static_cast<uint32_t>(index);
-        device->write_to_device(&written, eth, kOffset, sizeof(written));
+        device->write_data(&written, eth, kOffset, sizeof(written));
 
         // ALL on a Mimir CCE also holds the uncore. Here it only holds the harts.
         device->assert_risc_reset(eth, RiscType::ALL);
@@ -322,7 +322,7 @@ TEST(EmuTTDevice, KeraunosHartResetLeavesTheUncore) {
         EXPECT_EQ((held >> 1) & 0xFFULL, 0u);
 
         uint32_t read_back = 0;
-        device->read_from_device(&read_back, eth, kOffset, sizeof(read_back));
+        device->read_data(&read_back, eth, kOffset, sizeof(read_back));
         EXPECT_EQ(read_back, written);
         const uint64_t flat = resolver.to_flat_address(eth, kOffset, NocId::NOC0);
         EXPECT_EQ(static_cast<uint32_t>(read_flat(*device, flat)), written);
@@ -339,7 +339,7 @@ TEST(EmuTTDevice, KeraunosHartResetLeavesTheUncore) {
     auto second = EmuTTDevice::create(soc_descriptor, server->host, server->port, /*send_init=*/false);
     for (std::size_t index = 0; index < eth_cores.size(); ++index) {
         uint32_t read_back = 0;
-        second->read_from_device(&read_back, eth_cores[index], kOffset, sizeof(read_back));
+        second->read_data(&read_back, eth_cores[index], kOffset, sizeof(read_back));
         EXPECT_EQ(read_back, 0xA5A50000u + static_cast<uint32_t>(index));
     }
 }
@@ -424,7 +424,7 @@ void time_sram_write(TTDevice& device, const CoreCoord& core, const char* label,
     std::memcpy(payload.data(), &first, sizeof(first));
 
     const auto start = std::chrono::steady_clock::now();
-    device.write_to_device(payload.data(), core, offset, payload.size());
+    device.write_data(payload.data(), core, offset, payload.size());
     const double elapsed_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
 
     const size_t words = size / sizeof(uint32_t);
@@ -439,8 +439,8 @@ void time_sram_write(TTDevice& device, const CoreCoord& core, const char* label,
 
     uint32_t read_first = 0;
     uint32_t read_last = 0;
-    device.read_from_device(&read_first, core, offset, sizeof(read_first));
-    device.read_from_device(&read_last, core, offset + size - sizeof(read_last), sizeof(read_last));
+    device.read_data(&read_first, core, offset, sizeof(read_first));
+    device.read_data(&read_last, core, offset + size - sizeof(read_last), sizeof(read_last));
     EXPECT_EQ(read_first, first) << label << " first word";
     if (size > sizeof(uint32_t)) {
         EXPECT_EQ(read_last, last) << label << " last word";
@@ -509,7 +509,7 @@ TEST(EmuTTDevice, DramCoresDoNotAlias) {
     for (uint32_t channel = 0; channel < channel_count; ++channel) {
         const uint32_t value = 0xAAAA1111 + channel;
         const CoreCoord dram = soc_descriptor.get_dram_core_for_channel(channel, 0, CoordSystem::NOC0);
-        device->write_to_device(&value, dram, kOffset, sizeof(value));
+        device->write_data(&value, dram, kOffset, sizeof(value));
     }
 
     const GrendelNocAddressResolver resolver = resolver_for(soc_descriptor);
@@ -517,7 +517,7 @@ TEST(EmuTTDevice, DramCoresDoNotAlias) {
         const uint32_t expected = 0xAAAA1111 + channel;
         const CoreCoord dram = soc_descriptor.get_dram_core_for_channel(channel, 0, CoordSystem::NOC0);
         uint32_t read_back = 0;
-        device->read_from_device(&read_back, dram, kOffset, sizeof(read_back));
+        device->read_data(&read_back, dram, kOffset, sizeof(read_back));
         EXPECT_EQ(read_back, expected);
         const uint64_t flat = resolver.to_flat_address(dram, kOffset, NocId::NOC0);
         EXPECT_EQ(static_cast<uint32_t>(read_flat(*device, flat)), expected);

@@ -636,6 +636,9 @@ Cluster::Cluster(ClusterOptions options) {
 
             break;
         }
+        case ChipType::EMU_AXI:
+        case ChipType::GRENDEL_JTAG:
+            UMD_THROW(error::RuntimeError, "EMU_AXI and GRENDEL_JTAG chip types are not supported in this build.");
         default:
             UMD_THROW(error::RuntimeError, "Unsupported chip type.");
     }

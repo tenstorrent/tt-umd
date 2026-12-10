@@ -21,6 +21,7 @@ enum class ARCH {
     WORMHOLE_B0 = 2,
     BLACKHOLE = 3,
     QUASAR = 4,
+    GRENDEL = 5,
     Invalid = 0xFF,
 };
 

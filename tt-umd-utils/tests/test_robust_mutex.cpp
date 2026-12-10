@@ -75,7 +75,7 @@ TEST(RobustMutex, LockReleasedWhenHolderThrows) {
         // get here, the unique_lock destructor has already run and the lock is released.
     }
 
-    std::optional<std::pair<pid_t, pid_t>> owner = mutex.probe();
+    std::optional<LockOwner> owner = mutex.probe();
     EXPECT_FALSE(owner.has_value()) << "Lock was still held after the holder threw; RAII did not release it.";
 }
 
@@ -107,15 +107,15 @@ TEST(RobustMutex, LockStaysHeldWhenHolderNeverReturns) {
     // While the holder is stuck, the lock is reported as held by the current owner (this process, the
     // holder thread) -- mirroring the "Waiting for lock ... held by thread TID/PID" warning seen in the
     // field.
-    std::optional<std::pair<pid_t, pid_t>> owner = mutex.probe();
+    std::optional<LockOwner> owner = mutex.probe();
     ASSERT_TRUE(owner.has_value()) << "Expected the lock to be held by the stuck thread.";
-    EXPECT_EQ(owner->first, getpid());
+    EXPECT_EQ(owner->pid, getpid());
 
     // Let the holder finish; only now is the lock released.
     allow_holder_to_release = true;
     holder.join();
 
-    std::optional<std::pair<pid_t, pid_t>> owner_after = mutex.probe();
+    std::optional<LockOwner> owner_after = mutex.probe();
     EXPECT_FALSE(owner_after.has_value()) << "Lock should be free once the holder returns.";
 }
 
@@ -147,7 +147,7 @@ TEST(RobustMutex, RecoveredWhenHolderCrashesWithRegionMapped) {
 
     RobustMutex probe(kCrashMutexName);
     probe.initialize();
-    std::optional<std::pair<pid_t, pid_t>> owner = probe.probe();
+    std::optional<LockOwner> owner = probe.probe();
     EXPECT_FALSE(owner.has_value())
         << "Robust recovery should have reclaimed the lock from the crashed owner (EOWNERDEAD).";
     unlink_backing_file(kCrashMutexName);
@@ -195,7 +195,7 @@ TEST(RobustMutex, DestroyedWhileHeldThenCrashStillRecovers) {
 
     RobustMutex probe(kOrphanMutexName);
     probe.initialize();
-    std::optional<std::pair<pid_t, pid_t>> owner = probe.probe();
+    std::optional<LockOwner> owner = probe.probe();
     // With the guard, the region stayed mapped, so the kernel set OWNER_DIED on crash and probe()
     // recovers it (EOWNERDEAD -> nullopt). Without the guard this would be orphaned (EBUSY -> owner set).
     EXPECT_FALSE(owner.has_value())

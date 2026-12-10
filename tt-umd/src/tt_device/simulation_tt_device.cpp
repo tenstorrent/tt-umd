@@ -38,8 +38,10 @@ namespace tt::umd {
 SimulationTTDevice::ModelHandle::ModelHandle(std::unique_ptr<SimulationTTDeviceModel> simulation_model) :
     simulation_model(simulation_model.get()), model(std::move(simulation_model)) {}
 
-// Serves TTDevice::create_io_window for a simulated device. The model that owns it is owned by the device
-// it points back to, so the device outlives every call.
+// Serves TTDevice::create_io_window for a simulated device. The model owns this factory and outlives the
+// device's own members, so no window may be created during the device's teardown.
+// TODO: serve windows from the simulation protocols, as PcieProtocol does on silicon, once the TLB allocator
+// moves behind them; the model then holds a non-owning pointer and this back-reference goes away.
 class SimulationTTDevice::TlbWindowFactory : public IoWindowFactory {
 public:
     explicit TlbWindowFactory(SimulationTTDevice& device) : device_(device) {}

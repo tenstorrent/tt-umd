@@ -395,7 +395,7 @@ void bind_tt_device(nb::module_ &m) {
             nb::arg("buffer"),
             nb::arg("noc_id") = NocId::DEFAULT_NOC,
             nb::sig("def noc_read(self, core_x: int, core_y: int, addr: int, buffer: bytearray | memoryview, "
-                    "noc_id: NocId = NocId.DEFAULT_NOC) -> None"),
+                    "noc_id: NocId = ...) -> None"),
             "Read data into the provided buffer from a core at the specified address. buffer must be a writable "
             "buffer-protocol object (bytearray, writable memoryview, ...).")
         .def(
@@ -419,7 +419,7 @@ void bind_tt_device(nb::module_ &m) {
             nb::arg("data"),
             nb::arg("noc_id") = NocId::DEFAULT_NOC,
             nb::sig("def noc_write(self, core_x: int, core_y: int, addr: int, data: bytes | bytearray | memoryview, "
-                    "noc_id: NocId = NocId.DEFAULT_NOC) -> None"),
+                    "noc_id: NocId = ...) -> None"),
             "Write arbitrary-length data to a core at the specified address")
         .def(
             "read_from_device_reg",
@@ -465,7 +465,7 @@ void bind_tt_device(nb::module_ &m) {
             nb::arg("data"),
             nb::arg("noc_id") = NocId::DEFAULT_NOC,
             nb::sig("def write_to_device_reg(self, core_x: int, core_y: int, addr: int, data: bytes | bytearray | "
-                    "memoryview, noc_id: NocId = NocId.DEFAULT_NOC) -> None"),
+                    "memoryview, noc_id: NocId = ...) -> None"),
             "Write registers to a core at the specified address with one 32-bit access per register. addr and the data "
             "size must be multiples of 4. data may be any buffer-protocol object (bytes, bytearray, memoryview, ...).")
         .def(
@@ -556,7 +556,7 @@ void bind_tt_device(nb::module_ &m) {
             nb::arg("noc_id") = NocId::DEFAULT_NOC,
             nb::sig(
                 "def dma_read_from_device(self, core_x: int, core_y: int, addr: int, buffer: bytearray | memoryview, "
-                "noc_id: NocId = NocId.DEFAULT_NOC) -> None"),
+                "noc_id: NocId = ...) -> None"),
             "Read data into the provided buffer from a core at the specified address. buffer must be a writable "
             "buffer-protocol object (bytearray, writable memoryview, ...).")
         // TODO: rename, see dma_read_from_device above.
@@ -581,7 +581,7 @@ void bind_tt_device(nb::module_ &m) {
             nb::arg("data"),
             nb::arg("noc_id") = NocId::DEFAULT_NOC,
             nb::sig("def dma_write_to_device(self, core_x: int, core_y: int, addr: int, data: bytes | bytearray | "
-                    "memoryview, noc_id: NocId = NocId.DEFAULT_NOC) -> None"),
+                    "memoryview, noc_id: NocId = ...) -> None"),
             "Write arbitrary-length data to a core at the specified address")
         .def(
             "arc_msg",

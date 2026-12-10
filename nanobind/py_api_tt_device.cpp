@@ -422,6 +422,51 @@ void bind_tt_device(nb::module_ &m) {
                     "noc_id: NocId = ...) -> None"),
             "Write arbitrary-length data to a core at the specified address")
         .def(
+            "write_to_core_range",
+            [](TTDevice &self,
+               uint32_t start_x,
+               uint32_t start_y,
+               uint32_t end_x,
+               uint32_t end_y,
+               uint64_t addr,
+               nb::handle data,
+               [[maybe_unused]] NocId noc_id) -> void {
+                PyBufferView buffer(data);
+                const tt_xy_pair core_start = {start_x, start_y};
+                const tt_xy_pair core_end = {end_x, end_y};
+                {
+                    nb::gil_scoped_release release;
+                    self.write_to_core_range(
+                        buffer.readable_data(), buffer.size(), core_start, core_end, addr, get_selected_noc_id());
+                }
+            },
+            nb::arg("start_x"),
+            nb::arg("start_y"),
+            nb::arg("end_x"),
+            nb::arg("end_y"),
+            nb::arg("addr"),
+            nb::arg("data"),
+            nb::arg("noc_id") = NocId::DEFAULT_NOC,
+            nb::sig("def write_to_core_range(self, start_x: int, start_y: int, end_x: int, end_y: int, addr: int, "
+                    "data: bytes | bytearray | memoryview, noc_id: NocId = ...) -> None"),
+            "Multicast data to every core in the rectangle [start, end] at the specified address. Cores are in "
+            "translated coordinates, and the device needs NOC translation enabled.")
+        .def(
+            "write_to_core_range",
+            [](TTDevice &self, uint64_t addr, nb::handle data, [[maybe_unused]] NocId noc_id) -> void {
+                PyBufferView buffer(data);
+                {
+                    nb::gil_scoped_release release;
+                    self.write_to_core_range(buffer.readable_data(), buffer.size(), addr, get_selected_noc_id());
+                }
+            },
+            nb::arg("addr"),
+            nb::arg("data"),
+            nb::arg("noc_id") = NocId::DEFAULT_NOC,
+            nb::sig("def write_to_core_range(self, addr: int, data: bytes | bytearray | memoryview, "
+                    "noc_id: NocId = ...) -> None"),
+            "Multicast data to every Tensix core at the specified address. The device needs NOC translation enabled.")
+        .def(
             "read_from_device_reg",
             [](TTDevice &self,
                uint32_t core_x,

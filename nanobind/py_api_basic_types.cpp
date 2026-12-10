@@ -131,8 +131,6 @@ void bind_basic_types(nb::module_ &m) {
         .value("UBB_BLACKHOLE_2", tt::BoardType::UBB_BLACKHOLE_2)
         .value("QUASAR", tt::BoardType::QUASAR_BOARD)
         .value("CUSTOM_BOARD", tt::BoardType::CUSTOM_BOARD)
-        // Deprecated alias of CUSTOM_BOARD, kept until Python clients move over.
-        .value("UNKNOWN", tt::BoardType::CUSTOM_BOARD)
         .def("__str__", &tt::board_type_to_string)
         .def("__int__", [](tt::BoardType tag) { return static_cast<int>(tag); });
 

@@ -35,10 +35,9 @@ enum class IoSafety : bool {
 };
 
 /**
- * Base class for TlbWindow implementations that contains all shared logic.
- * The memory access methods are pure virtual to allow different implementations
- * for silicon (direct memory access) vs simulation (communicator-based access).
- * WindowFlags outside supported_window_flags() are rejected by configure().
+ * Base class of SiliconTlbWindow, holding its TLB handle and the IoWindow configuration surface.
+ * The memory access methods are pure virtual. WindowFlags outside supported_window_flags() are
+ * rejected by configure().
  */
 class TlbWindow : public IoWindow {
 public:
@@ -90,15 +89,6 @@ protected:
 
     void validate(uint64_t offset, size_t size) const;
     uint64_t get_total_offset(uint64_t offset) const;
-
-    tlb_data make_tlb_config(
-        uint64_t addr,
-        tt_xy_pair core_end,
-        NocId noc_id,
-        uint64_t ordering,
-        WindowFlags flags,
-        bool mcast = false,
-        tt_xy_pair core_start = {}) const;
 
     std::unique_ptr<TlbHandle> tlb_handle;
     uint64_t offset_from_aligned_addr = 0;

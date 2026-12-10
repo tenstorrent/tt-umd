@@ -149,6 +149,41 @@ TEST_F(TTSimDeviceFixture, CreateWriteCombinedIoWindowReadsAndWrites) {
     EXPECT_EQ(window->read32(0), 0x1234ABCDu);
 }
 
+// A TTSim window carries no transaction attribute beyond the direction, so asking for one is refused
+// rather than silently dropped.
+TEST_F(TTSimDeviceFixture, CreateIoWindowWithSnoopThrows) {
+    const SocDescriptor& soc = tt_device->get_soc_descriptor();
+    const tt_xy_pair core =
+        soc.translate_coord_to(soc.get_cores(CoreType::TENSIX).at(0), CoordSystem::TRANSLATED).to_pair();
+
+    EXPECT_ANY_THROW(
+        tt_device->create_io_window({.core_start = core, .addr = 0x300, .flags = WindowFlags::Snoop}, {.size = 4096}));
+}
+
+// The simulator has no ordering to give up, so every ordering is accepted.
+class TTSimIoWindowOrdering : public TTSimDeviceFixtureBase, public ::testing::WithParamInterface<IoOrdering> {};
+
+TEST_P(TTSimIoWindowOrdering, CreateIoWindowReadsAndWrites) {
+    const SocDescriptor& soc = tt_device->get_soc_descriptor();
+    const tt_xy_pair core =
+        soc.translate_coord_to(soc.get_cores(CoreType::TENSIX).at(0), CoordSystem::TRANSLATED).to_pair();
+
+    std::unique_ptr<IoWindow> window =
+        tt_device->create_io_window({.core_start = core, .addr = 0x400}, {.size = 4096}, GetParam());
+    ASSERT_NE(window, nullptr);
+    EXPECT_EQ(window->get_io_ordering(), GetParam());
+
+    window->write32(0, 0);
+    ASSERT_EQ(window->read32(0), 0u);
+    window->write32(0, 0x5EED1234);
+    EXPECT_EQ(window->read32(0), 0x5EED1234u);
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    TTSimIoWindow,
+    TTSimIoWindowOrdering,
+    ::testing::Values(IoOrdering::RELAXED, IoOrdering::STRICT, IoOrdering::POSTED));
+
 // ---------------------------------------------------------------------------
 // write_data (TLB path) → tile_rd_bytes (direct path)
 // ---------------------------------------------------------------------------

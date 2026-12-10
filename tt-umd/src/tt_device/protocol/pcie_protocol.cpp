@@ -293,7 +293,7 @@ int PcieProtocol::export_window(tt_xy_pair core, uint64_t addr, size_t size, IoO
     config.x_end = core.x;
     config.y_end = core.y;
     config.noc_sel = static_cast<uint64_t>(noc_id);
-    // IoOrdering carries the TLB hardware encoding (asserted in tlb_window.cpp), so this is a cast.
+    // IoOrdering carries the TLB hardware encoding (asserted in tlb_window_common.cpp), so this is a cast.
     config.ordering = static_cast<uint64_t>(ordering);
     config.static_vc = get_architecture_tlbs(pci_device_->get_arch()).use_static_vc;
 

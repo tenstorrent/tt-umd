@@ -277,7 +277,7 @@ TEST(GrendelNocAddressResolver, KeraunosSramAndControlFollowTheHsioTile) {
         0x29200000ULL);
 
     // Columns 4 and 5 are outside the Mimir mesh. They must not pick up a config slot.
-    EXPECT_THROW(resolver.get_windows().config_address(hsio0_eth_cce0.x, hsio0_eth_cce0.y, 0), std::exception);
+    EXPECT_THROW(resolver.get_windows().config_address(static_cast<uint32_t>(hsio0_eth_cce0.x), static_cast<uint32_t>(hsio0_eth_cce0.y), 0), std::exception);
 
     // Mimir CCE0 on channel 0 is still the chiplet-local SRAM base.
     const CoreCoord mmk_mimir_cce = mmk.get_dram_core_for_channel(0, 0, CoordSystem::NOC0);

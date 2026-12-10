@@ -62,8 +62,20 @@ public:
     // DeviceProtocol interface. chippy exposes one transport per chiplet with no separate data and
     // control paths, so the ctrl variants add the register-access validation and then share the
     // data path.
-    void read_data(void* dst, tt_xy_pair core, uint64_t addr, size_t size, NocId noc_id) override;
-    void write_data(const void* src, tt_xy_pair core, uint64_t addr, size_t size, NocId noc_id) override;
+    void read_data(
+        void* dst,
+        tt_xy_pair core,
+        uint64_t addr,
+        size_t size,
+        NocId noc_id,
+        IoOrdering ordering = IoOrdering::STRICT) override;
+    void write_data(
+        const void* src,
+        tt_xy_pair core,
+        uint64_t addr,
+        size_t size,
+        NocId noc_id,
+        IoOrdering ordering = IoOrdering::STRICT) override;
     void read_ctrl(
         void* dst, tt_xy_pair core, uint64_t addr, size_t size, NocId noc_id, RegisterAccessWidth width) override;
     void write_ctrl(

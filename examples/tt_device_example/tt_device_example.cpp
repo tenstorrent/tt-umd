@@ -7,7 +7,6 @@
 #include <tt-logger/tt-logger.hpp>
 #include <vector>
 
-#include "tt-umd/pcie/pci_device.hpp"
 #include "tt-umd/soc_descriptor.hpp"
 #include "tt-umd/tt_device/tt_device.hpp"
 #include "tt-umd/tt_device/tt_device_factory.hpp"
@@ -17,15 +16,15 @@ using namespace tt;
 using namespace tt::umd;
 
 int main(int argc, char* argv[]) {
-    std::vector<int> pci_devices = PCIDevice::enumerate_devices();
-    if (pci_devices.empty()) {
+    std::vector<int> devices = enumerate_tt_devices();
+    if (devices.empty()) {
         std::cerr << "No devices found" << std::endl;
         return 1;
     }
 
-    std::cout << "Found " << pci_devices.size() << " device(s)" << std::endl;
+    std::cout << "Found " << devices.size() << " device(s)" << std::endl;
 
-    for (int device_id : pci_devices) {
+    for (int device_id : devices) {
         std::cout << "\n=== Device " << device_id << " (Before Initialization) ===" << std::endl;
 
         std::unique_ptr<TTDevice> device = create_tt_device(device_id);
@@ -53,14 +52,14 @@ int main(int argc, char* argv[]) {
         auto test_core = tt_xy_pair(1, 1);
         uint64_t mem_addr = 0x0;
 
-        device->write_to_device(&test_data, test_core, mem_addr, sizeof(test_data));
-        device->read_from_device(&read_data, test_core, mem_addr, sizeof(read_data));
+        device->write_data(&test_data, test_core, mem_addr, sizeof(test_data));
+        device->read_data(&read_data, test_core, mem_addr, sizeof(read_data));
 
         std::cout << "Device memory operation: wrote 0x" << std::hex << test_data << ", read 0x" << read_data
                   << std::dec << std::endl;
 
-        std::cout << "\n=== Now calling init_tt_device() ===" << std::endl;
-        device->init_tt_device();
+        std::cout << "\n=== Now calling init_device() ===" << std::endl;
+        device->init_device();
 
         std::cout << "Clock: " << device->get_clock_freq() << " MHz" << std::endl;
         std::cout << "Board ID: 0x" << std::hex << device->get_board_id() << std::dec << std::endl;
@@ -83,8 +82,8 @@ int main(int argc, char* argv[]) {
         uint32_t init_read_data = 0;
         uint64_t init_mem_addr = 0x0;
 
-        device->write_to_device(&init_test_data, tensix_core, init_mem_addr, sizeof(init_test_data));
-        device->read_from_device(&init_read_data, tensix_core, init_mem_addr, sizeof(init_read_data));
+        device->write_data(&init_test_data, tensix_core, init_mem_addr, sizeof(init_test_data));
+        device->read_data(&init_read_data, tensix_core, init_mem_addr, sizeof(init_read_data));
 
         std::cout << "Post-init memory operation: wrote 0x" << std::hex << init_test_data << ", read 0x"
                   << init_read_data << std::dec << std::endl;

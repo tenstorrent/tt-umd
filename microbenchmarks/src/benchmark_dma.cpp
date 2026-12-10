@@ -60,7 +60,7 @@ TEST_F(DMA, IOSpeed) {
 
     std::vector<std::string> directions = {"write"};
     // Blackhole has no device to host DMA.
-    if (soc_desc.arch != tt::ARCH::BLACKHOLE) {
+    if (soc_desc.get_arch() != tt::ARCH::BLACKHOLE) {
         directions.push_back("read");
     }
 

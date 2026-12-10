@@ -3,7 +3,7 @@ stateDiagram-v2
   [*] --> Discovered: discover()
   Discovered --> Constructed: TTDevice(model)
   Discovered --> Failed: KMD < 2.0.0
-  Constructed --> Initialized: init_tt_device()
+  Constructed --> Initialized: init_device()
   Constructed --> Failed: bus / NOC hang, firmware startup timeout
   Initialized --> Failed: firmware version / ETH heartbeat check
   Initialized --> Operational: Cluster::start_device()

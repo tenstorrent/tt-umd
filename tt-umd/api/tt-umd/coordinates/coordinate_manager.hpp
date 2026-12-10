@@ -248,6 +248,14 @@ protected:
     void add_core_translation(const CoreCoord& core_coord, const tt_xy_pair& noc0_pair);
     void add_noc1_to_noc0_mapping();
 
+    /**
+     * Coordinate in `target` of the core of type `core_type` at NOC0 location `noc0`.
+     * Overridable for architectures that place more than one core type at a NOC0 location;
+     * by default each location holds a single core, so the type is not needed.
+     */
+    virtual CoreCoord translate_from_noc0(
+        const tt_xy_pair noc0, const CoordSystem target, [[maybe_unused]] const CoreType core_type) const;
+
     virtual std::vector<CoreCoord> get_tensix_cores() const;
     virtual std::vector<CoreCoord> get_harvested_tensix_cores() const;
     virtual std::vector<CoreCoord> get_dram_cores() const;
@@ -264,6 +272,14 @@ protected:
     virtual tt_xy_pair get_dram_grid_size() const;
     virtual tt_xy_pair get_harvested_tensix_grid_size() const;
     virtual tt_xy_pair get_harvested_dram_grid_size() const;
+
+    /**
+     * Cores of a memory type in NOC0, channel by channel, and their (channels, subchannels) grid; get_cores() and
+     * get_grid_size() answer DRAM and L3 through these. The base serves DRAM and throws for any other type, so an
+     * architecture with another memory type overrides both.
+     */
+    virtual std::vector<CoreCoord> get_memory_cores(CoreType type) const;
+    virtual tt_xy_pair get_memory_grid_size(CoreType type) const;
 
     /*
      * By default, translated coordinates are the same as noc0 coordinates.

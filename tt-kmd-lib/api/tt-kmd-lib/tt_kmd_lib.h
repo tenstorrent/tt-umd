@@ -669,11 +669,30 @@ enum tt_power_flags {
  * Opening the device with O_APPEND opts out of legacy mode, allowing the
  * device to enter low-power idle states when no client holds power flags.
  *
- * @param dev        Device handle
+ * @param dev         Device handle
  * @param power_flags Bitmask of TT_POWER_FLAG_* values
+ * @param flags_count Number of low-order bits of power_flags the driver should treat as valid (0-15);
+ *                    bits beyond this count are ignored by the driver
  * @return 0 on success, negative error code on failure
  */
-int tt_device_set_power_state(tt_device_t* dev, uint16_t power_flags);
+int tt_device_set_power_state(tt_device_t* dev, uint16_t power_flags, uint8_t flags_count);
+
+/**
+ * @brief Map part of another device's BAR so `dev` can reach it by peer-to-peer PCIe DMA.
+ *
+ * The mapping lasts until `dev` is closed. It covers BAR bytes only: `dev` reaches whatever the peer's TLB window
+ * over them points at, so keep that window allocated and aimed for as long as `dev` uses the mapping.
+ *
+ * @param dev    Device that will issue the DMA
+ * @param peer   Device whose BAR is mapped; must be another device of the same class
+ * @param bar    BAR index on the peer
+ * @param offset Byte offset into the BAR
+ * @param length Bytes to map; offset + length must stay within the BAR
+ * @param out_dma_addr On success, the address `dev` uses to reach that range
+ * @return 0 on success, negative error code on failure
+ */
+int tt_device_map_peer_bar(
+    tt_device_t* dev, tt_device_t* peer, uint32_t bar, uint32_t offset, uint32_t length, uint64_t* out_dma_addr);
 
 /**
  * @brief Register a NOC write the driver performs when this device handle's file descriptor closes.

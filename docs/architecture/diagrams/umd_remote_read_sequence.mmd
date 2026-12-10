@@ -8,7 +8,7 @@ sequenceDiagram
   participant GT as TTDevice (gateway, PCIe)
   participant E as Gateway ETH core FW
   C->>RC: read_from_device(core, addr, size)
-  RC->>RT: read_from_device(core, addr, size, noc)
+  RC->>RT: read_data(core, addr, size, noc)
   RT->>RT: resolve_target(core) to NOC x, y
   RT->>RP: read_data(x, y, addr, size)
   RP->>RCM: read_non_mmio(target, addr, size)

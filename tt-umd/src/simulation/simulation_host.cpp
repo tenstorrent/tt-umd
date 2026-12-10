@@ -64,8 +64,9 @@ void SimulationHost::init(const std::string &suffix) {
     std::string nng_socket_addr_str;
 
     // Generate socket address with hostname and random port.
+    const bool local_only = std::getenv("TT_SIMULATOR_LOCALHOST") != nullptr;
     char hostname[256];
-    if (std::getenv("TT_SIMULATOR_LOCALHOST") || gethostname(hostname, sizeof(hostname)) != 0) {
+    if (local_only || gethostname(hostname, sizeof(hostname)) != 0) {
         strcpy(hostname, "localhost");
     }
 
@@ -103,16 +104,16 @@ void SimulationHost::init(const std::string &suffix) {
         log_info(tt::LogEmulationDriver, "Generated {}: {}", addr_var, nng_socket_addr_str);
     }
 
-    const char *nng_socket_addr = nng_socket_addr_str.c_str();
+    // Listen on every interface rather than on what the hostname resolves to here: on a default
+    // Ubuntu host that is 127.0.1.1, which a simulator on another machine can't reach.
+    const std::string listen_addr = fmt::format("tcp://{}:{}", local_only ? "localhost" : "*", port);
 
     // Open socket and create listener (server mode).
-    log_info(tt::LogEmulationDriver, "Listening on: {}", nng_socket_addr);
+    log_info(tt::LogEmulationDriver, "Listening on: {}", listen_addr);
     nng_pair1_open(host_socket.get());
-    int rv = nng_listener_create(host_listener.get(), *host_socket, nng_socket_addr);
+    int rv = nng_listener_create(host_listener.get(), *host_socket, listen_addr.c_str());
     UMD_ASSERT(
-        rv == 0,
-        error::RuntimeError,
-        fmt::format("Failed to create listener: {} {}", nng_strerror(rv), nng_socket_addr));
+        rv == 0, error::RuntimeError, fmt::format("Failed to create listener: {} {}", nng_strerror(rv), listen_addr));
 }
 
 SimulationHost::~SimulationHost() {

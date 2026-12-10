@@ -23,7 +23,7 @@
 #include "tt-umd-workload/chip/chip.hpp"
 #include "tt-umd-workload/cluster.hpp"
 #include "tt-umd/pcie/pci_device.hpp"
-#include "tt-umd/system_memory/sysmem_manager.hpp"
+#include "tt-umd/system_memory/system_memory_allocator.hpp"
 #include "tt-umd/system_memory/system_memory_buffer.hpp"
 #include "tt-umd/types/cluster_descriptor_types.hpp"
 

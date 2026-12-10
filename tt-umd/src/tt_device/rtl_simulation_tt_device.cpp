@@ -31,7 +31,6 @@
 #include "tt-umd/coordinates/att/configs/horizon_2x3_att_map.hpp"
 #include "tt-umd/coordinates/att/configs/horizon_x2_att_map.hpp"
 #include "tt-umd/coordinates/att/configs/horizon_x2_columns_att_map.hpp"
-#include "tt-umd/pcie/tlb_window.hpp"
 #include "tt-umd/simulation/rtl_sim_communicator.hpp"
 #include "tt-umd/simulation/simulation_client.hpp"
 #include "tt-umd/simulation/simulation_device_identity.hpp"
@@ -250,7 +249,7 @@ RtlSimulationTTDevice::RtlSimulationTTDevice(
         ModelHandle(std::make_unique<SimulationTTDeviceModel>(
             soc_descriptor,
             std::make_unique<SimulationSysmemManager>(
-                num_host_mem_channels, soc_descriptor.arch, static_cast<uint32_t>(chip_id)))),
+                num_host_mem_channels, soc_descriptor.get_arch(), static_cast<uint32_t>(chip_id)))),
         simulator_directory),
     session_socket_(std::move(socket)),
     communicator_(std::move(communicator)),
@@ -274,7 +273,7 @@ RtlSimulationTTDevice::RtlSimulationTTDevice(
     set_soc_descriptor(soc_descriptor);
     // A client-mode device drives no backend of its own, so it has no communicator to reset through.
     get_simulation_model()->set_risc_reset(
-        std::make_unique<RtlSimRiscReset>(/*communicator=*/nullptr, soc_descriptor.arch, device_lock));
+        std::make_unique<RtlSimRiscReset>(/*communicator=*/nullptr, soc_descriptor.get_arch(), device_lock));
 
     // Client mode: the lifecycle drives the remote host over the socket. read/write are not wired
     // here -- the SimulationClient has no device I/O yet -- so those throw until the API grows.
@@ -328,7 +327,7 @@ std::unique_ptr<RiscReset> RtlSimulationTTDevice::make_risc_reset(ChipId chip_id
             return variant == reset.variant;
         });
     if (known == std::end(TILE_RESETS)) {
-        return std::make_unique<RtlSimRiscReset>(communicator_.get(), get_soc_descriptor().arch, device_lock);
+        return std::make_unique<RtlSimRiscReset>(communicator_.get(), get_soc_descriptor().get_arch(), device_lock);
     }
     noc_protocol_ = std::make_unique<SimulationNocProtocol>(this, static_cast<int>(chip_id));
     return std::make_unique<TscRiscReset>(noc_protocol_.get(), *known->layout);
@@ -418,7 +417,7 @@ void RtlSimulationTTDevice::initialize_backend(int num_host_mem_channels) {
         communicator_->set_ram_callbacks(
             // Write callback: simulator writes data into host sysmem.
             [mgr, num_channels](uint64_t address, const void* data, uint32_t size) {
-                uint64_t pcie_base = mgr->get_pcie_base();
+                uint64_t pcie_base = mgr->get_noc_base();
                 UMD_ASSERT(address >= pcie_base, error::RuntimeError, "RAM callback address underflow.");
                 if (mgr->write_mapped_buffer(address, data, size)) {
                     return;
@@ -435,7 +434,7 @@ void RtlSimulationTTDevice::initialize_backend(int num_host_mem_channels) {
             },
             // Read callback: simulator reads data from host sysmem.
             [mgr, num_channels](uint64_t address, void* data_out, uint32_t size) {
-                uint64_t pcie_base = mgr->get_pcie_base();
+                uint64_t pcie_base = mgr->get_noc_base();
                 UMD_ASSERT(address >= pcie_base, error::RuntimeError, "RAM callback address underflow.");
                 if (mgr->read_mapped_buffer(address, data_out, size)) {
                     return;
@@ -458,8 +457,7 @@ void RtlSimulationTTDevice::initialize_backend(int num_host_mem_channels) {
     setup_cached_tlb_window();
 }
 
-std::unique_ptr<TlbWindow> RtlSimulationTTDevice::create_tlb_window(
-    int tlb_index, size_t size, TlbMapping mapping, tlb_data config) {
+std::unique_ptr<IoWindow> RtlSimulationTTDevice::create_tlb_window(int tlb_index, size_t size, TlbMapping mapping) {
     auto handle = RtlSimTlbHandle::create(tlb_allocator_, tlb_index, size, mapping);
     // Static TLB windows resolve addresses like every other host access: through the resolver in
     // flat-address mode, as raw coordinates otherwise.
@@ -467,8 +465,7 @@ std::unique_ptr<TlbWindow> RtlSimulationTTDevice::create_tlb_window(
         std::move(handle),
         communicator_.get(),
         global_address_mode_ ? noc_address_resolver_.get() : nullptr,
-        &get_soc_descriptor(),
-        config);
+        &get_soc_descriptor());
 }
 
 RtlSimulationTTDevice::~RtlSimulationTTDevice() {
@@ -526,7 +523,7 @@ bool RtlSimulationTTDevice::handle_special_write(const void* mem_ptr, tt_xy_pair
 
 bool RtlSimulationTTDevice::smn_read(void* mem_ptr, tt_xy_pair core, uint64_t addr, size_t size) {
     NocId noc_id = get_selected_noc_id();
-    validate_noc_for_arch(noc_id, get_soc_descriptor().arch);
+    validate_noc_for_arch(noc_id, get_soc_descriptor().get_arch());
     if (noc_id == NocId::SYSTEM_NOC) {
         communicator_->smn_tile_read_bytes(
             static_cast<uint32_t>(core.x), static_cast<uint32_t>(core.y), addr, mem_ptr, static_cast<uint32_t>(size));
@@ -538,7 +535,7 @@ bool RtlSimulationTTDevice::smn_read(void* mem_ptr, tt_xy_pair core, uint64_t ad
 bool RtlSimulationTTDevice::smn_write(const void* mem_ptr, tt_xy_pair core, uint64_t addr, size_t size) {
     log_debug(tt::LogEmulationDriver, "Device writing {} bytes to l1_dest {} in core {}", size, addr, core.str());
     NocId noc_id = get_selected_noc_id();
-    validate_noc_for_arch(noc_id, get_soc_descriptor().arch);
+    validate_noc_for_arch(noc_id, get_soc_descriptor().get_arch());
     if (noc_id == NocId::SYSTEM_NOC) {
         communicator_->smn_tile_write_bytes(
             static_cast<uint32_t>(core.x), static_cast<uint32_t>(core.y), addr, mem_ptr, static_cast<uint32_t>(size));

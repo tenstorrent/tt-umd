@@ -141,6 +141,9 @@ void WormholeDeviceFirmware::init_firmware(std::chrono::milliseconds timeout_ms,
         arc_core_noc0_,
         arc_core_noc1_,
         firmware_telemetry_reader_.get(),
+        [this](void* mem_ptr, uint64_t arc_addr_offset, size_t size, NocId noc_id) {
+            read_from_arc_csm(mem_ptr, arc_addr_offset, size, noc_id);
+        },
         legacy_telemetry_noc_addr);
 }
 
@@ -150,6 +153,20 @@ FirmwareTelemetryReader* WormholeDeviceFirmware::get_firmware_telemetry_reader()
 
 FirmwareInfoProvider* WormholeDeviceFirmware::get_firmware_info_provider() const {
     return firmware_info_provider_.get();
+}
+
+std::optional<uint64_t> WormholeDeviceFirmware::get_runtime_telemetry_buffer_address(NocId noc_id) {
+    if (firmware_info_provider_ == nullptr) {
+        UMD_THROW(error::UninitializedDeviceError, get_io_device_type(), device_id_, tt::ARCH::WORMHOLE_B0);
+    }
+    return firmware_info_provider_->get_runtime_telemetry_buffer_address(noc_id);
+}
+
+std::optional<uint32_t> WormholeDeviceFirmware::get_runtime_telemetry_buffer_size(NocId noc_id) {
+    if (firmware_info_provider_ == nullptr) {
+        UMD_THROW(error::UninitializedDeviceError, get_io_device_type(), device_id_, tt::ARCH::WORMHOLE_B0);
+    }
+    return firmware_info_provider_->get_runtime_telemetry_buffer_size(noc_id);
 }
 
 void WormholeDeviceFirmware::wait_firmware_ready(std::chrono::milliseconds timeout_ms, NocId noc_id) {
@@ -723,32 +740,6 @@ void WormholeDeviceFirmware::write_to_arc_apb(
 
 void WormholeDeviceFirmware::read_from_arc_csm(void* mem_ptr, uint64_t arc_addr_offset, size_t size, NocId noc_id) {
     arc_csm_.read(mem_ptr, arc_addr_offset, size, get_firmware_noc_coord(noc_id), noc_id);
-}
-
-std::optional<uint64_t> WormholeDeviceFirmware::get_runtime_telemetry_buffer_address(NocId noc_id) {
-    if (firmware_info_provider_ == nullptr) {
-        UMD_THROW(error::UninitializedDeviceError, get_io_device_type(), device_id_, tt::ARCH::WORMHOLE_B0);
-    }
-    if (firmware_info_provider_->get_firmware_version(noc_id) < FirmwareBundleVersion(19, 13, 0)) {
-        return std::nullopt;
-    }
-    uint32_t address = 0;
-    read_from_arc_csm(&address, wormhole::RUNTIME_TELEMETRY_ADDR_OFFSET, sizeof(address), noc_id);
-    // Firmware publishes an ARC-local address; without ARC_NOC_ADDRESS_START the ARC tile routes the
-    // access to DRAM instead of CSM. 0 means unpublished and is passed through unchanged.
-    return address == 0 ? 0 : wormhole::ARC_NOC_ADDRESS_START + address;
-}
-
-std::optional<uint32_t> WormholeDeviceFirmware::get_runtime_telemetry_buffer_size(NocId noc_id) {
-    if (firmware_info_provider_ == nullptr) {
-        UMD_THROW(error::UninitializedDeviceError, get_io_device_type(), device_id_, tt::ARCH::WORMHOLE_B0);
-    }
-    if (firmware_info_provider_->get_firmware_version(noc_id) < FirmwareBundleVersion(19, 13, 0)) {
-        return std::nullopt;
-    }
-    uint32_t size = 0;
-    read_from_arc_csm(&size, wormhole::RUNTIME_TELEMETRY_SIZE_OFFSET, sizeof(size), noc_id);
-    return size;
 }
 
 }  // namespace tt::umd

@@ -1,7 +1,7 @@
 # UMD locking backends
 
 UMD provides two cross-process lock implementations. They expose the same small interface
-(`initialize()`, `lock()`, `try_lock()`, `unlock()`, `probe_lock()`, gathered in `MutexInterface`) and
+(`initialize()`, `lock()`, `try_lock()`, `unlock()`, `probe()`, gathered in `MutexInterface`) and
 meet the C++ `Lockable` requirement, so they work with `std::lock_guard` / `std::unique_lock` and can be
 swapped for one another. They differ in *how* processes find each other and in the performance/robustness trade-off.
 
@@ -68,5 +68,5 @@ cmake --build --preset tests --target umd_locks_benchmark
 ./build/test/umd/microbenchmark/umd_locks_benchmark
 ```
 
-It reports initialize, single-thread lock/unlock, contended `probe_lock`, and multi-threaded
+It reports initialize, single-thread lock/unlock, contended `probe`, and multi-threaded
 contended throughput per backend. `KmdMutex` cases are skipped when no device is present.

@@ -75,13 +75,8 @@ TEST(RobustMutex, LockReleasedWhenHolderThrows) {
         // get here, the unique_lock destructor has already run and the lock is released.
     }
 
-    // A non-blocking probe must acquire the lock, proving it is free (probe_lock returns nullopt on
-    // success and leaves us holding it).
-    std::optional<std::pair<pid_t, pid_t>> owner = mutex.probe_lock(0s);
+    std::optional<std::pair<pid_t, pid_t>> owner = mutex.probe();
     EXPECT_FALSE(owner.has_value()) << "Lock was still held after the holder threw; RAII did not release it.";
-    if (!owner.has_value()) {
-        mutex.unlock();
-    }
 }
 
 // If a thread acquires the lock and then neither returns nor throws (modeling an unbounded poll loop
@@ -109,10 +104,10 @@ TEST(RobustMutex, LockStaysHeldWhenHolderNeverReturns) {
         std::this_thread::sleep_for(1ms);
     }
 
-    // While the holder is stuck, a waiter cannot get the lock. probe_lock times out and reports the
-    // current owner (this process, the holder thread) -- mirroring the "Waiting for lock ... held by
-    // thread TID/PID" warning seen in the field.
-    std::optional<std::pair<pid_t, pid_t>> owner = mutex.probe_lock(1s);
+    // While the holder is stuck, the lock is reported as held by the current owner (this process, the
+    // holder thread) -- mirroring the "Waiting for lock ... held by thread TID/PID" warning seen in the
+    // field.
+    std::optional<std::pair<pid_t, pid_t>> owner = mutex.probe();
     ASSERT_TRUE(owner.has_value()) << "Expected the lock to be held by the stuck thread.";
     EXPECT_EQ(owner->first, getpid());
 
@@ -120,16 +115,13 @@ TEST(RobustMutex, LockStaysHeldWhenHolderNeverReturns) {
     allow_holder_to_release = true;
     holder.join();
 
-    std::optional<std::pair<pid_t, pid_t>> owner_after = mutex.probe_lock(0s);
+    std::optional<std::pair<pid_t, pid_t>> owner_after = mutex.probe();
     EXPECT_FALSE(owner_after.has_value()) << "Lock should be free once the holder returns.";
-    if (!owner_after.has_value()) {
-        mutex.unlock();
-    }
 }
 
 // CONTROL: a process that crashes (abort) while holding the lock, WITHOUT destroying the RobustMutex
 // first, is correctly recovered by the kernel's robust-futex mechanism. A fresh probe gets EOWNERDEAD,
-// which RobustMutex::probe_lock() recovers, so it reports the lock as free.
+// which RobustMutex::probe() recovers, so it reports the lock as free.
 //
 // This is the baseline proving robust recovery normally survives a hard crash. It is paired with
 // OrphanedWhenMutexDestroyedBeforeCrash below, which shows the one thing that breaks it.
@@ -155,12 +147,9 @@ TEST(RobustMutex, RecoveredWhenHolderCrashesWithRegionMapped) {
 
     RobustMutex probe(kCrashMutexName);
     probe.initialize();
-    std::optional<std::pair<pid_t, pid_t>> owner = probe.probe_lock(0s);
+    std::optional<std::pair<pid_t, pid_t>> owner = probe.probe();
     EXPECT_FALSE(owner.has_value())
         << "Robust recovery should have reclaimed the lock from the crashed owner (EOWNERDEAD).";
-    if (!owner.has_value()) {
-        probe.unlock();
-    }
     unlink_backing_file(kCrashMutexName);
 }
 
@@ -206,14 +195,11 @@ TEST(RobustMutex, DestroyedWhileHeldThenCrashStillRecovers) {
 
     RobustMutex probe(kOrphanMutexName);
     probe.initialize();
-    std::optional<std::pair<pid_t, pid_t>> owner = probe.probe_lock(0s);
-    // With the guard, the region stayed mapped, so the kernel set OWNER_DIED on crash and probe_lock()
+    std::optional<std::pair<pid_t, pid_t>> owner = probe.probe();
+    // With the guard, the region stayed mapped, so the kernel set OWNER_DIED on crash and probe()
     // recovers it (EOWNERDEAD -> nullopt). Without the guard this would be orphaned (EBUSY -> owner set).
     EXPECT_FALSE(owner.has_value())
         << "Lock was orphaned: destroying a held RobustMutex munmap'd the region and broke robust "
            "recovery. The close_mutex() destruction-while-held guard should have leaked the mapping.";
-    if (!owner.has_value()) {
-        probe.unlock();
-    }
     unlink_backing_file(kOrphanMutexName);
 }

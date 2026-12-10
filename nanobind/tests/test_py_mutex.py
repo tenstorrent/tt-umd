@@ -11,7 +11,6 @@ expose them, and double as usage examples.
 
 import os
 import uuid
-from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 import tt_umd
@@ -35,23 +34,6 @@ def mutex_name():
         os.remove(shm_path)
 
 
-def probe_from_contender(mutex, timeout_s=0):
-    """Probe the lock from a thread that does not hold it, which is what a contender looks like.
-
-    A probe that succeeds leaves the caller holding the lock, so it is released again in the same
-    thread that took it.
-    """
-
-    def probe():
-        owner = mutex.probe_lock(timeout_s)
-        if owner is None:
-            mutex.unlock()
-        return owner
-
-    with ThreadPoolExecutor(max_workers=1) as executor:
-        return executor.submit(probe).result()
-
-
 def test_robust_mutex(mutex_name):
     mutex = tt_umd.RobustMutex(mutex_name)
 
@@ -59,13 +41,13 @@ def test_robust_mutex(mutex_name):
     contender = tt_umd.RobustMutex(mutex_name)
 
     with mutex:
-        owner = probe_from_contender(contender)
+        owner = contender.probe()
         assert owner is not None, "A second view acquired a lock that was already held"
         owner_pid, owner_tid = owner
         assert owner_pid == os.getpid()
         assert owner_tid != 0
 
-    assert probe_from_contender(contender) is None, "Lock was not released"
+    assert contender.probe() is None, "Lock was not released"
 
 
 def test_kmd_mutex():
@@ -82,10 +64,12 @@ def test_kmd_mutex():
         assert (
             not contender.try_lock()
         ), "A second handle acquired a lock that was already held"
-        assert contender.is_locked_by_anyone()
+        assert contender.probe() == (
+            0,
+            0,
+        ), "A holder behind another handle should be unknown"
 
-    assert contender.try_lock(), "Lock was not released"
-    contender.unlock()
+    assert contender.probe() is None, "Lock was not released"
 
 
 def test_context_manager_releases_on_exception(mutex_name):
@@ -95,7 +79,7 @@ def test_context_manager_releases_on_exception(mutex_name):
         with mutex:
             raise ValueError("propagates out of the with block")
 
-    assert probe_from_contender(mutex) is None, "Lock was not released while unwinding"
+    assert mutex.probe() is None, "Lock was not released while unwinding"
 
 
 if __name__ == "__main__":

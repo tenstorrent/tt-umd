@@ -9,7 +9,6 @@
 #include <nanobind/stl/string_view.h>
 #include <nanobind/stl/unique_ptr.h>
 
-#include <chrono>
 #include <memory>
 #include <tt-umd-utils/mutex_interface.hpp>
 #include <tt-umd-utils/robust_mutex.hpp>
@@ -51,13 +50,12 @@ void bind_mutex(nb::module_ &m) {
             "Takes the lock if it is free and returns right away either way. Returns True if it was taken.")
         .def("unlock", &MutexInterface::unlock, release_gil(), "Releases the lock.")
         .def(
-            "probe_lock",
-            [](MutexInterface &self, int timeout_s) { return self.probe_lock(std::chrono::seconds(timeout_s)); },
-            nb::arg("timeout_s") = 0,
+            "probe",
+            &MutexInterface::probe,
             release_gil(),
-            "Tries to acquire the lock, waiting up to timeout_s seconds (zero returns immediately). Returns None if "
-            "the lock was acquired, in which case the caller now holds it and must unlock(). Otherwise returns the "
-            "owning (pid, tid), or (0, 0) if the backend cannot identify the owner.")
+            "Reports whether the lock is held, and never leaves it held. Returns None if it is free, otherwise the "
+            "owning (pid, tid), with 0 for whichever of the two the backend cannot identify. For inspecting a lock, "
+            "not for deciding whether to take it: try_lock() does that.")
         .def(
             "__enter__",
             [](nb::object self) {
@@ -94,17 +92,11 @@ void bind_mutex(nb::module_ &m) {
         "A cross-process lock backed by a KMD resource lock on one local PCIe device. Any process that can open "
         "/dev/tenstorrent/<N> contends over it, with no filesystem sharing needed, but its scope is that one device. "
         "Threads of one process exclude each other even when they share a single KmdMutex. KMD does not report an "
-        "owner, so probe_lock() reports (0, 0) on contention.")
+        "owner, so probe() reports (0, 0) for a lock held through another handle.")
         .def(
             nb::new_(&make_initialized<KmdMutex, int, uint8_t>),
             nb::arg("pci_device_num"),
             nb::arg("lock_index"),
             release_gil(),
-            "pci_device_num is N in /dev/tenstorrent/N, lock_index is the KMD resource lock index.")
-        .def(
-            "is_locked_by_anyone",
-            &KmdMutex::is_locked_by_anyone,
-            release_gil(),
-            "Best-effort, racy query of whether the lock is held by any handle, including this one. For diagnostics "
-            "only.");
+            "pci_device_num is N in /dev/tenstorrent/N, lock_index is the KMD resource lock index.");
 }

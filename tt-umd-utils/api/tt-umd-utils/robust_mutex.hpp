@@ -58,15 +58,10 @@ public:
     // Unlocks the mutex.
     void unlock() override;
 
-    // Attempts to acquire the lock and returns immediately if timeout is zero (default), or waits
-    // up to `timeout` seconds before giving up.
-    // Returns std::nullopt if the lock was acquired successfully.
-    // Returns {owner_pid, owner_tid} if the lock is held by another thread/process (EBUSY/ETIMEDOUT).
-    // On EOWNERDEAD the dead owner's lock is recovered, the mutex is acquired, and nullopt is returned.
-    // Note: the returned PID/TID pair is a snapshot that may already be stale, since there is a race condition inherent
-    // in trying to inspect a lock without acquiring it. So consider the information best-effort and for debugging
-    // purposes only.
-    std::optional<std::pair<pid_t, pid_t>> probe_lock(std::chrono::seconds timeout) override;
+    // A free lock can only be told apart from a held one by taking it, so probing takes a free lock and gives it
+    // straight back. A try_lock() from elsewhere can fail during that moment. A lock whose owner died is recovered and
+    // reported as free.
+    std::optional<std::pair<pid_t, pid_t>> probe() override;
 
 private:
     // A wrapper which holds the flag for whether the mutex has been initialized or not,
@@ -74,7 +69,7 @@ private:
     struct pthread_mutex_wrapper {
         pthread_mutex_t mutex;
         uint64_t initialized;
-        // Owner TID/PID are read without holding the mutex (see probe_lock), so accesses must be atomic.
+        // Owner TID/PID are read without holding the mutex (see read_owner), so accesses must be atomic.
         // The wrapper lives in mmap'd shared memory and its C++ object lifetime is never started
         // (no placement-new), so std::atomic members would technically be UB. Instead we keep these as
         // plain pid_t and use the compiler's __atomic_* builtins at every access site; the builtins
@@ -106,8 +101,16 @@ private:
     // Performs initialization for the first time pthread mutex use.
     void initialize_pthread_mutex_first_use();
 
+    // Takes the lock if it becomes free within timeout, making a single attempt if timeout is zero. A lock whose owner
+    // died is recovered and taken.
+    bool try_lock_for(std::chrono::seconds timeout);
+
     // Sets owner TID/PID to the calling thread and annotates for TSAN.
     void record_acquisition();
+
+    // The {pid, tid} recorded for the current owner. Read without holding the mutex, so it is a snapshot that may
+    // already be stale.
+    std::pair<pid_t, pid_t> read_owner() const;
 
     // Used for critical section needed during initialization.
     static pthread_mutex_t multithread_mutex_;

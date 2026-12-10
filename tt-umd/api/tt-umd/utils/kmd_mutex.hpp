@@ -6,7 +6,6 @@
 
 #include <sys/types.h>  // pid_t
 
-#include <chrono>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -78,19 +77,14 @@ public:
     // A reset noticed while trying is handled the way lock() handles it.
     bool try_lock() override;
 
-    // Tries to acquire the lock (immediately if timeout is zero, otherwise polling until timeout).
-    // Returns std::nullopt if the lock was acquired (the caller now holds it). On contention returns a
-    // {pid, tid} pair, but KMD does not expose the owner, so it is always {0, 0} here - the pair's
-    // presence signals "held by someone else", nothing more.
-    std::optional<std::pair<pid_t, pid_t>> probe_lock(std::chrono::seconds timeout) override;
+    // Reads the lock's state from KMD without taking it. KMD tracks which handle holds a lock, not which thread, and
+    // does not name another handle's process: a lock held through this handle is reported as {this process, 0}, and
+    // one held through any other handle as {0, 0}.
+    std::optional<std::pair<pid_t, pid_t>> probe() override;
 
     // Releases the lock. It is also released automatically when this object (and thus its handle) is
     // destroyed, or when the owning process exits.
     void unlock() override;
-
-    // Best-effort query of whether the lock is currently held by any handle (including this one).
-    // This is inherently racy and intended for debugging/diagnostics only.
-    bool is_locked_by_anyone();
 
 private:
     void open_device();

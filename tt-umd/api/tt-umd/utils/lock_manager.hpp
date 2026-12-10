@@ -94,11 +94,7 @@ public:
     [[nodiscard]] static std::unique_lock<MutexInterface> try_acquire_mutex(
         MutexType mutex_type, int device_id, IODeviceType device_type);
 
-    // Reports whether a mutex is currently held, without holding it afterwards. Returns the owning {pid, tid} if it is
-    // held, and std::nullopt if it is not - which covers both a mutex nobody had taken and one whose owner died holding
-    // it, since probing a shared memory mutex recovers it from a dead owner rather than reporting it as held. Since a
-    // free mutex has to be acquired to find that out, and is released again right after, the answer is best effort and
-    // may be stale as soon as it is returned.
+    // Reports whether a mutex is currently held, as MutexInterface::probe() does.
     static std::optional<std::pair<pid_t, pid_t>> probe_mutex(MutexType mutex_type);
     static std::optional<std::pair<pid_t, pid_t>> probe_mutex(
         MutexType mutex_type, int device_id, IODeviceType device_type);

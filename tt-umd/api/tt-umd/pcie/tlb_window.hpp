@@ -4,7 +4,8 @@
 
 #pragma once
 
-// Deprecated header: include "tt-umd/pcie/silicon_tlb_window.hpp" instead.
+// Deprecated header: include "tt-umd/pcie/silicon_tlb_window.hpp" instead. Kept only until tt-metal stops naming
+// TlbWindow; removal is tracked in tenstorrent/tt-umd#4240.
 #include "tt-umd/pcie/silicon_tlb_window.hpp"
 
 namespace tt::umd {

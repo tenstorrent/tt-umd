@@ -63,11 +63,23 @@ public:
         const std::vector<std::shared_ptr<chippy::transport::TransportInterface>>& transports) :
         soc_(soc_descriptor), resolver_(soc_, address_windows_for(soc_)), memory_(soc_, transports, "EmuAxiProtocol") {}
 
-    void read_data(void* dst, tt_xy_pair core, uint64_t addr, size_t size, NocId noc_id) override {
+    void read_data(
+        void* dst,
+        tt_xy_pair core,
+        uint64_t addr,
+        size_t size,
+        NocId noc_id,
+        [[maybe_unused]] IoOrdering ordering = IoOrdering::STRICT) override {
         memory_.read(flat_address(core, addr, noc_id), dst, size);
     }
 
-    void write_data(const void* src, tt_xy_pair core, uint64_t addr, size_t size, NocId noc_id) override {
+    void write_data(
+        const void* src,
+        tt_xy_pair core,
+        uint64_t addr,
+        size_t size,
+        NocId noc_id,
+        [[maybe_unused]] IoOrdering ordering = IoOrdering::STRICT) override {
         memory_.write(flat_address(core, addr, noc_id), src, size);
     }
 

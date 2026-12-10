@@ -18,7 +18,6 @@
 #include <utility>
 #include <vector>
 
-#include "noc_access.hpp"
 #include "tt-umd-utils/internal/polling.hpp"
 #include "tt-umd-utils/internal/tracy.hpp"
 #include "tt-umd/arch/architecture_implementation.hpp"

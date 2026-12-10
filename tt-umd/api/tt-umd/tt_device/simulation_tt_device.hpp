@@ -10,21 +10,25 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <vector>
 
 #include "tt-umd/coordinates/att/att_resolver.hpp"
 #include "tt-umd/io_window/io_window.hpp"
 #include "tt-umd/simulation/simulation_server_protocol.hpp"
-#include "tt-umd/system_memory/simulation_sysmem_manager.hpp"
+#include "tt-umd/system_memory/host_mem_channels.hpp"
+#include "tt-umd/system_memory/sysmem_buffer.hpp"
+#include "tt-umd/system_memory/system_memory_allocator.hpp"
 #include "tt-umd/tt_device/tt_device.hpp"
+#include "tt-umd/types/arch.hpp"
+#include "tt-umd/types/cluster_types.hpp"
 #include "tt-umd/types/core_coordinates.hpp"
 #include "tt-umd/types/tlb.hpp"
 #include "tt-umd/types/xy_pair.hpp"
 
 namespace tt::umd {
 
-class SimulationSysmemManager;
 class SimulationTlbAllocator;
 class SimulationServerSocket;
 class SimulationClient;
@@ -189,8 +193,9 @@ protected:
 
     std::recursive_mutex device_lock;
     std::filesystem::path simulator_directory_;
+    // The model's simulation allocator, which the backends cast back to reach its simulation-only methods.
     // Owned by the model, which outlives every member here; null in client mode.
-    SimulationSysmemManager* sysmem_manager_ = nullptr;
+    SystemMemoryAllocator* sysmem_manager_ = nullptr;
     std::shared_ptr<SimulationTlbAllocator> tlb_allocator_;
     std::unique_ptr<IoWindow> cached_tlb_window_ = nullptr;
 

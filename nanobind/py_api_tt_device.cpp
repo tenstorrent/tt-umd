@@ -22,6 +22,7 @@
 #include "tt-umd/pcie/pci_device.hpp"
 #include "tt-umd/soc_arch_descriptor.hpp"
 #include "tt-umd/soc_descriptor.hpp"
+#include "tt-umd/system_memory/system_memory_allocator.hpp"
 #include "tt-umd/tt_device/firmware/device_firmware.hpp"
 #include "tt-umd/tt_device/remote_communication.hpp"
 #include "tt-umd/tt_device/rtl_simulation_tt_device.hpp"
@@ -301,6 +302,11 @@ void bind_tt_device(nb::module_ &m) {
         .def("is_remote", &TTDevice::is_remote, release_gil(), "Returns true if this is a remote TTDevice")
         .def("get_remote_communication", &TTDevice::get_remote_communication, nb::rv_policy::reference_internal)
         .def("get_firmware_info_provider", &TTDevice::get_firmware_info_provider, nb::rv_policy::reference_internal)
+        .def(
+            "get_system_memory_allocator",
+            &TTDevice::get_system_memory_allocator,
+            nb::rv_policy::reference_internal,
+            "The device's host memory allocator, or None for a device without one, such as a remote device.")
         // Compatibility with luwen's API - return self if arch matches, else None.
         .def(
             "as_wh",

@@ -30,22 +30,28 @@ class GrendelTTDevice : public TTDevice {
 public:
     ~GrendelTTDevice() override;
 
-    void read_from_device(
-        void* mem_ptr, CoreCoord core, uint64_t addr, size_t size, NocId noc_id = NocId::DEFAULT_NOC) override;
-    void write_to_device(
+    void read_data(
+        void* mem_ptr,
+        CoreCoord core,
+        uint64_t addr,
+        size_t size,
+        NocId noc_id = NocId::DEFAULT_NOC,
+        IoOrdering ordering = IoOrdering::STRICT) override;
+    void write_data(
         const void* mem_ptr,
         CoreCoord core,
         uint64_t addr,
         size_t size,
-        NocId noc_id = NocId::DEFAULT_NOC) override;
-    void read_from_device_reg(
+        NocId noc_id = NocId::DEFAULT_NOC,
+        IoOrdering ordering = IoOrdering::STRICT) override;
+    void read_ctrl(
         void* mem_ptr,
         CoreCoord core,
         uint64_t addr,
         size_t size,
         NocId noc_id = NocId::DEFAULT_NOC,
         RegisterAccessWidth width = RegisterAccessWidth::BITS32) override;
-    void write_to_device_reg(
+    void write_ctrl(
         const void* mem_ptr,
         CoreCoord core,
         uint64_t addr,
@@ -53,14 +59,14 @@ public:
         NocId noc_id = NocId::DEFAULT_NOC,
         RegisterAccessWidth width = RegisterAccessWidth::BITS32) override;
 
-    void noc_multicast_write(
+    void write_to_core_range(
         const void* src,
         size_t size,
         CoreCoord core_start,
         CoreCoord core_end,
         uint64_t addr,
         NocId noc_id = NocId::DEFAULT_NOC) override;
-    void noc_multicast_write(const void* src, size_t size, uint64_t addr, NocId noc_id = NocId::DEFAULT_NOC) override;
+    void write_to_core_range(const void* src, size_t size, uint64_t addr, NocId noc_id = NocId::DEFAULT_NOC) override;
 
     void dma_write_to_core_range(
         const void* src,
@@ -80,7 +86,7 @@ protected:
     void write_flat_address(uint64_t addr, const void* src, size_t size) override;
 
 private:
-    // Tests read a flat address the resolver already produced. read_from_device would translate it again.
+    // Tests read a flat address the resolver already produced. read_data would translate it again.
     friend struct GrendelTTDeviceTestAccess;
 
     uint64_t flat_address(CoreCoord core, uint64_t addr, NocId noc_id) const;

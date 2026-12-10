@@ -162,7 +162,7 @@ TEST(GrendelJtagTTDevice, MmkOpensEachChipletOnItsPackageTap) {
     };
     for (const auto& [core, tap] : expected) {
         taps.clear();
-        device->write_to_device(&value, core, 0x100, sizeof(value));
+        device->write_data(&value, core, 0x100, sizeof(value));
         EXPECT_EQ(taps.touched(), std::vector<uint32_t>{tap}) << core.str();
     }
 }

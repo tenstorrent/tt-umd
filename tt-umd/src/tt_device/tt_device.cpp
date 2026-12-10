@@ -61,6 +61,12 @@
 namespace tt::umd {
 namespace {
 
+bool is_core_of_type(const SocDescriptor &soc, tt_xy_pair core, CoreType core_type) {
+    const std::vector<CoreCoord> cores = soc.get_cores(core_type, CoordSystem::TRANSLATED);
+    return std::any_of(
+        cores.begin(), cores.end(), [&core](const CoreCoord &c) { return c.x == core.x && c.y == core.y; });
+}
+
 std::optional<uint32_t> mimir_cce_channel(TTDevice &device, CoreCoord core) {
     const tt::ARCH arch = device.get_arch();
     if (arch != tt::ARCH::QUASAR && arch != tt::ARCH::GRENDEL) {
@@ -71,7 +77,7 @@ std::optional<uint32_t> mimir_cce_channel(TTDevice &device, CoreCoord core) {
     // arrives LITERAL. Treat it as TRANSLATED explicitly rather than trusting coord_system.
     const SocDescriptor &soc = device.get_soc_descriptor();
     const tt_xy_pair core_xy(core.x, core.y);
-    if (!soc.is_core_of_type(core_xy, CoreType::DRAM, CoordSystem::TRANSLATED)) {
+    if (!is_core_of_type(soc, core_xy, CoreType::DRAM)) {
         return std::nullopt;
     }
 
@@ -86,7 +92,7 @@ bool keraunos_ethernet(TTDevice &device, CoreCoord core) {
     }
     const SocDescriptor &soc = device.get_soc_descriptor();
     const tt_xy_pair core_xy(core.x, core.y);
-    if (!soc.is_core_of_type(core_xy, CoreType::ETH, CoordSystem::TRANSLATED)) {
+    if (!is_core_of_type(soc, core_xy, CoreType::ETH)) {
         return false;
     }
     const KeraunosChiplet &keraunos = soc.get_arch_descriptor().get_keraunos();

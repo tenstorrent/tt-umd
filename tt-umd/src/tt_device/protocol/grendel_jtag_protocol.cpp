@@ -71,7 +71,8 @@ GrendelJtagProtocol::GrendelJtagProtocol(std::unique_ptr<Impl> impl) : impl_(std
 
 GrendelJtagProtocol::~GrendelJtagProtocol() = default;
 
-void GrendelJtagProtocol::write_data(const void* src, tt_xy_pair core, uint64_t addr, size_t size, NocId noc_id) {
+void GrendelJtagProtocol::write_data(
+    const void* src, tt_xy_pair core, uint64_t addr, size_t size, NocId noc_id, [[maybe_unused]] IoOrdering ordering) {
     if (noc_id != NocId::NOC0) {
         UMD_THROW(
             error::RuntimeError, fmt::format("GrendelJtagProtocol supports only NOC0 (got {}).", noc_to_str(noc_id)));
@@ -89,7 +90,8 @@ void GrendelJtagProtocol::write_data(const void* src, tt_xy_pair core, uint64_t 
     }
 }
 
-void GrendelJtagProtocol::read_data(void* dst, tt_xy_pair core, uint64_t addr, size_t size, NocId noc_id) {
+void GrendelJtagProtocol::read_data(
+    void* dst, tt_xy_pair core, uint64_t addr, size_t size, NocId noc_id, [[maybe_unused]] IoOrdering ordering) {
     if (noc_id != NocId::NOC0) {
         UMD_THROW(
             error::RuntimeError, fmt::format("GrendelJtagProtocol supports only NOC0 (got {}).", noc_to_str(noc_id)));

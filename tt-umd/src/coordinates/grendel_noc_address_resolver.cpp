@@ -70,9 +70,9 @@ GrendelAddressWindows mimir_local_address_windows(const SocDescriptor& soc_descr
     GrendelAddressWindows windows{};
     windows.config_base = kMimirConfigLocalBase;
     windows.config_stride = kMimirConfigSize;
-    windows.quasar_origin_x = smc_cores.front().x;
-    windows.quasar_origin_y = smc_cores.front().y;
-    windows.mesh_x_size = smc_cores.size();
+    windows.quasar_origin_x = static_cast<uint32_t>(smc_cores.front().x);
+    windows.quasar_origin_y = static_cast<uint32_t>(smc_cores.front().y);
+    windows.mesh_x_size = static_cast<uint32_t>(smc_cores.size());
     windows.mesh_y_size = 1;
     windows.dram_base = kMimirGddrDramLocalBase;
     windows.dram_stride = soc_descriptor.get_arch_descriptor().get_dram_bank_size();
@@ -85,8 +85,8 @@ GrendelAddressWindows mimir_local_address_windows(const SocDescriptor& soc_descr
     windows.mimir_config_stride = kMimirConfigSize;
 
     const tt_xy_pair grid = soc_descriptor.get_grid_size(CoreType::SMC);
-    windows.neo_x_start = std::max<uint32_t>(grid.x, 1) + 1;
-    windows.neo_y_start = std::max<uint32_t>(grid.y, 1) + 1;
+    windows.neo_x_start = std::max<uint32_t>(static_cast<uint32_t>(grid.x), 1) + 1;
+    windows.neo_y_start = std::max<uint32_t>(static_cast<uint32_t>(grid.y), 1) + 1;
     windows.neo_x_count = 1;
     windows.neo_y_count = 1;
     return windows;

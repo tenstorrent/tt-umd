@@ -501,9 +501,9 @@ Cluster::Cluster(ClusterOptions options) {
 #if defined(TT_UMD_BUILD_SIMULATION) && defined(TT_UMD_BUILD_GRENDEL_JTAG)
             if (options.chip_type == ChipType::EMU_AXI) {
                 UMD_ASSERT(
-                    !options.sdesc_path.empty(),
+                    !options.topology_discovery_options.soc_descriptor_path.empty(),
                     error::RuntimeError,
-                    "EMU_AXI requires ClusterOptions::sdesc_path.");
+                    "EMU_AXI requires ClusterOptions::topology_discovery_options.soc_descriptor_path.");
                 UMD_ASSERT(
                     !options.emu_host.empty() && options.emu_port != 0,
                     error::RuntimeError,
@@ -511,9 +511,9 @@ Cluster::Cluster(ClusterOptions options) {
             }
             if (options.chip_type == ChipType::GRENDEL_JTAG) {
                 UMD_ASSERT(
-                    !options.sdesc_path.empty(),
+                    !options.topology_discovery_options.soc_descriptor_path.empty(),
                     error::RuntimeError,
-                    "GRENDEL_JTAG requires ClusterOptions::sdesc_path.");
+                    "GRENDEL_JTAG requires ClusterOptions::topology_discovery_options.soc_descriptor_path.");
                 UMD_ASSERT(
                     !options.grendel_jtag_host.empty() && options.grendel_jtag_port != 0,
                     error::RuntimeError,
@@ -763,7 +763,7 @@ Cluster::Cluster(ClusterOptions options) {
             tt_device = GrendelJtagTTDevice::create(
                 soc_desc,
                 options.grendel_jtag_host,
-                options.grendel_jtag_port,
+                static_cast<uint16_t>(options.grendel_jtag_port),
                 options.grendel_jtag_chiplet,
                 options.grendel_jtag_use_v1 ? GrendelJtagTransportVersion::V1 : GrendelJtagTransportVersion::V2);
         }

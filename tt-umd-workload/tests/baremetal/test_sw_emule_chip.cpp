@@ -25,8 +25,8 @@
 #include "tt-umd/cluster_descriptor.hpp"
 #include "tt-umd/io_window/io_window.hpp"
 #include "tt-umd/system_memory/host_mem_channels.hpp"
-#include "tt-umd/system_memory/sysmem_buffer.hpp"
 #include "tt-umd/system_memory/system_memory_allocator.hpp"
+#include "tt-umd/system_memory/system_memory_buffer.hpp"
 #include "tt-umd/types/host_memory.hpp"
 #include "tt-umd/types/io_window_config.hpp"
 #include "tt-umd/types/noc_id.hpp"
@@ -359,7 +359,7 @@ TEST(ApiEmuleClusterTest, HostMemoryGoesThroughTheChipsAllocator) {
 
     uint64_t noc_addr = 0;
     {
-        std::unique_ptr<SysmemBuffer> buffer = allocator->allocate_buffer(0x2000, true);
+        std::unique_ptr<SystemMemoryBuffer> buffer = allocator->allocate_buffer(0x2000, true);
         ASSERT_TRUE(buffer->get_noc_address().has_value());
         noc_addr = *buffer->get_noc_address();
         EXPECT_GE(noc_addr, allocator->get_noc_base() + 2 * HostMemChannels::CHANNEL_STRIDE);
@@ -367,7 +367,7 @@ TEST(ApiEmuleClusterTest, HostMemoryGoesThroughTheChipsAllocator) {
         EXPECT_EQ(chip.get_mapped_host_ptr(noc_addr + 0x2000), nullptr);
 
         std::vector<uint8_t> user(0x100);
-        std::unique_ptr<SysmemBuffer> mapped = allocator->map_user_buffer(user.data(), user.size(), true);
+        std::unique_ptr<SystemMemoryBuffer> mapped = allocator->map_user_buffer(user.data(), user.size(), true);
         ASSERT_TRUE(mapped->get_noc_address().has_value());
         EXPECT_EQ(chip.get_mapped_host_ptr(*mapped->get_noc_address()), user.data());
         EXPECT_THROW(

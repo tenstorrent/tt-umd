@@ -20,8 +20,8 @@
 
 #include "tests/test_utils/process_utils.hpp"
 #include "tt-umd/system_memory/simulation_sysmem_manager.hpp"
-#include "tt-umd/system_memory/sysmem_buffer.hpp"
 #include "tt-umd/system_memory/system_memory_allocator.hpp"
+#include "tt-umd/system_memory/system_memory_buffer.hpp"
 #include "tt-umd/types/arch.hpp"
 #include "tt-umd/types/cluster_types.hpp"
 #include "tt-umd/types/host_memory.hpp"
@@ -135,14 +135,14 @@ TEST(ApiSimulationSysmemManager, TestFourChannels) {
 
 namespace {
 
-// SysmemBuffer's constructor is private to allocators. Tests that need a hand-built buffer — with a
+// SystemMemoryBuffer's constructor is private to allocators. Tests that need a hand-built buffer — with a
 // specific deleter, NOC address or binder — go through a minimal allocator of their own rather than
 // weakening the encapsulation.
 class TestBufferFactory : public SystemMemoryAllocator {
 public:
-    std::unique_ptr<SysmemBuffer> allocate_buffer(size_t, bool) override { return nullptr; }
+    std::unique_ptr<SystemMemoryBuffer> allocate_buffer(size_t, bool) override { return nullptr; }
 
-    std::unique_ptr<SysmemBuffer> map_user_buffer(void*, size_t, bool, DeviceBufferAccess) override {
+    std::unique_ptr<SystemMemoryBuffer> map_user_buffer(void*, size_t, bool, DeviceBufferAccess) override {
         throw std::runtime_error("TestBufferFactory cannot map user buffers.");
     }
 
@@ -207,7 +207,7 @@ TEST(ApiSimulationSysmemManager, UnalignedBufferReportsIovaOfItsOwnStart) {
         128,
         /*device_io_addr=*/0x1040,
         /*communication_id=*/7,
-        SysmemBuffer::Deleter{});
+        SystemMemoryBuffer::Deleter{});
 
     EXPECT_EQ(buffer->get_va(), user_va);
     EXPECT_EQ(buffer->get_size(), 128u);
@@ -225,7 +225,7 @@ TEST(ApiSimulationSysmemManager, BindNocAddressIsNoOpWhenAlreadyBound) {
         backing.size(),
         /*device_io_addr=*/0x1000,
         /*communication_id=*/2,
-        SysmemBuffer::Deleter{},
+        SystemMemoryBuffer::Deleter{},
         std::optional<uint64_t>(0x1234));
 
     EXPECT_NO_THROW(buffer->bind_noc_address());
@@ -251,7 +251,7 @@ TEST(ApiSimulationSysmemManager, BindNocAddressRunsInjectedBinderOnce) {
         backing.size(),
         /*device_io_addr=*/0x1000,
         /*communication_id=*/2,
-        SysmemBuffer::Deleter{},
+        SystemMemoryBuffer::Deleter{},
         std::nullopt,
         DeviceBufferAccess::READ_WRITE,
         binder.AsStdFunction());
@@ -280,7 +280,7 @@ TEST(ApiSimulationSysmemManager, BindNocAddressSkipsBinderWhenAlreadyBound) {
         backing.size(),
         /*device_io_addr=*/0x1000,
         /*communication_id=*/2,
-        SysmemBuffer::Deleter{},
+        SystemMemoryBuffer::Deleter{},
         std::optional<uint64_t>(0x1234),
         DeviceBufferAccess::READ_WRITE,
         binder.AsStdFunction());
@@ -298,7 +298,7 @@ TEST(ApiSimulationSysmemManager, BindNocAddressThrowsWhenUnbound) {
         backing.size(),
         /*device_io_addr=*/0x1000,
         /*communication_id=*/2,
-        SysmemBuffer::Deleter{});
+        SystemMemoryBuffer::Deleter{});
 
     EXPECT_FALSE(buffer->get_noc_address().has_value());
     EXPECT_THROW(buffer->bind_noc_address(), std::exception);
@@ -315,7 +315,7 @@ TEST(ApiSimulationSysmemManager, BufferWithoutDeleterDestructsCleanly) {
             backing.size(),
             /*device_io_addr=*/0x2000,
             /*communication_id=*/1,
-            SysmemBuffer::Deleter{});
+            SystemMemoryBuffer::Deleter{});
     });
 }
 
@@ -329,7 +329,7 @@ TEST(ApiSimulationSysmemManager, ThrowingBufferDeleterDoesNotEscapeDestruction) 
             backing.size(),
             /*device_io_addr=*/0x3000,
             /*communication_id=*/1,
-            SysmemBuffer::Deleter{[](void*) { throw std::runtime_error("deleter failed"); }});
+            SystemMemoryBuffer::Deleter{[](void*) { throw std::runtime_error("deleter failed"); }});
     });
 }
 
@@ -344,7 +344,7 @@ TEST(ApiSimulationSysmemManager, AllocatedBufferFreesBackingMemory) {
     constexpr int iterations = 8;
 
     // Warm up so one-time allocations do not land inside the measurement.
-    { std::unique_ptr<SysmemBuffer> warmup = sysmem->allocate_buffer(buf_size); }
+    { std::unique_ptr<SystemMemoryBuffer> warmup = sysmem->allocate_buffer(buf_size); }
 
     const size_t rss_before = test_utils::read_rss_kib();
     if (rss_before == 0) {
@@ -353,7 +353,7 @@ TEST(ApiSimulationSysmemManager, AllocatedBufferFreesBackingMemory) {
 
     const size_t page_size = static_cast<size_t>(sysconf(_SC_PAGESIZE));
     for (int i = 0; i < iterations; i++) {
-        std::unique_ptr<SysmemBuffer> buffer = sysmem->allocate_buffer(buf_size);
+        std::unique_ptr<SystemMemoryBuffer> buffer = sysmem->allocate_buffer(buf_size);
         ASSERT_NE(buffer, nullptr);
         // Touch one byte per page so the whole mapping is resident. Touching only the first page would
         // leave a leak invisible: RSS would grow by a page per iteration rather than by the buffer size.
@@ -378,7 +378,7 @@ TEST(ApiSimulationSysmemManager, AllocatedBufferOutlivesItsManager) {
     auto sysmem = std::make_unique<SimulationSysmemManager>(1, tt::ARCH::WORMHOLE_B0);
 
     constexpr size_t buf_size = 4096;
-    std::unique_ptr<SysmemBuffer> buffer = sysmem->allocate_buffer(buf_size);
+    std::unique_ptr<SystemMemoryBuffer> buffer = sysmem->allocate_buffer(buf_size);
     ASSERT_NE(buffer, nullptr);
 
     uint8_t* bytes = static_cast<uint8_t*>(buffer->get_va());
@@ -476,7 +476,7 @@ TEST_P(ApiSimulationSysmemManagerByArch, WriteReadThroughMappedBuffer) {
     EXPECT_EQ(0, std::memcmp(buffer->get_va(), pattern.data(), pattern.size()));
 }
 
-// SysmemBuffer::write_to_sysmem / read_from_sysmem are pure host-side copies against the
+// SystemMemoryBuffer::write_to_sysmem / read_from_sysmem are pure host-side copies against the
 // buffer VA, bounded by the user-requested size.
 TEST_P(ApiSimulationSysmemManagerByArch, HostCopyThroughBufferRoundTrips) {
     auto sysmem = std::make_unique<SimulationSysmemManager>(1, GetParam());
@@ -667,7 +667,7 @@ TEST_P(ApiSimulationSysmemManagerByArch, ConcurrentAllocateDoesNotCrash) {
 
     constexpr int kThreads = 4;
     constexpr size_t kBufSize = 4096;
-    std::vector<std::unique_ptr<SysmemBuffer>> results(kThreads);
+    std::vector<std::unique_ptr<SystemMemoryBuffer>> results(kThreads);
     std::vector<std::thread> threads;
     threads.reserve(kThreads);
 
@@ -691,10 +691,10 @@ TEST_P(ApiSimulationSysmemManagerByArch, ConcurrentAllocateDoesNotCrash) {
     }
 }
 
-// Destroy the SimulationSysmemManager while a SysmemBuffer still exists.
+// Destroy the SimulationSysmemManager while a SystemMemoryBuffer still exists.
 // The buffer's unmap callback must not crash (weak_ptr / captured-reference safety).
 TEST_P(ApiSimulationSysmemManagerByArch, ManagerDestroyedBeforeBuffer) {
-    std::unique_ptr<SysmemBuffer> buffer;
+    std::unique_ptr<SystemMemoryBuffer> buffer;
     {
         auto sysmem = std::make_unique<SimulationSysmemManager>(1, GetParam());
         buffer = sysmem->allocate_buffer(4096);

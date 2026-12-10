@@ -11,8 +11,8 @@
 #include <optional>
 #include <string>
 
-#include "tt-umd/system_memory/sysmem_buffer.hpp"
 #include "tt-umd/system_memory/system_memory_allocator.hpp"
+#include "tt-umd/system_memory/system_memory_buffer.hpp"
 #include "tt-umd/types/arch.hpp"
 
 namespace tt::umd {
@@ -27,9 +27,9 @@ public:
     SiliconSysmemManager(PCIDevice* pci_device, int communication_id);
 
     // Without an IOMMU each buffer is one 1 GB hugepage, so the size must be at most 1 GB.
-    std::unique_ptr<SysmemBuffer> allocate_buffer(size_t size, bool bind_to_noc = false) override;
+    std::unique_ptr<SystemMemoryBuffer> allocate_buffer(size_t size, bool bind_to_noc = false) override;
 
-    std::unique_ptr<SysmemBuffer> map_user_buffer(
+    std::unique_ptr<SystemMemoryBuffer> map_user_buffer(
         void* user_ptr,
         size_t size,
         bool bind_to_noc = false,
@@ -50,22 +50,22 @@ public:
      * channels after it, so one buffer can back several channels. Without an IOMMU it is the device's hugepage for
      * that channel, the same page every process using the device maps for that channel, so size must be at most 1 GB.
      */
-    std::unique_ptr<SysmemBuffer> allocate_channel_buffer(uint32_t channel, size_t size);
+    std::unique_ptr<SystemMemoryBuffer> allocate_channel_buffer(uint32_t channel, size_t size);
 
 private:
     /**
-     * Pins buffer_va for the device and wraps it in a SysmemBuffer.
+     * Pins buffer_va for the device and wraps it in a SystemMemoryBuffer.
      *
      * release_backing_memory is what distinguishes the two allocation paths: it frees the pages for a buffer
      * this manager allocated, and is empty for one mapped from a caller's pointer. hugepage says buffer_va lies
      * in one physically contiguous hugepage, so it can be bound to the NOC without an IOMMU.
      */
-    std::unique_ptr<SysmemBuffer> pin_and_wrap(
+    std::unique_ptr<SystemMemoryBuffer> pin_and_wrap(
         void* buffer_va,
         size_t buffer_size,
         const bool bind_to_noc,
         DeviceBufferAccess device_access,
-        SysmemBuffer::Deleter release_backing_memory,
+        SystemMemoryBuffer::Deleter release_backing_memory,
         const bool hugepage = false);
 
     void print_file_contents(const std::string& filename, const std::string& hint = "");

@@ -428,6 +428,21 @@ void bind_tt_device(nb::module_ &m) {
                     "noc_id: NocId = ...) -> None"),
             "Write arbitrary-length data to a core at the specified address")
         .def(
+            "noc_broadcast",
+            [](TTDevice &self, uint64_t addr, nb::handle data, [[maybe_unused]] NocId noc_id) -> void {
+                PyBufferView buffer(data);
+                {
+                    nb::gil_scoped_release release;
+                    self.write_to_core_range(buffer.readable_data(), buffer.size(), addr, get_selected_noc_id());
+                }
+            },
+            nb::arg("addr"),
+            nb::arg("data"),
+            nb::arg("noc_id") = NocId::DEFAULT_NOC,
+            nb::sig("def noc_broadcast(self, addr: int, data: bytes | bytearray | memoryview, noc_id: NocId = ...) "
+                    "-> None"),
+            "Write arbitrary-length data to every Tensix core of the chip at the specified address, with one multicast")
+        .def(
             "read_from_device_reg",
             [](TTDevice &self,
                uint32_t core_x,

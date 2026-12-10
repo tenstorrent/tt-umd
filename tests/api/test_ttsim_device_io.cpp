@@ -18,7 +18,6 @@
 
 #include "pcie/io_window_reconfigure.hpp"
 #include "tt-umd/io_window/io_window.hpp"
-#include "tt-umd/pcie/tlb_window.hpp"
 #include "tt-umd/simulation/tt_sim_communicator.hpp"
 #include "tt-umd/soc_descriptor.hpp"
 #include "tt-umd/system_memory/sysmem_buffer.hpp"
@@ -30,7 +29,6 @@
 #include "tt-umd/types/core_coordinates.hpp"
 #include "tt-umd/types/io_window_config.hpp"
 #include "tt-umd/types/noc_id.hpp"
-#include "tt-umd/types/tlb.hpp"
 #include "tt-umd/types/xy_pair.hpp"
 
 namespace tt::umd {
@@ -96,7 +94,7 @@ protected:
             return;
         }
 
-        const tt::ARCH arch = tt_device->get_soc_descriptor().arch;
+        const tt::ARCH arch = tt_device->get_soc_descriptor().get_arch();
         if (arch == tt::ARCH::WORMHOLE_B0 || arch == tt::ARCH::BLACKHOLE) {
             GTEST_SKIP() << "tile_wr_bytes/tile_rd_bytes are no longer supported on TTSim for arch "
                          << tt::arch_to_str(arch);
@@ -131,6 +129,60 @@ TEST_F(TTSimDeviceFixture, CreateIoWindowWithoutOrderingReadsAndWrites) {
     window->write32(0, 0xCAFEF00D);
     EXPECT_EQ(window->read32(0), 0xCAFEF00D);
 }
+
+// A write-combined window of the requested size is served on every simulated architecture.
+TEST_F(TTSimDeviceFixture, CreateWriteCombinedIoWindowReadsAndWrites) {
+    const SocDescriptor& soc = tt_device->get_soc_descriptor();
+    const tt_xy_pair core =
+        soc.translate_coord_to(soc.get_cores(CoreType::TENSIX).at(0), CoordSystem::TRANSLATED).to_pair();
+    constexpr size_t size_2mb = 2ULL * 1024ULL * 1024ULL;
+
+    std::unique_ptr<IoWindow> window = tt_device->create_io_window(
+        {.core_start = core, .addr = 0x200}, {.mapping = HostMemoryCaching::WC, .size = size_2mb});
+    ASSERT_NE(window, nullptr);
+    EXPECT_GE(window->get_size(), size_2mb);
+    EXPECT_EQ(window->get_memory_caching_type(), HostMemoryCaching::WC);
+
+    window->write32(0, 0);
+    ASSERT_EQ(window->read32(0), 0u);
+    window->write32(0, 0x1234ABCD);
+    EXPECT_EQ(window->read32(0), 0x1234ABCDu);
+}
+
+// A TTSim window carries no transaction attribute beyond the direction, so asking for one is refused
+// rather than silently dropped.
+TEST_F(TTSimDeviceFixture, CreateIoWindowWithSnoopThrows) {
+    const SocDescriptor& soc = tt_device->get_soc_descriptor();
+    const tt_xy_pair core =
+        soc.translate_coord_to(soc.get_cores(CoreType::TENSIX).at(0), CoordSystem::TRANSLATED).to_pair();
+
+    EXPECT_ANY_THROW(
+        tt_device->create_io_window({.core_start = core, .addr = 0x300, .flags = WindowFlags::Snoop}, {.size = 4096}));
+}
+
+// The simulator has no ordering to give up, so every ordering is accepted.
+class TTSimIoWindowOrdering : public TTSimDeviceFixtureBase, public ::testing::WithParamInterface<IoOrdering> {};
+
+TEST_P(TTSimIoWindowOrdering, CreateIoWindowReadsAndWrites) {
+    const SocDescriptor& soc = tt_device->get_soc_descriptor();
+    const tt_xy_pair core =
+        soc.translate_coord_to(soc.get_cores(CoreType::TENSIX).at(0), CoordSystem::TRANSLATED).to_pair();
+
+    std::unique_ptr<IoWindow> window =
+        tt_device->create_io_window({.core_start = core, .addr = 0x400}, {.size = 4096}, GetParam());
+    ASSERT_NE(window, nullptr);
+    EXPECT_EQ(window->get_io_ordering(), GetParam());
+
+    window->write32(0, 0);
+    ASSERT_EQ(window->read32(0), 0u);
+    window->write32(0, 0x5EED1234);
+    EXPECT_EQ(window->read32(0), 0x5EED1234u);
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    TTSimIoWindow,
+    TTSimIoWindowOrdering,
+    ::testing::Values(IoOrdering::RELAXED, IoOrdering::STRICT, IoOrdering::POSTED));
 
 // ---------------------------------------------------------------------------
 // write_data (TLB path) → tile_rd_bytes (direct path)
@@ -463,15 +515,16 @@ TEST_F(TTSimDeviceIOFixture, RepeatedWriteReadCycles) {
 // BAR4 branch and the simulator's BAR4 TLB-translation path.
 TEST_F(TTSimTlbWindowFixture, FourGBTlbBar4PathRoundTrip) {
     const SocDescriptor& soc = tt_device->get_soc_descriptor();
-    if (soc.arch != tt::ARCH::BLACKHOLE) {
-        GTEST_SKIP() << "4GB TLBs only exist on Blackhole; skipping for arch " << tt::arch_to_str(soc.arch);
+    if (soc.get_arch() != tt::ARCH::BLACKHOLE) {
+        GTEST_SKIP() << "4GB TLBs only exist on Blackhole; skipping for arch " << tt::arch_to_str(soc.get_arch());
     }
 
     auto tensix_cores = soc.get_cores(CoreType::TENSIX);
     const tt_xy_pair core = soc.translate_coord_to(tensix_cores.at(0), CoordSystem::TRANSLATED).to_pair();
 
     constexpr size_t SIZE_4GB = 4ULL * 1024ULL * 1024ULL * 1024ULL;
-    auto tlb_window = tt_device->get_io_window({}, TlbMapping::WC, SIZE_4GB);
+    std::unique_ptr<IoWindow> tlb_window = tt_device->create_io_window(
+        {.core_start = core, .addr = 0}, {.mapping = HostMemoryCaching::WC, .size = SIZE_4GB});
     ASSERT_NE(tlb_window, nullptr) << "Failed to allocate a 4GB TLB window on Blackhole";
     EXPECT_EQ(tlb_window->get_size(), SIZE_4GB);
 
@@ -497,8 +550,8 @@ TEST_F(TTSimTlbWindowFixture, FourGBTlbBar4PathRoundTrip) {
 // independent of tile type, so this confirms the BAR4 route reaches DRAM as well as Tensix.
 TEST_F(TTSimTlbWindowFixture, FourGBTlbBar4PathDramRoundTrip) {
     const SocDescriptor& soc = tt_device->get_soc_descriptor();
-    if (soc.arch != tt::ARCH::BLACKHOLE) {
-        GTEST_SKIP() << "4GB TLBs only exist on Blackhole; skipping for arch " << tt::arch_to_str(soc.arch);
+    if (soc.get_arch() != tt::ARCH::BLACKHOLE) {
+        GTEST_SKIP() << "4GB TLBs only exist on Blackhole; skipping for arch " << tt::arch_to_str(soc.get_arch());
     }
 
     auto dram_cores = soc.get_cores(CoreType::DRAM);
@@ -506,7 +559,8 @@ TEST_F(TTSimTlbWindowFixture, FourGBTlbBar4PathDramRoundTrip) {
     const tt_xy_pair core = soc.translate_coord_to(dram_cores.at(0), CoordSystem::TRANSLATED).to_pair();
 
     constexpr size_t SIZE_4GB = 4ULL * 1024ULL * 1024ULL * 1024ULL;
-    auto tlb_window = tt_device->get_io_window({}, TlbMapping::WC, SIZE_4GB);
+    std::unique_ptr<IoWindow> tlb_window = tt_device->create_io_window(
+        {.core_start = core, .addr = 0}, {.mapping = HostMemoryCaching::WC, .size = SIZE_4GB});
     ASSERT_NE(tlb_window, nullptr) << "Failed to allocate a 4GB TLB window on Blackhole";
     EXPECT_EQ(tlb_window->get_size(), SIZE_4GB);
 

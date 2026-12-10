@@ -7,7 +7,6 @@
 #include <tt-logger/tt-logger.hpp>
 #include <vector>
 
-#include "tt-umd/pcie/pci_device.hpp"
 #include "tt-umd/soc_descriptor.hpp"
 #include "tt-umd/tt_device/tt_device.hpp"
 #include "tt-umd/tt_device/tt_device_factory.hpp"
@@ -17,15 +16,15 @@ using namespace tt;
 using namespace tt::umd;
 
 int main(int argc, char* argv[]) {
-    std::vector<int> pci_devices = PCIDevice::enumerate_devices();
-    if (pci_devices.empty()) {
+    std::vector<int> devices = enumerate_tt_devices();
+    if (devices.empty()) {
         std::cerr << "No devices found" << std::endl;
         return 1;
     }
 
-    std::cout << "Found " << pci_devices.size() << " device(s)" << std::endl;
+    std::cout << "Found " << devices.size() << " device(s)" << std::endl;
 
-    for (int device_id : pci_devices) {
+    for (int device_id : devices) {
         std::cout << "\n=== Device " << device_id << " (Before Initialization) ===" << std::endl;
 
         std::unique_ptr<TTDevice> device = create_tt_device(device_id);

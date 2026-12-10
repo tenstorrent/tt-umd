@@ -36,11 +36,9 @@
 // Simulation-specific headers -- only needed when TT_UMD_BUILD_SIMULATION is set.
 // The code that uses these types is guarded by #ifdef TT_UMD_BUILD_SIMULATION below.
 #ifdef TT_UMD_BUILD_SIMULATION
-#include "simulation/eth_ipc.hpp"
 #include "simulation/rtl_sim_ip_block_layout.hpp"
 #include "simulation/rtl_sim_ip_layout_devices.hpp"
 #include "simulation/simulator_paths.hpp"
-#include "tt-umd/simulation/tt_sim_communicator.hpp"
 #include "tt-umd/tt_device/protocol/pcie_interface.hpp"
 #include "tt-umd/tt_device/simulation_device_factory.hpp"
 #include "tt-umd/tt_device/tt_device_factory.hpp"
@@ -166,7 +164,7 @@ void Cluster::log_pci_device_summary() {
 void Cluster::construct_cluster(const uint32_t& num_host_mem_ch_per_mmio_device, const ChipType& chip_type) {
     ZoneScopedC(tracy::Color::DarkGreen);
     // TODO: work on removing this member altogether. Currently assumes all have the same arch.
-    arch_name = chips_.empty() ? tt::ARCH::Invalid : chips_.begin()->second->get_soc_descriptor().arch;
+    arch_name = chips_.empty() ? tt::ARCH::Invalid : chips_.begin()->second->get_soc_descriptor().get_arch();
 
     eth_fw_version = cluster_desc->get_cluster_eth_fw_version();
 
@@ -190,7 +188,7 @@ void Cluster::construct_cluster(const uint32_t& num_host_mem_ch_per_mmio_device,
     // Translated coordinates can be used for broadcast headers if NOC translation is enabled.
     use_translated_coords_for_eth_broadcast = true;
     for (const auto& chip : all_chip_ids_) {
-        use_translated_coords_for_eth_broadcast &= get_soc_descriptor(chip).noc_translation_enabled;
+        use_translated_coords_for_eth_broadcast &= get_soc_descriptor(chip).get_noc_translation_enabled();
     }
 
     // Disable dependency to ethernet firmware for all BH devices and WH devices with all chips having MMIO (e.g. UBB
@@ -254,8 +252,8 @@ std::unique_ptr<RemoteChip> Cluster::create_simulation_remote_chip(
     }
 
     ChipInfo chip_info;
-    chip_info.noc_translation_enabled = soc_desc.noc_translation_enabled;
-    chip_info.harvesting_masks = soc_desc.harvesting_masks;
+    chip_info.noc_translation_enabled = soc_desc.get_noc_translation_enabled();
+    chip_info.harvesting_masks = soc_desc.get_harvesting_masks();
     chip_info.board_type = cluster_desc->get_board_type(chip_id);
     chip_info.board_id = cluster_desc->get_board_id_for_chip(chip_id);
     chip_info.asic_location = cluster_desc->get_asic_location(chip_id);
@@ -412,12 +410,12 @@ SocDescriptor Cluster::construct_soc_descriptor(
 
         // In this case, check that the passed soc descriptor architecture doesn't conflate with the one in the cluster
         // descriptor.
-        if (chip_in_cluster_descriptor && soc_descriptor.arch != cluster_desc->get_arch(chip_id)) {
+        if (chip_in_cluster_descriptor && soc_descriptor.get_arch() != cluster_desc->get_arch(chip_id)) {
             UMD_THROW(
                 error::RuntimeError,
                 fmt::format(
                     "Passed SOC descriptor has {} architecture, but Chip ID {} has {} architecture.",
-                    arch_to_str(soc_descriptor.arch),
+                    arch_to_str(soc_descriptor.get_arch()),
                     chip_id,
                     arch_to_str(cluster_desc->get_arch(chip_id))));
         }
@@ -712,180 +710,6 @@ Cluster::Cluster(ClusterOptions options) {
     }
 
 #ifdef TT_UMD_BUILD_SIMULATION
-    // -------------------------------------------------------------------
-    // Multichip eth-MAC wiring pre-pass.
-    // For SIMULATION ChipType with multichip-aware libttsim, populate the virtual
-    // switch routing table. Cross-rank links use a separate, explicitly owned
-    // FD transport after the peers complete their startup handshake.
-    // -------------------------------------------------------------------
-    if (options.chip_type == ChipType::SIMULATION && options.simulator_directory.extension() == ".so") {
-        // Walk chips_ and return the TTSimCommunicator for a given chip.
-        auto get_comm = [&](ChipId cid) -> tt::umd::TTSimCommunicator* {
-            auto it = chips_.find(cid);
-            if (it == chips_.end()) {
-                return nullptr;
-            }
-            auto* sim_chip = dynamic_cast<tt::umd::SimulationChip*>(it->second.get());
-            if (!sim_chip) {
-                return nullptr;
-            }
-            auto* sim_tt = dynamic_cast<tt::umd::TTSimTTDevice*>(sim_chip->get_tt_device());
-            return sim_tt ? sim_tt->get_communicator() : nullptr;
-        };
-        // Deterministic per-(chip, channel) MAC: top byte is OUI, next byte
-        // encodes chip_id, bottom byte encodes channel.
-        auto eth_sim_mac = [](ChipId cid, int chan) -> uint64_t {
-            UMD_ASSERT(
-                cid <= 0xFF && chan <= 0xFF,
-                error::RuntimeError,
-                fmt::format("MAC encoding overflow: chip_id {} channel {}", cid, chan));
-            return 0x021E52000000ULL | (uint64_t(cid & 0xFF) << 8) | uint64_t(chan & 0xFF);
-        };
-        // Reset the virtual switch once (singleton, process-global state).
-        if (!chips_.empty()) {
-            ChipId first_chip_id = cluster_desc->get_chips_local_first(cluster_desc->get_all_chips()).front();
-            if (auto* first_chip_comm = get_comm(first_chip_id)) {
-                first_chip_comm->switch_reset();
-            }
-        }
-
-        // For every connected eth pair (chip_a:chan_a <-> chip_b:chan_b),
-        // register MACs and peer handles.  Process each undirected edge once
-        // (chip_a < chip_b) to avoid double-registration.
-        const auto& eth_conns = cluster_desc->get_ethernet_connections();
-        for (const auto& [chip_a, chan_map] : eth_conns) {
-            for (const auto& [chan_a, remote] : chan_map) {
-                ChipId chip_b = std::get<0>(remote);
-                int chan_b = std::get<1>(remote);
-                if (chip_a >= chip_b) {
-                    continue;
-                }
-                auto* comm_a = get_comm(chip_a);
-                auto* comm_b = get_comm(chip_b);
-                if (!comm_a || !comm_b) {
-                    continue;
-                }
-                uint64_t mac_a = eth_sim_mac(chip_a, chan_a);
-                uint64_t mac_b = eth_sim_mac(chip_b, chan_b);
-                comm_a->register_eth_endpoint(uint32_t(chan_a), mac_a);
-                comm_b->register_eth_endpoint(uint32_t(chan_b), mac_b);
-                // Wire bidirectional peer info for source-aware routing (BH BCAST/MCAST MAC).
-                comm_a->register_peer(uint32_t(chan_a), comm_b->get_dev_handle(), uint32_t(chan_b));
-                comm_b->register_peer(uint32_t(chan_b), comm_a->get_dev_handle(), uint32_t(chan_a));
-                log_info(
-                    tt::LogEmulationDriver,
-                    "TTSim eth: {}:ch{} mac={:#014x}  <->  {}:ch{} mac={:#014x}",
-                    chip_a,
-                    chan_a,
-                    mac_a,
-                    chip_b,
-                    chan_b,
-                    mac_b);
-            }
-        }
-
-        const auto& remote_conns = cluster_desc->get_ethernet_connections_to_remote_devices();
-        const bool has_remote_links = std::any_of(
-            remote_conns.begin(), remote_conns.end(), [](const auto& entry) { return !entry.second.empty(); });
-        if (has_remote_links) {
-            const auto& chip_uids = cluster_desc->get_chip_unique_ids();
-            UMD_ASSERT(
-                cluster_desc->has_authentic_chip_unique_ids(),
-                error::RuntimeError,
-                "Cross-rank Ethernet requires authentic, globally consistent chip_unique_ids");
-            const char* session = std::getenv("TT_SIM_ETH_IPC_DIR");
-            UMD_ASSERT(
-                session && session[0] != '\0',
-                error::RuntimeError,
-                "Cross-rank Ethernet requires TT_SIM_ETH_IPC_DIR: a launcher-created private directory shared by this "
-                "job");
-
-            struct PendingFdLink {
-                TTSimCommunicator* comm;
-                uint32_t channel;
-                uint64_t uid;
-                uint64_t peer_uid;
-                uint32_t peer_channel;
-                std::unique_ptr<EthIpcEndpoint> endpoint;
-            };
-
-            std::vector<PendingFdLink> links;
-            std::set<uint64_t> unique_ids;
-            for (const auto& [chip, uid] : chip_uids) {
-                UMD_ASSERT(unique_ids.insert(uid).second, error::RuntimeError, "Duplicate chip_unique_id in topology");
-            }
-            // Validate the whole topology and ABI before opening any resources.
-            std::set<std::pair<uint64_t, uint32_t>> peers;
-            for (const auto& [local_chip, channel_map] : remote_conns) {
-                auto uid = chip_uids.find(local_chip);
-                auto* comm = get_comm(local_chip);
-                UMD_ASSERT(
-                    uid != chip_uids.end() && comm,
-                    error::RuntimeError,
-                    "Missing local cross-rank chip identity/device");
-                UMD_ASSERT(
-                    comm->supports_eth_link_fd(),
-                    error::RuntimeError,
-                    "Simulator architecture/mode lacks checked Ethernet FD attach/detach support");
-                for (const auto& [channel, remote] : channel_map) {
-                    const auto [peer_uid, peer_channel] = remote;
-                    UMD_ASSERT(
-                        channel >= 0 && channel < get_soc_descriptor(local_chip).get_num_eth_channels() &&
-                            peer_channel >= 0 &&
-                            static_cast<uint32_t>(peer_channel) < get_soc_descriptor(local_chip).get_num_eth_channels(),
-                        error::RuntimeError,
-                        "Invalid cross-rank Ethernet channel");
-                    UMD_ASSERT(
-                        unique_ids.count(peer_uid) == 0,
-                        error::RuntimeError,
-                        "Cross-rank endpoint refers to a locally described chip");
-                    UMD_ASSERT(
-                        peers.emplace(peer_uid, static_cast<uint32_t>(peer_channel)).second,
-                        error::RuntimeError,
-                        "Duplicate remote Ethernet endpoint");
-                    const auto local_connections = eth_conns.find(local_chip);
-                    UMD_ASSERT(
-                        local_connections == eth_conns.end() || local_connections->second.count(channel) == 0,
-                        error::RuntimeError,
-                        "Ethernet channel has both local and remote peers");
-                    links.push_back(
-                        {comm,
-                         static_cast<uint32_t>(channel),
-                         uid->second,
-                         peer_uid,
-                         static_cast<uint32_t>(peer_channel),
-                         nullptr});
-                }
-            }
-            auto fifo_name = [](uint64_t source, uint32_t source_channel, uint64_t dest, uint32_t dest_channel) {
-                return "eth_" + std::to_string(source) + "_" + std::to_string(source_channel) + "__" +
-                       std::to_string(dest) + "_" + std::to_string(dest_channel) + ".fifo";
-            };
-            const auto deadline = EthIpcEndpoint::Clock::now() + std::chrono::seconds(120);
-            std::vector<EthIpcEndpoint*> endpoints;
-            for (auto& link : links) {
-                link.endpoint = std::make_unique<EthIpcEndpoint>(
-                    session,
-                    fifo_name(link.peer_uid, link.peer_channel, link.uid, link.channel),
-                    fifo_name(link.uid, link.channel, link.peer_uid, link.peer_channel));
-                endpoints.push_back(link.endpoint.get());
-            }
-            // All receives exist before any rank waits for its peer's receive.
-            for (auto& link : links) {
-                log_info(tt::LogEmulationDriver, "TTSim Ethernet waiting for {}", link.endpoint->peer_name());
-                link.endpoint->connect(deadline);
-            }
-            EthIpcEndpoint::handshake(endpoints, deadline);
-            for (auto& link : links) {
-                const uint64_t mac = link.endpoint->reserve_mac(link.uid, link.channel, deadline);
-                link.comm->register_eth_endpoint(link.channel, mac);
-                link.comm->configure_eth_link_fd(link.channel, std::move(link.endpoint));
-            }
-        }
-    }
-#endif  // TT_UMD_BUILD_SIMULATION
-
-#ifdef TT_UMD_BUILD_SIMULATION
     if (options.chip_type == ChipType::SIMULATION) {
         // The client path recorded its connection during discovery, so reaching here without one
         // means this process runs the simulation itself.
@@ -923,7 +747,7 @@ SimulationConnector::Connection Cluster::describe_simulation_host(
     for (const auto& [chip_id, chip] : chips_) {
         if (auto* sim_device = dynamic_cast<SimulationTTDevice*>(chip->get_tt_device())) {
             connection.backend = sim_device->backend_type();
-            connection.arch = sim_device->get_soc_descriptor().arch;
+            connection.arch = sim_device->get_soc_descriptor().get_arch();
             described = true;
             break;
         }
@@ -988,44 +812,9 @@ void Cluster::serve_simulation_devices_over_sockets(
     }
 }
 
-// Passthroughs to libttsim_switch_register_fabric_* -- allow tt-metal fabric
-// init to wire mock multichip topologies under craq-sim.
+void Cluster::register_sim_fabric_endpoint_direction(ChipId, uint32_t, uint32_t) {}
 
-void Cluster::register_sim_fabric_endpoint_direction(ChipId chip_id, uint32_t eth_tile_id, uint32_t direction) {
-    auto it = chips_.find(chip_id);
-    if (it == chips_.end()) {
-        return;
-    }
-    auto* sim_chip = dynamic_cast<SimulationChip*>(it->second.get());
-    if (!sim_chip) {
-        return;
-    }
-    auto* sim_tt = dynamic_cast<TTSimTTDevice*>(sim_chip->get_tt_device());
-    if (!sim_tt) {
-        return;
-    }
-    if (auto* communicator = sim_tt->get_communicator()) {
-        communicator->register_fabric_endpoint_direction(eth_tile_id, direction);
-    }
-}
-
-void Cluster::register_sim_fabric_node_id(ChipId chip_id, uint32_t mesh_id, uint32_t fabric_chip_id) {
-    auto chip_it = chips_.find(chip_id);
-    if (chip_it == chips_.end()) {
-        return;
-    }
-    auto* sim_chip = dynamic_cast<SimulationChip*>(chip_it->second.get());
-    if (!sim_chip) {
-        return;
-    }
-    auto* sim_tt = dynamic_cast<TTSimTTDevice*>(sim_chip->get_tt_device());
-    if (!sim_tt) {
-        return;
-    }
-    if (auto* communicator = sim_tt->get_communicator()) {
-        communicator->register_fabric_node_id(mesh_id, fabric_chip_id);
-    }
-}
+void Cluster::register_sim_fabric_node_id(ChipId, uint32_t, uint32_t) {}
 #endif  // TT_UMD_BUILD_SIMULATION
 
 void Cluster::configure_active_ethernet_cores_for_mmio_device(
@@ -1593,7 +1382,7 @@ std::uint32_t Cluster::get_numa_node_for_pcie_device(std::uint32_t device_id) {
 
 std::uint64_t Cluster::get_sysmem_window_noc_base(const ChipId chip_id) const {
     // TODO: Should probably be lowered to TTDevice.
-    tt::ARCH arch = get_soc_descriptor(chip_id).arch;
+    tt::ARCH arch = get_soc_descriptor(chip_id).get_arch();
     if (arch == tt::ARCH::WORMHOLE_B0) {
         return 0x800000000;
     } else if (arch == tt::ARCH::BLACKHOLE) {

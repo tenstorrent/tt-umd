@@ -153,7 +153,7 @@ class TestSimulationConnectorAgainstSimulator(unittest.TestCase):
         server_directory = tt_umd.SimulationConnector.allocate_server_directory()
         try:
             host_options = tt_umd.SimulationConnectorOptions()
-            host_options.simulator_directory = os.environ["TT_UMD_SIMULATOR"]
+            host_options.simulator_directory = Path(os.environ["TT_UMD_SIMULATOR"])
             host_options.serve_over_sockets = True
             host_options.server_directory = server_directory
 
@@ -236,7 +236,7 @@ class TestSimulationConnectorAgainstSimulator(unittest.TestCase):
 
     def test_host_learns_the_server_directory_umd_allocated(self):
         options = tt_umd.SimulationConnectorOptions()
-        options.simulator_directory = os.environ["TT_UMD_SIMULATOR"]
+        options.simulator_directory = Path(os.environ["TT_UMD_SIMULATOR"])
         options.serve_over_sockets = True
         # server_directory left empty: UMD allocates one and must report it back.
 

@@ -33,7 +33,6 @@
 #include "tt-umd/pcie/pci_device.hpp"
 #include "tt-umd/soc_descriptor.hpp"
 #include "tt-umd/system_memory/sysmem_buffer.hpp"
-#include "tt-umd/system_memory/sysmem_manager.hpp"
 #include "tt-umd/system_memory/system_memory_allocator.hpp"
 #include "tt-umd/topology/topology_discovery.hpp"
 #include "tt-umd/topology/topology_discovery_options.hpp"
@@ -358,7 +357,7 @@ TEST(ApiClusterHostMemChannelSetup, WormholeChannelThreeIs768Mb) {
     std::unique_ptr<Cluster> cluster =
         test_utils::make_default_test_cluster(ClusterOptions{.num_host_mem_ch_per_mmio_device = 4});
     const ChipId chip = *cluster->get_target_mmio_device_ids().begin();
-    if (cluster->get_soc_descriptor(chip).arch != tt::ARCH::WORMHOLE_B0) {
+    if (cluster->get_soc_descriptor(chip).get_arch() != tt::ARCH::WORMHOLE_B0) {
         GTEST_SKIP() << "Only Wormhole limits channel 3.";
     }
     if (cluster->get_num_host_channels(chip) < 4) {

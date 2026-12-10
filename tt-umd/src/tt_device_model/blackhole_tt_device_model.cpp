@@ -7,10 +7,10 @@
 #include <utility>
 
 #include "device_events/kmd_device_event_reader.hpp"
+#include "system_memory/silicon_sysmem_manager.hpp"
 #include "tt-umd/arch/blackhole_implementation.hpp"
 #include "tt-umd/pcie/pci_device.hpp"
 #include "tt-umd/pcie/silicon_tlb_window.hpp"
-#include "tt-umd/system_memory/silicon_sysmem_manager.hpp"
 #include "tt-umd/types/noc_id.hpp"
 #include "tt_device/firmware/blackhole_device_firmware.hpp"
 #include "tt_device/hang_detection/blackhole_hang_detector.hpp"
@@ -61,7 +61,7 @@ BlackholeTTDeviceModel::~BlackholeTTDeviceModel() = default;
 
 std::unique_ptr<IoWindow> BlackholeTTDeviceModel::create_io_window(
     TargetIoWindowConfig target, HostIoWindowConfig host, IoOrdering ordering) {
-    // Over a remote link there is no BAR to map, so the window is left to TTDevice.
+    // Over a remote link there is no BAR to map, so this device cannot map I/O windows.
     return io_window_factory_ == nullptr ? nullptr : io_window_factory_->create_io_window(target, host, ordering);
 }
 

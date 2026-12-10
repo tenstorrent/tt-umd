@@ -6,10 +6,10 @@
 
 #include <utility>
 
+#include "system_memory/silicon_sysmem_manager.hpp"
 #include "tt-umd/arch/wormhole_implementation.hpp"
 #include "tt-umd/pcie/pci_device.hpp"
 #include "tt-umd/pcie/silicon_tlb_window.hpp"
-#include "tt-umd/system_memory/silicon_sysmem_manager.hpp"
 #include "tt-umd/tt_device/remote_communication.hpp"
 #include "tt-umd/tt_device/tt_device.hpp"
 #include "tt-umd/types/noc_id.hpp"
@@ -78,7 +78,7 @@ WormholeTTDeviceModel::~WormholeTTDeviceModel() = default;
 
 std::unique_ptr<IoWindow> WormholeTTDeviceModel::create_io_window(
     TargetIoWindowConfig target, HostIoWindowConfig host, IoOrdering ordering) {
-    // Over a remote link there is no BAR to map, so the window is left to TTDevice.
+    // Over a remote link there is no BAR to map, so this device cannot map I/O windows.
     return io_window_factory_ == nullptr ? nullptr : io_window_factory_->create_io_window(target, host, ordering);
 }
 

@@ -17,14 +17,15 @@
 #include <vector>
 
 #include "tt-umd/coordinates/att/att_resolver.hpp"
+#include "tt-umd/io_window/io_window.hpp"
 #include "tt-umd/simulation/rtl_sim_communicator.hpp"
 #include "tt-umd/simulation/rtl_sim_session.hpp"
 #include "tt-umd/soc_descriptor.hpp"
-#include "tt-umd/system_memory/simulation_sysmem_manager.hpp"
 #include "tt-umd/topology/ip_block_layout.hpp"
 #include "tt-umd/tt_device/simulation_tt_device.hpp"
 #include "tt-umd/types/cluster_descriptor_types.hpp"
 #include "tt-umd/types/core_coordinates.hpp"
+#include "tt-umd/types/tlb.hpp"
 #include "tt-umd/types/xy_pair.hpp"
 #include "tt-umd/utils/timeouts.hpp"
 
@@ -33,11 +34,9 @@ namespace tt::umd {
 class RiscReset;
 class RtlSimCommunicator;
 class SimulationNocProtocol;
-class SimulationSysmemManager;
 class SimulationServerSocket;
 class SimulationClient;
 class SocDescriptor;
-class TlbWindow;
 
 /**
  * One of a device's access points: its id in the build's ip_layout.yaml, the socket that reaches it, and
@@ -112,8 +111,7 @@ public:
 protected:
     SimulationBackendType backend_type() const override { return SimulationBackendType::RTL; }
 
-    std::unique_ptr<TlbWindow> create_tlb_window(
-        int tlb_index, size_t size, TlbMapping mapping, tlb_data config) override;
+    std::unique_ptr<IoWindow> create_tlb_window(int tlb_index, size_t size, TlbMapping mapping) override;
     void tile_read_bytes(tt_xy_pair core, uint64_t addr, void* mem_ptr, size_t size) override;
     void tile_write_bytes(tt_xy_pair core, uint64_t addr, const void* mem_ptr, size_t size) override;
     bool handle_special_read(void* mem_ptr, tt_xy_pair core, uint64_t addr, size_t size) override;

@@ -32,6 +32,9 @@ class SystemMemoryBuffer;
 class SystemMemoryAllocator;
 struct CoreCoord;
 
+// Clients that include only this header still compile against the old name, see #3904.
+using SysmemBuffer [[deprecated("Use SystemMemoryBuffer instead.")]] = SystemMemoryBuffer;
+
 // An abstract class that represents a chip.
 class Chip {
 public:

@@ -20,10 +20,6 @@
 #include "tt-umd/tt_device/protocol/jtag_interface.hpp"
 #include "tt-umd/utils/error.hpp"
 
-namespace tt::umd::blackhole {
-enum class ArcMessageType : uint8_t;
-}  // namespace tt::umd::blackhole
-
 namespace tt::umd {
 
 BlackholeArcMessageQueue::BlackholeArcMessageQueue(
@@ -118,7 +114,7 @@ std::array<uint32_t, BlackholeArcMessageQueue::entry_len> BlackholeArcMessageQue
 }
 
 uint32_t BlackholeArcMessageQueue::send_message(
-    const ArcMessageType message_type,
+    const uint32_t message_word,
     std::vector<uint32_t>& return_values,
     const std::vector<uint32_t>& args,
     const std::chrono::milliseconds timeout_ms,
@@ -130,7 +126,7 @@ uint32_t BlackholeArcMessageQueue::send_message(
     }
 
     // Initialize with zeros for unused args.
-    std::array<uint32_t, BlackholeArcMessageQueue::entry_len> request = {(uint32_t)message_type, 0, 0, 0, 0, 0, 0, 0};
+    std::array<uint32_t, BlackholeArcMessageQueue::entry_len> request = {message_word, 0, 0, 0, 0, 0, 0, 0};
 
     // Copy provided arguments.
     for (size_t i = 0; i < args.size(); i++) {
@@ -150,8 +146,7 @@ uint32_t BlackholeArcMessageQueue::send_message(
         return response[0] >> 16;
     } else if (status == 0xFF) {
         UMD_THROW(
-            error::RuntimeError,
-            fmt::format("Message code: {} not recognized by ARC firmware.", (uint32_t)message_type));
+            error::RuntimeError, fmt::format("Message code: {:#x} not recognized by ARC firmware.", message_word));
         return 0;
     } else {
         UMD_THROW(error::RuntimeError, fmt::format("Unknown message error code: {}", status));

@@ -26,6 +26,33 @@ class Node;
 
 namespace tt::umd {
 
+enum class GrendelAddressSpace {
+    FullPackage,
+    ChipletLocal,
+};
+
+struct DramChipletD2dRoute {
+    uint32_t peer_instance = 0;
+    uint32_t d2d = 0;
+};
+
+struct DramChipletChannel {
+    uint32_t instance = 0;
+    std::vector<DramChipletD2dRoute> routes;
+};
+
+struct EtherChipletCore {
+    tt_xy_pair coord = tt_xy_pair(0, 0);
+    uint32_t hsio = 0;
+    uint32_t eth_cce = 0;
+};
+
+struct EtherChiplet {
+    std::optional<uint64_t> local_window;
+    std::optional<uint64_t> tile_stride;
+    std::vector<EtherChipletCore> cores;
+};
+
 //! CoreDescriptor contains information regarding a single core on the SOC.
 struct CoreDescriptor {
     tt_xy_pair coord = tt_xy_pair(0, 0);
@@ -86,6 +113,12 @@ public:
     const std::vector<tt_xy_pair>& get_l2cpu_cores() const { return l2cpu_cores_; }
 
     const std::vector<tt_xy_pair>& get_dispatch_cores() const { return dispatch_cores_; }
+
+    GrendelAddressSpace get_grendel_address_space() const { return grendel_address_space_; }
+
+    const std::vector<DramChipletChannel>& get_dram_chiplet_channels() const { return dram_chiplet_channels_; }
+
+    const EtherChiplet& get_ether_chiplet() const { return ether_chiplet_; }
 
     // Memory sizes.
     uint32_t get_worker_l1_size() const { return worker_l1_size_; }
@@ -159,6 +192,9 @@ private:
     std::vector<tt_xy_pair> security_cores_;
     std::vector<tt_xy_pair> l2cpu_cores_;
     std::vector<tt_xy_pair> dispatch_cores_;
+    GrendelAddressSpace grendel_address_space_ = GrendelAddressSpace::FullPackage;
+    std::vector<DramChipletChannel> dram_chiplet_channels_;
+    EtherChiplet ether_chiplet_;
     uint32_t worker_l1_size_ = 0;
     uint32_t eth_l1_size_ = 0;
     uint64_t dram_bank_size_ = 0;

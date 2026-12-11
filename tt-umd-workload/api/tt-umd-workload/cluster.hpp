@@ -73,6 +73,8 @@ enum ChipType {
     SIMULATION,
     MOCK,
     SWEMULE,
+    EMU_AXI,
+    GRENDEL_JTAG,
 };
 
 /**
@@ -110,6 +112,14 @@ struct ClusterOptions {
      * This parameter is used only for SIMULATION chip type.
      */
     std::filesystem::path simulator_directory = "";
+
+    std::string emu_host;
+    uint32_t emu_port = 0;
+    bool emu_skip_init = false;
+    std::string grendel_jtag_host;
+    uint32_t grendel_jtag_port = 6666;
+    uint32_t grendel_jtag_chiplet = 0;
+    bool grendel_jtag_use_v1 = false;
 
     /**
      * Host SIMULATION chip type only: expose simulated chips over per-chip sockets so other

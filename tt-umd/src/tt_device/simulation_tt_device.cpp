@@ -11,20 +11,22 @@
 #include <limits>
 #include <tt-logger/tt-logger.hpp>
 
+#include "arch/tlb_window_size.hpp"
 #include "noc_access.hpp"
 #include "pcie/io_window_reconfigure.hpp"
+#include "pcie/simulation_tlb_allocator.hpp"
 #include "simulation/simulation_server_socket.hpp"
 #include "tt-umd/arch/architecture_implementation.hpp"
-#include "tt-umd/chip_helpers/simulation_tlb_allocator.hpp"
-#include "tt-umd/pcie/tlb_window.hpp"
 #include "tt-umd/simulation/simulation_client.hpp"
 #include "tt-umd/simulation/simulation_device_identity.hpp"
 #include "tt-umd/simulation/simulation_server_protocol.hpp"
 #include "tt-umd/soc_descriptor.hpp"
 #include "tt-umd/types/arch.hpp"
 #include "tt-umd/types/core_coordinates.hpp"
+#include "tt-umd/types/io_window_config.hpp"
 #include "tt-umd/types/tlb.hpp"
 #include "tt-umd/utils/error.hpp"
+#include "tt_device/protocol/io_window_factory.hpp"
 #include "tt_device_model/simulation_tt_device_model.hpp"
 #include "utils.hpp"
 
@@ -36,14 +38,39 @@ namespace tt::umd {
 SimulationTTDevice::ModelHandle::ModelHandle(std::unique_ptr<SimulationTTDeviceModel> simulation_model) :
     simulation_model(simulation_model.get()), model(std::move(simulation_model)) {}
 
+// Serves TTDevice::create_io_window for a simulated device. The model owns this factory and outlives the
+// device's own members, so no window may be created during the device's teardown.
+// TODO: serve windows from the simulation protocols, as PcieProtocol does on silicon, once the TLB allocator
+// moves behind them; the model then holds a non-owning pointer and this back-reference goes away.
+class SimulationTTDevice::TlbWindowFactory : public IoWindowFactory {
+public:
+    explicit TlbWindowFactory(SimulationTTDevice& device) : device_(device) {}
+
+    std::unique_ptr<IoWindow> create_io_window(
+        TargetIoWindowConfig target, HostIoWindowConfig host, IoOrdering ordering) override {
+        const TlbMapping mapping = host.mapping == HostMemoryCaching::WC ? TlbMapping::WC : TlbMapping::UC;
+        std::unique_ptr<IoWindow> window =
+            device_.allocate_tlb_window(fit_tlb_window_size(device_.get_arch(), target.addr, host.size), mapping);
+        window->configure(target, ordering);
+        return window;
+    }
+
+private:
+    SimulationTTDevice& device_;
+};
+
 SimulationTTDevice::SimulationTTDevice(ModelHandle model, const std::filesystem::path& simulator_directory) :
     TTDevice(std::move(model.model)),
     simulator_directory_(simulator_directory),
     sysmem_manager_(model.simulation_model->get_system_memory_allocator()),
-    simulation_model_(model.simulation_model) {}
+    simulation_model_(model.simulation_model) {
+    simulation_model_->set_io_window_factory(std::make_unique<TlbWindowFactory>(*this));
+}
 
 SimulationTTDevice::SimulationTTDevice(ModelHandle model, std::unique_ptr<SimulationClient> client) :
-    TTDevice(std::move(model.model)), client_(std::move(client)), simulation_model_(model.simulation_model) {}
+    TTDevice(std::move(model.model)), client_(std::move(client)), simulation_model_(model.simulation_model) {
+    simulation_model_->set_io_window_factory(std::make_unique<TlbWindowFactory>(*this));
+}
 
 SimulationTTDevice::~SimulationTTDevice() = default;
 
@@ -117,7 +144,7 @@ std::vector<uint8_t> SimulationTTDevice::handle_request(
         switch (request.command) {
             case SimulationServerCommand::READ:
                 response.data.resize(request.size);
-                read_from_device(response.data.data(), core, request.address, request.size);
+                read_data(response.data.data(), core, request.address, request.size);
                 break;
             case SimulationServerCommand::WRITE:
                 UMD_ASSERT(
@@ -127,7 +154,7 @@ std::vector<uint8_t> SimulationTTDevice::handle_request(
                         "Write request payload ({} bytes) is smaller than its size field ({})",
                         request.data.size(),
                         request.size));
-                write_to_device(request.data.data(), core, request.address, request.size);
+                write_data(request.data.data(), core, request.address, request.size);
                 break;
             default:
                 UMD_THROW(
@@ -144,7 +171,7 @@ std::vector<uint8_t> SimulationTTDevice::handle_request(
     return encode(response);
 }
 
-void SimulationTTDevice::write_to_device(
+void SimulationTTDevice::write_data(
     const void* mem_ptr,
     CoreCoord core,
     uint64_t addr,
@@ -161,7 +188,7 @@ void SimulationTTDevice::write_to_device(
     }
 }
 
-void SimulationTTDevice::read_from_device(
+void SimulationTTDevice::read_data(
     void* mem_ptr, CoreCoord core, uint64_t addr, size_t size, NocId noc_id, [[maybe_unused]] IoOrdering ordering) {
     if (client_mode()) {
         client_read(core, addr, mem_ptr, size);
@@ -172,23 +199,23 @@ void SimulationTTDevice::read_from_device(
 
 // One access per register, as in register_access.hpp; this device reaches registers directly instead of through
 // a DeviceProtocol. Temporary: goes away when simulation moves under the DeviceProtocol umbrella.
-void SimulationTTDevice::read_from_device_reg(
+void SimulationTTDevice::read_ctrl(
     void* mem_ptr, CoreCoord core, uint64_t addr, size_t size, NocId noc_id, RegisterAccessWidth width) {
     validate_register_access_width(get_arch(), width);
     validate_register_access(addr, size, width);
     const size_t access_size = register_access_size(width);
     for (size_t offset = 0; offset < size; offset += access_size) {
-        read_from_device(static_cast<uint8_t*>(mem_ptr) + offset, core, addr + offset, access_size, noc_id);
+        read_data(static_cast<uint8_t*>(mem_ptr) + offset, core, addr + offset, access_size, noc_id);
     }
 }
 
-void SimulationTTDevice::write_to_device_reg(
+void SimulationTTDevice::write_ctrl(
     const void* mem_ptr, CoreCoord core, uint64_t addr, size_t size, NocId noc_id, RegisterAccessWidth width) {
     validate_register_access_width(get_arch(), width);
     validate_register_access(addr, size, width);
     const size_t access_size = register_access_size(width);
     for (size_t offset = 0; offset < size; offset += access_size) {
-        write_to_device(static_cast<const uint8_t*>(mem_ptr) + offset, core, addr + offset, access_size, noc_id);
+        write_data(static_cast<const uint8_t*>(mem_ptr) + offset, core, addr + offset, access_size, noc_id);
     }
 }
 
@@ -305,20 +332,20 @@ void SimulationTTDevice::init_tlb_allocator(uint64_t bar0_base, uint64_t bar4_ba
 
 void SimulationTTDevice::setup_cached_tlb_window() {
     // Quasar has no real TLBs; the communicator handles all I/O underneath. The 4GB size for Quasar is
-    // a dummy value -- it just needs to be large enough so that TlbWindow::validate doesn't reject any
+    // a dummy value -- it just needs to be large enough so that the window bounds check doesn't reject any
     // valid access (size 0 would cause division by zero in the TLB handle configure).
     static constexpr size_t SIZE_2MB = 2 * 1024 * 1024;
     static constexpr size_t SIZE_16MB = 16 * 1024 * 1024;
     static constexpr size_t SIZE_4GB = 4ULL * 1024 * 1024 * 1024;
     switch (get_arch()) {
         case tt::ARCH::BLACKHOLE:
-            cached_tlb_window_ = get_io_window({}, TlbMapping::WC, SIZE_2MB);
+            cached_tlb_window_ = allocate_tlb_window(SIZE_2MB, TlbMapping::WC);
             break;
         case tt::ARCH::WORMHOLE_B0:
-            cached_tlb_window_ = get_io_window({}, TlbMapping::WC, SIZE_16MB);
+            cached_tlb_window_ = allocate_tlb_window(SIZE_16MB, TlbMapping::WC);
             break;
         case tt::ARCH::QUASAR:
-            cached_tlb_window_ = get_io_window({}, TlbMapping::WC, SIZE_4GB);
+            cached_tlb_window_ = allocate_tlb_window(SIZE_4GB, TlbMapping::WC);
             break;
         default:
             log_debug(
@@ -329,13 +356,13 @@ void SimulationTTDevice::setup_cached_tlb_window() {
     }
 }
 
-std::unique_ptr<TlbWindow> SimulationTTDevice::get_io_window(tlb_data config, TlbMapping mapping, size_t size) {
+std::unique_ptr<IoWindow> SimulationTTDevice::allocate_tlb_window(size_t size, TlbMapping mapping) {
     // tlb_allocator_ is only built by init_tlb_allocator(), which the client-mode path never calls
     // (it runs no local backend). Fail loudly instead of dereferencing a null allocator.
     UMD_ASSERT(
         tlb_allocator_ != nullptr,
         error::RuntimeError,
-        "TLB allocator is not initialized; get_io_window is unavailable (e.g. in client mode).");
+        "TLB allocator is not initialized; I/O windows are unavailable (e.g. in client mode).");
     int tlb_index = tlb_allocator_->allocate_tlb_index(size);
     if (tlb_index == -1) {
         UMD_THROW(error::RuntimeError, "No available TLB of requested size.");
@@ -343,18 +370,18 @@ std::unique_ptr<TlbWindow> SimulationTTDevice::get_io_window(tlb_data config, Tl
     // QUASAR bypasses the bitmap allocator (pools are empty by design); pass the requested size
     // through, since get_tlb_size_from_index has no pool to look up for the bypass index.
     size_t actual_size = (get_arch() == tt::ARCH::QUASAR) ? size : tlb_allocator_->get_tlb_size_from_index(tlb_index);
-    return create_tlb_window(tlb_index, actual_size, mapping, config);
+    return create_tlb_window(tlb_index, actual_size, mapping);
 }
 
-void SimulationTTDevice::noc_multicast_write(
+void SimulationTTDevice::write_to_core_range(
     const void* src, size_t size, CoreCoord core_start, CoreCoord core_end, uint64_t addr, NocId noc_id) {
     multicast_write_via_unicast(src, size, core_start, core_end, addr, noc_id);
 }
 
-void SimulationTTDevice::noc_multicast_write(const void* src, size_t size, uint64_t addr, NocId noc_id) {
+void SimulationTTDevice::write_to_core_range(const void* src, size_t size, uint64_t addr, NocId noc_id) {
     auto [start, end] =
         get_soc_descriptor().get_bounding_rectangle(is_selected_noc1() ? CoordSystem::NOC1 : CoordSystem::NOC0);
-    noc_multicast_write(src, size, start, end, addr, noc_id);
+    write_to_core_range(src, size, start, end, addr, noc_id);
 }
 
 void SimulationTTDevice::dma_write_to_core_range(

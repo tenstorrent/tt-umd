@@ -25,6 +25,7 @@
 #include "tt-umd/simulation/simulation_connector.hpp"
 #include "tt-umd/simulation/simulation_device_identity.hpp"
 #include "tt-umd/simulation/simulation_server_protocol.hpp"
+#include "tt-umd/simulation/simulator_paths.hpp"
 #include "tt-umd/soc_descriptor.hpp"
 #include "tt-umd/tt_device/tt_device.hpp"
 #include "tt-umd/types/cluster_types.hpp"
@@ -43,6 +44,11 @@ int count_directory(const std::vector<SimulationServerInfo>& servers, const std:
         std::count_if(servers.begin(), servers.end(), [&directory](const SimulationServerInfo& server) {
             return server.directory == directory;
         }));
+}
+
+// The permission bits of path (setuid/setgid/sticky included), for comparing against octal modes.
+unsigned mode_of(const std::filesystem::path& path) {
+    return static_cast<unsigned>(std::filesystem::status(path).permissions()) & 07777;
 }
 
 }  // namespace
@@ -145,7 +151,7 @@ TEST(SimulationConnector, HostServesClientMemoryOverSocket) {
     client.attach();
 
     // Host writes directly; the client reads the same location over the socket.
-    host->write_to_device(pattern.data(), tensix, addr, pattern.size());
+    host->write_data(pattern.data(), tensix, addr, pattern.size());
     SimulationServerRequest read_req;
     read_req.command = SimulationServerCommand::READ;
     read_req.x = static_cast<uint32_t>(noc.x);
@@ -170,7 +176,7 @@ TEST(SimulationConnector, HostServesClientMemoryOverSocket) {
     EXPECT_EQ(write_resp.status, 0);
 
     std::vector<uint8_t> readback(pattern2.size());
-    host->read_from_device(readback.data(), tensix, addr2, pattern2.size());
+    host->read_data(readback.data(), tensix, addr2, pattern2.size());
     EXPECT_EQ(readback, pattern2);
 }
 
@@ -203,15 +209,15 @@ TEST(SimulationConnector, HostServesDeviceInfoOverSocket) {
     const SimulationServerDeviceInfo info = decode_device_info(client.transact(encode(info_request)));
 
     EXPECT_EQ(info.status, 0);
-    EXPECT_EQ(info.arch, static_cast<int32_t>(soc.arch));
+    EXPECT_EQ(info.arch, static_cast<int32_t>(soc.get_arch()));
     const bool is_ttsim = std::filesystem::path(simulator_path).extension() == ".so";
     EXPECT_EQ(info.backend_type, is_ttsim ? SimulationBackendType::TTSIM : SimulationBackendType::RTL);
-    EXPECT_EQ(info.noc_translation_enabled, soc.noc_translation_enabled);
-    EXPECT_EQ(info.tensix_harvesting_mask, soc.harvesting_masks.tensix_harvesting_mask);
-    EXPECT_EQ(info.dram_harvesting_mask, soc.harvesting_masks.dram_harvesting_mask);
-    EXPECT_EQ(info.eth_harvesting_mask, soc.harvesting_masks.eth_harvesting_mask);
-    EXPECT_EQ(info.l2cpu_harvesting_mask, soc.harvesting_masks.l2cpu_harvesting_mask);
-    EXPECT_EQ(info.pcie_harvesting_mask, soc.harvesting_masks.pcie_harvesting_mask);
+    EXPECT_EQ(info.noc_translation_enabled, soc.get_noc_translation_enabled());
+    EXPECT_EQ(info.tensix_harvesting_mask, soc.get_harvesting_masks().tensix_harvesting_mask);
+    EXPECT_EQ(info.dram_harvesting_mask, soc.get_harvesting_masks().dram_harvesting_mask);
+    EXPECT_EQ(info.eth_harvesting_mask, soc.get_harvesting_masks().eth_harvesting_mask);
+    EXPECT_EQ(info.l2cpu_harvesting_mask, soc.get_harvesting_masks().l2cpu_harvesting_mask);
+    EXPECT_EQ(info.pcie_harvesting_mask, soc.get_harvesting_masks().pcie_harvesting_mask);
 
     // Whether the host serves its YAML or relies on the built-in descriptor, the client rebuilds the
     // host's layout from what it served.
@@ -223,7 +229,7 @@ TEST(SimulationConnector, HostServesDeviceInfoOverSocket) {
 }
 
 // End to end through the client device: hosting from the .so and then discovering the socket
-// *directory* yields a client-mode device whose read_from_device/write_to_device marshal over the
+// *directory* yields a client-mode device whose read_data/write_data marshal over the
 // socket. What the client writes the host sees, and what the host writes the client reads back.
 // Requires TT_UMD_SIMULATOR.
 TEST(SimulationConnector, ClientDeviceReadsAndWritesOverSocket) {
@@ -258,17 +264,17 @@ TEST(SimulationConnector, ClientDeviceReadsAndWritesOverSocket) {
     // Client writes over the socket; the host sees it on the real backend.
     const std::vector<uint8_t> from_client = {0xDE, 0xAD, 0xBE, 0xEF};
     constexpr uint64_t addr = 0x1000;
-    client->write_to_device(from_client.data(), tensix, addr, from_client.size());
+    client->write_data(from_client.data(), tensix, addr, from_client.size());
     std::vector<uint8_t> host_readback(from_client.size());
-    host->read_from_device(host_readback.data(), tensix, addr, from_client.size());
+    host->read_data(host_readback.data(), tensix, addr, from_client.size());
     EXPECT_EQ(host_readback, from_client);
 
     // Host writes; the client reads it back over the socket.
     const std::vector<uint8_t> from_host = {0x55, 0x66, 0x77, 0x88, 0x99};
     constexpr uint64_t addr2 = 0x2000;
-    host->write_to_device(from_host.data(), tensix, addr2, from_host.size());
+    host->write_data(from_host.data(), tensix, addr2, from_host.size());
     std::vector<uint8_t> client_readback(from_host.size());
-    client->read_from_device(client_readback.data(), tensix, addr2, from_host.size());
+    client->read_data(client_readback.data(), tensix, addr2, from_host.size());
     EXPECT_EQ(client_readback, from_host);
 }
 
@@ -295,7 +301,7 @@ TEST(SimulationConnector, HostAndClientClustersShareDeviceMemory) {
     // reaches every chip the image models -- including, on wh_x2, one reached over ethernet that has
     // no simulator socket of its own for a client to attach to. Name chip 0 in that case, and only
     // that case, so the host serves exactly the chips the client can reconstruct.
-    if (!std::filesystem::exists(SimulationChip::get_cluster_descriptor_path_from_simulator_path(simulator_path))) {
+    if (!std::filesystem::exists(get_simulator_cluster_descriptor_path(simulator_path))) {
         host_options.target_devices = {0};
     }
     Cluster host_cluster(host_options);
@@ -368,7 +374,7 @@ TEST(SimulationConnector, ReportsServingHostConnection) {
     EXPECT_EQ(connection.simulator, std::filesystem::path(simulator_path));
     const bool is_ttsim = std::filesystem::path(simulator_path).extension() == ".so";
     EXPECT_EQ(connection.backend, is_ttsim ? SimulationBackendType::TTSIM : SimulationBackendType::RTL);
-    EXPECT_EQ(connection.arch, result.devices.at(0)->get_soc_descriptor().arch);
+    EXPECT_EQ(connection.arch, result.devices.at(0)->get_soc_descriptor().get_arch());
     EXPECT_EQ(connection.server_directory, server_directory);
     EXPECT_EQ(connection.sockets.size(), result.devices.size());
     EXPECT_EQ(connection.sockets.at(0), SimulationServerSocket::default_socket_path(server_directory, 0));
@@ -463,6 +469,39 @@ TEST(SimulationConnector, ThrowsOnADirectoryOfOnlyStaleSockets) {
     EXPECT_THROW(SimulationConnector::discover(options), std::exception);
 }
 
+// A socket the caller may not connect to (another user's host) reads as live, so the directory is a
+// server to attach to rather than one of only stale sockets. Needs no simulator.
+TEST(SimulationConnector, RoleForIsClientForASocketTheCallerMayNotConnectTo) {
+    const test_utils::ScopedServerDirectory directory(SimulationServerSocket::allocate_server_directory());
+    // Listable by everyone, so only the socket itself keeps the caller out.
+    std::filesystem::permissions(directory.path(), static_cast<std::filesystem::perms>(0755));
+    auto host = SimulationServerSocket::create(SimulationServerSocket::default_socket_path(directory.path(), 0));
+
+    EXPECT_TRUE(test_utils::holds_for_a_user_who_may_not_connect(host->socket_path(), [&directory] {
+        return SimulationConnector::role_for(directory.path()) == SimulationConnector::Role::Client;
+    }));
+}
+
+// A directory the caller cannot list (another user's server directory) is neither a server it can
+// attach to nor an RTL build to host. Needs no simulator.
+TEST(SimulationConnector, RoleForThrowsOnADirectoryTheCallerCannotRead) {
+    const test_utils::ScopedServerDirectory directory(SimulationServerSocket::allocate_server_directory());
+
+    EXPECT_TRUE(test_utils::holds_for_a_user_who_may_not_read(directory.path(), [&directory] {
+        return test_utils::throws([&directory] { return SimulationConnector::role_for(directory.path()); });
+    }));
+}
+
+TEST(SimulationConnector, DiscoverThrowsOnADirectoryTheCallerCannotRead) {
+    const test_utils::ScopedServerDirectory directory(SimulationServerSocket::allocate_server_directory());
+    SimulationConnectorOptions options;
+    options.simulator_directory = directory.path();
+
+    EXPECT_TRUE(test_utils::holds_for_a_user_who_may_not_read(directory.path(), [&options] {
+        return test_utils::throws([&options] { return SimulationConnector::discover(options); });
+    }));
+}
+
 // One stale socket beside a live one must not drag the healthy chip out of the client's device
 // list, nor make the topology probe pick the dead socket. Requires TT_UMD_SIMULATOR.
 TEST(SimulationConnector, IgnoresAStaleSocketBesideALiveOne) {
@@ -538,6 +577,22 @@ TEST(SimulationConnector, ScanReportsBothHalvesFromOnePass) {
     EXPECT_TRUE(std::filesystem::is_directory(coming_up.path()));
 }
 
+// The sweep covers the calling user's servers only: another user's server is left alone even when
+// its host is gone, though root could remove it. Giving a directory another owner needs root, which
+// the CI containers run as. Needs no simulator.
+TEST(SimulationConnector, PruneLeavesAnotherUsersServerAlone) {
+    if (::geteuid() != 0) {
+        GTEST_SKIP() << "needs root to give a directory another owner";
+    }
+    const test_utils::ScopedServerDirectory directory(SimulationServerSocket::allocate_server_directory());
+    test_utils::leave_stale_socket(SimulationServerSocket::default_socket_path(directory.path(), 0));
+    const uid_t nobody = 65534;
+    ASSERT_EQ(::chown(directory.path().c_str(), nobody, nobody), 0);
+
+    EXPECT_EQ(count_directory(SimulationConnector::prune_dead_servers(), directory.path()), 0);
+    EXPECT_TRUE(std::filesystem::is_directory(directory.path()));
+}
+
 // A host that has claimed its directory and not bound its socket yet is indistinguishable from one
 // that died before it could. Neither the listing nor the sweep may act on that, or a server would
 // be swept out from under itself as it starts. Needs no simulator.
@@ -571,6 +626,34 @@ TEST(SimulationConnector, KeepsAServerWithALiveHost) {
     EXPECT_TRUE(std::filesystem::exists(SimulationServerSocket::default_socket_path(server_directory.path(), 0)));
 }
 
+// A server directory handed out for a caller to serve in is private to that caller: other users
+// can neither list the sockets in it nor attach to them. Needs no simulator.
+TEST(SimulationConnector, AllocatesAServerDirectoryOnlyItsUserCanOpen) {
+    const test_utils::ScopedServerDirectory directory(SimulationConnector::allocate_server_directory());
+
+    EXPECT_EQ(mode_of(directory.path()), 0700u);
+}
+
+// Serving over sockets shares a simulation with the same user's other processes only: the
+// directory the host allocates and the sockets it serves in it are owner-only. Requires
+// TT_UMD_SIMULATOR.
+TEST(SimulationConnector, ServesOnlyToItsOwnUser) {
+    const char* simulator_path = std::getenv("TT_UMD_SIMULATOR");
+    if (simulator_path == nullptr) {
+        GTEST_SKIP() << "TT_UMD_SIMULATOR is not set.";
+    }
+
+    SimulationConnectorOptions options;
+    options.simulator_directory = simulator_path;
+    options.serve_over_sockets = true;
+    // server_directory left empty: the host allocates one.
+    const SimulationConnector::Result host = SimulationConnector::discover(options);
+    ASSERT_EQ(host.connection.sockets.count(0), 1u);
+
+    EXPECT_EQ(mode_of(host.connection.server_directory), 0700u);
+    EXPECT_EQ(mode_of(host.connection.sockets.at(0)), 0600u);
+}
+
 // Opening devices is only half of what a caller needs: how they are wired together is the other
 // half. A build that ships a cluster descriptor is reported as that topology; for a descriptor-less
 // one the chips actually opened are the whole topology. Requires TT_UMD_SIMULATOR.
@@ -585,8 +668,7 @@ TEST(SimulationConnector, ReportsTheTopologyOfAHost) {
     const SimulationConnector::Result result = SimulationConnector::discover(options);
 
     ASSERT_NE(result.cluster_descriptor, nullptr);
-    const std::filesystem::path shipped =
-        SimulationChip::get_cluster_descriptor_path_from_simulator_path(simulator_path);
+    const std::filesystem::path shipped = get_simulator_cluster_descriptor_path(simulator_path);
     if (std::filesystem::exists(shipped)) {
         // The build's topology may name more chips than the host opens.
         EXPECT_EQ(

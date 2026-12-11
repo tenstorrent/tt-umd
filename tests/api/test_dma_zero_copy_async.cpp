@@ -18,9 +18,9 @@
 #include "tt-umd-utils/internal/polling.hpp"
 #include "tt-umd-workload/chip/chip.hpp"
 #include "tt-umd-workload/cluster.hpp"
-#include "tt-umd/chip_helpers/sysmem_buffer.hpp"
-#include "tt-umd/chip_helpers/sysmem_manager.hpp"
 #include "tt-umd/pcie/pci_device.hpp"
+#include "tt-umd/system_memory/sysmem_buffer.hpp"
+#include "tt-umd/system_memory/system_memory_allocator.hpp"
 #include "tt-umd/tt_device/tt_device.hpp"
 #include "tt-umd/types/arch.hpp"
 #include "tt-umd/types/core_coordinates.hpp"
@@ -94,7 +94,7 @@ TEST_F(DmaZeroCopyAsync, WriteLandsOnDevice) {
     EXPECT_EQ(tt_device_->dma_write_zero_copy_check(), DmaTransferState::IDLE);
 
     std::vector<uint8_t> readback(TRANSFER_SIZE);
-    tt_device_->read_from_device(readback.data(), dram_cores_[0], 0x0, TRANSFER_SIZE);
+    tt_device_->read_data(readback.data(), dram_cores_[0], 0x0, TRANSFER_SIZE);
     EXPECT_EQ(std::memcmp(readback.data(), host_, TRANSFER_SIZE), 0);
 }
 
@@ -122,7 +122,7 @@ TEST_F(DmaZeroCopyAsync, WriteSplitByMaxSizeLandsOnDevice) {
     }
 
     std::vector<uint8_t> readback(TRANSFER_SIZE);
-    tt_device_->read_from_device(readback.data(), dram_cores_[0], DEVICE_ADDR, TRANSFER_SIZE);
+    tt_device_->read_data(readback.data(), dram_cores_[0], DEVICE_ADDR, TRANSFER_SIZE);
     EXPECT_EQ(std::memcmp(readback.data(), host_, TRANSFER_SIZE), 0);
 }
 
@@ -182,7 +182,7 @@ TEST_F(DmaZeroCopyAsync, ReadLandsInHostMemory) {
     }
     std::vector<uint8_t> pattern(TRANSFER_SIZE);
     test_utils::fill_with_random_bytes(pattern.data(), TRANSFER_SIZE);
-    tt_device_->write_to_device(pattern.data(), dram_cores_[0], 0x0, TRANSFER_SIZE);
+    tt_device_->write_data(pattern.data(), dram_cores_[0], 0x0, TRANSFER_SIZE);
     std::memset(host_, 0, TRANSFER_SIZE);
 
     ASSERT_TRUE(tt_device_->dma_read_zero_copy_start(buffer_->get_iova(0), 0x0, TRANSFER_SIZE, dram_cores_[0]));

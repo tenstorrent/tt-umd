@@ -58,7 +58,11 @@ static constexpr auto PRE_RESET_NOTIFICATION_TIMEOUT = std::chrono::milliseconds
 // TODO: Add more specific comments on what M3 reset does
 // reset_m3 flag sends specific ARC message to do a M3 board level reset
 bool WarmReset::warm_reset(
-    std::vector<int> pci_device_ids, bool reset_m3, bool secondary_bus_reset, std::chrono::milliseconds m3_delay) {
+    std::vector<int> pci_device_ids,
+    bool reset_m3,
+    bool secondary_bus_reset,
+    std::chrono::milliseconds m3_delay,
+    [[maybe_unused]] NocId noc_id) {
     // If pci_device_ids is empty, enumerate all devices.
     if (pci_device_ids.empty()) {
         pci_device_ids = PCIDevice::enumerate_devices();
@@ -112,7 +116,11 @@ bool WarmReset::warm_reset(
 }
 
 bool WarmReset::warm_reset_chip_id(
-    const std::vector<int>& chip_ids, bool reset_m3, bool secondary_bus_reset, std::chrono::milliseconds m3_delay) {
+    const std::vector<int>& chip_ids,
+    bool reset_m3,
+    bool secondary_bus_reset,
+    std::chrono::milliseconds m3_delay,
+    NocId noc_id) {
     std::vector<int> pci_ids;
     std::vector<int> enumerated_ids = PCIDevice::enumerate_devices();
     for (const auto& id : chip_ids) {
@@ -122,14 +130,15 @@ bool WarmReset::warm_reset_chip_id(
         }
         pci_ids.push_back(enumerated_ids[id]);
     }
-    return warm_reset(pci_ids, reset_m3, secondary_bus_reset, m3_delay);
+    return warm_reset(pci_ids, reset_m3, secondary_bus_reset, m3_delay, noc_id);
 }
 
 bool WarmReset::warm_reset_pci_bdfs(
     const std::vector<std::string>& pci_bdfs,
     bool reset_m3,
     bool secondary_bus_reset,
-    std::chrono::milliseconds m3_delay) {
+    std::chrono::milliseconds m3_delay,
+    NocId noc_id) {
     std::vector<int> pci_ids;
     std::map<int, PciDeviceInfo> pci_devices_info = PCIDevice::enumerate_devices_info();
     for (const auto& [id, info] : pci_devices_info) {
@@ -138,7 +147,7 @@ bool WarmReset::warm_reset_pci_bdfs(
         }
     }
 
-    return warm_reset(pci_ids, reset_m3, secondary_bus_reset, m3_delay);
+    return warm_reset(pci_ids, reset_m3, secondary_bus_reset, m3_delay, noc_id);
 }
 
 int wait_for_pci_bdf_to_reappear(
@@ -418,15 +427,9 @@ bool WarmReset::warm_reset_wormhole_legacy(std::vector<int> pci_device_ids, bool
     for (auto& i : pci_device_ids) {
         auto tt_device = create_tt_device(i);
         try {
-            tt_device->get_device_firmware()->init_firmware(timeout::ARC_LONG_POST_RESET_TIMEOUT);
-        } catch (error::UmdBaseException& err) {
-            // UMD_THROW raises UmdException<E>, which wraps E rather than deriving from it, so a
-            // plain catch (error::FirmwareStartupError&) can never match. The catch this replaces
-            // (error::ArcStartupError&) had the same flaw and silently never fired; this is the
-            // log-and-skip behavior it always intended. See topology_utils.hpp for the same pattern.
-            if (dynamic_cast<error::UmdException<error::FirmwareStartupError>*>(&err) == nullptr) {
-                throw;
-            }
+            tt_device->init_firmware(timeout::FIRMWARE_LONG_POST_RESET_TIMEOUT);
+        } catch (error::UmdException<error::FirmwareStartupError>& err) {
+            // A chip whose firmware doesn't come back is skipped so the remaining chips still get reset.
             log_warning(LogUMD, err.message());
             continue;
         }
@@ -434,7 +437,7 @@ bool WarmReset::warm_reset_wormhole_legacy(std::vector<int> pci_device_ids, bool
     }
 
     for (auto& tt_device : tt_devices) {
-        tt_device->init_tt_device();
+        tt_device->init_device();
     }
 
     std::vector<uint64_t> refclk_values_old;
@@ -445,21 +448,23 @@ bool WarmReset::warm_reset_wormhole_legacy(std::vector<int> pci_device_ids, bool
     }
 
     for (const auto& tt_device : tt_devices) {
-        auto* firmware = tt_device->get_device_firmware();
-        firmware->send_device_command(
+        tt_device->send_device_command(
             MSG_TYPE_ARC_STATE3,
             {default_arg_value, default_arg_value},
-            timeout::ARC_MESSAGE_TIMEOUT,
+            timeout::FIRMWARE_MESSAGE_TIMEOUT,
             get_selected_noc_id());
         usleep(30'000);
         if (reset_m3) {
-            firmware->send_device_command(
-                MSG_TYPE_TRIGGER_RESET, {3, default_arg_value}, timeout::ARC_MESSAGE_TIMEOUT, get_selected_noc_id());
+            tt_device->send_device_command(
+                MSG_TYPE_TRIGGER_RESET,
+                {3, default_arg_value},
+                timeout::FIRMWARE_MESSAGE_TIMEOUT,
+                get_selected_noc_id());
         } else {
-            firmware->send_device_command(
+            tt_device->send_device_command(
                 MSG_TYPE_TRIGGER_RESET,
                 {default_arg_value, default_arg_value},
-                timeout::ARC_MESSAGE_TIMEOUT,
+                timeout::FIRMWARE_MESSAGE_TIMEOUT,
                 get_selected_noc_id());
         }
     }

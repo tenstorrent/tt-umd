@@ -21,6 +21,7 @@
 #include "tt-umd/tt_device/tt_device.hpp"
 #include "tt-umd/types/arch.hpp"
 #include "tt-umd/types/cluster_descriptor_types.hpp"
+#include "tt-umd/types/eth_training_status.hpp"
 #include "tt-umd/utils/semver.hpp"
 #include "tt-umd/utils/timeouts.hpp"
 
@@ -118,7 +119,7 @@ protected:
     // Configure some TopologyDiscovery paramaters from first discovered device.
     virtual void init_first_device(TTDevice* tt_device) = 0;
 
-    bool is_eth_trained(TTDevice* tt_device, const CoreCoord eth_core);
+    EthTrainingStatus get_eth_training_status(TTDevice* tt_device, const CoreCoord eth_core);
 
     virtual void verify_routing_firmware_state(TTDevice* tt_device, uint64_t asic_id, const CoreCoord eth_core) = 0;
 
@@ -149,9 +150,17 @@ protected:
 
     std::map<uint64_t, std::vector<ClusterDescriptor::DeviceHealthError>> health_errors;
 
-    bool is_running_on_6u = false;
+    // Set when running on a Galaxy (UBB). All chips on a UBB share one board ID, and discovery groups chips by
+    // board ID. When TT_VISIBLE_DEVICES hides some chips of a tray, the hidden ones would look like they belong
+    // to a remote board even though they are PCIe-attached to this host. To avoid that, in this mode the
+    // ASIC ID is used as the board ID, so every chip acts as its own board.
+    // The real board ID is still reported in the ClusterDescriptor, since it is read from telemetry.
+    bool galaxy_mode = false;
 
     const TopologyDiscoveryOptions options;
+
+    // Reads the ETH FW version from the core's L1 over the configured NOC.
+    virtual SemVer get_eth_fw_version_from_core(TTDevice* tt_device, CoreCoord eth_core) = 0;
 
     virtual bool verify_eth_core_fw_version(TTDevice* tt_device, uint64_t asic_id, CoreCoord eth_core);
 

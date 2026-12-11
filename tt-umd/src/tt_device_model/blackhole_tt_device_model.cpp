@@ -6,8 +6,9 @@
 
 #include <utility>
 
+#include "device_events/kmd_device_event_reader.hpp"
+#include "system_memory/silicon_sysmem_manager.hpp"
 #include "tt-umd/arch/blackhole_implementation.hpp"
-#include "tt-umd/chip_helpers/silicon_sysmem_manager.hpp"
 #include "tt-umd/pcie/pci_device.hpp"
 #include "tt-umd/pcie/silicon_tlb_window.hpp"
 #include "tt-umd/types/noc_id.hpp"
@@ -25,8 +26,10 @@ BlackholeTTDeviceModel::BlackholeTTDeviceModel(
     bool use_safe_api,
     const std::shared_ptr<SocArchDescriptor> &soc_arch_descriptor) :
     soc_arch_descriptor_(resolve_soc_arch_descriptor<tt::ARCH::BLACKHOLE>(soc_arch_descriptor)),
-    architecture_impl_(std::make_unique<BlackholeImplementation>()),
-    pci_device_(pci_device.get()) {
+    architecture_impl_(std::make_unique<BlackholeImplementation>()) {
+    // The protocol takes ownership of the device; the system memory allocator pins through it.
+    PCIDevice *pinning_device = pci_device.get();
+    pci_device_num_ = pci_device->get_device_num();
     // The protocol's timeout check looks the detector up only when an op overruns. Until it exists, an
     // overrun is not judged a hang, as when no check is wired.
     auto pcie_protocol = std::make_unique<PcieProtocol>(std::move(pci_device), use_safe_api, [this](NocId noc) -> bool {
@@ -38,7 +41,7 @@ BlackholeTTDeviceModel::BlackholeTTDeviceModel(
     io_window_factory_ = pcie;
     peer_dma_interface_ = pcie;
     protocol_ = std::move(pcie_protocol);
-    system_memory_allocator_ = std::make_unique<SiliconSysmemManager>(pci_device_, protocol_->get_mmio_id());
+    system_memory_allocator_ = std::make_unique<SiliconSysmemManager>(pinning_device, protocol_->get_mmio_id());
     if (use_safe_api) {
         SiliconTlbWindow::set_sigbus_safe_handler(true);
     }
@@ -58,7 +61,7 @@ BlackholeTTDeviceModel::~BlackholeTTDeviceModel() = default;
 
 std::unique_ptr<IoWindow> BlackholeTTDeviceModel::create_io_window(
     TargetIoWindowConfig target, HostIoWindowConfig host, IoOrdering ordering) {
-    // Over a remote link there is no BAR to map, so the window is left to TTDevice.
+    // Over a remote link there is no BAR to map, so this device cannot map I/O windows.
     return io_window_factory_ == nullptr ? nullptr : io_window_factory_->create_io_window(target, host, ordering);
 }
 
@@ -96,8 +99,13 @@ JtagInterface *BlackholeTTDeviceModel::get_jtag_interface() { return jtag_interf
 
 RemoteInterface *BlackholeTTDeviceModel::get_remote_interface() { return remote_interface_; }
 
-PCIDevice *BlackholeTTDeviceModel::get_pci_device() { return pci_device_; }
-
 SystemMemoryAllocator *BlackholeTTDeviceModel::get_system_memory_allocator() { return system_memory_allocator_.get(); }
+
+std::unique_ptr<DeviceEventReader> BlackholeTTDeviceModel::create_event_reader() {
+    if (!PCIDevice::is_device_events_supported()) {
+        return nullptr;
+    }
+    return std::make_unique<KmdDeviceEventReader>(pci_device_num_);
+}
 
 }  // namespace tt::umd

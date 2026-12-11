@@ -782,7 +782,7 @@ TEST(ClusterWH, EthernetBroadcastSingleRemotePerChip) {
 
     auto eth_version = cluster.get_ethernet_firmware_version();
     bool virtual_bcast_supported = (eth_version >= SemVer(6, 8, 0) || eth_version == SemVer(6, 7, 241)) &&
-                                   cluster.get_soc_descriptor(*mmio_devices.begin()).noc_translation_enabled;
+                                   cluster.get_soc_descriptor(*mmio_devices.begin()).get_noc_translation_enabled();
     if (!virtual_bcast_supported) {
         cluster.close_device();
         GTEST_SKIP() << "ClusterWH.EthernetBroadcastSingleRemotePerChip skipped: ethernet version does not "
@@ -863,7 +863,7 @@ TEST(ClusterWH, DeviceProtocolWriteCoreRange) {
 
     auto eth_version = cluster.get_ethernet_firmware_version();
     bool virtual_bcast_supported = (eth_version >= SemVer(6, 8, 0) || eth_version == SemVer(6, 7, 241)) &&
-                                   cluster.get_soc_descriptor(*mmio_devices.begin()).noc_translation_enabled;
+                                   cluster.get_soc_descriptor(*mmio_devices.begin()).get_noc_translation_enabled();
     if (!virtual_bcast_supported) {
         cluster.close_device();
         GTEST_SKIP() << "ClusterWH.DeviceProtocolWriteCoreRange skipped: ethernet version does not support "
@@ -961,7 +961,7 @@ TEST(ClusterWH, LargeAddressTlb) {
     uint32_t value1 = 0;
 
     // Read the scratch register via BAR0:
-    value0 = cluster.get_chip(0)->get_tt_device()->bar_read32(0x1ff30060);
+    value0 = cluster.get_chip(0)->get_tt_device()->get_pcie_interface()->bar_read32(0x1ff30060);
 
     // Read the scratch register via a dynamically mapped TLB:
     cluster.read_from_device(&value1, 0, ARC_CORE, addr, sizeof(uint32_t));

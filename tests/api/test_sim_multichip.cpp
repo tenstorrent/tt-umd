@@ -4,7 +4,7 @@
 
 // Tests for the simulation multichip core infrastructure:
 // - TTSimProtocol's process-qualified MMIO id
-// - TTSimCommunicator shared dlopen / select_chip_if_needed patterns
+// - TTSimCommunicator shared dlopen pattern
 //
 // The MMIO id tests run on any CI host (no hardware required).
 // The communicator tests require TT_UMD_SIMULATOR and are skipped otherwise.
@@ -32,15 +32,12 @@
 #include "tt-umd/types/xy_pair.hpp"
 
 #ifdef TT_UMD_BUILD_SIMULATION
-#include <dlfcn.h>
-#include <fcntl.h>
 #include <fmt/format.h>
 #include <unistd.h>
 
 #include <exception>
 #include <functional>
 
-#include "simulation/eth_ipc.hpp"
 #include "simulation/simulator_paths.hpp"
 #include "tt-umd-workload/chip/chip.hpp"
 #include "tt-umd-workload/chip/remote_chip.hpp"
@@ -58,7 +55,7 @@ using namespace tt;
 using namespace tt::umd;
 
 // ---------------------------------------------------------------------------
-// TTSimCommunicator: shared dlopen and chip selection
+// TTSimCommunicator: shared dlopen
 // These tests require a running simulator (TT_UMD_SIMULATOR env var).
 // ---------------------------------------------------------------------------
 
@@ -132,13 +129,6 @@ constexpr uint8_t BH_GALAXY_BUS_DEVICE[32] = {
 };
 
 uint32_t bdf_of(uint32_t bus, uint32_t device) { return (bus << 8) | (device << 3); }
-
-// An image with the multichip ABI creates its chips by id, so it hosts as many as it is asked for
-// whatever endpoints it exposes.
-bool has_multichip_abi(const std::filesystem::path& simulator_path) {
-    std::unique_ptr<void, int (*)(void*)> handle(dlopen(simulator_path.c_str(), RTLD_LAZY), &dlclose);
-    return handle != nullptr && dlsym(handle.get(), "libttsim_create_device_by_id") != nullptr;
-}
 
 }  // namespace
 
@@ -250,7 +240,7 @@ TEST_F(TTSimCommunicatorTest, CreateSimDevice) {
     ASSERT_NE(device, nullptr);
     // The device should have a valid soc descriptor.
     const auto& soc = device->get_soc_descriptor();
-    EXPECT_NE(soc.arch, ARCH::Invalid);
+    EXPECT_NE(soc.get_arch(), ARCH::Invalid);
 }
 
 // The endpoint count must come from the image itself: it is what tells UMD how many chips a
@@ -285,7 +275,7 @@ TEST_F(TTSimCommunicatorTest, EnumerateMmioDeviceBdfs) {
     }
 }
 
-// Verify that write_to_device after close_device() is a no-op (closed_ guard).
+// Verify that write_data after close_device() is a no-op (closed_ guard).
 // Also verifies that a second close_device() and the destructor do not
 // double-call pfn_libttsim_exit_ (shutdown() honours closed_).
 TEST_F(TTSimCommunicatorTest, WriteAfterCloseIsNoOp) {
@@ -302,13 +292,13 @@ TEST_F(TTSimCommunicatorTest, WriteAfterCloseIsNoOp) {
 
     // Write a sentinel before close.
     uint32_t sentinel = 0xCAFEBABE;
-    device->write_to_device(&sentinel, target, 0, sizeof(sentinel));
+    device->write_data(&sentinel, target, 0, sizeof(sentinel));
 
     device->close_device();
 
-    // write_to_device after close must not crash (closed_ guard makes it a no-op).
+    // write_data after close must not crash (closed_ guard makes it a no-op).
     uint32_t after_close = 0xDEADBEEF;
-    EXPECT_NO_THROW(device->write_to_device(&after_close, target, 0, sizeof(after_close)));
+    EXPECT_NO_THROW(device->write_data(&after_close, target, 0, sizeof(after_close)));
 
     // A second close_device() must not crash either (shutdown() checks closed_).
     EXPECT_NO_THROW(device->close_device());
@@ -316,7 +306,7 @@ TEST_F(TTSimCommunicatorTest, WriteAfterCloseIsNoOp) {
 }
 
 // Two TTSimTTDevice instances with distinct chip_ids writing and reading back
-// independently. Exercises select_chip_if_needed for each I/O call.
+// independently.
 TEST_F(TTSimCommunicatorTest, TwoDevicesIndependentIO) {
     // Enumerate before bringing anything up: the simulator aborts the process rather than throwing
     // when asked to start twice, so a single-endpoint image has to be detected up front.
@@ -354,20 +344,20 @@ TEST_F(TTSimCommunicatorTest, TwoDevicesIndependentIO) {
 
     // Write a pattern to device 0.
     uint32_t pattern_0 = 0xDEAD0000;
-    dev_0->write_to_device(&pattern_0, target, 0, sizeof(pattern_0));
+    dev_0->write_data(&pattern_0, target, 0, sizeof(pattern_0));
 
     // Write a different pattern to device 1 at the same address.
     uint32_t pattern_1 = 0xBEEF0001;
-    dev_1->write_to_device(&pattern_1, target, 0, sizeof(pattern_1));
+    dev_1->write_data(&pattern_1, target, 0, sizeof(pattern_1));
 
     // Read back from device 0 — should still see pattern_0.
     uint32_t readback_0 = 0;
-    dev_0->read_from_device(&readback_0, target, 0, sizeof(readback_0));
+    dev_0->read_data(&readback_0, target, 0, sizeof(readback_0));
     EXPECT_EQ(readback_0, pattern_0);
 
     // Read back from device 1 — should see pattern_1.
     uint32_t readback_1 = 0;
-    dev_1->read_from_device(&readback_1, target, 0, sizeof(readback_1));
+    dev_1->read_data(&readback_1, target, 0, sizeof(readback_1));
     EXPECT_EQ(readback_1, pattern_1);
 
     dev_0->close_device();
@@ -389,7 +379,7 @@ protected:
         }
         simulator_path_ = simulator_path;
 
-        if (std::filesystem::exists(SimulationChip::get_cluster_descriptor_path_from_simulator_path(simulator_path_))) {
+        if (std::filesystem::exists(get_simulator_cluster_descriptor_path(simulator_path_))) {
             GTEST_SKIP() << "A cluster_descriptor.yaml sits beside this simulator, so its topology is declared "
                             "rather than discovered.";
         }
@@ -630,10 +620,8 @@ TEST_F(TTSimDiscoveryTest, RemoteChipsTunnelOverEveryActiveGatewayLink) {
 // A topology declared by a cluster descriptor still has to be one the image models: every MMIO chip it
 // names is opened on one of the image's PCI endpoints.
 TEST_F(TTSimDiscoveryTest, DescriptorWithMoreMmioChipsThanEndpointsIsRefused) {
-    if (arch_ != ARCH::BLACKHOLE || has_multichip_abi(simulator_path_) ||
-        TTSimCommunicator::enumerate_mmio_device_bdfs(simulator_path_).size() != 1) {
-        GTEST_SKIP() << "Needs a one-endpoint Blackhole image without the multichip ABI to pair with a "
-                        "two-MMIO-chip P300 descriptor.";
+    if (arch_ != ARCH::BLACKHOLE || TTSimCommunicator::enumerate_mmio_device_bdfs(simulator_path_).size() != 1) {
+        GTEST_SKIP() << "Needs a one-endpoint Blackhole image to pair with a two-MMIO-chip P300 descriptor.";
     }
     const std::unique_ptr<ClusterDescriptor> cluster_desc =
         ClusterDescriptor::create_from_yaml(test_utils::get_cluster_desc_path("blackhole_P300_both_mmio.yaml"));
@@ -722,92 +710,3 @@ TEST_F(TTSimDiscoveryTest, ExplicitHostMemChannelsAreHonoured) {
 }
 
 #endif  // TT_UMD_BUILD_SIMULATION
-
-#ifdef TT_UMD_BUILD_SIMULATION
-TEST_F(TTSimCommunicatorTest, EthernetDescriptorsDetachBeforeOwnerClosesThem) {
-    // Two chips on one image need the multichip ABI or an endpoint each, and the Ethernet FD
-    // transport only comes with the ABI -- so without it there is nothing to test, and opening a
-    // second chip on a one-endpoint image would throw.
-    if (!has_multichip_abi(simulator_path_)) {
-        GTEST_SKIP() << "Simulator lacks the multichip ABI";
-    }
-    auto first_comm = std::make_unique<TTSimCommunicator>(simulator_path_, 0, 2);
-    first_comm->initialize();
-    first_comm->start_sim();
-    if (!first_comm->supports_eth_link_fd()) {
-        GTEST_SKIP() << "Simulator lacks checked Ethernet FD attach/detach capability";
-    }
-    auto second_comm = std::make_unique<TTSimCommunicator>(simulator_path_, 1, 2);
-    second_comm->initialize();
-    second_comm->start_sim();
-    ASSERT_TRUE(second_comm->supports_eth_link_fd());
-
-    struct Session {
-        char path[32] = "/tmp/umd-eth-owner-XXXXXX";
-
-        ~Session() {
-            std::error_code error;
-            std::filesystem::remove_all(path, error);
-        }
-    } session;
-
-    ASSERT_NE(mkdtemp(session.path), nullptr);
-    auto first = std::make_unique<EthIpcEndpoint>(session.path, "first", "second");
-    auto second = std::make_unique<EthIpcEndpoint>(session.path, "second", "first");
-    const auto deadline = EthIpcEndpoint::Clock::now() + std::chrono::seconds(2);
-    first->connect(deadline);
-    second->connect(deadline);
-    EthIpcEndpoint::handshake({first.get(), second.get()}, deadline);
-    const int read_fd = first->read_fd();
-    const int write_fd = first->write_fd();
-    void* device = first_comm->get_dev_handle();
-    first_comm->configure_eth_link_fd(0, std::move(first));
-    second_comm->configure_eth_link_fd(0, std::move(second));
-    EXPECT_GE(fcntl(read_fd, F_GETFD), 0);
-    EXPECT_GE(fcntl(write_fd, F_GETFD), 0);
-
-    auto rejected = std::make_unique<EthIpcEndpoint>(session.path, "rejected", "second");
-    const int rejected_fd = rejected->read_fd();
-    EXPECT_THROW(first_comm->configure_eth_link_fd(0, std::move(rejected)), std::exception);
-    EXPECT_EQ(fcntl(rejected_fd, F_GETFD), -1);
-    EXPECT_EQ(errno, EBADF);
-    EXPECT_FALSE(std::filesystem::exists(std::string(session.path) + "/rejected"));
-
-    // A second communicator keeps the shared simulator and device registry alive.
-    first_comm.reset();
-    EXPECT_EQ(fcntl(read_fd, F_GETFD), -1);
-    EXPECT_EQ(errno, EBADF);
-    EXPECT_EQ(fcntl(write_fd, F_GETFD), -1);
-    EXPECT_EQ(errno, EBADF);
-    EXPECT_FALSE(std::filesystem::exists(std::string(session.path) + "/first"));
-
-    // Reattaching to that surviving device proves its old borrowed descriptors
-    // were detached, rather than merely closed while still stored in libttsim.
-    void* handle = dlopen(simulator_path_, RTLD_NOW | RTLD_NOLOAD);
-    ASSERT_NE(handle, nullptr);
-    auto close_library = [](void* value) { dlclose(value); };
-    std::unique_ptr<void, decltype(close_library)> library(handle, close_library);
-    auto attach = reinterpret_cast<int (*)(void*, uint32_t, int, int)>(dlsym(handle, "libttsim_attach_eth_link_fd"));
-    auto detach = reinterpret_cast<int (*)(void*, uint32_t)>(dlsym(handle, "libttsim_detach_eth_link_fd"));
-    ASSERT_NE(attach, nullptr);
-    ASSERT_NE(detach, nullptr);
-
-    struct Pipe {
-        int fd[2] = {-1, -1};
-
-        ~Pipe() {
-            if (fd[0] >= 0) {
-                close(fd[0]);
-            }
-            if (fd[1] >= 0) {
-                close(fd[1]);
-            }
-        }
-    } pipe;
-
-    ASSERT_EQ(pipe2(pipe.fd, O_NONBLOCK | O_CLOEXEC), 0);
-    ASSERT_EQ(attach(device, 0, pipe.fd[1], pipe.fd[0]), 0);
-    ASSERT_EQ(detach(device, 0), 0);
-    second_comm.reset();
-}
-#endif

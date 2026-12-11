@@ -10,27 +10,29 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <vector>
 
-#include "tt-umd/chip_helpers/simulation_sysmem_manager.hpp"
-#include "tt-umd/chip_helpers/simulation_tlb_allocator.hpp"
 #include "tt-umd/coordinates/att/att_resolver.hpp"
-#include "tt-umd/pcie/tlb_window.hpp"
+#include "tt-umd/io_window/io_window.hpp"
 #include "tt-umd/simulation/simulation_server_protocol.hpp"
+#include "tt-umd/system_memory/host_mem_channels.hpp"
+#include "tt-umd/system_memory/sysmem_buffer.hpp"
+#include "tt-umd/system_memory/system_memory_allocator.hpp"
 #include "tt-umd/tt_device/tt_device.hpp"
+#include "tt-umd/types/arch.hpp"
+#include "tt-umd/types/cluster_types.hpp"
 #include "tt-umd/types/core_coordinates.hpp"
 #include "tt-umd/types/tlb.hpp"
 #include "tt-umd/types/xy_pair.hpp"
 
 namespace tt::umd {
 
-class SimulationSysmemManager;
 class SimulationTlbAllocator;
 class SimulationServerSocket;
 class SimulationClient;
 class SimulationTTDeviceModel;
-class TlbWindow;
 
 // Common base class for the simulation TTDevice backends. It sits as an intermediary in the class
 // hierarchy and owns the state shared by the derived simulation devices.
@@ -60,14 +62,14 @@ public:
         std::function<void()> shutdown_handler = {});
 
     // --- TTDevice overrides whose behavior is identical across both simulation backends ---
-    void read_from_device(
+    void read_data(
         void* mem_ptr,
         CoreCoord core,
         uint64_t addr,
         size_t size,
         NocId noc_id = NocId::DEFAULT_NOC,
         IoOrdering ordering = IoOrdering::STRICT) override;
-    void write_to_device(
+    void write_data(
         const void* mem_ptr,
         CoreCoord core,
         uint64_t addr,
@@ -79,14 +81,14 @@ public:
     // simulator through the same entry points, clocked synchronously from the calling thread under
     // device_lock, so ordering is already guaranteed. Delegate to the bulk path -- the base
     // implementations would route through DeviceProtocol, which a simulation model does not provide.
-    void read_from_device_reg(
+    void read_ctrl(
         void* mem_ptr,
         CoreCoord core,
         uint64_t addr,
         size_t size,
         NocId noc_id = NocId::DEFAULT_NOC,
         RegisterAccessWidth width = RegisterAccessWidth::BITS32) override;
-    void write_to_device_reg(
+    void write_ctrl(
         const void* mem_ptr,
         CoreCoord core,
         uint64_t addr,
@@ -102,21 +104,14 @@ public:
         CoreCoord core_end,
         NocId noc_id = NocId::DEFAULT_NOC) override;
 
-    void noc_multicast_write(
+    void write_to_core_range(
         const void* src,
         size_t size,
         CoreCoord core_start,
         CoreCoord core_end,
         uint64_t addr,
         NocId noc_id = NocId::DEFAULT_NOC) override;
-    void noc_multicast_write(const void* src, size_t size, uint64_t addr, NocId noc_id) override;
-
-    // The model's allocator, so both getters hand out the same host memory.
-    SimulationSysmemManager* get_sysmem_manager() override { return sysmem_manager_; }
-
-    SimulationTlbAllocator* get_tlb_allocator() { return tlb_allocator_.get(); }
-
-    std::unique_ptr<TlbWindow> get_io_window(tlb_data config, TlbMapping mapping, size_t size) override;
+    void write_to_core_range(const void* src, size_t size, uint64_t addr, NocId noc_id) override;
 
     // Which simulator this device runs (TTSim vs RTL). Served as part of the device identity so a
     // remote client can build the matching device class, and reported by Cluster so a caller can
@@ -167,13 +162,12 @@ protected:
     // create_tlb_window() hook.
     void setup_cached_tlb_window();
 
-    // Construct the backend-specific TlbHandle + TlbWindow for an already-allocated TLB index.
-    virtual std::unique_ptr<TlbWindow> create_tlb_window(
-        int tlb_index, size_t size, TlbMapping mapping, tlb_data config) = 0;
+    // Construct the backend-specific TLB-backed window for an already-allocated TLB index.
+    virtual std::unique_ptr<IoWindow> create_tlb_window(int tlb_index, size_t size, TlbMapping mapping) = 0;
 
-    // --- read/write_from_device hooks ---
+    // --- read_data/write_data hooks ---
     //
-    // read_from_device/write_to_device translate the CoreCoord once (via
+    // read_data/write_data translate the CoreCoord once (via
     // translate_chip_coord_to_translated) before dispatching, so the `core` handed to every hook
     // below is already a TRANSLATED coordinate -- do not translate it again.
 
@@ -199,10 +193,11 @@ protected:
 
     std::recursive_mutex device_lock;
     std::filesystem::path simulator_directory_;
+    // The model's simulation allocator, which the backends cast back to reach its simulation-only methods.
     // Owned by the model, which outlives every member here; null in client mode.
-    SimulationSysmemManager* sysmem_manager_ = nullptr;
+    SystemMemoryAllocator* sysmem_manager_ = nullptr;
     std::shared_ptr<SimulationTlbAllocator> tlb_allocator_;
-    std::unique_ptr<TlbWindow> cached_tlb_window_ = nullptr;
+    std::unique_ptr<IoWindow> cached_tlb_window_ = nullptr;
 
     // Whether an access carries its destination in the address rather than alongside it. A NOC
     // that resolves a flat address into a destination core needs the coordinate folded in; every
@@ -220,15 +215,24 @@ protected:
 
     // Set only in client mode: the remote host this device talks to, instead of owning a local
     // backend. Pulled up here from the derived devices (both held an identical member) since it is
-    // the client-mode counterpart of the shared lifecycle; a follow-up wires read_from_device /
-    // write_to_device to dispatch through it. Null in host/local mode.
+    // the client-mode counterpart of the shared lifecycle; a follow-up wires read_data /
+    // write_data to dispatch through it. Null in host/local mode.
     std::unique_ptr<SimulationClient> client_;
 
     SimulationTTDeviceModel* simulation_model_ = nullptr;
 
 private:
+    // The window factory this device installs in its model, so TTDevice::create_io_window reaches the
+    // simulator's TLBs through the model like every other device. Defined with the implementation.
+    class TlbWindowFactory;
+
+    // A window over a fresh TLB of `size` bytes from this device's allocator, not yet pointed at any
+    // target. Throws error::RuntimeError when the device has no local allocator (client mode) or no
+    // TLB of that size is free.
+    std::unique_ptr<IoWindow> allocate_tlb_window(size_t size, TlbMapping mapping);
+
     // Serves one socket request against this host device: decodes the wire request, runs it
-    // through read_from_device/write_to_device -- the client has already translated coordinates,
+    // through read_data/write_data -- the client has already translated coordinates,
     // so they are passed as LITERAL (no re-translation) -- and encodes the reply. Runs on the
     // socket's connection threads; read/write take device_lock, so concurrent host + client
     // access is serialized. The socket layer stays protocol-agnostic; this is where the protocol
@@ -240,7 +244,7 @@ private:
     // afterwards, so the serving threads read it without locking.
     std::string served_cluster_descriptor_yaml_;
 
-    // The device serves one of two disjoint roles; read_from_device/write_to_device dispatch on
+    // The device serves one of two disjoint roles; read_data/write_data dispatch on
     // this rather than a bare client_ null-check so the intent is named at the call site.
     bool client_mode() const { return client_ != nullptr; }
 

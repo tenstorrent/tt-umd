@@ -32,6 +32,8 @@
 #include <utility>
 #include <vector>
 
+#include "pcie/power_state.hpp"
+#include "pcie/sysfs.hpp"
 #include "tt-kmd-lib/pci_ids.h"
 #include "tt-kmd-lib/tt_kmd_lib.h"
 #include "tt-umd-utils/internal/polling.hpp"
@@ -49,43 +51,13 @@ namespace tt::umd {
 
 template <typename T>
 static std::optional<T> try_read_sysfs(const PciDeviceInfo &device_info, const std::string &attribute_name) {
-    const auto sysfs_path = fmt::format(
+    return try_read_sysfs<T>(fmt::format(
         "/sys/bus/pci/devices/{:04x}:{:02x}:{:02x}.{:x}/{}",
         device_info.pci_domain,
         device_info.pci_bus,
         device_info.pci_device,
         device_info.pci_function,
-        attribute_name);
-    std::ifstream attribute_file(sysfs_path);
-    std::string value_str;
-    // operator>> reads single-byte types as characters, so those are parsed as numbers and range-checked.
-    using ParsedT = std::conditional_t<sizeof(T) == 1, unsigned int, T>;
-    ParsedT value;
-
-    if (!attribute_file.is_open() || !std::getline(attribute_file, value_str)) {
-        return std::nullopt;
-    }
-
-    std::istringstream iss(value_str);
-
-    // Handle hexadecimal input for integer types.
-    if constexpr (std::is_integral_v<T>) {
-        if (value_str.substr(0, 2) == "0x") {
-            iss >> std::hex;
-        }
-    }
-
-    if (!(iss >> value)) {
-        return std::nullopt;
-    }
-
-    if constexpr (sizeof(T) == 1) {
-        if (value > std::numeric_limits<T>::max()) {
-            return std::nullopt;
-        }
-    }
-
-    return static_cast<T>(value);
+        attribute_name));
 }
 
 template <typename T>
@@ -111,16 +83,12 @@ T read_sysfs(const PciDeviceInfo &device_info, const std::string &attribute_name
 }
 
 bool PCIDevice::detect_iommu(const PciDeviceInfo &device_info) {
-    auto iommu_type = try_read_sysfs<std::string>(device_info, "iommu_group/type");
-    if (iommu_type) {
-        return iommu_type->substr(0, 3) == "DMA";  // DMA or DMA-FQ
-    }
-    return false;
+    return is_iommu_enabled_for_pcie_bdf(device_info.pci_bdf);
 }
 
 // Read on each call rather than cached, since the link can retrain to a different width.
-std::optional<uint32_t> PCIDevice::get_current_link_width() const {
-    return try_read_sysfs<uint32_t>(info, "current_link_width");
+std::optional<uint32_t> PciDeviceInfo::get_current_link_width() const {
+    return try_read_sysfs<uint32_t>(*this, "current_link_width");
 }
 
 static std::optional<uint8_t> try_read_config_byte(const PciDeviceInfo &device_info, size_t offset) {
@@ -143,49 +111,6 @@ static std::optional<uint8_t> try_read_config_byte(const PciDeviceInfo &device_i
 static std::string get_pci_bdf(
     const uint16_t pci_domain, const uint16_t pci_bus, const uint16_t pci_device, const uint16_t pci_function) {
     return fmt::format("{:04x}:{:02x}:{:02x}.{:x}", pci_domain, pci_bus, pci_device, pci_function);
-}
-
-static std::optional<int> get_physical_slot_for_pcie_bdf(const std::string &target_bdf) {
-    std::string base_path = "/sys/bus/pci/slots";
-
-    for (const auto &entry : std::filesystem::directory_iterator(base_path)) {
-        if (!entry.is_directory()) {
-            continue;
-        }
-
-        std::string dir_name = entry.path().filename().string();
-        if (!tt::umd::utils::is_integer_string(dir_name)) {
-            continue;
-        }
-
-        int slot_number = std::stoi(dir_name);
-        std::string address_file_path = entry.path().string() + "/address";
-
-        if (!std::filesystem::exists(address_file_path)) {
-            continue;
-        }
-
-        std::ifstream address_file(address_file_path);
-        if (!address_file.is_open()) {
-            continue;
-        }
-
-        std::string bdf;
-        if (!std::getline(address_file, bdf)) {
-            continue;
-        }
-
-        bdf.erase(bdf.find_last_not_of(" \n\r\t") + 1);
-
-        // Append the pci_function 0, as our PCI devices are single function.
-        bdf += ".0";
-
-        if (bdf == target_bdf) {
-            return slot_number;
-        }
-    }
-
-    return std::nullopt;
 }
 
 PciDeviceInfo PCIDevice::read_device_info(const std::string &device_path) {
@@ -396,13 +321,6 @@ std::optional<int> PCIDevice::get_pci_device_id(int umd_logical_id) {
         return std::nullopt;
     }
     return enumerated_ids[umd_logical_id];
-}
-
-// O_APPEND opts out of legacy mode in KMD >= 2.6.0, allowing the device to enter low-power idle states. A power
-// aware fd contributes nothing to the device's power state until set_power_state() is called on it. Only Blackhole
-// is opted in, since set_power_state() is a no-op on other architectures and they would never leave low power.
-static int power_aware_open_flags(tt::ARCH arch, const SemVer &kmd_version) {
-    return (arch == tt::ARCH::BLACKHOLE && kmd_version >= KMD_POWER_STATE) ? O_APPEND : 0;
 }
 
 static int open_pci_device(const std::string &device_path, tt::ARCH arch, const SemVer &kmd_version) {
@@ -807,20 +725,7 @@ void PCIDevice::unmap_for_dma(void *buffer, size_t size) {
     log_debug(LogUMD, "Unpinning pages for DMA: virtual address {:#x} and size {:#x}", virtual_address, size);
 }
 
-SemVer PCIDevice::read_kmd_version() {
-    constexpr std::string_view path = "/sys/module/tenstorrent/version";
-    std::ifstream file{std::string(path)};
-
-    if (!file.is_open()) {
-        log_warning(LogUMD, "Failed to open file: {}", path);
-        return SemVer{0, 0, 0};
-    }
-
-    std::string version_str;
-    std::getline(file, version_str);
-
-    return SemVer(version_str);
-}
+SemVer PCIDevice::read_kmd_version() { return get_kmd_version(); }
 
 SemVer PCIDevice::read_kernel_version() {
     struct utsname uts {};
@@ -906,12 +811,8 @@ void PCIDevice::configure_tlb(
     auto tlb_configuration = arch_tlbs.get_configuration(tlb_index);
 
     // Where the configuration registers are not reachable from the host, the driver owns them and
-    // programs the window for us. The address is flat and already names its target, so only the
-    // address is passed on; a coordinate or multicast is refused here rather than dropped, which
-    // would map the window somewhere the caller did not ask for. Ordering, NOC and VC are dropped
-    // rather than refused: they do not change which address the window reaches, and every window
-    // configure carries an ordering. The driver rejects an address that is not aligned to the
-    // window. Nothing is posted, so there is no read-back to do.
+    // programs the window for us. The driver rejects an address that is not aligned to the window.
+    // Nothing is posted, so there is no read-back to do.
     if (!arch_tlbs.cfg_registers_host_writable) {
         UMD_ASSERT(
             tlb_handle != nullptr,
@@ -920,6 +821,13 @@ void PCIDevice::configure_tlb(
                 "TLB index {} has no driver handle, and {} cannot configure a window without one.",
                 tlb_index,
                 arch_to_str(arch)));
+
+        // A window the driver programs is flat over system physical address space: the entry is a
+        // target address plus the AXI attributes its accesses carry (noncacheable). The
+        // address already names its target, so a coordinate or multicast is refused rather than
+        // dropped, which would map the window somewhere the caller did not ask for. The entry has no
+        // NOC selector, ordering, linking or virtual channel either, so a caller that set one asked
+        // for something this window cannot do.
         UMD_ASSERT(
             tlb_config.x_start == 0 && tlb_config.y_start == 0 && tlb_config.x_end == 0 && tlb_config.y_end == 0,
             error::RuntimeError,
@@ -935,8 +843,37 @@ void PCIDevice::configure_tlb(
             error::RuntimeError,
             "There is no multicast on this path, so a window cannot cover a grid of cores.");
 
+        const auto refuse = [&](const char *name, const uint64_t value) {
+            UMD_ASSERT(
+                value == 0,
+                error::RuntimeError,
+                fmt::format(
+                    "TLB index {}: a window the driver programs is flat over system physical address "
+                    "space and cannot carry {} (got {:#x}).",
+                    tlb_index,
+                    name,
+                    value));
+        };
+        refuse("noc_sel", tlb_config.noc_sel);
+        refuse("ordering", tlb_config.ordering);
+        refuse("linked", tlb_config.linked);
+        refuse("static_vc", tlb_config.static_vc);
+        refuse("static_vc_buddy", tlb_config.static_vc_buddy);
+        refuse("static_vc_class", tlb_config.static_vc_class);
+
+        // The entry does carry the non-cacheable bit, but only as one bit. Range-check before
+        // narrowing, so an out-of-range value is reported rather than silently truncated.
+        UMD_ASSERT(
+            tlb_config.noncacheable <= 1,
+            error::RuntimeError,
+            fmt::format(
+                "TLB index {}: noncacheable is {:#x}, but the entry carries it as a single bit.",
+                tlb_index,
+                tlb_config.noncacheable));
+
         tt_noc_addr_config_t config = {};
         config.addr = tlb_config.local_offset;
+        config.noncacheable = static_cast<uint8_t>(tlb_config.noncacheable);
 
         const int ret = tt_tlb_map(tt_device_handle, tlb_handle, &config);
         UMD_ASSERT(
@@ -1172,8 +1109,10 @@ bool PCIDevice::is_tlb_dmabuf_export_supported() {
            PCIDevice::read_kernel_version() >= MIN_KERNEL_TLB_DMABUF_EXPORT;
 }
 
+bool PCIDevice::is_device_events_supported() { return PCIDevice::read_kmd_version() >= KMD_READ_EVENTS; }
+
 // Follows the driver's documented export sequence directly (ALLOCATE_TLB, CONFIGURE_TLB,
-// EXPORT_TLB_DMABUF, FREE_TLB) rather than going through TlbHandle/TlbWindow.
+// EXPORT_TLB_DMABUF, FREE_TLB) rather than going through TlbHandle/SiliconTlbWindow.
 int PCIDevice::export_tlb_dmabuf(
     const size_t window_size, const tlb_data &config, const uint64_t offset, const uint64_t size) {
     UMD_ASSERT(
@@ -1208,6 +1147,7 @@ int PCIDevice::export_tlb_dmabuf(
     noc_config.mcast = static_cast<uint8_t>(config.mcast);
     noc_config.ordering = static_cast<uint8_t>(config.ordering);
     noc_config.static_vc = static_cast<uint8_t>(config.static_vc);
+    noc_config.noncacheable = static_cast<uint8_t>(config.noncacheable);
 
     ret = tt_tlb_map(tt_device_handle, tlb, &noc_config);
     if (ret != 0) {
@@ -1269,25 +1209,26 @@ void PCIDevice::noc_write_scalar(
         fmt::format("Writing {} bytes at 0x{:x} failed: {}.", width, addr, strerror(-ret)));
 }
 
-void PCIDevice::set_power_state(bool busy) {
-    if (arch != tt::ARCH::BLACKHOLE) {
-        return;
+bool PCIDevice::supports_power_state_requests() const {
+    return arch == tt::ARCH::BLACKHOLE && kmd_version >= KMD_POWER_STATE;
+}
+
+bool PCIDevice::update_power_flags(uint16_t mask, uint16_t value) {
+    if (!supports_power_state_requests()) {
+        log_debug(LogUMD, "Power state management is not supported on device {}.", pci_device_num);
+        return false;
     }
 
-    if (kmd_version < KMD_POWER_STATE) {
-        log_debug(LogUMD, "KMD version {} does not support power state management.", kmd_version.to_string());
-        return;
-    }
-
-    constexpr uint16_t not_busy_flags = 0;
-    constexpr uint16_t busy_flags =
-        TT_POWER_FLAG_MRISC_PHY_WAKEUP | TT_POWER_FLAG_L2CPU_ENABLE | TT_POWER_FLAG_TENSIX_ENABLE;
-    uint16_t flags = busy ? busy_flags : not_busy_flags;
-
-    int ret = tt_device_set_power_state(tt_device_handle, flags);
-    if (ret != 0) {
-        log_warning(LogUMD, "Setting power state failed on device {}: {}", pci_device_num, strerror(-ret));
-    }
+    // Held across the ioctl so concurrent updates reach the KMD in the order they were merged.
+    std::lock_guard<std::mutex> lock(power_flags_mutex_);
+    const uint16_t new_flags = (power_flags_ & ~mask) | (value & mask);
+    const int ret = tt_device_set_power_state(tt_device_handle, new_flags, KMD_POWER_FLAG_BITS);
+    UMD_ASSERT(
+        ret == 0,
+        error::RuntimeError,
+        fmt::format("Setting power state failed on device {}: {}", pci_device_num, strerror(-ret)));
+    power_flags_ = new_flags;
+    return true;
 }
 
 std::vector<int> PCIDevice::get_all_device_ids() {

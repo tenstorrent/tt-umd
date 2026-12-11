@@ -23,16 +23,16 @@
 #include <unordered_set>
 #include <vector>
 
+#include "system_memory/silicon_sysmem_manager.hpp"
 #include "tests/test_utils/device_test_utils.hpp"
 #include "tests/test_utils/process_utils.hpp"
 #include "tt-umd-workload/chip/chip.hpp"
 #include "tt-umd-workload/cluster.hpp"
-#include "tt-umd/chip_helpers/silicon_sysmem_manager.hpp"
-#include "tt-umd/chip_helpers/sysmem_buffer.hpp"
-#include "tt-umd/chip_helpers/sysmem_manager.hpp"
 #include "tt-umd/cluster_descriptor.hpp"
 #include "tt-umd/pcie/pci_device.hpp"
 #include "tt-umd/soc_descriptor.hpp"
+#include "tt-umd/system_memory/sysmem_buffer.hpp"
+#include "tt-umd/system_memory/system_memory_allocator.hpp"
 #include "tt-umd/tt_device/tt_device.hpp"
 #include "tt-umd/types/arch.hpp"
 #include "tt-umd/types/cluster_descriptor_types.hpp"
@@ -190,27 +190,57 @@ TEST(ApiSysmemManager, SysmemBufferFunctions) {
     EXPECT_EQ(sysmem_buffer->get_va(), mapped_buffer);
 }
 
-// An allocator that cannot map caller memory refuses all of it, even one page, which is physically contiguous and so
-// reachable by the device without an IOMMU.
-TEST(ApiSysmemManager, MapUserBufferThrowsWhenUnsupported) {
+// Without an IOMMU only memory within one page is sure to be physically contiguous, so map_user_buffer() takes a
+// buffer exactly when it lies within one page, wherever in the page it starts.
+struct UserBufferRange {
+    const char* name;
+    size_t offset;
+    size_t size;
+    bool mappable;
+};
+
+class ApiSysmemManagerUserBufferWithoutIommu : public ::testing::TestWithParam<UserBufferRange> {};
+
+TEST_P(ApiSysmemManagerUserBufferWithoutIommu, MapsOnlyWithinOnePage) {
     if (PCIDevice::enumerate_devices().empty()) {
         GTEST_SKIP() << "No Tenstorrent PCI devices found.";
+    }
+    if (sysconf(_SC_PAGESIZE) != 4096) {
+        GTEST_SKIP() << "The ranges assume 4 KiB pages.";
     }
     std::unique_ptr<Cluster> cluster = test_utils::make_default_test_cluster();
     const ChipId mmio_chip = *cluster->get_target_mmio_device_ids().begin();
     SystemMemoryAllocator* allocator = cluster->get_chip(mmio_chip)->get_system_memory_allocator();
     if (allocator->is_user_buffer_mapping_supported()) {
-        GTEST_SKIP() << "The allocator can map user buffers.";
+        GTEST_SKIP() << "The allocator can map user buffers of any size.";
     }
 
-    const size_t page_size = static_cast<size_t>(sysconf(_SC_PAGESIZE));
-    void* page = mmap(nullptr, page_size, PROT_READ | PROT_WRITE, MAP_ANONYMOUS | MAP_PRIVATE | MAP_POPULATE, -1, 0);
-    ASSERT_NE(page, MAP_FAILED);
+    constexpr size_t mapping_size = 2 * 4096;
+    void* mapping =
+        mmap(nullptr, mapping_size, PROT_READ | PROT_WRITE, MAP_ANONYMOUS | MAP_PRIVATE | MAP_POPULATE, -1, 0);
+    ASSERT_NE(mapping, MAP_FAILED);
+    void* user_ptr = static_cast<uint8_t*>(mapping) + GetParam().offset;
 
-    EXPECT_THROW(allocator->map_user_buffer(page, page_size), std::runtime_error);
+    if (GetParam().mappable) {
+        std::unique_ptr<SysmemBuffer> buffer =
+            allocator->map_user_buffer(user_ptr, GetParam().size, /*bind_to_noc=*/true);
+        EXPECT_TRUE(buffer->get_noc_address().has_value());
+    } else {
+        EXPECT_THROW(allocator->map_user_buffer(user_ptr, GetParam().size, /*bind_to_noc=*/true), std::runtime_error);
+    }
 
-    munmap(page, page_size);
+    munmap(mapping, mapping_size);
 }
+
+INSTANTIATE_TEST_SUITE_P(
+    ApiSysmemManager,
+    ApiSysmemManagerUserBufferWithoutIommu,
+    ::testing::Values(
+        UserBufferRange{"WholePage", 0, 4096, true},
+        UserBufferRange{"WordAtEndOfPage", 4092, 4, true},
+        UserBufferRange{"CrossesPageBoundary", 4088, 16, false},
+        UserBufferRange{"TwoPages", 0, 8192, false}),
+    [](const ::testing::TestParamInfo<UserBufferRange>& info) { return info.param.name; });
 
 // allocate_buffer() mmaps the backing memory, so the buffer has to free it on destruction.
 // Before the buffer owned its memory, every allocation leaked the whole mapping.

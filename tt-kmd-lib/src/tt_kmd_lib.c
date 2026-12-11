@@ -6,6 +6,7 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <poll.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -737,6 +738,7 @@ int tt_tlb_map(tt_device_t* dev, tt_tlb_t* tlb, tt_noc_addr_config_t* config) {
     configure_tlb.in.config.mcast = config->mcast;
     configure_tlb.in.config.ordering = config->ordering;
     configure_tlb.in.config.static_vc = config->static_vc;
+    configure_tlb.in.config.noncacheable = config->noncacheable;
 
     if (ioctl(dev->fd, TENSTORRENT_IOCTL_CONFIGURE_TLB, &configure_tlb) != 0) {
         return -errno;
@@ -792,14 +794,75 @@ int tt_tlb_export_dmabuf(tt_device_t* dev, tt_tlb_t* tlb, uint64_t offset, uint6
     return 0;
 }
 
-int tt_device_set_power_state(tt_device_t* dev, uint16_t power_flags) {
+int tt_device_set_power_state(tt_device_t* dev, uint16_t power_flags, uint8_t flags_count) {
+    // The validity field has only 4 bits for the flags count.
+    if (flags_count > 0xF) {
+        return -EINVAL;
+    }
+
     struct tenstorrent_power_state ps = {0};
     ps.argsz = sizeof(ps);
     ps.flags = 0;
-    ps.validity = TT_POWER_VALIDITY(4, 0);
+    ps.validity = (__u8)TT_POWER_VALIDITY(flags_count, 0);
     ps.power_flags = power_flags;
 
     if (ioctl(dev->fd, TENSTORRENT_IOCTL_SET_POWER_STATE, &ps) != 0) {
+        return -errno;
+    }
+
+    return 0;
+}
+
+int tt_device_map_peer_bar(
+    tt_device_t* dev, tt_device_t* peer, uint32_t bar, uint32_t offset, uint32_t length, uint64_t* out_dma_addr) {
+    if (dev == NULL || peer == NULL || out_dma_addr == NULL) {
+        return -EINVAL;
+    }
+
+    struct tenstorrent_map_peer_bar map = {0};
+    map.in.peer_fd = peer->fd;
+    map.in.peer_bar_index = bar;
+    map.in.peer_bar_offset = offset;
+    map.in.peer_bar_length = length;
+
+    if (ioctl(dev->fd, TENSTORRENT_IOCTL_MAP_PEER_BAR, &map) != 0) {
+        return -errno;
+    }
+
+    *out_dma_addr = map.out.dma_address;
+    return 0;
+}
+
+int tt_device_set_noc_cleanup(tt_device_t* dev, uint8_t x, uint8_t y, uint8_t noc, uint64_t addr, uint32_t data) {
+    if (dev == NULL) {
+        return -EINVAL;
+    }
+
+    struct tenstorrent_set_noc_cleanup cleanup = {0};
+    cleanup.argsz = sizeof(cleanup);
+    cleanup.enabled = 1;
+    cleanup.x = x;
+    cleanup.y = y;
+    cleanup.noc = noc;
+    cleanup.addr = addr;
+    cleanup.data = data;
+
+    if (ioctl(dev->fd, TENSTORRENT_IOCTL_SET_NOC_CLEANUP, &cleanup) != 0) {
+        return -errno;
+    }
+
+    return 0;
+}
+
+int tt_device_clear_noc_cleanup(tt_device_t* dev) {
+    if (dev == NULL) {
+        return -EINVAL;
+    }
+
+    struct tenstorrent_set_noc_cleanup cleanup = {0};
+    cleanup.argsz = sizeof(cleanup);
+
+    if (ioctl(dev->fd, TENSTORRENT_IOCTL_SET_NOC_CLEANUP, &cleanup) != 0) {
         return -errno;
     }
 
@@ -892,4 +955,152 @@ int tt_lock_test(tt_device_t* dev, uint8_t index, uint32_t* out_state) {
     *out_state = value;
 
     return 0;
+}
+
+/* Records are read straight into the caller's buffer, so the public record must match the ABI's. */
+#define ASSERT_SAME_EVENT_FIELD(field)                                                          \
+    _Static_assert(                                                                             \
+        (offsetof(tt_event_t, field) == offsetof(struct tenstorrent_event, field)) &&           \
+            (sizeof(((tt_event_t*)0)->field) == sizeof(((struct tenstorrent_event*)0)->field)), \
+        "tt_event_t." #field " does not match struct tenstorrent_event")
+_Static_assert(sizeof(tt_event_t) == sizeof(struct tenstorrent_event), "tt_event_t size mismatch");
+ASSERT_SAME_EVENT_FIELD(seq);
+ASSERT_SAME_EVENT_FIELD(host_time_ns);
+ASSERT_SAME_EVENT_FIELD(device_time);
+ASSERT_SAME_EVENT_FIELD(type);
+ASSERT_SAME_EVENT_FIELD(source);
+ASSERT_SAME_EVENT_FIELD(cause);
+ASSERT_SAME_EVENT_FIELD(data);
+_Static_assert(TT_EVENT_TYPE_FW_EVENTS_LOST == TENSTORRENT_EVENT_TYPE_FW_EVENTS_LOST, "driver event type mismatch");
+
+static int read_events_ioctl(
+    tt_device_t* dev, tt_event_t* events, uint32_t capacity, uint32_t flags, struct tenstorrent_read_events* read) {
+    memset(read, 0, sizeof(*read));
+    read->argsz = sizeof(*read);
+    read->flags = (flags & TT_READ_EVENTS_FLAG_FROM_OLDEST) ? TENSTORRENT_READ_EVENTS_FROM_OLDEST : 0;
+    read->capacity = capacity;
+    read->events_ptr = (uint64_t)(uintptr_t)events;
+
+    if (ioctl(dev->fd, TENSTORRENT_IOCTL_READ_EVENTS, read) != 0) {
+        return -errno;
+    }
+
+    return 0;
+}
+
+int tt_device_read_events(
+    tt_device_t* dev,
+    tt_event_t* events,
+    uint32_t capacity,
+    uint32_t flags,
+    int timeout_ms,
+    int wake_fd,
+    uint32_t* out_count,
+    uint32_t* out_lost,
+    int* out_fw_attached) {
+    if ((dev == NULL) || ((events == NULL) && (capacity > 0)) || (out_count == NULL)) {
+        return -EINVAL;
+    }
+
+    if ((flags & ~(uint32_t)TT_READ_EVENTS_FLAG_FROM_OLDEST) != 0) {
+        return -EINVAL;
+    }
+
+    /* Read before waiting: poll() reports only records past this handle's cursor, so it misses the
+     * older records that FROM_OLDEST rewinds to. */
+    struct tenstorrent_read_events read;
+    int ret = read_events_ioctl(dev, events, capacity, flags, &read);
+    if (ret != 0) {
+        return ret;
+    }
+
+    /* A read that found nothing skipped nothing either, so the second read's lost count is the whole
+     * of it. */
+    if ((read.count == 0) && (capacity > 0) && (timeout_ms != 0)) {
+        /* poll() ignores an entry with a negative fd, so no wake_fd needs no special case. */
+        struct pollfd pfds[2] = {{.fd = dev->fd, .events = POLLIN}, {.fd = wake_fd, .events = POLLIN}};
+        int ready = poll(pfds, 2, (timeout_ms < 0) ? -1 : timeout_ms);
+        if (ready < 0) {
+            return -errno;
+        }
+
+        /* Any records that arrived meanwhile stay unread for the next call. */
+        if ((pfds[1].revents & POLLIN) != 0) {
+            return -ECANCELED;
+        }
+
+        /* A reset or removal also wakes poll(), and the read then fails with -ENODEV. */
+        if (ready > 0) {
+            ret = read_events_ioctl(dev, events, capacity, 0, &read);
+            if (ret != 0) {
+                return ret;
+            }
+        }
+    }
+
+    *out_count = read.count;
+    if (out_lost != NULL) {
+        *out_lost = read.lost;
+    }
+    if (out_fw_attached != NULL) {
+        *out_fw_attached = (read.status & TENSTORRENT_READ_EVENTS_STATUS_FW_ATTACHED) != 0;
+    }
+
+    return 0;
+}
+
+int tt_device_wait_events(
+    tt_device_t* const* devices,
+    uint32_t count,
+    int timeout_ms,
+    int wake_fd,
+    uint8_t* out_ready,
+    uint32_t* out_ready_count) {
+    if ((((devices == NULL) || (out_ready == NULL)) && (count > 0)) || (out_ready_count == NULL)) {
+        return -EINVAL;
+    }
+
+    for (uint32_t i = 0; i < count; i++) {
+        if (devices[i] == NULL) {
+            return -EINVAL;
+        }
+    }
+
+    *out_ready_count = 0;
+
+    /* wake_fd takes the last entry. poll() ignores an entry with a negative fd, so no wake_fd needs no
+     * special case. */
+    struct pollfd* pfds = calloc((size_t)count + 1, sizeof(*pfds));
+    if (pfds == NULL) {
+        return -ENOMEM;
+    }
+
+    for (uint32_t i = 0; i < count; i++) {
+        pfds[i].fd = devices[i]->fd;
+        pfds[i].events = POLLIN;
+    }
+    pfds[count].fd = wake_fd;
+    pfds[count].events = POLLIN;
+
+    int ret = 0;
+    int ready = poll(pfds, (nfds_t)count + 1, (timeout_ms < 0) ? -1 : timeout_ms);
+    if (ready < 0) {
+        ret = -errno;
+    } else {
+        /* A reset or removal reports POLLHUP or POLLERR rather than POLLIN, so any event counts. */
+        uint32_t ready_count = 0;
+        for (uint32_t i = 0; i < count; i++) {
+            out_ready[i] = (pfds[i].revents != 0) ? 1 : 0;
+            ready_count += out_ready[i];
+        }
+        *out_ready_count = ready_count;
+
+        /* Ready devices win, leaving wake_fd readable to end the next wait. */
+        if ((ready_count == 0) && ((pfds[count].revents & POLLIN) != 0)) {
+            ret = -ECANCELED;
+        }
+    }
+
+    free(pfds);
+    return ret;
 }

@@ -17,6 +17,7 @@
 #include <utility>
 
 #include "tt-umd/tt_device/protocol/device_protocol.hpp"
+#include "tt-umd/tt_device/protocol/dma_interface.hpp"
 #include "tt-umd/tt_device/protocol/pcie_interface.hpp"
 #include "tt-umd/tt_device/protocol/peer_dma_interface.hpp"
 #include "tt-umd/types/arch.hpp"
@@ -24,7 +25,6 @@
 #include "tt-umd/types/io_window_config.hpp"
 #include "tt-umd/types/xy_pair.hpp"
 #include "tt-umd/utils/lock_manager.hpp"
-#include "tt_device/protocol/dma_interface.hpp"
 #include "tt_device/protocol/io_window_factory.hpp"
 #include "tt_device/protocol/pcie_dma/dma_transfer.hpp"
 
@@ -37,7 +37,6 @@ namespace tt::umd {
 class IoWindow;
 class PCIDevice;
 class SiliconTlbWindow;
-class TlbWindow;
 struct tlb_data;
 enum TlbMapping : uint8_t;
 
@@ -78,11 +77,14 @@ public:
 
     // PcieInterface.
     void set_power_state(PowerState state) override;
+    bool supports_power_state_requests() const override;
+    void set_power_state(uint16_t flags, uint16_t valid_flags) override;
     void bar_write32(uint32_t addr, uint32_t data) override;
     uint32_t bar_read32(uint32_t addr) override;
     int get_numa_node() const override;
     std::optional<uint32_t> get_lane_count() const override;
     std::optional<int> get_physical_slot() const override;
+    PcieDeviceInfo get_device_info() const override;
 
     // IoWindowFactory. The window sits over one of this device's TLBs and carries io_timeout_hang_check like the
     // protocol's own windows, so an overrun aborts only on a confirmed NOC hang.
@@ -116,13 +118,25 @@ public:
 
     // PeerDmaInterface.
     int export_window(tt_xy_pair core, uint64_t addr, size_t size, IoOrdering ordering, NocId noc_id) override;
+    std::unique_ptr<PeerWindow> export_window_to_device(
+        int device_id,
+        tt_xy_pair core,
+        uint64_t addr,
+        size_t size,
+        IoOrdering ordering,
+        NocId noc_id,
+        WindowFlags flags) override;
 
 private:
     // A size of 0 takes the smallest window still free.
     std::unique_ptr<SiliconTlbWindow> allocate_tlb_window(size_t size, TlbMapping mapping);
 
-    TlbWindow* get_cached_tlb_window();
-    TlbWindow* get_cached_dma_tlb_window(const tlb_data& config);
+    // Data IO goes through a write-combining window, register IO and multicast through an uncached one, each
+    // created on first use and reconfigured for every transfer.
+    SiliconTlbWindow* get_cached_wc_window();
+    SiliconTlbWindow* get_cached_uc_window();
+    SiliconTlbWindow* get_cached_window(std::unique_ptr<SiliconTlbWindow>& window, TlbMapping mapping);
+    SiliconTlbWindow* get_cached_dma_tlb_window(const tlb_data& config);
 
     static DmaTransferStrategy create_dma_strategy(tt::ARCH arch);
     static size_t get_dma_tlb_size(tt::ARCH arch);
@@ -173,14 +187,17 @@ private:
     std::unique_ptr<PCIDevice> pci_device_;
     DmaTransferStrategy dma_strategy_;
     bool use_safe_api_;
-    std::mutex io_lock_;
+    // Each guards its cached window, so data IO and register IO don't wait on each other.
+    std::mutex wc_io_lock_;
+    std::mutex uc_io_lock_;
     // Keeps threads of this process off the DMA engine and the DMA TLB window.
     std::mutex dma_mutex_;
     std::optional<InFlightDma> in_flight_dma_;
     // Notified when in_flight_dma_ is cleared, to wake blocking transfers waiting for the engine.
     std::condition_variable dma_idle_;
-    std::unique_ptr<TlbWindow> cached_tlb_window_;
-    std::unique_ptr<TlbWindow> cached_dma_tlb_window_;
+    std::unique_ptr<SiliconTlbWindow> cached_wc_window_;
+    std::unique_ptr<SiliconTlbWindow> cached_uc_window_;
+    std::unique_ptr<SiliconTlbWindow> cached_dma_tlb_window_;
     std::function<bool(NocId)> io_timeout_hang_check_;
 };
 

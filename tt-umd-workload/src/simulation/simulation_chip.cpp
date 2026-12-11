@@ -10,11 +10,10 @@
 #include <tt-logger/tt-logger.hpp>
 
 #include "simulation/simulator_paths.hpp"
+#include "system_memory/simulation_sysmem_manager.hpp"
 #include "tt-umd-utils/internal/tracy.hpp"
-#include "tt-umd/chip_helpers/host_mem_channels.hpp"
-#include "tt-umd/chip_helpers/simulation_sysmem_manager.hpp"
-#include "tt-umd/chip_helpers/sysmem_manager.hpp"
 #include "tt-umd/soc_descriptor.hpp"
+#include "tt-umd/system_memory/host_mem_channels.hpp"
 #include "tt-umd/tt_device/simulation_device_factory.hpp"
 #include "tt-umd/types/arch.hpp"
 #include "tt-umd/types/core_coordinates.hpp"
@@ -34,22 +33,13 @@ std::unique_ptr<SimulationChip> SimulationChip::create(
     return std::make_unique<SimulationChip>(simulator_directory, soc_descriptor, chip_id, std::move(tt_device));
 }
 
-std::string SimulationChip::get_soc_descriptor_path_from_simulator_path(const std::filesystem::path& simulator_path) {
-    return get_simulator_soc_descriptor_path(simulator_path);
-}
-
-std::string SimulationChip::get_cluster_descriptor_path_from_simulator_path(
-    const std::filesystem::path& simulator_path) {
-    return get_simulator_cluster_descriptor_path(simulator_path);
-}
-
 SimulationChip::SimulationChip(
     const std::filesystem::path& simulator_directory,
     const SocDescriptor& soc_descriptor,
     ChipId chip_id,
     std::unique_ptr<TTDevice> tt_device) :
-    Chip(soc_descriptor.arch),
-    arch_name(soc_descriptor.arch),
+    Chip(soc_descriptor.get_arch()),
+    arch_name(soc_descriptor.get_arch()),
     chip_id_(chip_id),
     simulator_directory_(simulator_directory),
     tt_device_(std::move(tt_device)) {
@@ -72,7 +62,7 @@ void SimulationChip::close_device() {}
 void SimulationChip::write_to_device(
     CoreCoord core, const void* src, uint64_t l1_dest, size_t size, IoOrdering ordering) {
     std::lock_guard<std::mutex> lock(device_lock);
-    tt_device_->write_to_device(
+    tt_device_->write_data(
         src,
         get_soc_descriptor().translate_chip_coord_to_translated(core, get_selected_noc_id()),
         l1_dest,
@@ -82,7 +72,7 @@ void SimulationChip::write_to_device(
 
 void SimulationChip::read_from_device(CoreCoord core, void* dest, uint64_t l1_src, size_t size, IoOrdering ordering) {
     std::lock_guard<std::mutex> lock(device_lock);
-    tt_device_->read_from_device(
+    tt_device_->read_data(
         dest,
         get_soc_descriptor().translate_chip_coord_to_translated(core, get_selected_noc_id()),
         l1_src,
@@ -108,7 +98,7 @@ void SimulationChip::deassert_risc_reset(CoreCoord core, const RiscType selected
 
 void SimulationChip::write_to_device_reg(CoreCoord core, const void* src, uint64_t reg_dest, uint32_t size) {
     std::lock_guard<std::mutex> lock(device_lock);
-    tt_device_->write_to_device_reg(
+    tt_device_->write_ctrl(
         src,
         get_soc_descriptor().translate_chip_coord_to_translated(core, get_selected_noc_id()),
         reg_dest,
@@ -118,7 +108,7 @@ void SimulationChip::write_to_device_reg(CoreCoord core, const void* src, uint64
 
 void SimulationChip::read_from_device_reg(CoreCoord core, void* dest, uint64_t reg_src, uint32_t size) {
     std::lock_guard<std::mutex> lock(device_lock);
-    tt_device_->read_from_device_reg(
+    tt_device_->read_ctrl(
         dest,
         get_soc_descriptor().translate_chip_coord_to_translated(core, get_selected_noc_id()),
         reg_src,
@@ -193,11 +183,13 @@ int SimulationChip::get_numa_node() {
 
 TTDevice* SimulationChip::get_tt_device() { return tt_device_.get(); }
 
-SystemMemoryAllocator* SimulationChip::get_system_memory_allocator() { return tt_device_->get_sysmem_manager(); }
+SystemMemoryAllocator* SimulationChip::get_system_memory_allocator() {
+    return tt_device_->get_system_memory_allocator();
+}
 
 const HostMemChannels* SimulationChip::get_host_mem_channels() {
     // The simulated device keeps the channels, since its simulator reaches them by address.
-    const SimulationSysmemManager* sysmem_manager = tt_device_->get_sysmem_manager();
+    const auto* sysmem_manager = dynamic_cast<const SimulationSysmemManager*>(get_system_memory_allocator());
     return sysmem_manager ? sysmem_manager->get_host_mem_channels() : nullptr;
 }
 

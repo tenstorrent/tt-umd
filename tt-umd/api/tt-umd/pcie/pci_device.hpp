@@ -11,6 +11,7 @@
 #include <iterator>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <unordered_map>
@@ -50,8 +51,11 @@ struct PciDeviceInfo {
     std::optional<int> physical_slot;
 
     tt::ARCH get_arch() const;
-    // TODO: does it make sense to move attributes that we can read from sysfs
-    // onto this struct as methods?  e.g. current_link_width etc.
+
+    /**
+     * @return number of lanes the PCIe link trained to, or nullopt if it can't be determined
+     */
+    std::optional<uint32_t> get_current_link_width() const;
 };
 
 struct DmaBuffer {
@@ -210,11 +214,6 @@ public:
     int get_numa_node() const { return numa_node; }
 
     /**
-     * @return number of lanes the PCIe link trained to, or nullopt if it can't be determined
-     */
-    std::optional<uint32_t> get_current_link_width() const;
-
-    /**
      * @return N in /dev/tenstorrent/N
      * TODO: target for removal; upper layers should not care about this.
      */
@@ -331,8 +330,10 @@ public:
      *                   the driver can program; may be null on the others.
      * @param tlb_config The TLB configuration data. local_offset is a byte address aligned to the
      *                   window's size. On architectures whose windows only the driver can program,
-     *                   the address is flat and already names its target, so a coordinate or
-     *                   multicast is refused.
+     *                   the address is flat and already names its target, so a coordinate,
+     *                   multicast, NOC selector, ordering, linking or virtual channel is refused,
+     *                   and a noncacheable value wider than its one-bit field is refused rather
+     *                   than truncated.
      * @param verify Read the register back and wait until it holds the written configuration before
      *               returning. MMIO writes are posted, so without this the mapping is not
      *               guaranteed live on return. Only needed when the next user of the window is not
@@ -380,6 +381,11 @@ public:
      * relies on (Linux 5.8+).
      */
     static bool is_tlb_dmabuf_export_supported();
+
+    /**
+     * Checks if reading device events is supported by checking the KMD version which enables this feature.
+     */
+    static bool is_device_events_supported();
 
     /**
      * Allocate a dedicated TLB window, configure it per @p config, and export a range of it as a
@@ -433,14 +439,25 @@ public:
     void noc_write_scalar(uint64_t addr, uint64_t value, uint32_t width, NocAddressSpace space);
 
     /**
-     * Set the power state of this device via the KMD power API (requires KMD >= 2.6.0).
-     * When busy is true, all power domains are requested (max AI clock, PHY wakeup, Tensix and L2CPU enabled).
-     * When busy is false, all power flags are released, allowing the device to enter a low-power idle state.
-     * Has no effect on KMD versions older than 2.6.0. Has no effect on non-Blackhole devices.
-     *
-     * @param busy true to request full power, false to release power flags.
+     * Whether the KMD power API can be used on this device (Blackhole with KMD >= 2.6.0).
      */
-    void set_power_state(bool busy);
+    bool supports_power_state_requests() const;
+
+    /**
+     * Updates the power flags this fd requests from the KMD power API (requires KMD >= 2.6.0).
+     *
+     * The KMD keeps one request per fd and each ioctl replaces it, so the full flag set is remembered here and
+     * always sent: only the flags in `mask` change, so independent callers (clock vs. power domains) don't undo
+     * each other regardless of call order. Flags start cleared (nothing requested) and are dropped when the fd
+     * closes.
+     *
+     * @param mask TT_POWER_FLAG_* bits to update.
+     * @param value New values for the bits in `mask`.
+     * @returns False if power state management is unsupported (non-Blackhole device or KMD older than 2.6.0), in
+     * which case nothing was requested; true otherwise.
+     * @throws error::RuntimeError if the driver rejects the request; the remembered flags are left as they were.
+     */
+    bool update_power_flags(uint16_t mask, uint16_t value);
 
     /**
      * Get the tt_device handle for low-level operations.
@@ -467,6 +484,11 @@ public:
     uint32_t read_checking_offset;
 
 private:
+    // The power flags this fd last requested from the KMD, see update_power_flags(). Starts with nothing requested,
+    // matching a freshly opened power aware fd, so a clock request alone never powers up the domains.
+    uint16_t power_flags_ = 0;
+    std::mutex power_flags_mutex_;
+
     /**
      * Closes the tt_device handle, the device file descriptor and every BAR mapping. Called by the
      * destructor, and by the constructor when it throws, so a partially constructed device leaks nothing.

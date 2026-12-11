@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-// Tests that verify write_to_device/read_from_device (TLB-based path) and
+// Tests that verify write_data/read_data (TLB-based path) and
 // tile_wr_bytes/tile_rd_bytes (direct simulator API) produce consistent results, plus the
 // explicitly allocated 4GB TLB window (BAR4) path on Blackhole.
 
@@ -17,19 +17,18 @@
 #include <vector>
 
 #include "pcie/io_window_reconfigure.hpp"
-#include "tt-umd/chip_helpers/simulation_sysmem_manager.hpp"
-#include "tt-umd/chip_helpers/sysmem_buffer.hpp"
-#include "tt-umd/chip_helpers/system_memory_allocator.hpp"
-#include "tt-umd/pcie/tlb_window.hpp"
+#include "tt-umd/io_window/io_window.hpp"
 #include "tt-umd/simulation/tt_sim_communicator.hpp"
 #include "tt-umd/soc_descriptor.hpp"
+#include "tt-umd/system_memory/sysmem_buffer.hpp"
+#include "tt-umd/system_memory/system_memory_allocator.hpp"
 #include "tt-umd/tt_device/simulation_device_factory.hpp"
 #include "tt-umd/tt_device/tt_device.hpp"
 #include "tt-umd/tt_device/tt_sim_tt_device.hpp"
 #include "tt-umd/types/arch.hpp"
 #include "tt-umd/types/core_coordinates.hpp"
+#include "tt-umd/types/io_window_config.hpp"
 #include "tt-umd/types/noc_id.hpp"
-#include "tt-umd/types/tlb.hpp"
 #include "tt-umd/types/xy_pair.hpp"
 
 namespace tt::umd {
@@ -95,7 +94,7 @@ protected:
             return;
         }
 
-        const tt::ARCH arch = tt_device->get_soc_descriptor().arch;
+        const tt::ARCH arch = tt_device->get_soc_descriptor().get_arch();
         if (arch == tt::ARCH::WORMHOLE_B0 || arch == tt::ARCH::BLACKHOLE) {
             GTEST_SKIP() << "tile_wr_bytes/tile_rd_bytes are no longer supported on TTSim for arch "
                          << tt::arch_to_str(arch);
@@ -110,18 +109,83 @@ class TTSimTlbWindowFixture : public TTSimDeviceFixtureBase {};
 // For the tests of the device's own components, which every simulated architecture provides.
 class TTSimDeviceFixture : public TTSimDeviceFixtureBase {};
 
-// A simulated device reaches host memory, so it has an allocator, and it is the same host memory the
-// device's sysmem manager hands out.
-TEST_F(TTSimDeviceFixture, SystemMemoryAllocatorIsTheDevicesHostMemory) {
+// A simulated device reaches host memory, so it has an allocator.
+TEST_F(TTSimDeviceFixture, HasSystemMemoryAllocator) {
     SystemMemoryAllocator* allocator = tt_device->get_system_memory_allocator();
     ASSERT_NE(allocator, nullptr);
-    EXPECT_EQ(allocator, tt_device->get_sysmem_manager());
 
     EXPECT_NE(allocator->allocate_buffer(4096), nullptr);
 }
 
+// Every simulated architecture serves a window created without an explicit ordering.
+TEST_F(TTSimDeviceFixture, CreateIoWindowWithoutOrderingReadsAndWrites) {
+    const SocDescriptor& soc = tt_device->get_soc_descriptor();
+    const tt_xy_pair core =
+        soc.translate_coord_to(soc.get_cores(CoreType::TENSIX).at(0), CoordSystem::TRANSLATED).to_pair();
+
+    std::unique_ptr<IoWindow> window = tt_device->create_io_window({.core_start = core, .addr = 0x100}, {.size = 4096});
+    ASSERT_NE(window, nullptr);
+
+    window->write32(0, 0xCAFEF00D);
+    EXPECT_EQ(window->read32(0), 0xCAFEF00D);
+}
+
+// A write-combined window of the requested size is served on every simulated architecture.
+TEST_F(TTSimDeviceFixture, CreateWriteCombinedIoWindowReadsAndWrites) {
+    const SocDescriptor& soc = tt_device->get_soc_descriptor();
+    const tt_xy_pair core =
+        soc.translate_coord_to(soc.get_cores(CoreType::TENSIX).at(0), CoordSystem::TRANSLATED).to_pair();
+    constexpr size_t size_2mb = 2ULL * 1024ULL * 1024ULL;
+
+    std::unique_ptr<IoWindow> window = tt_device->create_io_window(
+        {.core_start = core, .addr = 0x200}, {.mapping = HostMemoryCaching::WC, .size = size_2mb});
+    ASSERT_NE(window, nullptr);
+    EXPECT_GE(window->get_size(), size_2mb);
+    EXPECT_EQ(window->get_memory_caching_type(), HostMemoryCaching::WC);
+
+    window->write32(0, 0);
+    ASSERT_EQ(window->read32(0), 0u);
+    window->write32(0, 0x1234ABCD);
+    EXPECT_EQ(window->read32(0), 0x1234ABCDu);
+}
+
+// A TTSim window carries no transaction attribute beyond the direction, so asking for one is refused
+// rather than silently dropped.
+TEST_F(TTSimDeviceFixture, CreateIoWindowWithSnoopThrows) {
+    const SocDescriptor& soc = tt_device->get_soc_descriptor();
+    const tt_xy_pair core =
+        soc.translate_coord_to(soc.get_cores(CoreType::TENSIX).at(0), CoordSystem::TRANSLATED).to_pair();
+
+    EXPECT_ANY_THROW(
+        tt_device->create_io_window({.core_start = core, .addr = 0x300, .flags = WindowFlags::Snoop}, {.size = 4096}));
+}
+
+// The simulator has no ordering to give up, so every ordering is accepted.
+class TTSimIoWindowOrdering : public TTSimDeviceFixtureBase, public ::testing::WithParamInterface<IoOrdering> {};
+
+TEST_P(TTSimIoWindowOrdering, CreateIoWindowReadsAndWrites) {
+    const SocDescriptor& soc = tt_device->get_soc_descriptor();
+    const tt_xy_pair core =
+        soc.translate_coord_to(soc.get_cores(CoreType::TENSIX).at(0), CoordSystem::TRANSLATED).to_pair();
+
+    std::unique_ptr<IoWindow> window =
+        tt_device->create_io_window({.core_start = core, .addr = 0x400}, {.size = 4096}, GetParam());
+    ASSERT_NE(window, nullptr);
+    EXPECT_EQ(window->get_io_ordering(), GetParam());
+
+    window->write32(0, 0);
+    ASSERT_EQ(window->read32(0), 0u);
+    window->write32(0, 0x5EED1234);
+    EXPECT_EQ(window->read32(0), 0x5EED1234u);
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    TTSimIoWindow,
+    TTSimIoWindowOrdering,
+    ::testing::Values(IoOrdering::RELAXED, IoOrdering::STRICT, IoOrdering::POSTED));
+
 // ---------------------------------------------------------------------------
-// write_to_device (TLB path) → tile_rd_bytes (direct path)
+// write_data (TLB path) → tile_rd_bytes (direct path)
 // ---------------------------------------------------------------------------
 
 // Write a pattern via the TLB path, read it back via tile_rd_bytes and compare.
@@ -135,7 +199,7 @@ TEST_F(TTSimDeviceIOFixture, WriteToDeviceReadByTileRdBytes) {
 
     auto write_data = make_pattern(data_size, [](size_t i) { return i % 256; });
 
-    tt_device->write_to_device(write_data.data(), core, addr, data_size);
+    tt_device->write_data(write_data.data(), core, addr, data_size);
 
     std::vector<uint8_t> read_data(data_size, 0);
     tile_read(core, addr, read_data.data(), data_size);
@@ -156,14 +220,14 @@ TEST_F(TTSimDeviceIOFixture, WriteToDeviceZeroThenPatternReadByTileRdBytes) {
     auto pattern = make_pattern(data_size, [](size_t i) { return i % 256; });
 
     // First write zeros.
-    tt_device->write_to_device(zeros.data(), core, addr, data_size);
+    tt_device->write_data(zeros.data(), core, addr, data_size);
 
     std::vector<uint8_t> read_zeros(data_size, 0xFF);
     tile_read(core, addr, read_zeros.data(), data_size);
     EXPECT_EQ(zeros, read_zeros) << "tile_rd_bytes should see zeros after write_to_device wrote zeros";
 
     // Then write the pattern.
-    tt_device->write_to_device(pattern.data(), core, addr, data_size);
+    tt_device->write_data(pattern.data(), core, addr, data_size);
 
     std::vector<uint8_t> read_pattern(data_size, 0);
     tile_read(core, addr, read_pattern.data(), data_size);
@@ -181,7 +245,7 @@ TEST_F(TTSimDeviceIOFixture, LargeWriteToDeviceReadByTileRdBytes) {
 
     auto write_data = make_pattern(data_size, [](size_t i) { return i % 256; });
 
-    tt_device->write_to_device(write_data.data(), core, addr, data_size);
+    tt_device->write_data(write_data.data(), core, addr, data_size);
 
     std::vector<uint8_t> read_data(data_size, 0);
     tile_read(core, addr, read_data.data(), data_size);
@@ -190,10 +254,10 @@ TEST_F(TTSimDeviceIOFixture, LargeWriteToDeviceReadByTileRdBytes) {
 }
 
 // ---------------------------------------------------------------------------
-// tile_wr_bytes (direct path) → read_from_device (TLB path)
+// tile_wr_bytes (direct path) → read_data (TLB path)
 // ---------------------------------------------------------------------------
 
-// Write a pattern via tile_wr_bytes, read it back via read_from_device and compare.
+// Write a pattern via tile_wr_bytes, read it back via read_data and compare.
 TEST_F(TTSimDeviceIOFixture, TileWrBytesReadByReadFromDevice) {
     const SocDescriptor& soc = tt_device->get_soc_descriptor();
     auto tensix_cores = soc.get_cores(CoreType::TENSIX);
@@ -207,12 +271,12 @@ TEST_F(TTSimDeviceIOFixture, TileWrBytesReadByReadFromDevice) {
     tile_write(core, addr, write_data.data(), data_size);
 
     std::vector<uint8_t> read_data(data_size, 0);
-    tt_device->read_from_device(read_data.data(), core, addr, data_size);
+    tt_device->read_data(read_data.data(), core, addr, data_size);
 
     EXPECT_EQ(write_data, read_data);
 }
 
-// Write zeros via tile_wr_bytes then a pattern; confirm read_from_device sees each state.
+// Write zeros via tile_wr_bytes then a pattern; confirm read_data sees each state.
 TEST_F(TTSimDeviceIOFixture, TileWrBytesZeroThenPatternReadByReadFromDevice) {
     const SocDescriptor& soc = tt_device->get_soc_descriptor();
     auto tensix_cores = soc.get_cores(CoreType::TENSIX);
@@ -228,18 +292,18 @@ TEST_F(TTSimDeviceIOFixture, TileWrBytesZeroThenPatternReadByReadFromDevice) {
     tile_write(core, addr, zeros.data(), data_size);
 
     std::vector<uint8_t> read_zeros(data_size, 0xFF);
-    tt_device->read_from_device(read_zeros.data(), core, addr, data_size);
+    tt_device->read_data(read_zeros.data(), core, addr, data_size);
     EXPECT_EQ(zeros, read_zeros) << "read_from_device should see zeros after tile_wr_bytes wrote zeros";
 
     // Then write the pattern.
     tile_write(core, addr, pattern.data(), data_size);
 
     std::vector<uint8_t> read_pattern(data_size, 0);
-    tt_device->read_from_device(read_pattern.data(), core, addr, data_size);
+    tt_device->read_data(read_pattern.data(), core, addr, data_size);
     EXPECT_EQ(pattern, read_pattern) << "read_from_device should see pattern after tile_wr_bytes wrote pattern";
 }
 
-// Large write (4 KB) via tile_wr_bytes, read back via read_from_device.
+// Large write (4 KB) via tile_wr_bytes, read back via read_data.
 TEST_F(TTSimDeviceIOFixture, LargeTileWrBytesReadByReadFromDevice) {
     const SocDescriptor& soc = tt_device->get_soc_descriptor();
     auto tensix_cores = soc.get_cores(CoreType::TENSIX);
@@ -253,7 +317,7 @@ TEST_F(TTSimDeviceIOFixture, LargeTileWrBytesReadByReadFromDevice) {
     tile_write(core, addr, write_data.data(), data_size);
 
     std::vector<uint8_t> read_data(data_size, 0);
-    tt_device->read_from_device(read_data.data(), core, addr, data_size);
+    tt_device->read_data(read_data.data(), core, addr, data_size);
 
     EXPECT_EQ(write_data, read_data);
 }
@@ -262,7 +326,7 @@ TEST_F(TTSimDeviceIOFixture, LargeTileWrBytesReadByReadFromDevice) {
 // Cross-API consistency: both read paths must agree after a single write
 // ---------------------------------------------------------------------------
 
-// Write via TLB; both read_from_device and tile_rd_bytes must return the same data.
+// Write via TLB; both read_data and tile_rd_bytes must return the same data.
 TEST_F(TTSimDeviceIOFixture, WriteToDeviceBothReadsConsistent) {
     const SocDescriptor& soc = tt_device->get_soc_descriptor();
     auto tensix_cores = soc.get_cores(CoreType::TENSIX);
@@ -273,10 +337,10 @@ TEST_F(TTSimDeviceIOFixture, WriteToDeviceBothReadsConsistent) {
 
     auto write_data = make_pattern(data_size, [](size_t i) { return i % 256; });
 
-    tt_device->write_to_device(write_data.data(), core, addr, data_size);
+    tt_device->write_data(write_data.data(), core, addr, data_size);
 
     std::vector<uint8_t> tlb_read(data_size, 0);
-    tt_device->read_from_device(tlb_read.data(), core, addr, data_size);
+    tt_device->read_data(tlb_read.data(), core, addr, data_size);
 
     std::vector<uint8_t> direct_read(data_size, 0);
     tile_read(core, addr, direct_read.data(), data_size);
@@ -285,7 +349,7 @@ TEST_F(TTSimDeviceIOFixture, WriteToDeviceBothReadsConsistent) {
     EXPECT_EQ(write_data, direct_read) << "tile_rd_bytes disagrees with write_to_device";
 }
 
-// Write via tile_wr_bytes; both read_from_device and tile_rd_bytes must return the same data.
+// Write via tile_wr_bytes; both read_data and tile_rd_bytes must return the same data.
 TEST_F(TTSimDeviceIOFixture, TileWrBytesBothReadsConsistent) {
     const SocDescriptor& soc = tt_device->get_soc_descriptor();
     auto tensix_cores = soc.get_cores(CoreType::TENSIX);
@@ -299,7 +363,7 @@ TEST_F(TTSimDeviceIOFixture, TileWrBytesBothReadsConsistent) {
     tile_write(core, addr, write_data.data(), data_size);
 
     std::vector<uint8_t> tlb_read(data_size, 0);
-    tt_device->read_from_device(tlb_read.data(), core, addr, data_size);
+    tt_device->read_data(tlb_read.data(), core, addr, data_size);
 
     std::vector<uint8_t> direct_read(data_size, 0);
     tile_read(core, addr, direct_read.data(), data_size);
@@ -329,13 +393,13 @@ TEST_F(TTSimDeviceIOFixture, MultiCoreAlternatingAPIsConsistent) {
 
         // Alternate write APIs across cores.
         if (i % 2 == 0) {
-            tt_device->write_to_device(write_data.data(), core, addr, data_size);
+            tt_device->write_data(write_data.data(), core, addr, data_size);
         } else {
             tile_write(core, addr, write_data.data(), data_size);
         }
 
         std::vector<uint8_t> tlb_read(data_size, 0);
-        tt_device->read_from_device(tlb_read.data(), core, addr, data_size);
+        tt_device->read_data(tlb_read.data(), core, addr, data_size);
 
         std::vector<uint8_t> direct_read(data_size, 0);
         tile_read(core, addr, direct_read.data(), data_size);
@@ -345,7 +409,7 @@ TEST_F(TTSimDeviceIOFixture, MultiCoreAlternatingAPIsConsistent) {
     }
 }
 
-// Write distinct data to multiple cores via write_to_device, read back via
+// Write distinct data to multiple cores via write_data, read back via
 // tile_rd_bytes; confirm no data bleed between cores.
 TEST_F(TTSimDeviceIOFixture, MultiCoreWriteToDeviceReadByTileRdBytesNoBleed) {
     const SocDescriptor& soc = tt_device->get_soc_descriptor();
@@ -360,7 +424,7 @@ TEST_F(TTSimDeviceIOFixture, MultiCoreWriteToDeviceReadByTileRdBytesNoBleed) {
     for (size_t i = 0; i < num_cores; i++) {
         const tt_xy_pair core = soc.translate_coord_to(tensix_cores[i], CoordSystem::TRANSLATED).to_pair();
         all_patterns[i] = make_pattern(data_size, [i](size_t j) { return (i * 31 + j) % 256; });
-        tt_device->write_to_device(all_patterns[i].data(), core, addr, data_size);
+        tt_device->write_data(all_patterns[i].data(), core, addr, data_size);
     }
 
     // Read back and verify each core still holds its own pattern.
@@ -373,7 +437,7 @@ TEST_F(TTSimDeviceIOFixture, MultiCoreWriteToDeviceReadByTileRdBytesNoBleed) {
 }
 
 // Write distinct data to multiple cores via tile_wr_bytes, read back via
-// read_from_device; confirm no data bleed between cores.
+// read_data; confirm no data bleed between cores.
 TEST_F(TTSimDeviceIOFixture, MultiCoreTileWrBytesReadByReadFromDeviceNoBleed) {
     const SocDescriptor& soc = tt_device->get_soc_descriptor();
     auto tensix_cores = soc.get_cores(CoreType::TENSIX);
@@ -394,7 +458,7 @@ TEST_F(TTSimDeviceIOFixture, MultiCoreTileWrBytesReadByReadFromDeviceNoBleed) {
     for (size_t i = 0; i < num_cores; i++) {
         const tt_xy_pair core = soc.translate_coord_to(tensix_cores[i], CoordSystem::TRANSLATED).to_pair();
         std::vector<uint8_t> read_data(data_size, 0);
-        tt_device->read_from_device(read_data.data(), core, addr, data_size);
+        tt_device->read_data(read_data.data(), core, addr, data_size);
         EXPECT_EQ(all_patterns[i], read_data) << "Data bleed detected on core index " << i;
     }
 }
@@ -419,10 +483,10 @@ TEST_F(TTSimDeviceIOFixture, RepeatedWriteReadCycles) {
     uint64_t addr = 0x100;
     for (uint32_t loop = 0; loop < num_loops; loop++, addr += 0x40) {
         // Write pattern via TLB.
-        tt_device->write_to_device(pattern.data(), core, addr, data_size);
+        tt_device->write_data(pattern.data(), core, addr, data_size);
 
         std::vector<uint8_t> tlb_read(data_size, 0);
-        tt_device->read_from_device(tlb_read.data(), core, addr, data_size);
+        tt_device->read_data(tlb_read.data(), core, addr, data_size);
         EXPECT_EQ(pattern, tlb_read) << "TLB read mismatch at loop " << loop;
 
         std::vector<uint8_t> direct_read(data_size, 0);
@@ -433,7 +497,7 @@ TEST_F(TTSimDeviceIOFixture, RepeatedWriteReadCycles) {
         tile_write(core, addr, zeros.data(), data_size);
 
         std::vector<uint8_t> tlb_read_zeros(data_size, 0xFF);
-        tt_device->read_from_device(tlb_read_zeros.data(), core, addr, data_size);
+        tt_device->read_data(tlb_read_zeros.data(), core, addr, data_size);
         EXPECT_EQ(zeros, tlb_read_zeros) << "TLB read of zeros mismatch at loop " << loop;
 
         std::vector<uint8_t> direct_read_zeros(data_size, 0xFF);
@@ -451,15 +515,16 @@ TEST_F(TTSimDeviceIOFixture, RepeatedWriteReadCycles) {
 // BAR4 branch and the simulator's BAR4 TLB-translation path.
 TEST_F(TTSimTlbWindowFixture, FourGBTlbBar4PathRoundTrip) {
     const SocDescriptor& soc = tt_device->get_soc_descriptor();
-    if (soc.arch != tt::ARCH::BLACKHOLE) {
-        GTEST_SKIP() << "4GB TLBs only exist on Blackhole; skipping for arch " << tt::arch_to_str(soc.arch);
+    if (soc.get_arch() != tt::ARCH::BLACKHOLE) {
+        GTEST_SKIP() << "4GB TLBs only exist on Blackhole; skipping for arch " << tt::arch_to_str(soc.get_arch());
     }
 
     auto tensix_cores = soc.get_cores(CoreType::TENSIX);
     const tt_xy_pair core = soc.translate_coord_to(tensix_cores.at(0), CoordSystem::TRANSLATED).to_pair();
 
     constexpr size_t SIZE_4GB = 4ULL * 1024ULL * 1024ULL * 1024ULL;
-    auto tlb_window = tt_device->get_io_window({}, TlbMapping::WC, SIZE_4GB);
+    std::unique_ptr<IoWindow> tlb_window = tt_device->create_io_window(
+        {.core_start = core, .addr = 0}, {.mapping = HostMemoryCaching::WC, .size = SIZE_4GB});
     ASSERT_NE(tlb_window, nullptr) << "Failed to allocate a 4GB TLB window on Blackhole";
     EXPECT_EQ(tlb_window->get_size(), SIZE_4GB);
 
@@ -468,7 +533,7 @@ TEST_F(TTSimTlbWindowFixture, FourGBTlbBar4PathRoundTrip) {
     auto write_data = make_pattern(data_size, [](size_t i) { return (i * 7 + 11) % 256; });
 
     // Write through the 4GB window (hits BAR4), read back through both the same 4GB window and
-    // read_from_device — all three views must agree. read_from_device goes through the cached 2MB
+    // read_data — all three views must agree. read_data goes through the cached 2MB
     // BAR0 window on Blackhole, so it is a genuinely different route to the same memory.
     write_block_reconfigure(*tlb_window, write_data.data(), core, addr, data_size, NocId::NOC0);
 
@@ -477,7 +542,7 @@ TEST_F(TTSimTlbWindowFixture, FourGBTlbBar4PathRoundTrip) {
     EXPECT_EQ(write_data, tlb_read) << "4GB-TLB read disagrees with 4GB-TLB write";
 
     std::vector<uint8_t> bar0_read(data_size, 0);
-    tt_device->read_from_device(bar0_read.data(), core, addr, data_size, NocId::NOC0);
+    tt_device->read_data(bar0_read.data(), core, addr, data_size, NocId::NOC0);
     EXPECT_EQ(write_data, bar0_read) << "BAR0-window read disagrees with 4GB-TLB write";
 }
 
@@ -485,8 +550,8 @@ TEST_F(TTSimTlbWindowFixture, FourGBTlbBar4PathRoundTrip) {
 // independent of tile type, so this confirms the BAR4 route reaches DRAM as well as Tensix.
 TEST_F(TTSimTlbWindowFixture, FourGBTlbBar4PathDramRoundTrip) {
     const SocDescriptor& soc = tt_device->get_soc_descriptor();
-    if (soc.arch != tt::ARCH::BLACKHOLE) {
-        GTEST_SKIP() << "4GB TLBs only exist on Blackhole; skipping for arch " << tt::arch_to_str(soc.arch);
+    if (soc.get_arch() != tt::ARCH::BLACKHOLE) {
+        GTEST_SKIP() << "4GB TLBs only exist on Blackhole; skipping for arch " << tt::arch_to_str(soc.get_arch());
     }
 
     auto dram_cores = soc.get_cores(CoreType::DRAM);
@@ -494,7 +559,8 @@ TEST_F(TTSimTlbWindowFixture, FourGBTlbBar4PathDramRoundTrip) {
     const tt_xy_pair core = soc.translate_coord_to(dram_cores.at(0), CoordSystem::TRANSLATED).to_pair();
 
     constexpr size_t SIZE_4GB = 4ULL * 1024ULL * 1024ULL * 1024ULL;
-    auto tlb_window = tt_device->get_io_window({}, TlbMapping::WC, SIZE_4GB);
+    std::unique_ptr<IoWindow> tlb_window = tt_device->create_io_window(
+        {.core_start = core, .addr = 0}, {.mapping = HostMemoryCaching::WC, .size = SIZE_4GB});
     ASSERT_NE(tlb_window, nullptr) << "Failed to allocate a 4GB TLB window on Blackhole";
     EXPECT_EQ(tlb_window->get_size(), SIZE_4GB);
 
@@ -509,7 +575,7 @@ TEST_F(TTSimTlbWindowFixture, FourGBTlbBar4PathDramRoundTrip) {
     EXPECT_EQ(write_data, tlb_read) << "4GB-TLB read disagrees with 4GB-TLB write to DRAM";
 
     std::vector<uint8_t> bar0_read(data_size, 0);
-    tt_device->read_from_device(bar0_read.data(), core, addr, data_size, NocId::NOC0);
+    tt_device->read_data(bar0_read.data(), core, addr, data_size, NocId::NOC0);
     EXPECT_EQ(write_data, bar0_read) << "BAR0-window read disagrees with 4GB-TLB write to DRAM";
 }
 

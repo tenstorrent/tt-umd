@@ -8,6 +8,7 @@
 
 // Complete type, not a forward declaration: unique_ptr<IoWindow> is the public return type, so
 // every implementer and caller needs the definition that instantiates its deleter.
+#include "tt-umd/device_events/device_event_reader.hpp"
 #include "tt-umd/io_window/io_window.hpp"
 #include "tt-umd/tt_device/protocol/device_protocol.hpp"
 #include "tt-umd/types/io_window_config.hpp"
@@ -26,7 +27,6 @@ class FirmwareInfoProvider;
 class FirmwareTelemetryReader;
 class HangDetector;
 class JtagInterface;
-class PCIDevice;
 class PcieInterface;
 class PeerDmaInterface;
 class RemoteInterface;
@@ -90,6 +90,10 @@ public:
 
     virtual PeerDmaInterface *get_peer_dma_interface() { return nullptr; }
 
+    // A new reader on every call, since each reader keeps its own position in the device's records.
+    // Null when the device or its driver does not deliver events.
+    virtual std::unique_ptr<DeviceEventReader> create_event_reader() { return nullptr; }
+
     // Optional transport interfaces.
     virtual PcieInterface *get_pcie_interface() { return nullptr; }
 
@@ -108,12 +112,10 @@ public:
     /**
      * @brief Creates an I/O window mapping host memory to device address space.
      *
-     * Returning nullptr leaves the window to TTDevice, which serves one only for the simulation devices.
-     *
      * @param target Device-side target (core, address, NOC).
      * @param host Host-side properties (caching, size).
      * @param ordering Ordering of the window's transactions, for windows that can relax it.
-     * @return Exclusively owned window handle, or nullptr when TTDevice serves the window.
+     * @return Exclusively owned window handle, or nullptr when this device cannot map I/O windows.
      */
     virtual std::unique_ptr<IoWindow> create_io_window(
         TargetIoWindowConfig target, HostIoWindowConfig host, IoOrdering ordering) = 0;
@@ -122,9 +124,6 @@ public:
     // needs the shared_ptr rather than the raw pointer the Base API exposes above. Delete once
     // SocDescriptor's ownership model is revisited.
     virtual std::shared_ptr<SocArchDescriptor> get_shared_soc_arch_descriptor() = 0;
-
-    // Being removed along with TTDevice::get_pci_device() (#3530): do not add new callers.
-    virtual PCIDevice *get_pci_device() { return nullptr; }
 };
 
 }  // namespace tt::umd

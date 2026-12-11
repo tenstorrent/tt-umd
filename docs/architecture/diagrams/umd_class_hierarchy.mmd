@@ -1,0 +1,69 @@
+classDiagram
+  direction TB
+  class Chip {
+    <<abstract>>
+    start_device()
+    read_from_device() / write_to_device()
+  }
+  Chip <|-- LocalChip
+  Chip <|-- RemoteChip
+  Chip <|-- SimulationChip
+  Chip <|-- MockChip : no device, I/O is a no-op
+  Chip <|-- SWEmuleChip
+  LocalChip *-- TTDevice : owns
+  RemoteChip *-- TTDevice : owns
+  SWEmuleChip *-- SWEmuleTTDevice : owns
+  SWEmuleChip ..> SWEmuleTTDeviceModel : builds it, reads the emulated memory
+  RemoteChip --> Chip : gateway (LocalChip or SimulationChip)
+
+  class TTDevice {
+    read_data() / write_data()
+    init_device()
+  }
+  TTDevice <|-- SimulationTTDevice
+  SimulationTTDevice <|-- TTSimTTDevice
+  SimulationTTDevice <|-- RtlSimulationTTDevice
+  TTDevice <|-- SWEmuleTTDevice : tt-emule, in process
+  TTDevice *-- TTDeviceModel : owns model_
+  class TTDeviceModel {
+    <<interface>>
+    get_device_protocol()
+    get_device_firmware()
+    get_remote_interface() ...
+  }
+  TTDeviceModel <|-- WormholeTTDeviceModel
+  TTDeviceModel <|-- BlackholeTTDeviceModel
+  TTDeviceModel <|-- GrendelTTDeviceModel
+  TTDeviceModel <|-- SimulationTTDeviceModel
+  TTDeviceModel <|-- SWEmuleTTDeviceModel
+  TTDeviceModel ..> DeviceProtocol : provides
+  DeviceProtocol <|-- PcieProtocol
+  DeviceProtocol <|-- KmdProtocol
+  DeviceProtocol <|-- RemoteProtocol
+  DeviceProtocol <|-- TTSimProtocol
+  DeviceProtocol <|-- SimulationNocProtocol
+  DeviceProtocol <|-- SWEmuleProtocol
+  WormholeTTDeviceModel *-- PcieProtocol : local
+  WormholeTTDeviceModel *-- RemoteProtocol : remote
+  BlackholeTTDeviceModel *-- PcieProtocol
+  GrendelTTDeviceModel *-- KmdProtocol
+  SimulationTTDeviceModel *-- TTSimProtocol
+  RtlSimulationTTDevice *-- SimulationNocProtocol : for RISC reset
+  SWEmuleTTDeviceModel *-- SWEmuleProtocol
+  SWEmuleTTDeviceModel *-- SWEmuleDeviceMemory : owns the emulated cores
+  SWEmuleProtocol --> SWEmuleDeviceMemory
+  RemoteProtocol *-- RemoteCommunication : owns
+  RemoteCommunication <|-- RemoteCommunicationLegacyFirmware
+  RemoteCommunication --> TTDevice : gateway (local)
+
+  class TopologyDiscovery {
+    discover()$
+  }
+  TopologyDiscovery ..> TopologyDiscoveryBase : run()
+  class TopologyDiscoveryBase {
+    <<abstract>>
+    create_ethernet_map()
+  }
+  TopologyDiscoveryBase <|-- TopologyDiscoveryWormhole
+  TopologyDiscoveryBase <|-- TopologyDiscoveryBlackhole
+  TopologyDiscoveryBase ..> TTDevice : creates

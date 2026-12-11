@@ -10,14 +10,13 @@
 #include <cstring>
 #include <string>
 #include <tt-logger/tt-logger.hpp>
+#include <utility>
 #include <vector>
 
-#include "noc_access.hpp"
-#include "topology/topology_utils.hpp"
 #include "tt-umd-utils/internal/polling.hpp"
 #include "tt-umd/arch/wormhole_implementation.hpp"
-#include "tt-umd/chip_helpers/host_mem_channels.hpp"
 #include "tt-umd/driver_atomics.hpp"
+#include "tt-umd/system_memory/host_mem_channels.hpp"
 #include "tt-umd/tt_device/tt_device.hpp"
 #include "tt-umd/types/arch.hpp"
 #include "tt-umd/types/cluster_types.hpp"
@@ -45,6 +44,44 @@ struct routing_cmd_t {
     uint16_t padding;
     uint32_t src_addr_tag;  // upper 32-bits of request source address.
 };
+
+template <typename T>
+static void size_buffer_to_capacity(std::vector<T>& data_buf, std::size_t size_in_bytes) {
+    std::size_t target_size = 0;
+    if (size_in_bytes > 0) {
+        target_size = ((size_in_bytes - 1) / sizeof(T)) + 1;
+    }
+    data_buf.resize(target_size);
+}
+
+static uint64_t get_sys_addr(
+    const DriverNocParams& noc_params, uint32_t chip_x, uint32_t chip_y, size_t noc_x, size_t noc_y, uint64_t offset) {
+    uint64_t result = chip_y;
+    uint64_t noc_addr_local_bits_mask = (1UL << noc_params.noc_addr_local_bits) - 1;
+    result <<= noc_params.noc_addr_node_id_bits;
+    result |= chip_x;
+    result <<= noc_params.noc_addr_node_id_bits;
+    result |= noc_y;
+    result <<= noc_params.noc_addr_node_id_bits;
+    result |= noc_x;
+    result <<= noc_params.noc_addr_local_bits;
+    result |= (noc_addr_local_bits_mask & offset);
+    return result;
+}
+
+static uint16_t get_sys_rack(const DriverEthInterfaceParams& eth_interface_params, uint32_t rack_x, uint32_t rack_y) {
+    uint32_t result = rack_y;
+    result <<= eth_interface_params.eth_rack_coord_width;
+    result |= rack_x;
+
+    return static_cast<uint16_t>(result);
+}
+
+static bool is_non_mmio_cmd_q_full(
+    const DriverEthInterfaceParams& eth_interface_params, uint32_t curr_wptr, uint32_t curr_rptr) {
+    return (curr_wptr != curr_rptr) && ((curr_wptr & eth_interface_params.cmd_buf_size_mask) ==
+                                        (curr_rptr & eth_interface_params.cmd_buf_size_mask));
+}
 
 RemoteCommunicationLegacyFirmware::RemoteCommunicationLegacyFirmware(
     TTDevice* local_tt_device, EthCoord target_chip, const HostMemChannels* host_mem_channels) :
@@ -122,6 +159,8 @@ void RemoteCommunicationLegacyFirmware::read_non_mmio(
     void* dest,
     uint64_t core_src,
     uint32_t size_in_bytes,
+    NocId transport_noc,
+    NocId target_noc,
     const std::chrono::milliseconds timeout_ms) {
     auto lock = LockManager::acquire_mutex(
         MutexType::NON_MMIO,
@@ -147,25 +186,25 @@ void RemoteCommunicationLegacyFirmware::read_non_mmio(
 
     const tt_xy_pair remote_transfer_ethernet_core = get_remote_transfer_ethernet_core();
 
-    local_tt_device_->read_from_device(
+    local_tt_device_->read_data(
         erisc_q_ptrs.data(),
         remote_transfer_ethernet_core,
         eth_interface_params_.request_cmd_queue_base + eth_interface_params_.cmd_counters_size_bytes,
         eth_interface_params_.remote_update_ptr_size_bytes * 2,
-        get_selected_noc_id());
-    local_tt_device_->read_from_device(
+        transport_noc);
+    local_tt_device_->read_data(
         erisc_resp_q_wptr.data(),
         remote_transfer_ethernet_core,
         eth_interface_params_.response_cmd_queue_base + eth_interface_params_.cmd_counters_size_bytes,
         DATA_WORD_SIZE,
-        get_selected_noc_id());
-    local_tt_device_->read_from_device(
+        transport_noc);
+    local_tt_device_->read_data(
         erisc_resp_q_rptr.data(),
         remote_transfer_ethernet_core,
         eth_interface_params_.response_cmd_queue_base + eth_interface_params_.cmd_counters_size_bytes +
             eth_interface_params_.remote_update_ptr_size_bytes,
         DATA_WORD_SIZE,
-        get_selected_noc_id());
+        transport_noc);
 
     bool full = is_non_mmio_cmd_q_full(eth_interface_params_, erisc_q_ptrs[0], erisc_q_ptrs[4]);
     erisc_q_rptr.resize(1);
@@ -190,13 +229,13 @@ void RemoteCommunicationLegacyFirmware::read_non_mmio(
         // A completed queue wait is progress; do not charge subsequent blocks against this timeout interval.
         auto start = std::chrono::steady_clock::now();
         while (full) {
-            local_tt_device_->read_from_device(
+            local_tt_device_->read_data(
                 erisc_q_rptr.data(),
                 remote_transfer_ethernet_core,
                 eth_interface_params_.request_cmd_queue_base + eth_interface_params_.cmd_counters_size_bytes +
                     eth_interface_params_.remote_update_ptr_size_bytes,
                 DATA_WORD_SIZE,
-                get_selected_noc_id());
+                transport_noc);
             full = is_non_mmio_cmd_q_full(eth_interface_params_, erisc_q_ptrs[0], erisc_q_rptr[0]);
 
             utils::check_timeout(start, timeout_ms, "Timeout waiting for Ethernet core service remote IO request.");
@@ -236,28 +275,28 @@ void RemoteCommunicationLegacyFirmware::read_non_mmio(
         new_cmd->rack = get_sys_rack(eth_interface_params_, target_chip.rack, target_chip.shelf);
         new_cmd->data = block_size;
         new_cmd->flags = req_flags;
-        new_cmd->flags |= (is_selected_noc1() ? 1 : 0) << REMOTE_CMD_NOC_BIT;
+        new_cmd->flags |= (target_noc == NocId::NOC1 ? 1 : 0) << REMOTE_CMD_NOC_BIT;
         if (use_host_dram) {
             new_cmd->src_addr_tag = host_dram_block_addr;
         }
-        local_tt_device_->write_to_device(
+        local_tt_device_->write_data(
             erisc_command.data(),
             remote_transfer_ethernet_core,
             eth_interface_params_.request_routing_cmd_queue_base + (sizeof(routing_cmd_t) * req_wr_ptr),
             erisc_command.size() * DATA_WORD_SIZE,
-            get_selected_noc_id());
+            transport_noc);
         tt_driver_atomics::sfence();
 
         erisc_q_ptrs[0] = (erisc_q_ptrs[0] + 1) & eth_interface_params_.cmd_buf_ptr_mask;
         std::vector<std::uint32_t> erisc_q_wptr;
         erisc_q_wptr.resize(1);
         erisc_q_wptr[0] = erisc_q_ptrs[0];
-        local_tt_device_->write_to_device(
+        local_tt_device_->write_data(
             erisc_q_wptr.data(),
             remote_transfer_ethernet_core,
             eth_interface_params_.request_cmd_queue_base + eth_interface_params_.cmd_counters_size_bytes,
             erisc_q_wptr.size() * DATA_WORD_SIZE,
-            get_selected_noc_id());
+            transport_noc);
         tt_driver_atomics::sfence();
         // If there is more data to read and this command will make the q full, set full to 1.
         // otherwise full stays false so that we do not poll the rd pointer in next iteration.
@@ -265,12 +304,12 @@ void RemoteCommunicationLegacyFirmware::read_non_mmio(
         // to poll rd pointer in every iteration.
 
         if (is_non_mmio_cmd_q_full(eth_interface_params_, (erisc_q_ptrs[0]), erisc_q_rptr[0])) {
-            local_tt_device_->read_from_device(
+            local_tt_device_->read_data(
                 erisc_q_ptrs.data(),
                 remote_transfer_ethernet_core,
                 eth_interface_params_.request_cmd_queue_base + eth_interface_params_.cmd_counters_size_bytes,
                 eth_interface_params_.remote_update_ptr_size_bytes * 2,
-                get_selected_noc_id());
+                transport_noc);
             full = is_non_mmio_cmd_q_full(eth_interface_params_, erisc_q_ptrs[0], erisc_q_ptrs[4]);
             erisc_q_rptr[0] = erisc_q_ptrs[4];
         }
@@ -286,12 +325,12 @@ void RemoteCommunicationLegacyFirmware::read_non_mmio(
         // So we have to wait for wrptr to advance, then wait for flags to be nonzero, then read data.
         start = std::chrono::steady_clock::now();
         do {
-            local_tt_device_->read_from_device(
+            local_tt_device_->read_data(
                 erisc_resp_q_wptr.data(),
                 remote_transfer_ethernet_core,
                 eth_interface_params_.response_cmd_queue_base + eth_interface_params_.cmd_counters_size_bytes,
                 DATA_WORD_SIZE,
-                get_selected_noc_id());
+                transport_noc);
 
             utils::check_timeout(start, timeout_ms, "Timeout waiting for Ethernet core service remote IO request.");
         } while (erisc_resp_q_rptr[0] == erisc_resp_q_wptr[0]);
@@ -301,12 +340,12 @@ void RemoteCommunicationLegacyFirmware::read_non_mmio(
         // The response queue advanced, so begin a new stall interval while the firmware finishes the response.
         start = std::chrono::steady_clock::now();
         do {
-            local_tt_device_->read_from_device(
+            local_tt_device_->read_data(
                 erisc_resp_flags.data(),
                 remote_transfer_ethernet_core,
                 eth_interface_params_.response_routing_cmd_queue_base + flags_offset,
                 DATA_WORD_SIZE,
-                get_selected_noc_id());
+                transport_noc);
 
             utils::check_timeout(start, timeout_ms, "Timeout waiting for Ethernet core service remote IO request.");
         } while (erisc_resp_flags[0] == 0);
@@ -316,12 +355,12 @@ void RemoteCommunicationLegacyFirmware::read_non_mmio(
             uint32_t data_offset = 8 + sizeof(routing_cmd_t) * resp_rd_ptr;
             if (block_size == DATA_WORD_SIZE) {
                 std::vector<std::uint32_t> erisc_resp_data = std::vector<uint32_t>(1);
-                local_tt_device_->read_from_device(
+                local_tt_device_->read_data(
                     erisc_resp_data.data(),
                     remote_transfer_ethernet_core,
                     eth_interface_params_.response_routing_cmd_queue_base + data_offset,
                     DATA_WORD_SIZE,
-                    get_selected_noc_id());
+                    transport_noc);
                 if (size_in_bytes - offset < 4) {
                     // Handle misaligned (4 bytes) data at the end of the block.
                     // Only read remaining bytes into the host buffer, instead of reading the full uint32_t.
@@ -339,12 +378,8 @@ void RemoteCommunicationLegacyFirmware::read_non_mmio(
                     uint32_t buf_address =
                         eth_interface_params_.eth_routing_data_buffer_addr + resp_rd_ptr * max_block_size;
                     size_buffer_to_capacity(data_block, block_size);
-                    local_tt_device_->read_from_device(
-                        data_block.data(),
-                        remote_transfer_ethernet_core,
-                        buf_address,
-                        block_size,
-                        get_selected_noc_id());
+                    local_tt_device_->read_data(
+                        data_block.data(), remote_transfer_ethernet_core, buf_address, block_size, transport_noc);
                 }
                 // assert(dest.size() - (offset/DATA_WORD_SIZE) >= (block_size * DATA_WORD_SIZE));
                 UMD_ASSERT(
@@ -361,13 +396,13 @@ void RemoteCommunicationLegacyFirmware::read_non_mmio(
 
         // Finally increment the rdptr for the response command q.
         erisc_resp_q_rptr[0] = (erisc_resp_q_rptr[0] + 1) & eth_interface_params_.cmd_buf_ptr_mask;
-        local_tt_device_->write_to_device(
+        local_tt_device_->write_data(
             erisc_resp_q_rptr.data(),
             remote_transfer_ethernet_core,
             eth_interface_params_.response_cmd_queue_base + sizeof(remote_update_ptr_t) +
                 eth_interface_params_.cmd_counters_size_bytes,
             erisc_resp_q_rptr.size() * DATA_WORD_SIZE,
-            get_selected_noc_id());
+            transport_noc);
         tt_driver_atomics::sfence();
         UMD_ASSERT(erisc_resp_flags[0] == resp_flags, error::RuntimeError, "Unexpected ERISC Response Flags.");
 
@@ -386,6 +421,40 @@ void RemoteCommunicationLegacyFirmware::write_to_non_mmio(
     const void* src,
     uint64_t core_dest,
     uint32_t size_in_bytes,
+    NocId transport_noc,
+    NocId target_noc,
+    const std::chrono::milliseconds timeout_ms) {
+    write_to_non_mmio_impl(
+        target_core, src, core_dest, size_in_bytes, transport_noc, target_noc, false, {}, timeout_ms);
+}
+
+void RemoteCommunicationLegacyFirmware::broadcast_to_non_mmio(
+    const void* src,
+    uint64_t core_dest,
+    uint32_t size_in_bytes,
+    std::vector<int> broadcast_header,
+    NocId transport_noc,
+    NocId target_noc,
+    const std::chrono::milliseconds timeout_ms) {
+    write_to_non_mmio_impl(
+        {0, 0},
+        src,
+        core_dest,
+        size_in_bytes,
+        transport_noc,
+        target_noc,
+        true,
+        std::move(broadcast_header),
+        timeout_ms);
+}
+
+void RemoteCommunicationLegacyFirmware::write_to_non_mmio_impl(
+    tt_xy_pair target_core,
+    const void* src,
+    uint64_t core_dest,
+    uint32_t size_in_bytes,
+    NocId transport_noc,
+    NocId target_noc,
     bool broadcast,
     std::vector<int> broadcast_header,
     const std::chrono::milliseconds timeout_ms) {
@@ -429,12 +498,12 @@ void RemoteCommunicationLegacyFirmware::write_to_non_mmio(
 
     erisc_command.resize(sizeof(routing_cmd_t) / DATA_WORD_SIZE);
     new_cmd = reinterpret_cast<routing_cmd_t*>(erisc_command.data());
-    local_tt_device_->read_from_device(
+    local_tt_device_->read_data(
         erisc_q_ptrs.data(),
         remote_transfer_ethernet_core,
         eth_interface_params_.request_cmd_queue_base + eth_interface_params_.cmd_counters_size_bytes,
         eth_interface_params_.remote_update_ptr_size_bytes * 2,
-        get_selected_noc_id());
+        transport_noc);
     uint32_t offset = 0;
     uint32_t block_size;
 
@@ -446,13 +515,13 @@ void RemoteCommunicationLegacyFirmware::write_to_non_mmio(
         // Only time a lack of queue progress, not time spent transferring earlier blocks.
         auto start = std::chrono::steady_clock::now();
         while (full) {
-            local_tt_device_->read_from_device(
+            local_tt_device_->read_data(
                 erisc_q_rptr.data(),
                 remote_transfer_ethernet_core,
                 eth_interface_params_.request_cmd_queue_base + eth_interface_params_.cmd_counters_size_bytes +
                     eth_interface_params_.remote_update_ptr_size_bytes,
                 DATA_WORD_SIZE,
-                get_selected_noc_id());
+                transport_noc);
             full = is_non_mmio_cmd_q_full(eth_interface_params_, erisc_q_ptrs[0], erisc_q_rptr[0]);
 
             utils::check_timeout(start, timeout_ms, "Timeout waiting for Ethernet core service remote IO request.");
@@ -519,12 +588,12 @@ void RemoteCommunicationLegacyFirmware::write_to_non_mmio(
                 uint32_t buf_address = eth_interface_params_.eth_routing_data_buffer_addr + req_wr_ptr * max_block_size;
                 size_buffer_to_capacity(data_block, block_size);
                 memcpy(data_block.data(), static_cast<const uint8_t*>(src) + offset, transfer_size);
-                local_tt_device_->write_to_device(
+                local_tt_device_->write_data(
                     data_block.data(),
                     remote_transfer_ethernet_core,
                     buf_address,
                     data_block.size() * DATA_WORD_SIZE,
-                    get_selected_noc_id());
+                    transport_noc);
             }
             tt_driver_atomics::sfence();
         }
@@ -558,28 +627,28 @@ void RemoteCommunicationLegacyFirmware::write_to_non_mmio(
         }
 
         new_cmd->flags = req_flags;
-        new_cmd->flags |= (is_selected_noc1() ? 1 : 0) << REMOTE_CMD_NOC_BIT;
+        new_cmd->flags |= (target_noc == NocId::NOC1 ? 1 : 0) << REMOTE_CMD_NOC_BIT;
         if (use_host_dram) {
             new_cmd->src_addr_tag = host_dram_block_addr;
         }
-        local_tt_device_->write_to_device(
+        local_tt_device_->write_data(
             erisc_command.data(),
             remote_transfer_ethernet_core,
             eth_interface_params_.request_routing_cmd_queue_base + (sizeof(routing_cmd_t) * req_wr_ptr),
             erisc_command.size() * DATA_WORD_SIZE,
-            get_selected_noc_id());
+            transport_noc);
         tt_driver_atomics::sfence();
 
         erisc_q_ptrs[0] = (erisc_q_ptrs[0] + 1) & eth_interface_params_.cmd_buf_ptr_mask;
         std::vector<std::uint32_t> erisc_q_wptr;
         erisc_q_wptr.resize(1);
         erisc_q_wptr[0] = erisc_q_ptrs[0];
-        local_tt_device_->write_to_device(
+        local_tt_device_->write_data(
             erisc_q_wptr.data(),
             remote_transfer_ethernet_core,
             eth_interface_params_.request_cmd_queue_base + eth_interface_params_.cmd_counters_size_bytes,
             erisc_q_wptr.size() * DATA_WORD_SIZE,
-            get_selected_noc_id());
+            transport_noc);
         tt_driver_atomics::sfence();
 
         offset += transfer_size;
@@ -593,19 +662,20 @@ void RemoteCommunicationLegacyFirmware::write_to_non_mmio(
                 eth_interface_params_, (erisc_q_ptrs[0]) & eth_interface_params_.cmd_buf_ptr_mask, erisc_q_rptr[0])) {
             update_active_eth_core_idx();
             remote_transfer_ethernet_core = get_remote_transfer_ethernet_core();
-            local_tt_device_->read_from_device(
+            local_tt_device_->read_data(
                 erisc_q_ptrs.data(),
                 remote_transfer_ethernet_core,
                 eth_interface_params_.request_cmd_queue_base + eth_interface_params_.cmd_counters_size_bytes,
                 eth_interface_params_.remote_update_ptr_size_bytes * 2,
-                get_selected_noc_id());
+                transport_noc);
             full = is_non_mmio_cmd_q_full(eth_interface_params_, erisc_q_ptrs[0], erisc_q_ptrs[4]);
             erisc_q_rptr[0] = erisc_q_ptrs[4];
         }
     }
 }
 
-void RemoteCommunicationLegacyFirmware::wait_for_non_mmio_flush(const std::chrono::milliseconds timeout_ms) {
+void RemoteCommunicationLegacyFirmware::wait_for_non_mmio_flush(
+    NocId transport_noc, const std::chrono::milliseconds timeout_ms) {
     if (flush_non_mmio_) {
         UMD_ASSERT(
             local_tt_device_->get_arch() != tt::ARCH::BLACKHOLE,
@@ -622,12 +692,12 @@ void RemoteCommunicationLegacyFirmware::wait_for_non_mmio_flush(const std::chron
                 // Each core is an independent progress boundary.
                 auto start_time = std::chrono::steady_clock::now();
                 do {
-                    local_tt_device_->read_from_device(
+                    local_tt_device_->read_data(
                         erisc_q_ptrs.data(),
                         core,
                         eth_interface_params_.request_cmd_queue_base + eth_interface_params_.cmd_counters_size_bytes,
                         eth_interface_params_.remote_update_ptr_size_bytes * 2,
-                        get_selected_noc_id());
+                        transport_noc);
 
                     utils::check_timeout(
                         start_time, timeout_ms, "Timeout waiting for Ethernet core service remote IO request flush.");
@@ -638,12 +708,12 @@ void RemoteCommunicationLegacyFirmware::wait_for_non_mmio_flush(const std::chron
                 // Queue drain is progress; give response drain its own bounded interval for each core.
                 auto start_time = std::chrono::steady_clock::now();
                 do {
-                    local_tt_device_->read_from_device(
+                    local_tt_device_->read_data(
                         erisc_txn_counters.data(),
                         core,
                         eth_interface_params_.request_cmd_queue_base,
                         8,
-                        get_selected_noc_id());
+                        transport_noc);
 
                     utils::check_timeout(
                         start_time, timeout_ms, "Timeout waiting for Ethernet core service remote IO request flush.");

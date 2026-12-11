@@ -71,6 +71,7 @@ target_sources(
         src/tt_device_model/grendel_tt_device_model.cpp
         src/tt_device/ethernet_broadcast.cpp
         src/coordinates/coordinate_manager.cpp
+        src/coordinates/coordinate_manager_arch_factory.cpp
         src/cpuset_lib.cpp
         src/arch/wormhole_implementation.cpp
         src/arch/blackhole_implementation.cpp

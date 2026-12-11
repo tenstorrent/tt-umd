@@ -172,6 +172,10 @@ enum class FirmwareCapability {
     KERNEL_NOP_THROTTLER,
     // The firmware's action when a GDDR thermal trip occurs.
     GDDR_THERMAL_TRIP_ACTION,
+    // The firmware publishes device events (see DeviceEventReader). Set from the firmware table at boot, so a firmware
+    // that supports it may still have it disabled. Covers the events ARC raises itself; events from tiles also need NOC
+    // translation, which the cluster descriptor reports per chip.
+    DEVICE_EVENTS,
 };
 
 }  // namespace tt::umd

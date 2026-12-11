@@ -251,6 +251,7 @@ private:
     static FirmwareFeatures create_blackhole_19_9_base();
     static FirmwareFeatures create_blackhole_19_12_base();
     static FirmwareFeatures create_blackhole_19_13_base();
+    static FirmwareFeatures create_blackhole_19_18_base();
 
     // Engine methods for reading and transforming telemetry data.
     uint32_t read_raw_telemetry(const FeatureKey& key) const;

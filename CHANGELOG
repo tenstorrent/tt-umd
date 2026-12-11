@@ -1,18 +1,5 @@
 # Changelog
 
-## [0.9.19] - 2026-12-11
-
-### Changed
-
-RTL simulator ack timeout configurable with TT_UMD_RTL_SIM_ACK_TIMEOUT_S.
-Device enumeration across transports: enumerate_tt_devices(), get_tt_device_arch() and logical_to_device_number().
-SWEmuleTTDevice device layer for the tt-emule chip.
-Base API alignment: remaining SocDescriptor getters, public DmaInterface header, runtime telemetry buffer getters on FirmwareInfoProvider.
-TLB-backed windows implement IoWindow directly; TlbWindow kept only as a deprecated alias.
-LocalChip IO always goes through TTDevice.
-Host memory reached only through SystemMemoryAllocator; sysmem managers made private.
-Simulation paths written for another simulator removed: DRAM teleport backdoor, cross-rank Ethernet FD transport, multichip ABI.
-
 ## [0.9.13] - 2026-10-02
 
 ### Changed

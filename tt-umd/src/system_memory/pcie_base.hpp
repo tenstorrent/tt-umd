@@ -6,6 +6,7 @@
 
 #include <cstdint>
 
+#include "tt-umd/arch/grendel_implementation.hpp"
 #include "tt-umd/types/arch.hpp"
 
 namespace tt::umd {
@@ -18,6 +19,8 @@ inline uint64_t get_pcie_base_for_arch(tt::ARCH arch) {
             return 0x800000000;
         case tt::ARCH::BLACKHOLE:
             return 4ULL << 58;
+        case tt::ARCH::QUASAR:
+            return grendel::SYSMEM_WINDOW_NOC_BASE;
         default:
             return 0;
     }

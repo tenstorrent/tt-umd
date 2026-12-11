@@ -12,6 +12,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <unordered_map>
 
 #include "tt-umd/io_window/io_window.hpp"
 #include "tt-umd/simulation/simulation_host.hpp"
@@ -121,11 +122,17 @@ protected:
     void tile_read_bytes(tt_xy_pair core, uint64_t addr, void *mem_ptr, size_t size) override;
     void tile_write_bytes(tt_xy_pair core, uint64_t addr, const void *mem_ptr, size_t size) override;
     bool is_device_closed() override;
-    bool should_use_cached_tlb_window() override;
     void after_read() override;
 
 private:
     void configure_iatu_region_at(size_t region, uint64_t base, uint64_t target, size_t region_size);
+
+    uint64_t read_bar_base(uint32_t config_offset);
+
+    // Backs TTSimTlbHandle::QuasarInboundRoute for this device's windows. It runs on every access, so
+    // init_quasar_inbound_routes() looks up the cores it reaches once.
+    void init_quasar_inbound_routes();
+    std::optional<uint64_t> get_quasar_inbound_address(tt_xy_pair core, uint64_t addr) const;
 
     // Client-mode constructor: this device does not own a simulator (.so); it forwards device
     // operations to a remote host through client. Reached only via create_client(), which
@@ -154,6 +161,9 @@ private:
     std::function<void()> teardown_;
 
     uint32_t tlb_region_size_ = 0;
+    std::optional<tt_xy_pair> quasar_pcie_core_;
+    // TLB_APP_IN0 physical address of each Tensix's boot NEO window.
+    std::unordered_map<tt_xy_pair, uint64_t> quasar_neo_windows_;
     std::unique_ptr<TTSimCommunicator> communicator_;
     ChipId chip_id_;
     uint32_t libttsim_pci_device_id;

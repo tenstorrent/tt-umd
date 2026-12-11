@@ -16,6 +16,7 @@ namespace tt::umd {
 
 // Forward declaration.
 class TTSimCommunicator;
+class TTSimTlbHandle;
 
 /**
  * IoWindow over a simulated TLB that uses TTSimCommunicator for memory access instead of direct pointer
@@ -26,7 +27,7 @@ class TTSimCommunicator;
  */
 class TTSimTlbWindow : public IoWindow {
 public:
-    TTSimTlbWindow(std::unique_ptr<TlbHandle> handle, TTSimCommunicator* communicator);
+    TTSimTlbWindow(std::unique_ptr<TTSimTlbHandle> handle, TTSimCommunicator* communicator);
 
     void write16(uint64_t offset, uint16_t value) override;
     uint16_t read16(uint64_t offset) override;
@@ -46,6 +47,8 @@ public:
     HostMemoryCaching get_memory_caching_type() const override;
 
 private:
+    bool is_mapped_through_bar() const;
+
     /**
      * Get the physical address for a TLB window offset.
      * This combines the TLB's base address with the given offset.

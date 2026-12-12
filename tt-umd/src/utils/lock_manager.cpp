@@ -4,6 +4,7 @@
 
 #include "tt-umd/utils/lock_manager.hpp"
 
+#include <filesystem>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -17,6 +18,12 @@
 namespace tt::umd {
 
 namespace {
+
+// The lock table belongs to the Tenstorrent KMD and is reached through its device node. A PCIe device behind another
+// kernel driver has no such node, so it can only be locked through shared memory.
+bool has_kmd_lock_table(int pci_device_num) {
+    return std::filesystem::exists("/dev/tenstorrent/" + std::to_string(pci_device_num));
+}
 
 // Names of the shared memory files backing each mutex.
 const std::unordered_map<MutexType, std::string> MUTEX_TYPE_TO_STRING = {
@@ -191,12 +198,19 @@ void LockManager::initialize_mutex(MutexType mutex_type) {
 void LockManager::initialize_mutex(
     MutexType mutex_type, int device_id, IODeviceType device_type, bool kmd_lock_available) {
     if (device_type == IODeviceType::PCIe && kmd_lock_available) {
-        initialize_kmd_mutex(mutex_type, device_id);
-    } else {
-        // The name is the one initialize_kmd_mutex() would have used, so a caller that opted out of
-        // the KMD half still contends with anything holding the shared memory half under that name.
-        initialize_robust_mutex(get_mutex_name(mutex_type, device_id, device_type));
+        if (has_kmd_lock_table(device_id)) {
+            initialize_kmd_mutex(mutex_type, device_id);
+            return;
+        }
+        log_debug(
+            LogUMD,
+            "PCIe device {} has no Tenstorrent KMD node, so its {} lock lives in shared memory alone.",
+            device_id,
+            to_string(mutex_type));
     }
+    // The name is the one initialize_kmd_mutex() would have used, so a lock without the KMD half still
+    // contends with anything holding the shared memory half under that name.
+    initialize_robust_mutex(get_mutex_name(mutex_type, device_id, device_type));
 }
 
 std::unique_lock<MutexInterface> LockManager::acquire_mutex(MutexType mutex_type) {

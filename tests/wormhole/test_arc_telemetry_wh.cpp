@@ -4,12 +4,28 @@
 
 #include <gtest/gtest.h>
 
+#include <utility>
+
 #include "tt-umd/firmware_telemetry/arc_telemetry_reader.hpp"
 #include "tt-umd/firmware_telemetry/smbus_arc_telemetry_reader.hpp"
+#include "tt-umd/soc_descriptor.hpp"
 #include "tt-umd/tt_device/tt_device_factory.hpp"
 #include "tt-umd/types/wormhole_telemetry.hpp"
 
 using namespace tt::umd;
+
+namespace {
+
+// The ARC core as the device addresses it over NOC0 and NOC1.
+std::pair<tt_xy_pair, tt_xy_pair> get_arc_core_per_noc(const TTDevice& tt_device) {
+    const SocDescriptor& soc_descriptor = tt_device.get_soc_descriptor();
+    const CoreCoord arc_core = soc_descriptor.get_cores(tt::CoreType::ARC).at(0);
+    return {
+        soc_descriptor.translate_chip_coord_to_translated(arc_core, NocId::NOC0),
+        soc_descriptor.translate_chip_coord_to_translated(arc_core, NocId::NOC1)};
+}
+
+}  // namespace
 
 TEST(WormholeTelemetry, BasicWormholeTelemetry) {
     std::vector<int> pci_device_ids = PCIDevice::enumerate_devices();
@@ -18,13 +34,11 @@ TEST(WormholeTelemetry, BasicWormholeTelemetry) {
         std::unique_ptr<TTDevice> tt_device = create_tt_device(pci_device_id);
         tt_device->set_power_state(PowerState::HIGH);
         tt_device->init_device();
+        const auto [arc_core_noc0, arc_core_noc1] = get_arc_core_per_noc(*tt_device);
 
         std::unique_ptr<ArcTelemetryReader> blackhole_arc_telemetry_reader =
             ArcTelemetryReader::create_arc_telemetry_reader(
-                tt_device->get_device_protocol(),
-                tt_device->get_arch(),
-                tt_device->get_device_firmware()->get_firmware_noc_coord(NocId::NOC0),
-                tt_device->get_device_firmware()->get_firmware_noc_coord(NocId::NOC1));
+                tt_device->get_device_protocol(), tt_device->get_arch(), arc_core_noc0, arc_core_noc1);
 
         uint32_t board_id_high =
             blackhole_arc_telemetry_reader->read_entry(wormhole::LegacyTelemetryTag::BOARD_ID_HIGH);
@@ -44,12 +58,10 @@ TEST(WormholeTelemetry, WormholeTelemetryEntryAvailable) {
         std::unique_ptr<TTDevice> tt_device = create_tt_device(pci_device_id);
         tt_device->set_power_state(PowerState::HIGH);
         tt_device->init_device();
+        const auto [arc_core_noc0, arc_core_noc1] = get_arc_core_per_noc(*tt_device);
 
         std::unique_ptr<ArcTelemetryReader> telemetry = ArcTelemetryReader::create_arc_telemetry_reader(
-            tt_device->get_device_protocol(),
-            tt_device->get_arch(),
-            tt_device->get_device_firmware()->get_firmware_noc_coord(NocId::NOC0),
-            tt_device->get_device_firmware()->get_firmware_noc_coord(NocId::NOC1));
+            tt_device->get_device_protocol(), tt_device->get_arch(), arc_core_noc0, arc_core_noc1);
 
         for (uint32_t telem_tag = 0; telem_tag < wormhole::LegacyTelemetryTag::NUMBER_OF_TAGS; telem_tag++) {
             EXPECT_TRUE(telemetry->is_entry_available(telem_tag));
@@ -68,12 +80,11 @@ TEST(TestTelemetry, CompareTwoTelemetryValues) {
         std::unique_ptr<TTDevice> tt_device = create_tt_device(pci_device_id);
         tt_device->set_power_state(PowerState::HIGH);
         tt_device->init_device();
+        const auto [arc_core_noc0, arc_core_noc1] = get_arc_core_per_noc(*tt_device);
         FirmwareTelemetryReader* arc_telemetry_reader = tt_device->get_firmware_telemetry_reader();
 
-        std::unique_ptr<SmBusArcTelemetryReader> smbus_telemetry_reader = std::make_unique<SmBusArcTelemetryReader>(
-            tt_device->get_device_protocol(),
-            tt_device->get_device_firmware()->get_firmware_noc_coord(NocId::NOC0),
-            tt_device->get_device_firmware()->get_firmware_noc_coord(NocId::NOC1));
+        std::unique_ptr<SmBusArcTelemetryReader> smbus_telemetry_reader =
+            std::make_unique<SmBusArcTelemetryReader>(tt_device->get_device_protocol(), arc_core_noc0, arc_core_noc1);
 
         EXPECT_EQ(
             arc_telemetry_reader->read_entry(TelemetryTag::DM_BL_FW_VERSION),

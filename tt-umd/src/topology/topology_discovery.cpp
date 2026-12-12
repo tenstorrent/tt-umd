@@ -832,8 +832,7 @@ bool TopologyDiscoveryBase::eth_heartbeat_running(TTDevice* tt_device, uint64_t 
 }
 
 EthTrainingStatus TopologyDiscoveryBase::get_eth_training_status(TTDevice* tt_device, const CoreCoord eth_core) {
-    return tt_device->get_device_firmware()->get_eth_core_training_status(
-        tt_device->get_soc_descriptor().translate_chip_coord_to_translated(eth_core, options.noc), options.noc);
+    return tt_device->get_eth_core_training_status(eth_core, options.noc);
 }
 
 }  // namespace tt::umd

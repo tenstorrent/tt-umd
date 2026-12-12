@@ -15,7 +15,9 @@
 #include "tt-umd/firmware_telemetry/arc_telemetry_reader.hpp"
 #include "tt-umd/firmware_telemetry/firmware_telemetry_reader.hpp"
 #include "tt-umd/firmware_telemetry/smbus_arc_telemetry_reader.hpp"
+#include "tt-umd/soc_descriptor.hpp"
 #include "tt-umd/tt_device/tt_device.hpp"
+#include "tt-umd/types/core_coordinates.hpp"
 #include "tt-umd/types/gddr_telemetry.hpp"
 #include "tt-umd/types/noc_id.hpp"
 #include "tt-umd/types/telemetry.hpp"
@@ -224,10 +226,12 @@ void bind_telemetry(nb::module_& m) {
         .def(
             "__init__",
             [](SmBusArcTelemetryReader* self, TTDevice* tt_device) {
+                const SocDescriptor& soc_descriptor = tt_device->get_soc_descriptor();
+                const CoreCoord arc_core = soc_descriptor.get_cores(tt::CoreType::ARC).at(0);
                 new (self) SmBusArcTelemetryReader(
                     tt_device->get_device_protocol(),
-                    tt_device->get_device_firmware()->get_firmware_noc_coord(NocId::NOC0),
-                    tt_device->get_device_firmware()->get_firmware_noc_coord(NocId::NOC1));
+                    soc_descriptor.translate_chip_coord_to_translated(arc_core, NocId::NOC0),
+                    soc_descriptor.translate_chip_coord_to_translated(arc_core, NocId::NOC1));
             },
             nb::arg("tt_device"),
             release_gil())

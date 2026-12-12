@@ -89,6 +89,23 @@ struct remote_update_ptr_t {
     uint32_t pad[3];
 };
 
+// Names are prefixed: a unity build merges this anonymous namespace with those of its batch.
+namespace {
+
+// An endpoint cluster is one package at a register endpoint. Its device model has no host memory, no
+// DMA engine and no firmware telemetry, and its layout comes from the SoC descriptor.
+bool cluster_is_at_endpoint(const ClusterOptions& options) {
+    return options.chip_type == ChipType::SILICON && options.topology_discovery_options.endpoint.has_value();
+}
+
+[[noreturn]] void cluster_refuse_at_endpoint(const std::string& call, const std::string& reason) {
+    UMD_THROW(
+        error::RuntimeError,
+        fmt::format("{}() is not supported for a cluster opened at a register endpoint: {}", call, reason));
+}
+
+}  // namespace
+
 const SocDescriptor& Cluster::get_soc_descriptor(ChipId chip_id) const {
     return get_chip(chip_id)->get_soc_descriptor();
 }
@@ -100,6 +117,8 @@ void Cluster::log_device_summary() {
             break;
         case IODeviceType::JTAG:
             // Currently no specific device logging needed for JTAG.
+            break;
+        case IODeviceType::AXI:
             break;
         default:
             UMD_THROW(error::RuntimeError, "Unknown device type for logging.");
@@ -906,6 +925,11 @@ void Cluster::refresh_cluster_description() {
     if (options_.chip_type != ChipType::SILICON) {
         UMD_THROW(error::RuntimeError, "refresh_cluster_description() is only supported for SILICON chip type.");
     }
+    // Until the package layout is read from the device (tenstorrent/tt-umd#3576) there is nothing to rediscover.
+    if (cluster_is_at_endpoint(options_)) {
+        cluster_refuse_at_endpoint(
+            "refresh_cluster_description", "the cluster's layout comes from the SoC descriptor.");
+    }
     if (options_.cluster_descriptor != nullptr) {
         UMD_THROW(
             error::RuntimeError,
@@ -1231,11 +1255,17 @@ void Cluster::write_to_device_reg(
 
 void Cluster::dma_write_to_device(const void* src, size_t size, ChipId chip, CoreCoord core, uint64_t addr) {
     ZoneScopedC(tracy::Color::MediumPurple);
+    if (cluster_is_at_endpoint(options_)) {
+        cluster_refuse_at_endpoint("dma_write_to_device", "the device has no DMA engine; use write_to_device().");
+    }
     get_chip(chip)->dma_write_to_device(src, size, core, addr);
 }
 
 void Cluster::dma_read_from_device(void* dst, size_t size, ChipId chip, CoreCoord core, uint64_t addr) {
     ZoneScopedC(tracy::Color::MediumPurple);
+    if (cluster_is_at_endpoint(options_)) {
+        cluster_refuse_at_endpoint("dma_read_from_device", "the device has no DMA engine; use read_from_device().");
+    }
     get_chip(chip)->dma_read_from_device(dst, size, core, addr);
 }
 
@@ -1258,6 +1288,10 @@ void Cluster::read_from_device_reg(void* mem_ptr, ChipId chip, CoreCoord core, u
 void Cluster::noc_multicast_write(
     const void* src, size_t size, ChipId chip, CoreCoord core_start, CoreCoord core_end, uint64_t addr) {
     ZoneScopedC(tracy::Color::Orange);
+    if (cluster_is_at_endpoint(options_)) {
+        cluster_refuse_at_endpoint(
+            "noc_multicast_write", "the device has no multicast; write each core with write_to_device().");
+    }
     get_chip(chip)->noc_multicast_write(src, size, core_start, core_end, addr);
 }
 
@@ -1356,13 +1390,19 @@ void Cluster::start_device(const DeviceParams& device_params) {
 void Cluster::close_device() {
     ZoneScopedC(tracy::Color::DarkRed);
     log_info(LogUMD, "Closing devices in cluster");
-    // Close remote device first because sending risc reset requires corresponding pcie device to be active.
-    for (auto remote_chip_id : remote_chip_ids_) {
-        get_chip(remote_chip_id)->close_device();
-    }
+    // Nothing LocalChip::close_device() does applies to the chip of an endpoint cluster: it reads the
+    // clock from firmware telemetry, which that chip's device does not have, holds Tensix cores in
+    // reset, of which there are none, and unmaps host memory, of which start_device() maps none.
+    // Whatever start_device() comes to do for such a chip must be undone here.
+    if (!cluster_is_at_endpoint(options_)) {
+        // Close remote device first because sending risc reset requires corresponding pcie device to be active.
+        for (auto remote_chip_id : remote_chip_ids_) {
+            get_chip(remote_chip_id)->close_device();
+        }
 
-    for (auto chip_id : local_chip_ids_) {
-        get_chip(chip_id)->close_device();
+        for (auto chip_id : local_chip_ids_) {
+            get_chip(chip_id)->close_device();
+        }
     }
     needs_close_ = false;
     log_info(LogUMD, "Closing devices in cluster completed.");
@@ -1412,6 +1452,12 @@ std::unique_ptr<ClusterDescriptor> Cluster::create_cluster_descriptor(
     IODeviceType device_type,
     const TopologyDiscoveryOptions& topology_discovery_options) {
     ZoneScopedC(tracy::Color::DarkGreen);
+    if (topology_discovery_options.endpoint.has_value()) {
+        cluster_refuse_at_endpoint(
+            "create_cluster_descriptor",
+            "it would open a second connection to the endpoint; read the opened cluster's description with "
+            "get_cluster_description().");
+    }
     auto adjusted_topology_options = topology_discovery_options;
     if (adjusted_topology_options.device_init_failure_action != TopologyDiscoveryOptions::Action::THROW) {
         log_warning(LogUMD, "Ignoring device init. failures is not supported in Cluster. Overriding to THROW.");

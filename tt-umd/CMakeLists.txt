@@ -136,6 +136,8 @@ target_sources(
         src/utils/noc_cleanup_write.cpp
         src/topology/topology_discovery.cpp
         src/topology/topology_discovery_blackhole.cpp
+        src/topology/topology_discovery_options_validation.cpp
+        src/topology/topology_discovery_quasar.cpp
         src/topology/topology_discovery_wormhole.cpp
         src/topology/topology_discovery_error.cpp
         src/topology/ip_block_layout.cpp

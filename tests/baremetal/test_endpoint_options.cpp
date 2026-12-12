@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Endpoint options of a Grendel chiplet package device against a transport and a package's bus
-// list. No device or transport is needed.
+// list, and the discovery options that choose the endpoint backend. No device or transport is needed.
 
 #include <gtest/gtest.h>
 
@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "coordinates/att/grendel_packages.hpp"
+#include "topology/topology_discovery_options_validation.hpp"
 #include "tt-umd/topology/topology_discovery_options.hpp"
 #include "tt-umd/types/communication_protocol.hpp"
 #include "tt_device/endpoint_options.hpp"
@@ -181,6 +182,103 @@ TEST(EndpointOptions, JtagRefusesAnUnknownJtag2AxiVersion) {
 TEST(EndpointOptions, TransportsOtherThanAxiAndJtagAreRefused) {
     expect_refusal(validation_error(IODeviceType::PCIe, endpoint(), "mmk"), "transport", "PCIe");
     expect_refusal(validation_error(IODeviceType::UNDEFINED, endpoint(), "mmk"), "transport", "Undefined");
+}
+
+// Discovery options that open a package at a register endpoint over `transport`.
+TopologyDiscoveryOptions endpoint_discovery(IODeviceType transport) {
+    TopologyDiscoveryOptions options;
+    options.io_device_type = transport;
+    options.endpoint = endpoint();
+    options.soc_descriptor_path = "mmk.yaml";
+    return options;
+}
+
+// The message of the error validate_discovery_options raises, or an empty string when it raises none.
+std::string discovery_validation_error(const TopologyDiscoveryOptions& options) {
+    try {
+        validate_discovery_options(options);
+    } catch (const std::runtime_error& error) {
+        return error.what();
+    }
+    return "";
+}
+
+TEST(DiscoveryOptions, EndpointIsUnsetByDefault) {
+    const TopologyDiscoveryOptions options;
+    EXPECT_FALSE(options.endpoint.has_value());
+    EXPECT_EQ(options.io_device_type, IODeviceType::PCIe);
+}
+
+TEST(DiscoveryOptions, HostBusSimulatorAndEndpointOptionsAreAccepted) {
+    EXPECT_EQ(discovery_validation_error(TopologyDiscoveryOptions{}), "");
+
+    TopologyDiscoveryOptions simulator;
+    simulator.simulation = SimulationDiscoveryOptions{};
+    EXPECT_EQ(discovery_validation_error(simulator), "");
+
+    EXPECT_EQ(discovery_validation_error(endpoint_discovery(IODeviceType::AXI)), "");
+    EXPECT_EQ(discovery_validation_error(endpoint_discovery(IODeviceType::JTAG)), "");
+}
+
+TEST(DiscoveryOptions, EndpointWithATransportOtherThanAxiAndJtagIsRefused) {
+    expect_refusal(discovery_validation_error(endpoint_discovery(IODeviceType::PCIe)), "io_device_type", "PCIe");
+    expect_refusal(
+        discovery_validation_error(endpoint_discovery(IODeviceType::UNDEFINED)), "io_device_type", "Undefined");
+}
+
+TEST(DiscoveryOptions, AxiAndJtagWithoutAnEndpointAreRefused) {
+    for (const IODeviceType transport : {IODeviceType::AXI, IODeviceType::JTAG}) {
+        TopologyDiscoveryOptions options;
+        options.io_device_type = transport;
+        options.soc_descriptor_path = "mmk.yaml";
+        const std::string message = discovery_validation_error(options);
+        expect_refusal(message, "endpoint", "none");
+        expect_contains(message, DeviceTypeToString.at(transport));
+    }
+}
+
+// The simulation path refuses a transport it does not model with its own error.
+TEST(DiscoveryOptions, SimulationWithoutAnEndpointIsNotCheckedForItsTransport) {
+    for (const IODeviceType transport : {IODeviceType::AXI, IODeviceType::JTAG}) {
+        TopologyDiscoveryOptions options;
+        options.io_device_type = transport;
+        options.simulation = SimulationDiscoveryOptions{};
+        EXPECT_EQ(discovery_validation_error(options), "");
+    }
+}
+
+TEST(DiscoveryOptions, EndpointTogetherWithSimulationIsRefused) {
+    for (const IODeviceType transport : {IODeviceType::AXI, IODeviceType::JTAG}) {
+        TopologyDiscoveryOptions options = endpoint_discovery(transport);
+        options.simulation = SimulationDiscoveryOptions{};
+        const std::string message = discovery_validation_error(options);
+        expect_refusal(message, "endpoint", "both");
+        expect_contains(message, "simulation");
+    }
+}
+
+TEST(DiscoveryOptions, EndpointWithTheSafeApiIsRefused) {
+    for (const IODeviceType transport : {IODeviceType::AXI, IODeviceType::JTAG}) {
+        TopologyDiscoveryOptions options = endpoint_discovery(transport);
+        options.use_safe_api = true;
+        expect_refusal(discovery_validation_error(options), "use_safe_api", "true");
+    }
+}
+
+TEST(DiscoveryOptions, EndpointWithoutASocDescriptorPathIsRefused) {
+    for (const IODeviceType transport : {IODeviceType::AXI, IODeviceType::JTAG}) {
+        TopologyDiscoveryOptions options = endpoint_discovery(transport);
+        options.soc_descriptor_path.clear();
+        expect_refusal(discovery_validation_error(options), "soc_descriptor_path", "an empty string");
+    }
+}
+
+// validate_endpoint_options checks them, when the device model is built.
+TEST(DiscoveryOptions, TheFieldsOfTheEndpointAreNotCheckedHere) {
+    TopologyDiscoveryOptions options = endpoint_discovery(IODeviceType::AXI);
+    options.endpoint = EndpointDiscoveryOptions{};
+    options.endpoint->chain_positions = {7, 7};
+    EXPECT_EQ(discovery_validation_error(options), "");
 }
 
 }  // namespace endpoint_options_test

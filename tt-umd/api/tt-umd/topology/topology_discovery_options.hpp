@@ -163,7 +163,7 @@ struct TopologyDiscoveryOptions {
 
     /**
      * @brief Transport type used to reach local devices during discovery.
-     * Defaults to PCIe.
+     * Defaults to PCIe. AXI and JTAG reach a register endpoint and need `endpoint`.
      */
     IODeviceType io_device_type = IODeviceType::PCIe;
 
@@ -192,6 +192,15 @@ struct TopologyDiscoveryOptions {
      * the settings it needs, nor those settings supplied for a host that will not read them.
      */
     std::optional<SimulationDiscoveryOptions> simulation;
+
+    /**
+     * @brief Set to open one package at a register endpoint; leave unset for a host bus or a simulator.
+     *
+     * Its presence is the choice of backend, as for `simulation`. It needs io_device_type AXI or JTAG
+     * and a soc_descriptor_path, since an endpoint has no bus to probe an architecture from, and it
+     * excludes `simulation` and use_safe_api.
+     */
+    std::optional<EndpointDiscoveryOptions> endpoint;
 
     /**
      * @brief NOC to use during device discovery.

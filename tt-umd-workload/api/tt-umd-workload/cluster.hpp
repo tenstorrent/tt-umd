@@ -177,6 +177,9 @@ public:
      * Create a cluster descriptor object. This function will create a cluster descriptor object based on the
      * soc descriptor yaml file passed to the constructor. If no soc descriptor is passed, the function will create a
      * cluster descriptor object based on the devices connected to the system.
+     *
+     * @throws error::RuntimeError if topology_discovery_options.endpoint is set: discovery would open a second
+     * connection to the endpoint. Read the description of the opened cluster with get_cluster_description().
      */
     static std::unique_ptr<ClusterDescriptor> create_cluster_descriptor(
         const std::string& sdesc_path = {},
@@ -196,7 +199,8 @@ public:
      * Refresh the cluster descriptor by re-running topology discovery.
      * This updates the cluster's view of the topology (e.g. firmware versions, ethernet connections)
      * without recreating the chips and devices.
-     * Only supported for SILICON chip type.
+     * Only supported for SILICON chip type, and not for a cluster opened at a register endpoint
+     * (topology_discovery_options.endpoint), whose layout comes from the SoC descriptor.
      *
      * Any pointer previously obtained from get_cluster_description() is invalidated by this call.
      * Callers must re-fetch the descriptor after refreshing.
@@ -320,6 +324,8 @@ public:
      * Can include, but not limited to:
      * - Setting power state to idle
      * - Assert tensix reset at all cores.
+     *
+     * Does nothing to the chip of a cluster opened at a register endpoint.
      */
     void close_device();
 
@@ -473,6 +479,7 @@ public:
      * @param chip Chip to target; must be local, i.e. attached via PCIe.
      * @param core Core to target.
      * @param addr Address to write to.
+     * @throws error::RuntimeError for a cluster opened at a register endpoint, which has no DMA engine.
      */
     void dma_write_to_device(const void* src, size_t size, ChipId chip, CoreCoord core, uint64_t addr);
 
@@ -484,6 +491,7 @@ public:
      * @param chip Chip to target; must be local, i.e. attached via PCIe.
      * @param core Core to target.
      * @param addr Address to read from.
+     * @throws error::RuntimeError for a cluster opened at a register endpoint, which has no DMA engine.
      */
     void dma_read_from_device(void* dst, size_t size, ChipId chip, CoreCoord core, uint64_t addr);
 

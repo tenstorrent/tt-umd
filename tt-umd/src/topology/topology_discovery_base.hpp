@@ -21,6 +21,7 @@
 #include "tt-umd/tt_device/tt_device.hpp"
 #include "tt-umd/types/arch.hpp"
 #include "tt-umd/types/cluster_descriptor_types.hpp"
+#include "tt-umd/types/communication_protocol.hpp"
 #include "tt-umd/types/eth_training_status.hpp"
 #include "tt-umd/utils/semver.hpp"
 #include "tt-umd/utils/timeouts.hpp"
@@ -48,6 +49,12 @@ protected:
     std::unique_ptr<ClusterDescriptor> create_ethernet_map();
 
     void get_connected_devices();
+
+    // Creates the device of an endpoint cluster. get_connected_devices() calls it when options.endpoint
+    // is set, initializes the result and refuses a null one. The default throws error::RuntimeError
+    // naming the architecture.
+    virtual std::unique_ptr<TTDevice> create_endpoint_device(
+        IODeviceType transport, const EndpointDiscoveryOptions& endpoint);
 
     void discover_remote_devices();
 
@@ -164,7 +171,7 @@ protected:
 
     virtual bool verify_eth_core_fw_version(TTDevice* tt_device, uint64_t asic_id, CoreCoord eth_core);
 
-    void verify_fw_bundle_version(TTDevice* tt_device, uint64_t asic_id);
+    virtual void verify_fw_bundle_version(TTDevice* tt_device, uint64_t asic_id);
 
     // The expected ETH FW version, matching the version shipped in the firmware bundle.
     // If there is no available expected version, we use the version from the first discovered local device.

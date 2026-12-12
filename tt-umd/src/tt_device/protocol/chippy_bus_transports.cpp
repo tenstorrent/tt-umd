@@ -14,10 +14,12 @@ std::vector<std::unique_ptr<BusTransport>> make_chippy_bus_transports(
     IODeviceType transport,
     const EndpointDiscoveryOptions& options,
     const att::PackageMaps& package,
-    [[maybe_unused]] const std::vector<uint32_t>& chain_positions) {
+    const std::vector<uint32_t>& chain_positions) {
     switch (transport) {
         case IODeviceType::AXI:
             return make_emu_axi_bus_transports(options, package);
+        case IODeviceType::JTAG:
+            return make_jtag2axi_bus_transports(options, package, chain_positions);
         default:
             break;
     }

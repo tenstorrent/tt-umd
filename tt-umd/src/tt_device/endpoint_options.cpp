@@ -55,6 +55,14 @@ void validate_endpoint_options(
         return;
     }
 
+    if (options.jtag2axi_version != Jtag2AxiVersion::V1 && options.jtag2axi_version != Jtag2AxiVersion::V2) {
+        endpoint_option_error(
+            "jtag2axi_version",
+            "not a JTAG2AXI version",
+            "V1 or V2",
+            std::to_string(static_cast<int>(options.jtag2axi_version)));
+    }
+
     const uint32_t bus_count = package.buses.size();
     const std::string buses = endpoint_bus_ids(package);
     if (options.chain_positions.empty()) {

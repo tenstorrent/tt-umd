@@ -360,11 +360,15 @@ if(TT_UMD_BUILD_GRENDEL_JTAG)
         PRIVATE
             src/tt_device/protocol/chippy_bus_transports.cpp
             src/tt_device/protocol/emu_axi_bus_transport.cpp
+            src/tt_device/protocol/jtag2axi_bus_transport.cpp
     )
 
     # The sources that include chippy headers. Only they are compiled as C++20, so the standard of
     # the rest of tt-umd and of its public headers does not move.
-    set(GRENDEL_CHIPPY_SRCS src/tt_device/protocol/emu_axi_bus_transport.cpp)
+    set(GRENDEL_CHIPPY_SRCS
+        src/tt_device/protocol/emu_axi_bus_transport.cpp
+        src/tt_device/protocol/jtag2axi_bus_transport.cpp
+    )
     set(GRENDEL_CHIPPY_COMPILE_OPTIONS "-std=c++20")
     if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_LESS 13)
         message(

@@ -33,6 +33,9 @@ endif()
 # transport_interface, which is declared in transport/CMakeLists.txt and lands in transport/.
 set(_chippy_libs
     transport/emu_axi_transport/libemu_axi_transport.a
+    transport/jtag2axi_transport/jtag2axi_v2_transport/libjtag2axi_v2_transport.a
+    transport/jtag2axi_transport/jtag2axi_v1_transport/libjtag2axi_v1_transport.a
+    transport/jtag2axi_transport/jtag2axi_transport_interface/libjtag2axi_transport_interface.a
     transport/libtransport_interface.a
     common/logging/liblogging.a
     common/utils/libutils.a
@@ -60,9 +63,17 @@ target_include_directories(
     SYSTEM
     INTERFACE
         ${_chippy_lib_src}/transport/transport_interface
+        ${_chippy_lib_src}/transport/transport_utils
         ${_chippy_lib_src}/transport/emu_axi_transport
+        ${_chippy_lib_src}/transport/jtag2axi_transport/jtag2axi_transport_interface
+        ${_chippy_lib_src}/transport/jtag2axi_transport/jtag2axi_v1_transport
+        ${_chippy_lib_src}/transport/jtag2axi_transport/jtag2axi_v2_transport
+        ${_chippy_lib_src}/common/logging
 )
 # chippy's static libraries refer to each other and carry no link-order information.
+#
+# Limit: chippy's logging library replaces spdlog's process-wide default logger with its own the
+# first time chippy logs, which the JTAG2AXI transports do on an access error or a busy timeout.
 target_link_libraries(
     umd_grendel_jtag
     INTERFACE

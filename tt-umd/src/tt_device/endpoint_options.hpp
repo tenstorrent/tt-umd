@@ -23,8 +23,8 @@ struct PackageMaps;
  * - @p transport is AXI or JTAG.
  * - `host` is not empty and `port` is not zero.
  * - AXI: `chain_positions` is empty.
- * - JTAG: `chain_positions` holds one distinct position per bus of @p package; an empty list is
- *   accepted only for a one-bus package.
+ * - JTAG: `jtag2axi_version` is V1 or V2. `chain_positions` holds one distinct position per bus of
+ *   @p package; an empty list is accepted only for a one-bus package.
  *
  * @throws error::RuntimeError with the message "<field>: <problem>; expected <x>, got <y>".
  */

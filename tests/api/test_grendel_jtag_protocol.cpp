@@ -6,8 +6,10 @@
 // transports. No device, no endpoint and no chippy.
 //
 // GrendelJtagProtocol: ChipletBusProtocol, the one protocol of the emulator AXI and JTAG transports.
-// GrendelEndpointModel: the components GrendelTTDeviceModel wires for an AXI endpoint, and what its
-// bus transport factory receives.
+// GrendelEndpointModel: the components GrendelTTDeviceModel wires for an AXI or JTAG endpoint, and
+// what its bus transport factory receives.
+// GrendelJtagTTDevice: the JTAG chain positions the factory receives, and the bus each chiplet's
+// accesses take.
 
 #include <gtest/gtest.h>
 #include <unistd.h>
@@ -466,6 +468,14 @@ EndpointDiscoveryOptions emu_endpoint() {
     return options;
 }
 
+EndpointDiscoveryOptions jtag_endpoint(std::vector<uint32_t> chain_positions = {}) {
+    EndpointDiscoveryOptions options;
+    options.host = "openocd-host";
+    options.port = 6666;
+    options.chain_positions = std::move(chain_positions);
+    return options;
+}
+
 std::shared_ptr<SocArchDescriptor> package_descriptor(const std::string& file) {
     return std::make_shared<SocArchDescriptor>(test_utils::get_soc_desc_path(file));
 }
@@ -612,21 +622,30 @@ TEST(GrendelEndpointModel, AxiDeviceReachesEveryChipletThroughItsBus) {
         device.assert_risc_reset(CoreCoord(0, 1, CoreType::ARC, CoordSystem::NOC0), RiscType::ALL), UmdRuntimeError);
 }
 
-TEST(GrendelEndpointModel, AxiModelAcceptsAnExtraSmcHandleBoundToNoMimir) {
+// The mmk descriptor with one more SMC handle, (2, 1), which is bound to no Mimir and keeps the SMC
+// grid full. Null when the shipped descriptor no longer has the SMC list this edits.
+std::shared_ptr<SocArchDescriptor> mmk_descriptor_with_an_extra_smc() {
     std::ifstream in(test_utils::get_soc_desc_path("mmk.yaml"));
     std::stringstream yaml;
     yaml << in.rdbuf();
     std::string text = yaml.str();
-    // (2, 1) is bound to no Mimir and keeps the SMC grid full.
     const std::string smc_list = "[0-1,\n   1-1]";
     const size_t position = text.find(smc_list);
-    ASSERT_NE(position, std::string::npos);
+    if (position == std::string::npos) {
+        return nullptr;
+    }
     text.replace(position, smc_list.size(), "[0-1, 1-1, 2-1]");
     const std::filesystem::path path = std::filesystem::temp_directory_path() /
                                        ("grendel_endpoint_model_extra_smc_" + std::to_string(::getpid()) + ".yaml");
     std::ofstream(path) << text;
-    const auto descriptor = std::make_shared<SocArchDescriptor>(path.string());
+    auto descriptor = std::make_shared<SocArchDescriptor>(path.string());
     std::filesystem::remove(path);
+    return descriptor;
+}
+
+TEST(GrendelEndpointModel, AxiModelAcceptsAnExtraSmcHandleBoundToNoMimir) {
+    const auto descriptor = mmk_descriptor_with_an_extra_smc();
+    ASSERT_NE(descriptor, nullptr);
 
     RecordingFactory recorder;
     TTDevice device(
@@ -686,11 +705,179 @@ TEST(GrendelEndpointModel, FactoryThatBuildsTooFewBusesIsRefused) {
         UmdRuntimeError);
 }
 
+TEST(GrendelEndpointModel, JtagFactoryReceivesThePackageAndTheResolvedChainPositions) {
+    struct Case {
+        std::string file;
+        std::string package_name;
+        std::vector<uint32_t> configured;
+        std::vector<uint32_t> resolved;
+    };
+
+    for (const Case& c : std::vector<Case>{
+             {"mimir_1x1.yaml", "mimir_1x1", {}, {0}},
+             {"mimir_2x_package.yaml", "mimir_2x", {1, 2}, {1, 2}},
+             {"mmk.yaml", "mmk", {1, 2, 0}, {1, 2, 0}}}) {
+        RecordingFactory recorder;
+        EndpointDiscoveryOptions options = jtag_endpoint(c.configured);
+        options.jtag2axi_version = Jtag2AxiVersion::V1;
+        GrendelTTDeviceModel model(IODeviceType::JTAG, options, package_descriptor(c.file), recorder.factory());
+
+        EXPECT_EQ(recorder.calls, 1) << c.file;
+        EXPECT_EQ(recorder.transport, IODeviceType::JTAG) << c.file;
+        EXPECT_EQ(recorder.package, &att::find_package_maps(c.package_name)) << c.file;
+        EXPECT_EQ(recorder.chain_positions, c.resolved) << c.file;
+        EXPECT_EQ(recorder.options.host, "openocd-host") << c.file;
+        EXPECT_EQ(recorder.options.port, 6666) << c.file;
+        EXPECT_EQ(recorder.options.jtag2axi_version, Jtag2AxiVersion::V1) << c.file;
+        EXPECT_EQ(recorder.options.chain_positions, c.configured) << c.file;
+    }
+}
+
+TEST(GrendelEndpointModel, JtagModelWiresTheChipletComponents) {
+    RecordingFactory recorder;
+    const std::shared_ptr<SocArchDescriptor> descriptor = package_descriptor("mmk.yaml");
+    GrendelTTDeviceModel model(IODeviceType::JTAG, jtag_endpoint({1, 2, 0}), descriptor, recorder.factory());
+
+    EXPECT_NE(dynamic_cast<ChipletBusProtocol*>(model.get_device_protocol()), nullptr);
+    EXPECT_NE(model.get_risc_reset(), nullptr);
+    EXPECT_NE(model.get_device_firmware(), nullptr);
+    EXPECT_NE(model.get_architecture_impl(), nullptr);
+    EXPECT_EQ(model.get_soc_arch_descriptor(), descriptor.get());
+    EXPECT_EQ(model.get_shared_soc_arch_descriptor(), descriptor);
+    EXPECT_EQ(model.get_system_memory_allocator(), nullptr);
+    EXPECT_EQ(model.get_pcie_interface(), nullptr);
+    // JtagInterface is the 32-bit MMIO window of the ARC paths, which a chiplet package does not have.
+    EXPECT_EQ(model.get_jtag_interface(), nullptr);
+
+    // The chiplet-local table, as for an AXI endpoint.
+    const att::EndpointResolver* resolver = model.get_endpoint_resolver();
+    ASSERT_NE(resolver, nullptr);
+    EXPECT_EQ(resolver->resolve({0, 1}, CoreType::ARC, 0, 4), 0x0);
+    EXPECT_EQ(resolver->resolve({1, 1}, CoreType::ARC, 0, 4), 0x800'0000);
+}
+
+TEST(GrendelEndpointModel, JtagModelServesNoIoWindow) {
+    RecordingFactory recorder;
+    auto model = std::make_unique<GrendelTTDeviceModel>(
+        IODeviceType::JTAG, jtag_endpoint({1, 2, 0}), package_descriptor("mmk.yaml"), recorder.factory());
+
+    TargetIoWindowConfig target;
+    target.core_start = tt_xy_pair{0, 0};
+    target.addr = MIMIR0_SRAM_FLAT;
+    EXPECT_EQ(model->create_io_window(target, HostIoWindowConfig{}, IoOrdering::STRICT), nullptr);
+
+    TTDevice device(std::move(model));
+    EXPECT_THROW(device.create_io_window(target, HostIoWindowConfig{}, IoOrdering::STRICT), UmdRuntimeError);
+    EXPECT_TRUE(recorder.buses[0]->transfers.empty());
+}
+
+TEST(GrendelEndpointModel, JtagModelAcceptsAnExtraSmcHandleBoundToNoMimir) {
+    const auto descriptor = mmk_descriptor_with_an_extra_smc();
+    ASSERT_NE(descriptor, nullptr);
+
+    RecordingFactory recorder;
+    TTDevice device(std::make_unique<GrendelTTDeviceModel>(
+        IODeviceType::JTAG, jtag_endpoint({1, 2, 0}), descriptor, recorder.factory()));
+    device.init_device();
+    EXPECT_EQ(recorder.calls, 1);
+    EXPECT_EQ(recorder.chain_positions, (std::vector<uint32_t>{1, 2, 0}));
+    EXPECT_EQ(device.get_soc_descriptor().get_cores(CoreType::SMC).size(), 3u);
+
+    uint32_t value = 0;
+    EXPECT_NO_THROW(device.read_data(&value, CoreCoord(1, 1, CoreType::ARC, CoordSystem::NOC0), 0x6'0000, 4));
+    EXPECT_EQ(recorder.buses[1]->transfers, (std::vector<BusTransfer>{{false, 0x6'0000, 4}}));
+    EXPECT_THROW(
+        device.read_data(&value, CoreCoord(2, 1, CoreType::ARC, CoordSystem::NOC0), 0x6'0000, 4), UmdRuntimeError);
+}
+
+// The factory builds bus i on chain position i of the list it receives, so the positions it is
+// handed, in bus order, are where each chiplet is opened.
+TEST(GrendelJtagTTDevice, PackageOpensEachChipletOnItsTap) {
+    // A chained session scans k0, m0, m1; the bus order is m0, m1, k0.
+    RecordingFactory recorder;
+    TTDevice device(std::make_unique<GrendelTTDeviceModel>(
+        IODeviceType::JTAG, jtag_endpoint({1, 2, 0}), package_descriptor("mmk.yaml"), recorder.factory()));
+    device.init_device();
+    EXPECT_EQ(recorder.calls, 1);
+    EXPECT_EQ(recorder.transport, IODeviceType::JTAG);
+    EXPECT_EQ(recorder.package, &att::find_package_maps("mmk"));
+    EXPECT_EQ(recorder.chain_positions, (std::vector<uint32_t>{1, 2, 0}));
+    ASSERT_EQ(recorder.buses.size(), 3u);
+
+    // Each chiplet's cores reach the bus built for that chiplet, and no other.
+    const uint32_t value = 0xC0FFEE00;
+    const std::vector<std::pair<CoreCoord, size_t>> core_and_bus = {
+        {CoreCoord(0, 0, CoreType::DRAM, CoordSystem::NOC0), 0},
+        {CoreCoord(2, 0, CoreType::DRAM, CoordSystem::NOC0), 1},
+        {CoreCoord(4, 0, CoreType::ETH, CoordSystem::NOC0), 2},
+    };
+    for (const auto& [core, bus] : core_and_bus) {
+        for (MemoryBusTransport* memory_bus : recorder.buses) {
+            memory_bus->transfers.clear();
+        }
+        device.write_data(&value, core, 0x100, sizeof(value));
+        for (size_t i = 0; i < recorder.buses.size(); ++i) {
+            EXPECT_EQ(recorder.buses[i]->transfers.size(), i == bus ? 1u : 0u) << core.str() << " bus " << i;
+        }
+    }
+
+    RecordingFactory two_mimirs;
+    GrendelTTDeviceModel model(
+        IODeviceType::JTAG, jtag_endpoint({1, 2}), package_descriptor("mimir_2x_package.yaml"), two_mimirs.factory());
+    EXPECT_EQ(two_mimirs.calls, 1);
+    EXPECT_EQ(two_mimirs.package, &att::find_package_maps("mimir_2x"));
+    EXPECT_EQ(two_mimirs.chain_positions, (std::vector<uint32_t>{1, 2}));
+}
+
+TEST(GrendelJtagTTDevice, OneDramChipletWithoutATapUsesTheCallerChiplet) {
+    // No list on a one-bus package is position 0.
+    RecordingFactory unset;
+    GrendelTTDeviceModel first(
+        IODeviceType::JTAG, jtag_endpoint(), package_descriptor("mimir_1x1.yaml"), unset.factory());
+    EXPECT_EQ(unset.calls, 1);
+    EXPECT_EQ(unset.chain_positions, std::vector<uint32_t>{0});
+    EXPECT_TRUE(unset.options.chain_positions.empty());
+
+    // A position the caller names is used as it is.
+    RecordingFactory named;
+    GrendelTTDeviceModel second(
+        IODeviceType::JTAG, jtag_endpoint({3}), package_descriptor("mimir_1x1.yaml"), named.factory());
+    EXPECT_EQ(named.calls, 1);
+    EXPECT_EQ(named.chain_positions, std::vector<uint32_t>{3});
+}
+
+TEST(GrendelJtagTTDevice, TwoDramChipletsWithoutTapsAreRefused) {
+    RecordingFactory recorder;
+    const std::shared_ptr<SocArchDescriptor> two_mimirs = package_descriptor("mimir_2x_package.yaml");
+    const std::shared_ptr<SocArchDescriptor> mmk = package_descriptor("mmk.yaml");
+
+    // An empty list stands for position 0 only on a one-bus package.
+    std::string message = model_error(IODeviceType::JTAG, jtag_endpoint(), two_mimirs, recorder);
+    expect_message_contains(message, "chain_positions: ");
+    expect_message_contains(message, "m0, m1");
+    expect_message_contains(model_error(IODeviceType::JTAG, jtag_endpoint(), mmk, recorder), "chain_positions: ");
+
+    // A short list is not padded.
+    expect_message_contains(
+        model_error(IODeviceType::JTAG, jtag_endpoint({1}), two_mimirs, recorder), "chain_positions: ");
+    message = model_error(IODeviceType::JTAG, jtag_endpoint({1, 2}), mmk, recorder);
+    expect_message_contains(message, "chain_positions: ");
+    expect_message_contains(message, "m0, m1, k0");
+
+    // Nor is a long one truncated, or a repeated position accepted.
+    expect_message_contains(
+        model_error(IODeviceType::JTAG, jtag_endpoint({1, 2, 0}), two_mimirs, recorder), "chain_positions: ");
+    expect_message_contains(
+        model_error(IODeviceType::JTAG, jtag_endpoint({1, 1}), two_mimirs, recorder), "chain_positions: ");
+
+    EXPECT_EQ(recorder.calls, 0);
+}
+
 #ifndef TT_UMD_BUILD_GRENDEL_JTAG
 // The option's absence is reported before anything about the request is examined, so a request that
 // is wrong in other ways gets the same answer.
 TEST(GrendelEndpointModel, CreateTTDeviceWithoutTheBuildOptionNamesTheOption) {
-    for (const IODeviceType transport : {IODeviceType::AXI, IODeviceType::JTAG}) {
+    for (const IODeviceType transport : {IODeviceType::AXI, IODeviceType::JTAG, IODeviceType::PCIe}) {
         for (const std::shared_ptr<SocArchDescriptor>& descriptor :
              {package_descriptor("mmk.yaml"),
               package_descriptor("quasar_simulation_1x1.yaml"),

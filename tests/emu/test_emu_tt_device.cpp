@@ -2,11 +2,18 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-// A Grendel chiplet package on a live emulator AXI command server, through the public device API:
-// create_tt_device(IODeviceType::AXI, ...) and TTDevice reads, writes and resets.
+// A Grendel chiplet package on a live emulator model, through the public device API:
+// create_tt_device(transport, ...) and TTDevice reads, writes and resets. The transport is the
+// emulator AXI command server (IODeviceType::AXI) or an OpenOCD TCL endpoint (IODeviceType::JTAG).
 //
-// Every test is skipped unless TT_UMD_EMU_SERVER=host:port names the server. TT_UMD_EMU_SOC_DESC is
-// the package descriptor (default: the one-Mimir descriptor); it must match the model the server runs.
+// Every test is skipped unless exactly one of two variables names the endpoint:
+// - TT_UMD_EMU_SERVER=host:port, the AXI command server.
+// - TT_UMD_EMU_JTAG_SERVER=host:port, the OpenOCD TCL endpoint. TT_UMD_EMU_JTAG_CHAIN is then the
+//   chain position of each bus, in bus order and comma separated ("1,2,0" for mmk on a chained
+//   session); unset means position 0 on a one-bus package. TT_UMD_EMU_JTAG_V1=1 selects JTAG2AXI V1;
+//   unset selects V2.
+// TT_UMD_EMU_SOC_DESC is the package descriptor (default: the one-Mimir descriptor); it must match
+// the model.
 //
 // The tests attach to a model that bring-up has already configured and do not send INIT, which is a
 // full model reset on the emulator and drops that bring-up. Set TT_UMD_EMU_INIT=1 only against a
@@ -28,6 +35,7 @@
 #include <iostream>
 #include <memory>
 #include <optional>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -65,12 +73,22 @@ constexpr uint64_t UNCORE_RELEASED = 0x1;
 // GDDR bring-up.
 constexpr uint64_t SMC_SRAM_OFFSET = 0x6'0000;
 
-// The endpoint TT_UMD_EMU_SERVER names, or nothing, with the reason in `why`, when it is unset or is
-// not host:port with a port from 1 to 65535.
+IODeviceType transport_from_env() {
+    return std::getenv("TT_UMD_EMU_JTAG_SERVER") != nullptr ? IODeviceType::JTAG : IODeviceType::AXI;
+}
+
+// The endpoint TT_UMD_EMU_JTAG_SERVER or TT_UMD_EMU_SERVER names, or nothing, with the reason in
+// `why`, when both or neither are set, or a variable in use does not have the form the file header gives.
 std::optional<EndpointDiscoveryOptions> endpoint_from_env(std::string& why) {
-    const char* spec = std::getenv("TT_UMD_EMU_SERVER");
+    if (std::getenv("TT_UMD_EMU_JTAG_SERVER") != nullptr && std::getenv("TT_UMD_EMU_SERVER") != nullptr) {
+        why = "TT_UMD_EMU_SERVER and TT_UMD_EMU_JTAG_SERVER are both set; set the one for the transport to test.";
+        return std::nullopt;
+    }
+    const bool jtag = transport_from_env() == IODeviceType::JTAG;
+    const std::string variable = jtag ? "TT_UMD_EMU_JTAG_SERVER" : "TT_UMD_EMU_SERVER";
+    const char* spec = std::getenv(variable.c_str());
     if (spec == nullptr) {
-        why = "Set TT_UMD_EMU_SERVER=host:port to run this test.";
+        why = "Set TT_UMD_EMU_SERVER=host:port, or TT_UMD_EMU_JTAG_SERVER=host:port, to run this test.";
         return std::nullopt;
     }
     const std::string text(spec);
@@ -79,13 +97,41 @@ std::optional<EndpointDiscoveryOptions> endpoint_from_env(std::string& why) {
     const bool digits = !port.empty() && port.size() <= 5 && port.find_first_not_of("0123456789") == std::string::npos;
     const unsigned long number = digits ? std::stoul(port) : 0;
     if (colon == 0 || number == 0 || number > 65535) {
-        why = "TT_UMD_EMU_SERVER='" + text + "' is not host:port with a port from 1 to 65535.";
+        why = variable + "='" + text + "' is not host:port with a port from 1 to 65535.";
         return std::nullopt;
     }
     EndpointDiscoveryOptions endpoint;
     endpoint.host = text.substr(0, colon);
     endpoint.port = static_cast<uint16_t>(number);
-    endpoint.skip_init = std::getenv("TT_UMD_EMU_INIT") == nullptr;
+    if (!jtag) {
+        endpoint.skip_init = std::getenv("TT_UMD_EMU_INIT") == nullptr;
+        return endpoint;
+    }
+    if (const char* v1 = std::getenv("TT_UMD_EMU_JTAG_V1")) {
+        if (std::string(v1) != "1") {
+            why = "TT_UMD_EMU_JTAG_V1='" + std::string(v1) + "' is not 1; unset it for JTAG2AXI V2.";
+            return std::nullopt;
+        }
+        endpoint.jtag2axi_version = Jtag2AxiVersion::V1;
+    }
+    if (const char* chain = std::getenv("TT_UMD_EMU_JTAG_CHAIN")) {
+        // std::getline reports no field after a trailing comma, so the end of the list is checked here.
+        const std::string list(chain);
+        bool well_formed = !list.empty() && list.back() != ',';
+        std::stringstream positions(list);
+        std::string position;
+        while (well_formed && std::getline(positions, position, ',')) {
+            well_formed = !position.empty() && position.size() <= 9 &&
+                          position.find_first_not_of("0123456789") == std::string::npos;
+            if (well_formed) {
+                endpoint.chain_positions.push_back(static_cast<uint32_t>(std::stoul(position)));
+            }
+        }
+        if (!well_formed) {
+            why = "TT_UMD_EMU_JTAG_CHAIN='" + list + "' is not a comma-separated list of positions.";
+            return std::nullopt;
+        }
+    }
     return endpoint;
 }
 
@@ -98,7 +144,7 @@ std::shared_ptr<SocArchDescriptor> package_descriptor() {
 
 std::unique_ptr<TTDevice> open_device(
     const std::shared_ptr<SocArchDescriptor>& descriptor, const EndpointDiscoveryOptions& endpoint) {
-    std::unique_ptr<TTDevice> device = create_tt_device(IODeviceType::AXI, endpoint, descriptor);
+    std::unique_ptr<TTDevice> device = create_tt_device(transport_from_env(), endpoint, descriptor);
     device->init_device();
     return device;
 }
@@ -442,7 +488,8 @@ TEST(EmuTTDevice, EtherChipletControlWindowsDoNotAlias) {
 }
 
 // Times one write and checks its first and last word. A transfer of whole words is one bus transfer,
-// which the emulator AXI transport issues as 32-bit accesses under one chiplet select.
+// which either transport issues as 32-bit accesses: the emulator AXI one under one chiplet select, the
+// JTAG one as one TCL command per access.
 void time_sram_write(TTDevice& device, const CoreCoord& core, const char* label, uint64_t offset, size_t size) {
     std::vector<uint8_t> payload(size, 0);
     const uint32_t first = 0xA5A50000u + static_cast<uint32_t>(size & 0xFFFFu);

@@ -160,6 +160,24 @@ TEST(EndpointOptions, AxiRefusesChainPositions) {
     expect_refusal(validation_error(IODeviceType::AXI, endpoint({1, 2, 0}), "mmk"), "chain_positions", "{1, 2, 0}");
 }
 
+TEST(EndpointOptions, JtagRefusesAnUnknownJtag2AxiVersion) {
+    EndpointDiscoveryOptions options = endpoint({1, 2, 0});
+    options.jtag2axi_version = static_cast<Jtag2AxiVersion>(7);
+    const std::string message = validation_error(IODeviceType::JTAG, options, "mmk");
+    expect_refusal(message, "jtag2axi_version", "7");
+    expect_contains(message, "expected V1 or V2");
+
+    // Read for JTAG only.
+    options.chain_positions.clear();
+    EXPECT_EQ(validation_error(IODeviceType::AXI, options, "mmk"), "");
+
+    for (const Jtag2AxiVersion version : {Jtag2AxiVersion::V1, Jtag2AxiVersion::V2}) {
+        options = endpoint({1, 2, 0});
+        options.jtag2axi_version = version;
+        EXPECT_EQ(validation_error(IODeviceType::JTAG, options, "mmk"), "");
+    }
+}
+
 TEST(EndpointOptions, TransportsOtherThanAxiAndJtagAreRefused) {
     expect_refusal(validation_error(IODeviceType::PCIe, endpoint(), "mmk"), "transport", "PCIe");
     expect_refusal(validation_error(IODeviceType::UNDEFINED, endpoint(), "mmk"), "transport", "Undefined");

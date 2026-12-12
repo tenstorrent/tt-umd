@@ -292,7 +292,9 @@ TEST(AttHorizonMap, ResolvesEachTileToItsSelectorAtBit40) {
 
 // Selector 0 is the issuing tile itself, so a bare address never names another core.
 TEST(AttHorizonMap, LeavesSelectorZeroToTheTileItself) {
-    for (const auto& words : att::HORIZON_2X3_MAP.endpoint_words) {
+    for (const att::WindowClass role :
+         {att::WindowClass::WORKER, att::WindowClass::DRAM, att::WindowClass::FULL_TILE}) {
+        const auto& words = att::HORIZON_2X3_MAP.endpoint_words[static_cast<size_t>(role)];
         ASSERT_FALSE(words.empty());
         EXPECT_EQ(words[0], att::ENDPOINT_UNPOPULATED);
     }

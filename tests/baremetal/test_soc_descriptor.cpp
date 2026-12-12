@@ -924,12 +924,27 @@ TEST(SocDescriptor, SmcCoresSerializeUnderTheArcKey) {
     EXPECT_EQ(reloaded.get_cores(CoreType::SMC), soc_desc.get_cores(CoreType::SMC));
 }
 
-TEST(SocDescriptor, SmcCoresThatDoNotFillTheirGridThrow) {
-    const std::filesystem::path path = write_smc_descriptor("smc_cores_partial_grid", "0-1, 1-1, 2-2");
-    EXPECT_THROW(
-        SocDescriptor(std::make_shared<SocArchDescriptor>(path.string()), {.noc_translation_enabled = false}),
-        error::UmdException<error::RuntimeError>);
+// Expects building a SocDescriptor from `path` to throw the grid error with every part in its message.
+static void expect_smc_grid_error(const std::filesystem::path& path, const std::vector<std::string>& parts) {
+    try {
+        (void)SocDescriptor(std::make_shared<SocArchDescriptor>(path.string()), {.noc_translation_enabled = false});
+        ADD_FAILURE() << "Expected a RuntimeError for " << path;
+    } catch (const error::UmdException<error::RuntimeError>& e) {
+        const std::string message = e.what();
+        for (const std::string& part : parts) {
+            EXPECT_NE(message.find(part), std::string::npos) << "'" << part << "' not in: " << message;
+        }
+    }
     std::filesystem::remove(path);
+}
+
+TEST(SocDescriptor, SmcCoresThatDoNotFillTheirGridThrow) {
+    expect_smc_grid_error(
+        write_smc_descriptor("smc_cores_partial_grid", "0-1, 1-1, 2-2"),
+        {"full grid",
+         "Cores: [(0, 1), (1, 1), (2, 2)]",
+         "missing grid positions: [(0, 2), (1, 2), (2, 1)]",
+         "duplicated cores: []"});
 }
 
 TEST(SocDescriptor, SmcCoresListedOutOfOrderGetGridLogicalCoordinates) {
@@ -951,9 +966,7 @@ TEST(SocDescriptor, SmcCoresListedOutOfOrderGetGridLogicalCoordinates) {
 
 TEST(SocDescriptor, RepeatedSmcCoreThrows) {
     // Four entries on a 2x2 grid of distinct values, but (0, 1) twice and (0, 2) missing.
-    const std::filesystem::path path = write_smc_descriptor("smc_cores_repeated", "0-1, 0-1, 1-1, 1-2");
-    EXPECT_THROW(
-        SocDescriptor(std::make_shared<SocArchDescriptor>(path.string()), {.noc_translation_enabled = false}),
-        error::UmdException<error::RuntimeError>);
-    std::filesystem::remove(path);
+    expect_smc_grid_error(
+        write_smc_descriptor("smc_cores_repeated", "0-1, 0-1, 1-1, 1-2"),
+        {"Cores: [(0, 1), (0, 1), (1, 1), (1, 2)]", "missing grid positions: [(0, 2)]", "duplicated cores: [(0, 1)]"});
 }

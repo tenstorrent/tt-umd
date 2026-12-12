@@ -297,15 +297,35 @@ void CoordinateManager::translate_arc_coords() {
     const std::set<tt_xy_pair> distinct_cores(arc_cores.begin(), arc_cores.end());
     if (distinct_cores.size() != arc_cores.size() || arc_cores.size() != xs.size() * ys.size() ||
         arc_grid_size != tt_xy_pair(xs.size(), ys.size())) {
+        const auto append = [](std::string& list, const tt_xy_pair& core) {
+            list += fmt::format("{}({}, {})", list.empty() ? "" : ", ", core.x, core.y);
+        };
+        std::string listed;
+        std::string duplicated;
+        std::set<tt_xy_pair> seen;
+        std::set<tt_xy_pair> reported;
+        for (const tt_xy_pair& core : arc_cores) {
+            append(listed, core);
+            if (!seen.insert(core).second && reported.insert(core).second) {
+                append(duplicated, core);
+            }
+        }
+        std::string missing;
+        for (const size_t x : xs) {
+            for (const size_t y : ys) {
+                if (distinct_cores.count(tt_xy_pair(x, y)) == 0) {
+                    append(missing, tt_xy_pair(x, y));
+                }
+            }
+        }
         UMD_THROW(
             error::RuntimeError,
             fmt::format(
-                "ARC/SMC cores must form a full grid of their distinct x and y values, each core listed once: {} "
-                "cores ({} distinct) with {} distinct x and {} distinct y values.",
-                arc_cores.size(),
-                distinct_cores.size(),
-                xs.size(),
-                ys.size()));
+                "ARC/SMC cores must form a full grid of their distinct x and y values, each core listed once. "
+                "Cores: [{}]; missing grid positions: [{}]; duplicated cores: [{}].",
+                listed,
+                missing,
+                duplicated));
     }
 
     for (const tt_xy_pair& arc_core : arc_cores) {

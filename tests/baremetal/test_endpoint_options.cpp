@@ -1,0 +1,168 @@
+// SPDX-FileCopyrightText: © 2026 Tenstorrent Inc.
+//
+// SPDX-License-Identifier: Apache-2.0
+
+// Endpoint options of a Grendel chiplet package device against a transport and a package's bus
+// list. No device or transport is needed.
+
+#include <gtest/gtest.h>
+
+#include <cstdint>
+#include <stdexcept>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "coordinates/att/grendel_packages.hpp"
+#include "tt-umd/topology/topology_discovery_options.hpp"
+#include "tt-umd/types/communication_protocol.hpp"
+#include "tt_device/endpoint_options.hpp"
+
+using namespace tt::umd;
+
+// Named, not anonymous: a unity build merges the anonymous namespaces of a batch.
+namespace endpoint_options_test {
+
+const std::vector<std::string> PACKAGES = {"mimir_1x1", "mimir_2x", "mmk"};
+
+EndpointDiscoveryOptions endpoint(std::vector<uint32_t> chain_positions = {}) {
+    EndpointDiscoveryOptions options;
+    options.host = "emu-host";
+    options.port = 5555;
+    options.chain_positions = std::move(chain_positions);
+    return options;
+}
+
+// The message of the error validate_endpoint_options raises, or an empty string when it raises none.
+std::string validation_error(
+    IODeviceType transport, const EndpointDiscoveryOptions& options, const std::string& package) {
+    try {
+        validate_endpoint_options(transport, options, att::find_package_maps(package));
+    } catch (const std::runtime_error& error) {
+        return error.what();
+    }
+    return "";
+}
+
+void expect_contains(const std::string& message, const std::string& part) {
+    EXPECT_NE(message.find(part), std::string::npos) << "expected '" << part << "' in: " << message;
+}
+
+// "<field>: <problem>; expected <x>, got <y>".
+void expect_refusal(const std::string& message, const std::string& field, const std::string& got) {
+    ASSERT_FALSE(message.empty()) << field;
+    expect_contains(message, field + ": ");
+    expect_contains(message, "; expected ");
+    expect_contains(message, ", got " + got);
+}
+
+TEST(EndpointOptions, DefaultsSkipInitAndNameNoChainPositions) {
+    const EndpointDiscoveryOptions options;
+    EXPECT_TRUE(options.host.empty());
+    EXPECT_EQ(options.port, 0);
+    EXPECT_EQ(options.jtag2axi_version, Jtag2AxiVersion::V2);
+    EXPECT_TRUE(options.skip_init);
+    EXPECT_TRUE(options.chain_positions.empty());
+}
+
+TEST(EndpointOptions, ChainPositionsResolveToOnePerBusInBusOrder) {
+    EXPECT_EQ(
+        resolve_chain_positions(IODeviceType::JTAG, endpoint({1, 2, 0}), att::find_package_maps("mmk")),
+        (std::vector<uint32_t>{1, 2, 0}));
+    EXPECT_EQ(
+        resolve_chain_positions(IODeviceType::JTAG, endpoint({1, 2}), att::find_package_maps("mimir_2x")),
+        (std::vector<uint32_t>{1, 2}));
+    EXPECT_EQ(
+        resolve_chain_positions(IODeviceType::JTAG, endpoint({3}), att::find_package_maps("mimir_1x1")),
+        (std::vector<uint32_t>{3}));
+}
+
+TEST(EndpointOptions, EmptyChainPositionsOnAOneBusPackageResolveToPositionZero) {
+    EXPECT_EQ(validation_error(IODeviceType::JTAG, endpoint(), "mimir_1x1"), "");
+    EXPECT_EQ(
+        resolve_chain_positions(IODeviceType::JTAG, endpoint(), att::find_package_maps("mimir_1x1")),
+        (std::vector<uint32_t>{0}));
+}
+
+TEST(EndpointOptions, AxiResolvesToNoChainPositions) {
+    for (const std::string& package : PACKAGES) {
+        EXPECT_EQ(validation_error(IODeviceType::AXI, endpoint(), package), "") << package;
+        EXPECT_TRUE(resolve_chain_positions(IODeviceType::AXI, endpoint(), att::find_package_maps(package)).empty())
+            << package;
+    }
+}
+
+TEST(EndpointOptions, JtagAcceptsOneDistinctPositionPerBus) {
+    EXPECT_EQ(validation_error(IODeviceType::JTAG, endpoint({1, 2, 0}), "mmk"), "");
+    EXPECT_EQ(validation_error(IODeviceType::JTAG, endpoint({1, 2}), "mimir_2x"), "");
+    EXPECT_EQ(validation_error(IODeviceType::JTAG, endpoint({0}), "mimir_1x1"), "");
+    EXPECT_EQ(validation_error(IODeviceType::JTAG, endpoint({3}), "mimir_1x1"), "");
+}
+
+TEST(EndpointOptions, JtagRefusesAChainPositionListOfTheWrongLength) {
+    // An empty list stands for {0} on one bus only.
+    std::string message = validation_error(IODeviceType::JTAG, endpoint(), "mmk");
+    expect_refusal(message, "chain_positions", "{}");
+    expect_contains(message, "m0, m1, k0");
+    message = validation_error(IODeviceType::JTAG, endpoint(), "mimir_2x");
+    expect_refusal(message, "chain_positions", "{}");
+    expect_contains(message, "m0, m1");
+
+    message = validation_error(IODeviceType::JTAG, endpoint({1, 2}), "mmk");
+    expect_refusal(message, "chain_positions", "2 in {1, 2}");
+    expect_contains(message, "expected 3 positions, one per bus (m0, m1, k0)");
+    message = validation_error(IODeviceType::JTAG, endpoint({1, 2, 0, 3}), "mmk");
+    expect_refusal(message, "chain_positions", "4 in {1, 2, 0, 3}");
+    message = validation_error(IODeviceType::JTAG, endpoint({1}), "mimir_2x");
+    expect_refusal(message, "chain_positions", "1 in {1}");
+    expect_contains(message, "expected 2 positions, one per bus (m0, m1)");
+    message = validation_error(IODeviceType::JTAG, endpoint({1, 2, 0}), "mimir_2x");
+    expect_refusal(message, "chain_positions", "3 in {1, 2, 0}");
+    message = validation_error(IODeviceType::JTAG, endpoint({0, 1}), "mimir_1x1");
+    expect_refusal(message, "chain_positions", "2 in {0, 1}");
+    expect_contains(message, "expected 1 position, one per bus (m0)");
+}
+
+TEST(EndpointOptions, JtagRefusesARepeatedChainPosition) {
+    std::string message = validation_error(IODeviceType::JTAG, endpoint({1, 1}), "mimir_2x");
+    expect_refusal(message, "chain_positions", "{1, 1}");
+    expect_contains(message, "m0, m1");
+    message = validation_error(IODeviceType::JTAG, endpoint({1, 1, 0}), "mmk");
+    expect_refusal(message, "chain_positions", "{1, 1, 0}");
+}
+
+TEST(EndpointOptions, JtagRefusesAKeraunosPositionEqualToAMimirPosition) {
+    std::string message = validation_error(IODeviceType::JTAG, endpoint({1, 2, 1}), "mmk");
+    expect_refusal(message, "chain_positions", "{1, 2, 1}");
+    expect_contains(message, "m0, m1, k0");
+    message = validation_error(IODeviceType::JTAG, endpoint({1, 2, 2}), "mmk");
+    expect_refusal(message, "chain_positions", "{1, 2, 2}");
+}
+
+TEST(EndpointOptions, EmptyHostIsRefusedOnBothTransports) {
+    EndpointDiscoveryOptions options = endpoint();
+    options.host.clear();
+    expect_refusal(validation_error(IODeviceType::AXI, options, "mmk"), "host", "an empty string");
+    options.chain_positions = {1, 2, 0};
+    expect_refusal(validation_error(IODeviceType::JTAG, options, "mmk"), "host", "an empty string");
+}
+
+TEST(EndpointOptions, ZeroPortIsRefusedOnBothTransports) {
+    EndpointDiscoveryOptions options = endpoint();
+    options.port = 0;
+    expect_refusal(validation_error(IODeviceType::AXI, options, "mmk"), "port", "0");
+    options.chain_positions = {1, 2, 0};
+    expect_refusal(validation_error(IODeviceType::JTAG, options, "mmk"), "port", "0");
+}
+
+TEST(EndpointOptions, AxiRefusesChainPositions) {
+    expect_refusal(validation_error(IODeviceType::AXI, endpoint({0}), "mimir_1x1"), "chain_positions", "{0}");
+    expect_refusal(validation_error(IODeviceType::AXI, endpoint({1, 2, 0}), "mmk"), "chain_positions", "{1, 2, 0}");
+}
+
+TEST(EndpointOptions, TransportsOtherThanAxiAndJtagAreRefused) {
+    expect_refusal(validation_error(IODeviceType::PCIe, endpoint(), "mmk"), "transport", "PCIe");
+    expect_refusal(validation_error(IODeviceType::UNDEFINED, endpoint(), "mmk"), "transport", "Undefined");
+}
+
+}  // namespace endpoint_options_test

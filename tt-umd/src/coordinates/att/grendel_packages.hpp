@@ -78,6 +78,9 @@ ChipletAddress decode_flat_address(const PackageMaps& package, uint64_t flat);
 
 namespace tt::umd {
 
+/** The name of a chiplet kind as error messages spell it: "Mimir", "Keraunos", "Quasar". */
+const char* chiplet_name(ChipletKind kind);
+
 /**
  * The layout of @p descriptor classified as @p package, whatever the descriptor's `package` key says.
  * The public derive_package_layout calls it with the entry the key names.

@@ -4,8 +4,10 @@
 
 #pragma once
 
+#include <cstdint>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "tt-umd/types/communication_protocol.hpp"
 #include "tt-umd/types/noc_id.hpp"
@@ -27,6 +29,45 @@ struct SimulationDiscoveryOptions {
      * @brief Number of host memory channels to give each simulated device.
      */
     int num_host_mem_channels = 0;
+};
+
+/**
+ * @brief JTAG2AXI bridge generation an OpenOCD endpoint drives.
+ */
+enum class Jtag2AxiVersion { V1, V2 };
+
+/**
+ * @brief Settings for reaching one package through a register endpoint instead of a host bus: the
+ * emulator AXI command server (IODeviceType::AXI) or an OpenOCD JTAG2AXI endpoint (IODeviceType::JTAG).
+ */
+struct EndpointDiscoveryOptions {
+    /**
+     * @brief Host name or address of the endpoint.
+     */
+    std::string host;
+
+    /**
+     * @brief TCP port of the endpoint.
+     */
+    uint16_t port = 0;
+
+    /**
+     * @brief JTAG2AXI bridge generation. Read for JTAG only.
+     */
+    Jtag2AxiVersion jtag2axi_version = Jtag2AxiVersion::V2;
+
+    /**
+     * @brief AXI only. false sends INIT once, which is a full model reset on the emulator server and
+     * drops any bring-up an earlier client performed.
+     */
+    bool skip_init = true;
+
+    /**
+     * @brief JTAG only: position of each chiplet bus's TAP in the scan chain OpenOCD drives, one per
+     * bus in the package's bus order. Empty is accepted for a one-bus package and means position 0.
+     * The positions belong to the session and probe setup, so they are not in the SoC descriptor.
+     */
+    std::vector<uint32_t> chain_positions;
 };
 
 /**

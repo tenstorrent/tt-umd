@@ -7,6 +7,9 @@
 // GrendelImplementation: CCE reset over a mock protocol that serves a register file keyed by flat
 // address, on the mmk descriptor through the chiplet-local table. Expected addresses and values are
 // literals, not computed through the tables, so a wrong table or reset value fails here.
+//
+// GrendelFlatAddress: ChipletRouter over mock bus transports. A flat address the resolver gives for
+// the chiplet-local table reaches the bus of the chiplet it names, at the chiplet-local address.
 
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
@@ -22,12 +25,16 @@
 #include <utility>
 #include <vector>
 
+#include "coordinates/att/grendel_packages.hpp"
+#include "tests/test_utils/bus_transport_mocks.hpp"
 #include "tests/test_utils/fetch_local_files.hpp"
 #include "tests/test_utils/protocol_mocks.hpp"
 #include "tt-umd/coordinates/att/att_resolver.hpp"
 #include "tt-umd/coordinates/att/configs/grendel_chiplet_att_map.hpp"
 #include "tt-umd/soc_arch_descriptor.hpp"
+#include "tt-umd/types/core_coordinates.hpp"
 #include "tt-umd/types/risc_type.hpp"
+#include "tt_device/protocol/chiplet_router.hpp"
 #include "tt_device/reset/cce_risc_reset.hpp"
 #include "tt_device/reset/package_risc_reset.hpp"
 
@@ -36,6 +43,7 @@ using namespace tt::umd::test_utils;
 using ::testing::_;
 using ::testing::NiceMock;
 using ::testing::Return;
+using tt::CoreType;
 
 // Named, not anonymous: a unity build merges the anonymous namespaces of a batch, and a TEST_F
 // fixture in one is rejected by GCC.
@@ -480,6 +488,210 @@ TEST_F(GrendelImplementation, PackageRiscResetRefusesNullComponents) {
 
     EXPECT_THROW((void)PackageRiscReset(nullptr, std::make_unique<MockRiscReset>(), nullptr), std::runtime_error);
     EXPECT_THROW((void)PackageRiscReset(&descriptor, nullptr, nullptr), std::runtime_error);
+}
+
+// A ChipletRouter of one package over memory buses, with the chiplet-local resolver that produces
+// the flat addresses it routes.
+struct RoutedPackage {
+    explicit RoutedPackage(const std::string& package_name) :
+        package(att::find_package_maps(package_name)),
+        resolver(att::GRENDEL_CHIPLET_LOCAL_MAP),
+        router(make_memory_buses(package.buses.size(), buses), package) {}
+
+    // The message of the error a 4-byte write at `flat` raises, or an empty string when it raises none.
+    std::string write_error(uint64_t flat, size_t size = sizeof(uint32_t)) {
+        const std::vector<uint8_t> data(size, 0xA5);
+        try {
+            router.write(flat, data.data(), size);
+        } catch (const std::runtime_error& error) {
+            return error.what();
+        }
+        return "";
+    }
+
+    bool untouched() const {
+        for (const MemoryBusTransport* bus : buses) {
+            if (!bus->transfers.empty()) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    const att::PackageMaps& package;
+    att::EndpointResolver resolver;
+    std::vector<MemoryBusTransport*> buses;
+    ChipletRouter router;
+};
+
+void expect_message_contains(const std::string& message, const std::string& part) {
+    EXPECT_NE(message.find(part), std::string::npos) << "expected '" << part << "' in: " << message;
+}
+
+constexpr uint64_t DRAM_CCE_L1_RANGE = 0x20'0000'0000;
+constexpr uint64_t CCE_CTRL_RANGE = 0x21'0000'0000;
+
+TEST(GrendelFlatAddress, ChipletLocalTranslatesToChipletAxi) {
+    RoutedPackage mimir_2x("mimir_2x");
+    MemoryBusTransport& mimir0 = *mimir_2x.buses[0];
+    MemoryBusTransport& mimir1 = *mimir_2x.buses[1];
+
+    // SRAM of Mimir 1 CCE 0: the flat slot is past Mimir 0's two; the bus address is CCE 0's SRAM.
+    const uint64_t sram = mimir_2x.resolver.resolve({2, 0}, CoreType::DRAM, DRAM_CCE_L1_RANGE + 0x1000, 4);
+    ASSERT_EQ(sram, 0x4080'1000);
+    const uint32_t sram_value = 0xA1B2C3D4;
+    mimir_2x.router.write(sram, &sram_value, sizeof(sram_value));
+    EXPECT_EQ(mimir1.word(0x4000'1000), sram_value);
+    EXPECT_EQ(mimir1.transfers, (std::vector<BusTransfer>{{true, 0x4000'1000, 4}}));
+    EXPECT_TRUE(mimir0.transfers.empty());
+
+    uint32_t read_back = 0;
+    mimir_2x.router.read(sram, &read_back, sizeof(read_back));
+    EXPECT_EQ(read_back, sram_value);
+    EXPECT_EQ(mimir1.transfers.back(), (BusTransfer{false, 0x4000'1000, 4}));
+
+    // SRAM of Mimir 1 CCE 1 follows CCE 0's on the same bus.
+    const uint64_t cce1_sram = mimir_2x.resolver.resolve({3, 0}, CoreType::DRAM, DRAM_CCE_L1_RANGE + 0x800, 4);
+    ASSERT_EQ(cce1_sram, 0x40C0'0800);
+    mimir_2x.router.write(cce1_sram, &sram_value, sizeof(sram_value));
+    EXPECT_EQ(mimir1.word(0x4040'0800), sram_value);
+
+    // GDDR through the second DRAM handle of Mimir 1, 4 GiB into its slot.
+    const uint64_t gddr = mimir_2x.resolver.resolve({3, 0}, CoreType::DRAM, 0x1'0000'0020, 4);
+    ASSERT_EQ(gddr, 0xF'0000'0020);
+    const uint32_t gddr_value = 0x11223344;
+    mimir_2x.router.write(gddr, &gddr_value, sizeof(gddr_value));
+    EXPECT_EQ(mimir1.word(0x9'0000'0020), gddr_value);
+
+    // The config aperture of each Mimir through its SMC handle, and a CCE control view inside it.
+    const uint64_t smc0 = mimir_2x.resolver.resolve({0, 1}, CoreType::ARC, 0x6'0000, 4);
+    const uint64_t smc1 = mimir_2x.resolver.resolve({1, 1}, CoreType::ARC, 0x6'0000, 4);
+    ASSERT_EQ(smc0, 0x6'0000);
+    ASSERT_EQ(smc1, 0x806'0000);
+    const uint32_t smc0_value = 0x51AC0000;
+    const uint32_t smc1_value = 0x51AC0001;
+    mimir_2x.router.write(smc0, &smc0_value, sizeof(smc0_value));
+    mimir_2x.router.write(smc1, &smc1_value, sizeof(smc1_value));
+    EXPECT_EQ(mimir0.word(0x6'0000), smc0_value);
+    EXPECT_EQ(mimir1.word(0x6'0000), smc1_value);
+
+    const uint64_t control = mimir_2x.resolver.resolve({3, 0}, CoreType::DRAM, CCE_CTRL_RANGE + PF_CTRL_RESET, 8);
+    ASSERT_EQ(control, 0x0B20'0000);
+    const uint64_t control_value = 0x1FF;
+    mimir_2x.router.write(control, &control_value, sizeof(control_value));
+    EXPECT_EQ(mimir1.dword(0x0320'0000), control_value);
+    EXPECT_EQ(mimir1.transfers.back(), (BusTransfer{true, 0x0320'0000, 8}));
+
+    // Mimir 0's bus received its SMC write and nothing else.
+    EXPECT_EQ(mimir0.transfers, (std::vector<BusTransfer>{{true, 0x6'0000, 4}}));
+}
+
+TEST(GrendelFlatAddress, EtherChipletSramAndControlUseTheK0Transport) {
+    RoutedPackage mmk("mmk");
+    MemoryBusTransport& mimir0 = *mmk.buses[0];
+    MemoryBusTransport& mimir1 = *mmk.buses[1];
+    MemoryBusTransport& keraunos = *mmk.buses[2];
+
+    // A Keraunos flat address is its chiplet-local address.
+    const uint64_t sram = mmk.resolver.resolve({4, 0}, CoreType::ETH, 0x800, 4);
+    ASSERT_EQ(sram, 0x2280'0800);
+    const uint32_t sram_value = 0xA1B2C3D4;
+    mmk.router.write(sram, &sram_value, sizeof(sram_value));
+    EXPECT_EQ(keraunos.word(0x2280'0800), sram_value);
+
+    const uint64_t control = mmk.resolver.resolve({4, 0}, CoreType::ETH, CCE_CTRL_RANGE + PF_CTRL_RESET, 8);
+    ASSERT_EQ(control, 0x2020'0000);
+    const uint64_t control_value = 0x1;
+    mmk.router.write(control, &control_value, sizeof(control_value));
+    EXPECT_EQ(keraunos.dword(0x2020'0000), control_value);
+
+    // CCE1 of the tile, (5, 0): its SRAM and control view follow CCE0's, on the same bus.
+    const uint64_t cce1_sram = mmk.resolver.resolve({5, 0}, CoreType::ETH, 0x800, 4);
+    ASSERT_EQ(cce1_sram, 0x22C0'0800);
+    mmk.router.write(cce1_sram, &sram_value, sizeof(sram_value));
+    EXPECT_EQ(keraunos.word(0x22C0'0800), sram_value);
+    const uint64_t cce1_control = mmk.resolver.resolve({5, 0}, CoreType::ETH, CCE_CTRL_RANGE + PF_CTRL_RESET, 8);
+    ASSERT_EQ(cce1_control, 0x2120'0000);
+    mmk.router.write(cce1_control, &control_value, sizeof(control_value));
+    EXPECT_EQ(keraunos.dword(0x2120'0000), control_value);
+
+    // HSIO tile 2 CCE 1 at its native image address, and its PF_CTRL_RESET.
+    const uint64_t hsio2_sram = mmk.resolver.resolve(HSIO2_CCE1, CoreType::ETH, 0x40'0100, 4);
+    ASSERT_EQ(hsio2_sram, 0x2AC0'0100);
+    mmk.router.write(hsio2_sram, &sram_value, sizeof(sram_value));
+    EXPECT_EQ(keraunos.word(0x2AC0'0100), sram_value);
+    const uint64_t hsio2_control = mmk.resolver.resolve(HSIO2_CCE1, CoreType::ETH, CCE_CTRL_RANGE + PF_CTRL_RESET, 8);
+    ASSERT_EQ(hsio2_control, HSIO2_CCE1_CTRL + PF_CTRL_RESET);
+    mmk.router.write(hsio2_control, &control_value, sizeof(control_value));
+    EXPECT_EQ(keraunos.dword(0x2920'0000), control_value);
+
+    EXPECT_TRUE(mimir0.transfers.empty());
+    EXPECT_TRUE(mimir1.transfers.empty());
+    const size_t keraunos_transfers = keraunos.transfers.size();
+
+    // A Mimir CCE address still belongs to that Mimir's bus.
+    const uint64_t mimir_sram = mmk.resolver.resolve(MIMIR1_CCE0, CoreType::DRAM, DRAM_CCE_L1_RANGE + 0x800, 4);
+    const uint32_t mimir_value = 0x11223344;
+    mmk.router.write(mimir_sram, &mimir_value, sizeof(mimir_value));
+    EXPECT_EQ(mimir1.word(0x4000'0800), mimir_value);
+    EXPECT_TRUE(mimir0.transfers.empty());
+    EXPECT_EQ(keraunos.transfers.size(), keraunos_transfers);
+}
+
+TEST(GrendelFlatAddress, RouterNeedsOneBusTransportPerBus) {
+    const att::PackageMaps& mmk = att::find_package_maps("mmk");
+    std::vector<MemoryBusTransport*> observers;
+    EXPECT_THROW(ChipletRouter(make_memory_buses(2, observers), mmk), std::runtime_error);
+    EXPECT_THROW(ChipletRouter(make_memory_buses(4, observers), mmk), std::runtime_error);
+
+    std::vector<std::unique_ptr<BusTransport>> with_null = make_memory_buses(3, observers);
+    with_null[1].reset();
+    EXPECT_THROW(ChipletRouter(std::move(with_null), mmk), std::runtime_error);
+}
+
+TEST(GrendelFlatAddress, AddressOutsideEveryDecodeRangeIsRefused) {
+    RoutedPackage mmk("mmk");
+    expect_message_contains(mmk.write_error(0x1000'0000), "0x10000000");
+    expect_message_contains(mmk.write_error(0x4100'0000), "0x41000000");
+    expect_message_contains(mmk.write_error(0x7'FFFF'FFFC), "0x7fffffffc");
+    expect_message_contains(mmk.write_error(0x10'0000'0000), "0x1000000000");
+
+    uint32_t value = 0;
+    EXPECT_THROW(mmk.router.read(0x1000'0000, &value, sizeof(value)), std::runtime_error);
+    EXPECT_TRUE(mmk.untouched());
+}
+
+TEST(GrendelFlatAddress, RouteToAChipletThePackageLacksIsRefused) {
+    // A Keraunos address on a package of two Mimirs.
+    RoutedPackage mimir_2x("mimir_2x");
+    std::string message = mimir_2x.write_error(0x2280'0800);
+    expect_message_contains(message, "0x22800800");
+    expect_message_contains(message, "Keraunos 0");
+    expect_message_contains(message, "mimir_2x");
+    uint32_t value = 0;
+    EXPECT_THROW(mimir_2x.router.read(0x2280'0800, &value, sizeof(value)), std::runtime_error);
+    EXPECT_TRUE(mimir_2x.untouched());
+
+    // Mimir 1 addresses on a package of one Mimir: its config aperture, CCE SRAM and GDDR.
+    RoutedPackage mimir_1x1("mimir_1x1");
+    message = mimir_1x1.write_error(0x806'0000);
+    expect_message_contains(message, "0x8060000");
+    expect_message_contains(message, "Mimir 1");
+    expect_message_contains(mimir_1x1.write_error(0x4080'0000), "0x40800000");
+    expect_message_contains(mimir_1x1.write_error(0xC'0000'0000), "0xc00000000");
+    EXPECT_TRUE(mimir_1x1.untouched());
+}
+
+TEST(GrendelFlatAddress, TransferThatLeavesItsChipletIsRefused) {
+    RoutedPackage mimir_2x("mimir_2x");
+    // The last word of Mimir 0's config aperture and the first of Mimir 1's.
+    expect_message_contains(mimir_2x.write_error(0x7FF'FFFC, 8), "0x7fffffc");
+    // The last word of the Mimir config range and the gap after it.
+    expect_message_contains(mimir_2x.write_error(0xFFF'FFFC, 8), "0xffffffc");
+    EXPECT_TRUE(mimir_2x.untouched());
+
+    EXPECT_EQ(mimir_2x.write_error(0x7FF'FFF8, 8), "");
+    EXPECT_EQ(mimir_2x.buses[0]->transfers, (std::vector<BusTransfer>{{true, 0x7FF'FFF8, 8}}));
 }
 
 }  // namespace grendel_flat_address_test

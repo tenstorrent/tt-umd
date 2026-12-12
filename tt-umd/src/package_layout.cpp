@@ -51,8 +51,6 @@ PackageLayout derive_package_layout(const SocArchDescriptor& descriptor) {
     return derive_package_layout(descriptor, att::find_package_maps(*name));
 }
 
-namespace {
-
 const char* chiplet_name(ChipletKind kind) {
     switch (kind) {
         case ChipletKind::QUASAR:
@@ -64,6 +62,8 @@ const char* chiplet_name(ChipletKind kind) {
     }
     return "unknown chiplet";
 }
+
+namespace {
 
 std::string handle_str(tt_xy_pair handle) { return fmt::format("({}, {})", handle.x, handle.y); }
 

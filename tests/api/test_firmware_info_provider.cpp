@@ -146,7 +146,7 @@ TEST_F(TestFirmwareInfoProvider, BoardId) {
 
         // Board ID should map to a known board type.
         const BoardType board_type = get_board_type_from_board_id(board_id.value());
-        EXPECT_NE(board_type, BoardType::UNKNOWN);
+        EXPECT_NE(board_type, BoardType::CUSTOM_BOARD);
 
         log_info(tt::LogUMD, "board_type={}", board_type_to_string(board_type));
     }

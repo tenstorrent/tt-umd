@@ -36,8 +36,10 @@ enum BoardType : uint32_t {
     UBB_BLACKHOLE,
     UBB_BLACKHOLE_CF,
     QUASAR_BOARD,
-    UNKNOWN,
-    // Appended after UNKNOWN so existing values keep their numbering.
+    // A board UMD has no specific support for, such as an IP client's own design.
+    CUSTOM_BOARD,
+    UNKNOWN [[deprecated("Use CUSTOM_BOARD")]] = CUSTOM_BOARD,
+    // Appended after CUSTOM_BOARD so existing values keep their numbering.
     UBB_BLACKHOLE_2,
 };
 
@@ -52,7 +54,7 @@ static_assert(UBB_WORMHOLE == 9, "WH_UBB must equal UBB");
 static_assert(UBB_BLACKHOLE == 10, "BH_UBB must be 10");
 static_assert(UBB_BLACKHOLE_CF == 11, "BH_UBB_CF must be 11");
 static_assert(QUASAR_BOARD == 12, "QUASAR must be 12");
-static_assert(UNKNOWN == 13, "UNKNOWN must be 13");
+static_assert(CUSTOM_BOARD == 13, "CUSTOM_BOARD must be 13");
 static_assert(UBB_BLACKHOLE_2 == 14, "BH_UBB_2 must be 14");
 
 // Small performant hash combiner taken from boost library.
@@ -110,8 +112,9 @@ inline const std::unordered_map<std::string_view, BoardType> board_type_name_map
     {"ubb_blackhole_2", BoardType::UBB_BLACKHOLE_2},
     {"ubb_wormhole", BoardType::UBB_WORMHOLE},
     {"quasar", BoardType::QUASAR_BOARD},
-    {"unknown", BoardType::UNKNOWN},
+    {"custom_board", BoardType::CUSTOM_BOARD},
     // Aliases (input only).
+    {"unknown", BoardType::CUSTOM_BOARD},
     {"p150a", BoardType::P150},
     {"p150c", BoardType::P150},
     {"p300a", BoardType::P300},
@@ -131,7 +134,7 @@ inline const std::unordered_map<BoardType, std::string_view> board_type_canonica
     {BoardType::UBB_BLACKHOLE_2, "ubb_blackhole_2"},
     {BoardType::UBB_WORMHOLE, "ubb_wormhole"},
     {BoardType::QUASAR_BOARD, "quasar"},
-    {BoardType::UNKNOWN, "unknown"},
+    {BoardType::CUSTOM_BOARD, "custom_board"},
 };
 
 inline std::string board_type_to_string(const BoardType board_type) {
@@ -148,7 +151,7 @@ inline BoardType board_type_from_string(std::string_view board_type_str) {
         return it->second;
     }
 
-    return BoardType::UNKNOWN;
+    return BoardType::CUSTOM_BOARD;
 }
 
 // We have two ways BH chips are connected to the rest of the system, either one of the two PCI cores can be active.
@@ -228,8 +231,8 @@ inline const std::unordered_map<uint64_t, BoardType> board_upi_map = {
     {0x78, BoardType::UBB_BLACKHOLE_2},
     {0x50, BoardType::QUASAR_BOARD}};  // Fictional board UPI for Quasar mock device
 
-// Returns BoardType::UNKNOWN for a board ID whose UPI is not in board_upi_map, so a board UMD does not know yet can
-// still be opened.
+// Returns BoardType::CUSTOM_BOARD for a board ID whose UPI is not in board_upi_map, so a board UMD does not know yet
+// can still be opened.
 inline BoardType get_board_type_from_board_id(const uint64_t board_id) {
     uint64_t upi = (board_id >> 36) & 0xFFFFF;
 
@@ -238,7 +241,7 @@ inline BoardType get_board_type_from_board_id(const uint64_t board_id) {
         return board_type_it->second;
     }
 
-    return BoardType::UNKNOWN;
+    return BoardType::CUSTOM_BOARD;
 }
 
 static const std::unordered_map<BoardType, uint32_t> expected_tensix_harvested_units_map = {
@@ -299,7 +302,7 @@ struct HarvestingMasks {
 struct ChipInfo {
     bool noc_translation_enabled = false;
     HarvestingMasks harvesting_masks = {0, 0, 0, 0};
-    BoardType board_type = BoardType::UNKNOWN;
+    BoardType board_type = BoardType::CUSTOM_BOARD;
     uint64_t board_id = 0;
     uint8_t asic_location = 0;
 };

@@ -71,7 +71,7 @@ public:
         tt::ARCH arch,
         const bool noc_translation_enabled,
         const HarvestingMasks harvesting_masks = {0, 0, 0},
-        const BoardType board_type = BoardType::UNKNOWN,
+        const BoardType board_type = BoardType::CUSTOM_BOARD,
         const uint8_t asic_location = 0);
 
     /**

@@ -80,8 +80,8 @@ public:
     // This set of functions is used to manage mutexes which are chip specific.
     //
     // kmd_lock_available says whether the device has a KMD lock table to take the lock through. A silicon
-    // PCIe device does, and gets a lock backed by both that and shared memory; passing false selects the
-    // shared memory half alone, for a device that presents a PCIe surface with no KMD device behind it.
+    // PCIe device does, and gets a KMD resource lock; passing false selects a shared memory lock instead,
+    // for a device that presents a PCIe surface with no KMD device behind it.
     // The device type alone does not settle it: a simulated device reports IODeviceType::PCIe too.
     // Either way the lock keeps one name, so acquire_mutex() below is unaffected by the choice.
     static void initialize_mutex(
@@ -109,8 +109,7 @@ private:
     static std::unique_lock<MutexInterface> acquire_robust_mutex(const std::string& mutex_name);
     static std::optional<std::pair<pid_t, pid_t>> probe_robust_mutex(const std::string& mutex_name);
 
-    // Locks backed by a KMD resource lock on the device owning the lock table. They take the shared memory lock as
-    // well, for as long as clients on an older UMD exist which know only about that one.
+    // Locks backed by a KMD resource lock on the device owning the lock table.
     static void initialize_kmd_mutex(MutexType mutex_type, int pci_device_num);
     static std::unique_lock<MutexInterface> acquire_kmd_mutex(MutexType mutex_type, int pci_device_num);
     static std::optional<std::pair<pid_t, pid_t>> probe_kmd_mutex(MutexType mutex_type, int pci_device_num);

@@ -1,0 +1,87 @@
+# Grendel chiplet package mimir_2x: two Mimirs (DRAM chiplets), opened as one UMD chip of arch QUASAR.
+#
+# The `package` key names the package's registry entry in tt-umd, which holds its address tables, bus
+# list (m0, m1) and D2D wiring (M0 D2D1 to M1 D2D0). The core lists below must classify as that package.
+#
+# The coordinates are the chiplet packages' own handles, not hardware NOC coordinates:
+#   Mimir i CCE c (DRAM core)  (2i + c, 0)
+#   Mimir i SMC                (i, 1)
+# Each Mimir is one DRAM channel whose two entries are its CCE0 and CCE1; channel i is Mimir i.
+
+package: mimir_2x
+
+grid:
+  x_size: 4
+  y_size: 2
+
+pcie:
+  []
+
+dram:
+  [[0-0, 1-0],
+   [2-0, 3-0]]
+
+# dram_views and dram_view_size are tt-metal keys; UMD does not read them. The emulator backs only 1 GiB
+# of GDDR per Mimir and cannot reset its page table, so each CCE's view is 512 MiB, and the second view
+# starts 4 GiB after the first so the two do not share backing pages.
+dram_views:
+  [
+    {
+      channel: 0,
+      eth_endpoint: [0, 0],
+      worker_endpoint: [0, 0],
+      address_offset: 0,
+      programmable: true
+    },
+    {
+      channel: 0,
+      eth_endpoint: [1, 1],
+      worker_endpoint: [1, 1],
+      address_offset: 4294967296,
+      programmable: true
+    },
+    {
+      channel: 1,
+      eth_endpoint: [0, 0],
+      worker_endpoint: [0, 0],
+      address_offset: 0,
+      programmable: true
+    },
+    {
+      channel: 1,
+      eth_endpoint: [1, 1],
+      worker_endpoint: [1, 1],
+      address_offset: 4294967296,
+      programmable: true
+    }
+  ]
+
+dram_view_size:
+  536870912
+
+eth:
+  []
+
+functional_workers:
+  []
+
+router_only:
+  []
+
+dispatch:
+  []
+
+smc:
+  [0-1,
+   1-1]
+
+worker_l1_size:
+  0
+
+dram_bank_size:
+  8589934592
+
+eth_l1_size:
+  0
+
+arch_name: QUASAR

@@ -7,6 +7,8 @@
 #include <cstddef>
 #include <filesystem>
 #include <fstream>
+#include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <tuple>
@@ -14,11 +16,14 @@
 #include <utility>
 #include <vector>
 
+#include "coordinates/att/grendel_packages.hpp"
 #include "tests/test_utils/fetch_local_files.hpp"
 #include "tt-umd/arch/blackhole_implementation.hpp"
 #include "tt-umd/arch/grendel_implementation.hpp"
 #include "tt-umd/arch/wormhole_implementation.hpp"
+#include "tt-umd/package_layout.hpp"
 #include "tt-umd/soc_arch_descriptor.hpp"
+#include "tt-umd/soc_descriptor.hpp"
 #include "tt-umd/types/arch.hpp"
 #include "tt-umd/types/core_coordinates.hpp"
 #include "tt-umd/types/xy_pair.hpp"
@@ -539,4 +544,343 @@ TEST(SocArchDescriptor, NeitherArcNorSmcKeyThrows) {
     const std::filesystem::path path = write_firmware_key_descriptor("firmware_key_none", "");
     expect_error_naming_arc_and_smc(path);
     std::filesystem::remove(path);
+}
+
+// Package layouts, derived from the package's chiplet-local table. Handles: Mimir i CCE c is DRAM core (2i + c, 0),
+// Mimir i's SMC is (i, 1), Keraunos HSIO tile h CCE c is eth core (4 + c, h).
+
+static void expect_mimir(
+    const MimirInfo& mimir, uint32_t instance, uint32_t dram_channel, const std::vector<D2dLink>& links) {
+    SCOPED_TRACE("Mimir " + std::to_string(instance));
+    EXPECT_EQ(mimir.instance, instance);
+    EXPECT_EQ(mimir.dram_channel, dram_channel);
+    EXPECT_EQ(mimir.smc, tt_xy_pair(instance, 1));
+    EXPECT_EQ(mimir.cce[0], tt_xy_pair(2 * instance, 0));
+    EXPECT_EQ(mimir.cce[1], tt_xy_pair(2 * instance + 1, 0));
+    ASSERT_EQ(mimir.links.size(), links.size());
+    for (size_t i = 0; i < links.size(); ++i) {
+        EXPECT_EQ(mimir.links[i].d2d, links[i].d2d) << "link " << i;
+        EXPECT_EQ(mimir.links[i].peer, links[i].peer) << "link " << i;
+        EXPECT_EQ(mimir.links[i].peer_instance, links[i].peer_instance) << "link " << i;
+        EXPECT_EQ(mimir.links[i].peer_d2d, links[i].peer_d2d) << "link " << i;
+    }
+}
+
+static void expect_same_layout(const PackageLayout& actual, const PackageLayout& expected) {
+    ASSERT_EQ(actual.mimirs.size(), expected.mimirs.size());
+    for (size_t m = 0; m < expected.mimirs.size(); ++m) {
+        const MimirInfo& a = actual.mimirs[m];
+        const MimirInfo& e = expected.mimirs[m];
+        EXPECT_EQ(a.instance, e.instance);
+        EXPECT_EQ(a.dram_channel, e.dram_channel);
+        EXPECT_EQ(a.smc, e.smc);
+        EXPECT_EQ(a.cce, e.cce);
+        ASSERT_EQ(a.links.size(), e.links.size());
+        for (size_t i = 0; i < e.links.size(); ++i) {
+            EXPECT_EQ(a.links[i].d2d, e.links[i].d2d);
+            EXPECT_EQ(a.links[i].peer, e.links[i].peer);
+            EXPECT_EQ(a.links[i].peer_instance, e.links[i].peer_instance);
+            EXPECT_EQ(a.links[i].peer_d2d, e.links[i].peer_d2d);
+        }
+    }
+    ASSERT_EQ(actual.ethernet_chiplet.has_value(), expected.ethernet_chiplet.has_value());
+    if (expected.ethernet_chiplet.has_value()) {
+        ASSERT_EQ(actual.ethernet_chiplet->cces.size(), expected.ethernet_chiplet->cces.size());
+        for (size_t i = 0; i < expected.ethernet_chiplet->cces.size(); ++i) {
+            EXPECT_EQ(actual.ethernet_chiplet->cces[i].core, expected.ethernet_chiplet->cces[i].core);
+            EXPECT_EQ(actual.ethernet_chiplet->cces[i].hsio, expected.ethernet_chiplet->cces[i].hsio);
+            EXPECT_EQ(actual.ethernet_chiplet->cces[i].cce, expected.ethernet_chiplet->cces[i].cce);
+        }
+    }
+}
+
+// A QUASAR package-shaped descriptor on a 6 x 4 grid. `package` is the whole `package:` line, or empty.
+static std::filesystem::path write_package_descriptor(
+    const std::string& name,
+    const std::string& package,
+    const std::string& dram,
+    const std::string& eth,
+    const std::string& smc) {
+    const std::filesystem::path path = std::filesystem::temp_directory_path() / (name + ".yaml");
+    std::ofstream(path) << package << "grid:\n  x_size: 6\n  y_size: 4\n"
+                        << "smc: [" << smc << "]\n"
+                        << "pcie: []\n"
+                        << "dram: [" << dram << "]\n"
+                        << "eth: [" << eth << "]\n"
+                        << "functional_workers: []\n"
+                           "router_only: []\n"
+                           "worker_l1_size: 0\n"
+                           "dram_bank_size: 8589934592\n"
+                           "eth_l1_size: 4194304\n"
+                           "arch_name: QUASAR\n";
+    return path;
+}
+
+// Expects constructing a descriptor from `path` to throw a RuntimeError whose message holds every part.
+static void expect_descriptor_error(const std::filesystem::path& path, const std::vector<std::string>& parts) {
+    SCOPED_TRACE(path.string());
+    try {
+        (void)SocArchDescriptor(path.string());
+        ADD_FAILURE() << "Expected a RuntimeError";
+    } catch (const error::UmdException<error::RuntimeError>& e) {
+        const std::string message = e.what();
+        for (const std::string& part : parts) {
+            EXPECT_NE(message.find(part), std::string::npos) << "'" << part << "' not in: " << message;
+        }
+    }
+    std::filesystem::remove(path);
+}
+
+static void expect_layout_error(
+    const SocArchDescriptor& descriptor, const att::PackageMaps& package, const std::vector<std::string>& parts) {
+    try {
+        (void)derive_package_layout(descriptor, package);
+        ADD_FAILURE() << "Expected a RuntimeError";
+    } catch (const error::UmdException<error::RuntimeError>& e) {
+        const std::string message = e.what();
+        for (const std::string& part : parts) {
+            EXPECT_NE(message.find(part), std::string::npos) << "'" << part << "' not in: " << message;
+        }
+    }
+}
+
+TEST(SocArchDescriptor, DramChiplet1x1RecordsOneChiplet) {
+    const SocArchDescriptor desc(test_utils::get_soc_desc_path("mimir_1x1.yaml"));
+    EXPECT_EQ(desc.get_package_name(), std::optional<std::string>("mimir_1x1"));
+    const PackageLayout& layout = desc.get_package_layout();
+    EXPECT_FALSE(layout.empty());
+    ASSERT_EQ(layout.mimirs.size(), 1u);
+    expect_mimir(layout.mimirs[0], 0, 0, {});
+    EXPECT_FALSE(layout.ethernet_chiplet.has_value());
+
+    EXPECT_EQ(layout.mimir_cce_at({0, 0}), std::make_optional(std::make_pair(0u, 0u)));
+    EXPECT_EQ(layout.mimir_cce_at({1, 0}), std::make_optional(std::make_pair(0u, 1u)));
+    EXPECT_FALSE(layout.mimir_cce_at({0, 1}).has_value());
+    EXPECT_EQ(layout.ethernet_chiplet_cce_at({4, 0}), nullptr);
+}
+
+TEST(SocArchDescriptor, DramChiplet2xRecordsPackageRoutes) {
+    const SocArchDescriptor desc(test_utils::get_soc_desc_path("mimir_2x_package.yaml"));
+    EXPECT_EQ(desc.get_package_name(), std::optional<std::string>("mimir_2x"));
+    const PackageLayout& layout = desc.get_package_layout();
+    ASSERT_EQ(layout.mimirs.size(), 2u);
+    expect_mimir(layout.mimirs[0], 0, 0, {{1, ChipletKind::MIMIR, 1, 0}});
+    expect_mimir(layout.mimirs[1], 1, 1, {{0, ChipletKind::MIMIR, 0, 1}});
+    EXPECT_FALSE(layout.ethernet_chiplet.has_value());
+    EXPECT_EQ(layout.mimir_cce_at({3, 0}), std::make_optional(std::make_pair(1u, 1u)));
+}
+
+TEST(SocArchDescriptor, PackageRecordsEtherChipletHsioTile) {
+    const SocArchDescriptor desc(test_utils::get_soc_desc_path("mmk.yaml"));
+    EXPECT_EQ(desc.get_package_name(), std::optional<std::string>("mmk"));
+    EXPECT_EQ(desc.get_eth_l1_size(), 0x400000u);
+    const PackageLayout& layout = desc.get_package_layout();
+    ASSERT_EQ(layout.mimirs.size(), 2u);
+    expect_mimir(layout.mimirs[0], 0, 0, {{1, ChipletKind::MIMIR, 1, 0}});
+    expect_mimir(layout.mimirs[1], 1, 1, {{0, ChipletKind::MIMIR, 0, 1}, {1, ChipletKind::KERAUNOS, 0, 2}});
+
+    ASSERT_TRUE(layout.ethernet_chiplet.has_value());
+    const std::vector<EthernetChipletCce>& cces = layout.ethernet_chiplet->cces;
+    ASSERT_EQ(cces.size(), desc.get_eth_cores().size());
+    ASSERT_EQ(cces.size(), 8u);
+    for (size_t i = 0; i < cces.size(); ++i) {
+        EXPECT_EQ(cces[i].core, desc.get_eth_cores()[i]);
+        // Eth core (4 + c, h) is CCE c of HSIO tile h.
+        EXPECT_EQ(cces[i].hsio, cces[i].core.y) << i;
+        EXPECT_EQ(cces[i].cce, cces[i].core.x - 4) << i;
+    }
+    const EthernetChipletCce* cce = layout.ethernet_chiplet_cce_at({5, 2});
+    ASSERT_NE(cce, nullptr);
+    EXPECT_EQ(cce->hsio, 2u);
+    EXPECT_EQ(cce->cce, 1u);
+    EXPECT_EQ(layout.ethernet_chiplet_cce_at({0, 0}), nullptr);
+    EXPECT_FALSE(layout.mimir_cce_at({4, 0}).has_value());
+}
+
+TEST(SocArchDescriptor, EtherChipletCoresFollowTheEthList) {
+    const std::filesystem::path path = write_package_descriptor(
+        "package_eth_order", "package: mmk\n", "[0-0, 1-0], [2-0, 3-0]", "5-3, 4-1", "0-1, 1-1");
+    const SocArchDescriptor desc(path.string());
+    std::filesystem::remove(path);
+    const PackageLayout& layout = desc.get_package_layout();
+    ASSERT_TRUE(layout.ethernet_chiplet.has_value());
+    const std::vector<EthernetChipletCce>& cces = layout.ethernet_chiplet->cces;
+    ASSERT_EQ(cces.size(), 2u);
+    EXPECT_EQ(cces[0].core, tt_xy_pair(5, 3));
+    EXPECT_EQ(cces[0].hsio, 3u);
+    EXPECT_EQ(cces[0].cce, 1u);
+    EXPECT_EQ(cces[1].core, tt_xy_pair(4, 1));
+    EXPECT_EQ(cces[1].hsio, 1u);
+    EXPECT_EQ(cces[1].cce, 0u);
+}
+
+TEST(SocArchDescriptor, EtherChipletRejectsAPartialMap) {
+    // (3, 1) has no ETH_CCE_CTRL row in the chiplet-local table.
+    expect_descriptor_error(
+        write_package_descriptor(
+            "package_eth_no_row", "package: mmk\n", "[0-0, 1-0], [2-0, 3-0]", "4-0, 3-1", "0-1, 1-1"),
+        {"mmk", "eth core (3, 1) has no ETH_CCE_CTRL row"});
+}
+
+TEST(SocArchDescriptor, EtherChipletRejectsADramChipletId) {
+    // Eth cores on a package with no Keraunos bus.
+    expect_descriptor_error(
+        write_package_descriptor(
+            "package_2x_with_eth", "package: mimir_2x\n", "[0-0, 1-0], [2-0, 3-0]", "4-0", "0-1, 1-1"),
+        {"mimir_2x", "'eth'", "expected no eth cores", "found 1"});
+    expect_descriptor_error(
+        write_package_descriptor("package_1x1_with_eth", "package: mimir_1x1\n", "[0-0, 1-0]", "4-0, 5-0", "0-1"),
+        {"mimir_1x1", "'eth'", "expected no eth cores", "found 2"});
+}
+
+TEST(SocArchDescriptor, PackageRejectsAnUnknownName) {
+    expect_descriptor_error(
+        write_package_descriptor("package_unknown", "package: mimir_4x\n", "[0-0, 1-0]", "", "0-1"),
+        {"mimir_4x", "mimir_1x1", "mimir_2x", "mmk"});
+}
+
+TEST(SocArchDescriptor, PackageRejectsAChannelThatIsNotOneMimir) {
+    // CCE1 before CCE0.
+    expect_descriptor_error(
+        write_package_descriptor("package_channel_reversed", "package: mimir_1x1\n", "[1-0, 0-0]", "", "0-1"),
+        {"mimir_1x1", "dram channel 0 [(1, 0), (0, 0)] is not one Mimir"});
+    // One CCE of each Mimir in each channel.
+    expect_descriptor_error(
+        write_package_descriptor(
+            "package_channel_split", "package: mimir_2x\n", "[1-0, 2-0], [0-0, 3-0]", "", "0-1, 1-1"),
+        {"mimir_2x", "dram channel 0 [(1, 0), (2, 0)] is not one Mimir"});
+    // One entry.
+    expect_descriptor_error(
+        write_package_descriptor("package_channel_one_entry", "package: mimir_1x1\n", "[0-0]", "", "0-1"),
+        {"mimir_1x1", "dram channel 0 [(0, 0)] is not one Mimir"});
+    // An entry with no DRAM_CCE_L1 row.
+    expect_descriptor_error(
+        write_package_descriptor("package_channel_no_row", "package: mimir_1x1\n", "[0-0, 1-1]", "", "0-1"),
+        {"mimir_1x1", "dram channel 0 [(0, 0), (1, 1)] is not one Mimir"});
+}
+
+TEST(SocArchDescriptor, PackageRejectsAMimirWithoutSmc) {
+    expect_descriptor_error(
+        write_package_descriptor("package_mimir_no_smc", "package: mimir_2x\n", "[0-0, 1-0], [2-0, 3-0]", "", "0-1"),
+        {"mimir_2x", "Mimir 1", "found 0"});
+}
+
+TEST(SocArchDescriptor, PackageRejectsAMimirWithTwoSmcs) {
+    expect_descriptor_error(
+        write_package_descriptor(
+            "package_mimir_two_smcs", "package: mimir_2x\n", "[0-0, 1-0], [2-0, 3-0]", "", "0-1, 0-1, 1-1"),
+        {"mimir_2x", "Mimir 0", "found 2", "(0, 1), (0, 1)"});
+}
+
+TEST(SocArchDescriptor, PackageRejectsCoreListsThatDisagreeWithTheName) {
+    expect_descriptor_error(
+        write_package_descriptor("package_mmk_no_eth", "package: mmk\n", "[0-0, 1-0], [2-0, 3-0]", "", "0-1, 1-1"),
+        {"mmk", "'eth'", "expected the Keraunos CCEs", "found 0"});
+    expect_descriptor_error(
+        write_package_descriptor(
+            "package_1x1_two_channels", "package: mimir_1x1\n", "[0-0, 1-0], [2-0, 3-0]", "", "0-1, 1-1"),
+        {"mimir_1x1", "'dram'", "expected Mimir instances [0], found [0, 1]"});
+    expect_descriptor_error(
+        write_package_descriptor("package_1x1_on_mimir1", "package: mimir_1x1\n", "[2-0, 3-0]", "", "1-1"),
+        {"mimir_1x1", "'dram'", "expected Mimir instances [0], found [1]"});
+    expect_descriptor_error(
+        write_package_descriptor("package_2x_one_channel", "package: mimir_2x\n", "[0-0, 1-0]", "", "0-1"),
+        {"mimir_2x", "'dram'", "expected Mimir instances [0, 1], found [0]"});
+}
+
+TEST(SocArchDescriptor, PackageRejectsALinkOutsideTheLayout) {
+    const SocArchDescriptor desc(test_utils::get_soc_desc_path("mimir_2x_package.yaml"));
+    att::PackageMaps package = att::find_package_maps("mimir_2x");
+
+    // A Keraunos peer on a package whose layout has none.
+    const att::PackageD2dLink keraunos_link[] = {{1, 1, ChipletKind::KERAUNOS, 0, 2}};
+    package.d2d_links = keraunos_link;
+    expect_layout_error(desc, package, {"mimir_2x", "Mimir 1 D2D1 to Keraunos 0 D2D2"});
+
+    // A Mimir the layout does not contain, on either end.
+    const att::PackageD2dLink absent_mimir_link[] = {{2, 0, ChipletKind::MIMIR, 0, 0}};
+    package.d2d_links = absent_mimir_link;
+    expect_layout_error(desc, package, {"mimir_2x", "Mimir 2 D2D0 to Mimir 0 D2D0", "[0, 1]"});
+    const att::PackageD2dLink absent_peer_link[] = {{0, 0, ChipletKind::MIMIR, 2, 1}};
+    package.d2d_links = absent_peer_link;
+    expect_layout_error(desc, package, {"mimir_2x", "Mimir 0 D2D0 to Mimir 2 D2D1"});
+}
+
+TEST(SocArchDescriptor, PackageRejectsAnEntryWithoutChipletLocalTable) {
+    const SocArchDescriptor desc(test_utils::get_soc_desc_path("mimir_1x1.yaml"));
+    att::PackageMaps package = att::find_package_maps("mimir_1x1");
+    package.chiplet_local = nullptr;
+    expect_layout_error(desc, package, {"mimir_1x1", "chiplet-local"});
+}
+
+TEST(SocArchDescriptor, PackageWithAnExtraSmcKeepsItsLayout) {
+    const std::vector<std::tuple<std::string, std::string, std::string>> packages = {
+        {"mimir_2x", "mimir_2x_package.yaml", ""},
+        {"mmk", "mmk.yaml", "4-0, 4-1, 4-2, 4-3, 5-0, 5-1, 5-2, 5-3"},
+    };
+    for (const auto& [name, shipped, eth] : packages) {
+        SCOPED_TRACE(name);
+        // (2, 1) is bound to no Mimir and keeps the SMC grid full.
+        const std::filesystem::path path = write_package_descriptor(
+            "package_extra_smc_" + name, "package: " + name + "\n", "[0-0, 1-0], [2-0, 3-0]", eth, "0-1, 1-1, 2-1");
+        const auto desc = std::make_shared<SocArchDescriptor>(path.string());
+        std::filesystem::remove(path);
+        expect_same_layout(
+            desc->get_package_layout(), SocArchDescriptor(test_utils::get_soc_desc_path(shipped)).get_package_layout());
+
+        const SocDescriptor soc_desc(desc, {.noc_translation_enabled = false});
+        EXPECT_EQ(soc_desc.get_cores(CoreType::SMC).size(), 3u);
+        EXPECT_EQ(soc_desc.get_grid_size(CoreType::SMC), tt_xy_pair(3, 1));
+    }
+}
+
+TEST(SocArchDescriptor, DescriptorWithoutPackageHasAnEmptyLayout) {
+    const SocArchDescriptor quasar(test_utils::get_soc_desc_path("quasar_simulation_1x1.yaml"));
+    EXPECT_FALSE(quasar.get_package_name().has_value());
+    EXPECT_TRUE(quasar.get_package_layout().empty());
+
+    // Core lists no package would accept are not checked without the key.
+    const std::filesystem::path path =
+        write_package_descriptor("package_absent", "", "[1-0, 0-0], [2-0]", "3-3", "0-1, 1-1");
+    const SocArchDescriptor desc(path.string());
+    std::filesystem::remove(path);
+    EXPECT_FALSE(desc.get_package_name().has_value());
+    EXPECT_TRUE(desc.get_package_layout().empty());
+    EXPECT_TRUE(desc.get_package_layout().mimirs.empty());
+    EXPECT_FALSE(desc.get_package_layout().ethernet_chiplet.has_value());
+
+    EXPECT_TRUE(SocArchDescriptor(tt::ARCH::QUASAR).get_package_layout().empty());
+}
+
+TEST(SocArchDescriptor, DramChannelOrderNeedNotFollowMimirInstances) {
+    const std::filesystem::path path = write_package_descriptor(
+        "package_channels_swapped", "package: mimir_2x\n", "[2-0, 3-0], [0-0, 1-0]", "", "0-1, 1-1");
+    const SocArchDescriptor desc(path.string());
+    std::filesystem::remove(path);
+    const PackageLayout& layout = desc.get_package_layout();
+    ASSERT_EQ(layout.mimirs.size(), 2u);
+    expect_mimir(layout.mimirs[0], 0, 1, {{1, ChipletKind::MIMIR, 1, 0}});
+    expect_mimir(layout.mimirs[1], 1, 0, {{0, ChipletKind::MIMIR, 0, 1}});
+    EXPECT_EQ(layout.mimir_cce_at({1, 0}), std::make_optional(std::make_pair(0u, 1u)));
+}
+
+// The full-grid check of the SMC list belongs to the coordinate manager, so it runs when the SocDescriptor
+// is built, after the layout: an SMC list the layout accepts can still fail there.
+TEST(SocArchDescriptor, SmcListOutsideAFullGridFailsAtSocDescriptor) {
+    // (2, 2) is bound to no Mimir and leaves (0, 2), (1, 2) and (2, 1) empty.
+    const std::filesystem::path path = write_package_descriptor(
+        "package_smc_partial_grid", "package: mimir_2x\n", "[0-0, 1-0], [2-0, 3-0]", "", "0-1, 1-1, 2-2");
+    const auto desc = std::make_shared<SocArchDescriptor>(path.string());
+    std::filesystem::remove(path);
+    ASSERT_EQ(desc->get_package_layout().mimirs.size(), 2u);
+    EXPECT_EQ(desc->get_package_layout().mimirs[1].smc, tt_xy_pair(1, 1));
+
+    try {
+        (void)SocDescriptor(desc, {.noc_translation_enabled = false});
+        ADD_FAILURE() << "Expected a RuntimeError";
+    } catch (const error::UmdException<error::RuntimeError>& e) {
+        const std::string message = e.what();
+        EXPECT_NE(message.find("full grid"), std::string::npos) << message;
+        EXPECT_NE(message.find("missing grid positions: [(0, 2), (1, 2), (2, 1)]"), std::string::npos) << message;
+    }
 }

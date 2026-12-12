@@ -105,6 +105,7 @@ target_sources(
         src/firmware/firmware_info_provider_implementation.cpp
         src/firmware/firmware_utils.cpp
         src/types/risc_type.cpp
+        src/package_layout.cpp
         src/soc_arch_descriptor.cpp
         src/soc_arch_descriptor_factory.cpp
         src/soc_descriptor.cpp
@@ -112,6 +113,7 @@ target_sources(
         src/coordinates/blackhole_coordinate_manager.cpp
         src/coordinates/quasar_coordinate_manager.cpp
         src/coordinates/att/att_resolver.cpp
+        src/coordinates/att/grendel_packages.cpp
         src/firmware_telemetry/arc_telemetry_reader.cpp
         src/firmware_telemetry/wormhole_arc_telemetry_reader.cpp
         src/firmware_telemetry/blackhole_arc_telemetry_reader.cpp
@@ -281,6 +283,7 @@ if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.23)
                 api/tt-umd/simulation/simulation_device_identity.hpp
                 api/tt-umd/simulation/simulation_server_protocol.hpp
                 api/tt-umd/simulation/tt_sim_communicator.hpp
+                api/tt-umd/package_layout.hpp
                 api/tt-umd/soc_arch_descriptor.hpp
                 api/tt-umd/soc_arch_descriptor_factory.hpp
                 api/tt-umd/soc_descriptor.hpp

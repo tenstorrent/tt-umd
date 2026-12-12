@@ -72,6 +72,17 @@ properties:
       pattern: ^[0-9]+-[0-9]+$
       description: Coordinate in format "x-y"
 
+  package:
+    type: string
+    enum:
+      - mimir_1x1
+      - mimir_2x
+      - mmk
+    description: >-
+      Experimental, until tenstorrent/tt-umd#3576 settles how a package is described. Names the Grendel
+      chiplet package this descriptor describes; its smc, dram and eth lists must classify as that package.
+      Absent for every other descriptor.
+
   pcie:
     type: array
     description: List of PCIe core coordinates.

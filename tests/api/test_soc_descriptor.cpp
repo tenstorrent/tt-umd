@@ -6,14 +6,20 @@
 
 #include <gtest/gtest.h>
 
+#include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <set>
 #include <string>
 #include <vector>
 
 #include "tests/test_utils/device_test_utils.hpp"
+#include "tests/test_utils/fetch_local_files.hpp"
 #include "tt-umd-workload/cluster.hpp"
+#include "tt-umd/package_layout.hpp"
+#include "tt-umd/soc_arch_descriptor.hpp"
 #include "tt-umd/soc_descriptor.hpp"
 #include "tt-umd/types/cluster_descriptor_types.hpp"
 #include "tt-umd/types/core_coordinates.hpp"
@@ -61,4 +67,121 @@ TEST(TestSocDescriptor, LiteralCoordSystem) {
         EXPECT_ANY_THROW(
             soc_descriptor.translate_coord_to(literal_dram_pair, tt::CoordSystem::LITERAL, tt::CoordSystem::NOC0));
     }
+}
+
+// The Grendel chiplet package descriptors. These tests need no device: they only exercise the descriptor.
+
+TEST(TestSocDescriptor, DramChipletDescriptorEnumeratesDramAndSmcCores) {
+    SocDescriptor soc_descriptor(std::make_shared<SocArchDescriptor>(test_utils::get_soc_desc_path("mimir_1x1.yaml")));
+
+    EXPECT_EQ(soc_descriptor.get_arch_descriptor().get_arch(), tt::ARCH::QUASAR);
+
+    // The Mimir's two CCEs are the two entries of its DRAM channel.
+    EXPECT_EQ(soc_descriptor.get_cores(tt::CoreType::DRAM).size(), 2);
+
+    const std::vector<CoreCoord> smc_cores = soc_descriptor.get_cores(tt::CoreType::SMC);
+    EXPECT_EQ(smc_cores, soc_descriptor.get_cores(tt::CoreType::ARC));
+    ASSERT_EQ(smc_cores.size(), 1);
+    EXPECT_EQ(smc_cores.front().x, 0);
+    EXPECT_EQ(smc_cores.front().y, 1);
+    EXPECT_EQ(smc_cores.front().core_type, tt::CoreType::ARC);
+    EXPECT_EQ(tt::to_str(smc_cores.front().core_type), "ARC");
+
+    EXPECT_TRUE(soc_descriptor.get_cores(tt::CoreType::TENSIX).empty());
+    EXPECT_TRUE(soc_descriptor.get_cores(tt::CoreType::ETH).empty());
+
+    EXPECT_TRUE(soc_descriptor.get_harvested_cores(tt::CoreType::SMC).empty());
+    EXPECT_EQ(soc_descriptor.get_grid_size(tt::CoreType::SMC), soc_descriptor.get_grid_size(tt::CoreType::ARC));
+    EXPECT_EQ(soc_descriptor.get_grid_size(tt::CoreType::SMC), tt_xy_pair(1, 1));
+
+    EXPECT_EQ(soc_descriptor.get_coord_at(tt_xy_pair(0, 1), tt::CoordSystem::NOC0).core_type, tt::CoreType::SMC);
+
+    EXPECT_EQ(soc_descriptor.get_all_cores().size(), 3);
+}
+
+TEST(TestSocDescriptor, SmcCoresSurviveSerializationRoundTrip) {
+    SocDescriptor soc_descriptor(std::make_shared<SocArchDescriptor>(test_utils::get_soc_desc_path("mimir_1x1.yaml")));
+
+    const std::string serialized = soc_descriptor.serialize();
+    EXPECT_NE(serialized.find("\narc:"), std::string::npos) << serialized;
+    EXPECT_EQ(serialized.find("smc:"), std::string::npos) << serialized;
+
+    std::filesystem::path file_path = soc_descriptor.serialize_to_file();
+    SocDescriptor reloaded(std::make_shared<SocArchDescriptor>(file_path.string()));
+
+    EXPECT_EQ(reloaded.get_cores(tt::CoreType::SMC), soc_descriptor.get_cores(tt::CoreType::SMC));
+    EXPECT_EQ(reloaded.get_cores(tt::CoreType::SMC).front(), CoreCoord(0, 1, tt::CoreType::SMC, tt::CoordSystem::NOC0));
+}
+
+TEST(TestSocDescriptor, DualDramChipletPackageEnumeratesOnlyManagementCores) {
+    SocDescriptor soc_descriptor(
+        std::make_shared<SocArchDescriptor>(test_utils::get_soc_desc_path("mimir_2x_package.yaml")));
+
+    EXPECT_EQ(soc_descriptor.get_arch_descriptor().get_arch(), tt::ARCH::QUASAR);
+    EXPECT_EQ(soc_descriptor.get_num_dram_channels(), 2);
+    EXPECT_EQ(soc_descriptor.get_cores(tt::CoreType::DRAM).size(), 4);
+
+    const std::vector<CoreCoord> smc_cores = soc_descriptor.get_cores(tt::CoreType::SMC, tt::CoordSystem::NOC0);
+    ASSERT_EQ(smc_cores.size(), 2);
+    EXPECT_EQ(smc_cores[0], CoreCoord(0, 1, tt::CoreType::SMC, tt::CoordSystem::NOC0));
+    EXPECT_EQ(smc_cores[1], CoreCoord(1, 1, tt::CoreType::SMC, tt::CoordSystem::NOC0));
+    EXPECT_EQ(soc_descriptor.get_cores(tt::CoreType::ARC, tt::CoordSystem::NOC0), smc_cores);
+
+    for (uint32_t channel = 0; channel < 2; ++channel) {
+        for (uint32_t location = 0; location < 2; ++location) {
+            const CoreCoord logical =
+                soc_descriptor.get_dram_core_for_channel(channel, location, tt::CoordSystem::LOGICAL);
+            EXPECT_EQ(logical.x, channel);
+            EXPECT_EQ(logical.y, location);
+        }
+    }
+
+    EXPECT_TRUE(soc_descriptor.get_cores(tt::CoreType::TENSIX).empty());
+    EXPECT_TRUE(soc_descriptor.get_cores(tt::CoreType::ETH).empty());
+    EXPECT_EQ(soc_descriptor.get_all_cores().size(), 6);
+}
+
+TEST(TestSocDescriptor, PackageEtherChipletSurvivesSerialization) {
+    SocDescriptor soc_descriptor(std::make_shared<SocArchDescriptor>(test_utils::get_soc_desc_path("mmk.yaml")));
+    const SocArchDescriptor& arch = soc_descriptor.get_arch_descriptor();
+    ASSERT_EQ(arch.get_package_name(), std::optional<std::string>("mmk"));
+    ASSERT_EQ(soc_descriptor.get_cores(tt::CoreType::ETH).size(), 8u);
+
+    const std::filesystem::path file_path = soc_descriptor.serialize_to_file();
+    SocDescriptor reloaded(std::make_shared<SocArchDescriptor>(file_path.string()));
+    const SocArchDescriptor& reloaded_arch = reloaded.get_arch_descriptor();
+
+    EXPECT_EQ(reloaded_arch.get_package_name(), arch.get_package_name());
+    EXPECT_EQ(reloaded_arch.get_eth_cores(), arch.get_eth_cores());
+
+    const PackageLayout& layout = arch.get_package_layout();
+    const PackageLayout& reloaded_layout = reloaded_arch.get_package_layout();
+    ASSERT_EQ(reloaded_layout.mimirs.size(), layout.mimirs.size());
+    for (size_t m = 0; m < layout.mimirs.size(); ++m) {
+        EXPECT_EQ(reloaded_layout.mimirs[m].instance, layout.mimirs[m].instance);
+        EXPECT_EQ(reloaded_layout.mimirs[m].dram_channel, layout.mimirs[m].dram_channel);
+        EXPECT_EQ(reloaded_layout.mimirs[m].smc, layout.mimirs[m].smc);
+        EXPECT_EQ(reloaded_layout.mimirs[m].cce, layout.mimirs[m].cce);
+        ASSERT_EQ(reloaded_layout.mimirs[m].links.size(), layout.mimirs[m].links.size());
+        for (size_t i = 0; i < layout.mimirs[m].links.size(); ++i) {
+            EXPECT_EQ(reloaded_layout.mimirs[m].links[i].d2d, layout.mimirs[m].links[i].d2d);
+            EXPECT_EQ(reloaded_layout.mimirs[m].links[i].peer, layout.mimirs[m].links[i].peer);
+            EXPECT_EQ(reloaded_layout.mimirs[m].links[i].peer_instance, layout.mimirs[m].links[i].peer_instance);
+            EXPECT_EQ(reloaded_layout.mimirs[m].links[i].peer_d2d, layout.mimirs[m].links[i].peer_d2d);
+        }
+    }
+    ASSERT_TRUE(layout.ethernet_chiplet.has_value());
+    ASSERT_TRUE(reloaded_layout.ethernet_chiplet.has_value());
+    ASSERT_EQ(reloaded_layout.ethernet_chiplet->cces.size(), layout.ethernet_chiplet->cces.size());
+    for (size_t i = 0; i < layout.ethernet_chiplet->cces.size(); ++i) {
+        EXPECT_EQ(reloaded_layout.ethernet_chiplet->cces[i].core, layout.ethernet_chiplet->cces[i].core);
+        EXPECT_EQ(reloaded_layout.ethernet_chiplet->cces[i].hsio, layout.ethernet_chiplet->cces[i].hsio);
+        EXPECT_EQ(reloaded_layout.ethernet_chiplet->cces[i].cce, layout.ethernet_chiplet->cces[i].cce);
+    }
+}
+
+TEST(TestSocDescriptor, DescriptorWithoutPackageSerializesNoPackageKey) {
+    SocDescriptor soc_descriptor(
+        std::make_shared<SocArchDescriptor>(test_utils::get_soc_desc_path("quasar_simulation_1x1.yaml")));
+    EXPECT_EQ(soc_descriptor.serialize().find("package"), std::string::npos);
 }

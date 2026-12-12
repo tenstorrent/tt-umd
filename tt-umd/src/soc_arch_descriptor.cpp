@@ -48,6 +48,7 @@ void SocArchDescriptor::init() {
         YAML::Node device_descriptor_yaml = YAML::LoadFile(device_descriptor_file_path_);
         load_from_yaml(device_descriptor_yaml);
         build_derived_data();
+        package_layout_ = derive_package_layout(*this);
         return;
     }
 
@@ -317,6 +318,11 @@ void SocArchDescriptor::load_from_yaml(YAML::Node& device_descriptor_yaml) {
             UMD_THROW(error::RuntimeError, fmt::format("Unknown ip_variant: {}", ip_variant));
         }
         ip_variant_ = it->second;
+    }
+
+    package_name_.reset();
+    if (device_descriptor_yaml["package"].IsDefined()) {
+        package_name_ = device_descriptor_yaml["package"].as<std::string>();
     }
 
     if (device_descriptor_yaml["noc0_x_to_noc1_x"].IsDefined()) {

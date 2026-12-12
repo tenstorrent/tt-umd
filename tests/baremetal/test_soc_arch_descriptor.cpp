@@ -467,3 +467,76 @@ TEST(SocArchDescriptor, UnknownIpVariantThrows) {
     EXPECT_THROW(SocArchDescriptor(path.string()), error::UmdException<error::RuntimeError>);
     std::filesystem::remove(path);
 }
+
+// A QUASAR descriptor with no functional workers and no `features`. `firmware_keys` holds the `arc:` and
+// `smc:` lines, or nothing.
+static std::filesystem::path write_firmware_key_descriptor(const std::string& name, const std::string& firmware_keys) {
+    const std::filesystem::path path = std::filesystem::temp_directory_path() / (name + ".yaml");
+    std::ofstream(path) << "grid:\n  x_size: 2\n  y_size: 2\n"
+                        << firmware_keys
+                        << "pcie: []\n"
+                           "dram: [[0-0, 1-0]]\n"
+                           "eth: []\n"
+                           "functional_workers: []\n"
+                           "router_only: []\n"
+                           "worker_l1_size: 0\n"
+                           "dram_bank_size: 8589934592\n"
+                           "eth_l1_size: 0\n"
+                           "arch_name: QUASAR\n";
+    return path;
+}
+
+TEST(SocArchDescriptor, SmcIsAnAliasOfArc) {
+    EXPECT_EQ(CoreType::SMC, CoreType::ARC);
+    EXPECT_EQ(to_str(CoreType::SMC), "ARC");
+    EXPECT_EQ(type_shorthand(CoreType::SMC), 'a');
+}
+
+TEST(SocArchDescriptor, SmcKeyGivesTheSameCoresAsArcKey) {
+    const std::filesystem::path arc_path = write_firmware_key_descriptor("firmware_key_arc", "arc: [0-1, 1-1]\n");
+    const std::filesystem::path smc_path = write_firmware_key_descriptor("firmware_key_smc", "smc: [0-1, 1-1]\n");
+
+    const SocArchDescriptor arc_desc(arc_path.string());
+    const SocArchDescriptor smc_desc(smc_path.string());
+    const std::vector<tt_xy_pair> expected = {{0, 1}, {1, 1}};
+    EXPECT_EQ(arc_desc.get_firmware_cores(), expected);
+    EXPECT_EQ(smc_desc.get_firmware_cores(), expected);
+
+    std::filesystem::remove(arc_path);
+    std::filesystem::remove(smc_path);
+}
+
+TEST(SocArchDescriptor, EmptySmcListMeansNoFirmwareCores) {
+    const std::filesystem::path path = write_firmware_key_descriptor("firmware_key_smc_empty", "smc: []\n");
+    EXPECT_TRUE(SocArchDescriptor(path.string()).get_firmware_cores().empty());
+    std::filesystem::remove(path);
+}
+
+// Expects constructing a descriptor from `path` to throw a RuntimeError that names both keys.
+static void expect_error_naming_arc_and_smc(const std::filesystem::path& path) {
+    try {
+        (void)SocArchDescriptor(path.string());
+        ADD_FAILURE() << "Expected a RuntimeError for " << path;
+    } catch (const error::UmdException<error::RuntimeError>& e) {
+        const std::string message = e.what();
+        EXPECT_NE(message.find("'arc'"), std::string::npos) << message;
+        EXPECT_NE(message.find("'smc'"), std::string::npos) << message;
+    }
+}
+
+TEST(SocArchDescriptor, ArcAndSmcKeysTogetherThrow) {
+    const std::filesystem::path both = write_firmware_key_descriptor("firmware_key_both", "arc: [0-1]\nsmc: [1-1]\n");
+    expect_error_naming_arc_and_smc(both);
+    std::filesystem::remove(both);
+
+    const std::filesystem::path one_empty =
+        write_firmware_key_descriptor("firmware_key_both_one_empty", "arc: []\nsmc: [0-1]\n");
+    expect_error_naming_arc_and_smc(one_empty);
+    std::filesystem::remove(one_empty);
+}
+
+TEST(SocArchDescriptor, NeitherArcNorSmcKeyThrows) {
+    const std::filesystem::path path = write_firmware_key_descriptor("firmware_key_none", "");
+    expect_error_naming_arc_and_smc(path);
+    std::filesystem::remove(path);
+}

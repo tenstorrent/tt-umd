@@ -274,8 +274,18 @@ void SocArchDescriptor::load_from_yaml(YAML::Node& device_descriptor_yaml) {
     pcie_cores_ =
         SocArchDescriptor::convert_to_tt_xy_pair(device_descriptor_yaml["pcie"].as<std::vector<std::string>>());
     eth_cores_ = SocArchDescriptor::convert_to_tt_xy_pair(device_descriptor_yaml["eth"].as<std::vector<std::string>>());
-    firmware_cores_ =
-        SocArchDescriptor::convert_to_tt_xy_pair(device_descriptor_yaml["arc"].as<std::vector<std::string>>());
+    const bool has_arc = device_descriptor_yaml["arc"].IsDefined();
+    const bool has_smc = device_descriptor_yaml["smc"].IsDefined();
+    if (has_arc && has_smc) {
+        UMD_THROW(
+            error::RuntimeError,
+            "SoC descriptor has both 'arc' and 'smc' keys; they name the same core list, so give only one.");
+    }
+    if (!has_arc && !has_smc) {
+        UMD_THROW(error::RuntimeError, "SoC descriptor has neither an 'arc' nor an 'smc' key; give exactly one.");
+    }
+    firmware_cores_ = SocArchDescriptor::convert_to_tt_xy_pair(
+        device_descriptor_yaml[has_arc ? "arc" : "smc"].as<std::vector<std::string>>());
     router_cores_ =
         SocArchDescriptor::convert_to_tt_xy_pair(device_descriptor_yaml["router_only"].as<std::vector<std::string>>());
 

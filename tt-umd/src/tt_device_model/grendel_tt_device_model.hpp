@@ -7,7 +7,6 @@
 #include <memory>
 
 #include "tt-umd/coordinates/att/att_resolver.hpp"
-#include "tt-umd/coordinates/att/configs/grendel_qsr1_att_map.hpp"
 #include "tt-umd/pcie/pci_device.hpp"
 #include "tt-umd/tt_device_model/tt_device_model.hpp"
 
@@ -31,6 +30,8 @@ public:
      * @param pci_device The device this model drives. Passed on to the protocol, which owns it.
      * @param mmio_id Identifies this device and its protocol instance.
      * @param soc_arch_descriptor Caller's descriptor, or nullptr for the architecture's own.
+     * @throws error::RuntimeError if the descriptor names a `package`: a chiplet package over the
+     *         kernel driver is not supported yet (select_address_table).
      */
     GrendelTTDeviceModel(
         std::unique_ptr<PCIDevice> pci_device,
@@ -72,6 +73,10 @@ public:
 
 private:
     std::shared_ptr<SocArchDescriptor> soc_arch_descriptor_;
+    // Built from the table select_address_table picks, right after the descriptor is resolved and
+    // before anything else is built, so a refused descriptor throws first. Built once because
+    // inverting the endpoint tables into a coordinate lookup is not free.
+    att::EndpointResolver endpoint_resolver_;
     std::unique_ptr<ArchitectureImplementation> architecture_impl_;
     // Must come before protocol_: the protocol owns the device, so this records it before the
     // ownership moves. Retained for the windows created here.
@@ -79,10 +84,6 @@ private:
 
     std::unique_ptr<DeviceProtocol> protocol_;
     std::unique_ptr<DeviceFirmware> device_firmware_;
-
-    // The qsr.s1 programming, which is the Quasar instance's own; see grendel_qsr1_att_map.hpp.
-    // Built once because inverting the endpoint tables into a coordinate lookup is not free.
-    att::EndpointResolver endpoint_resolver_{att::GRENDEL_QSR1_MAP};
 };
 
 }  // namespace tt::umd

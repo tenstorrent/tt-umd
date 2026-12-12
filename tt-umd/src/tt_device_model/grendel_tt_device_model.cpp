@@ -9,14 +9,17 @@
 #include "tt-umd/arch/architecture_implementation.hpp"
 #include "tt-umd/soc_arch_descriptor.hpp"
 #include "tt-umd/types/arch.hpp"
+#include "tt-umd/types/communication_protocol.hpp"
 #include "tt_device/firmware/grendel_device_firmware.hpp"
 #include "tt_device/protocol/kmd_protocol.hpp"
+#include "tt_device_model/grendel_table_selection.hpp"
 
 namespace tt::umd {
 
 GrendelTTDeviceModel::GrendelTTDeviceModel(
     std::unique_ptr<PCIDevice> pci_device, int mmio_id, const std::shared_ptr<SocArchDescriptor> &soc_arch_descriptor) :
     soc_arch_descriptor_(resolve_soc_arch_descriptor<tt::ARCH::QUASAR>(soc_arch_descriptor)),
+    endpoint_resolver_(select_address_table(*soc_arch_descriptor_, IODeviceType::PCIe)),
     architecture_impl_(ArchitectureImplementation::create(tt::ARCH::QUASAR)),
     pci_device_(pci_device.get()),
     protocol_(std::make_unique<KmdProtocol>(std::move(pci_device), mmio_id)),

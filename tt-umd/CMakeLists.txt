@@ -69,6 +69,7 @@ target_sources(
         src/tt_device_model/wormhole_tt_device_model.cpp
         src/tt_device_model/blackhole_tt_device_model.cpp
         src/tt_device_model/grendel_tt_device_model.cpp
+        src/tt_device_model/grendel_table_selection.cpp
         src/tt_device/ethernet_broadcast.cpp
         src/coordinates/coordinate_manager.cpp
         src/cpuset_lib.cpp
@@ -87,6 +88,8 @@ target_sources(
         src/tt_device/tt_device_error.cpp
         src/tt_device/reset/classic_tile_risc_reset.cpp
         src/tt_device/reset/tsc_risc_reset.cpp
+        src/tt_device/reset/cce_risc_reset.cpp
+        src/tt_device/reset/package_risc_reset.cpp
         src/tt_device/hang_detection/hang_detector.cpp
         src/tt_device/hang_detection/hang_detector_implementation.cpp
         src/tt_device/hang_detection/wormhole_hang_detector.cpp

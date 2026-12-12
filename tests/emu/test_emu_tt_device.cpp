@@ -6,22 +6,13 @@
 // create_tt_device(transport, ...) and TTDevice reads, writes and resets. The transport is the
 // emulator AXI command server (IODeviceType::AXI) or an OpenOCD TCL endpoint (IODeviceType::JTAG).
 //
-// Every test is skipped unless exactly one of two variables names the endpoint:
-// - TT_UMD_EMU_SERVER=host:port, the AXI command server.
-// - TT_UMD_EMU_JTAG_SERVER=host:port, the OpenOCD TCL endpoint. TT_UMD_EMU_JTAG_CHAIN is then the
-//   chain position of each bus, in bus order and comma separated ("1,2,0" for mmk on a chained
-//   session); unset means position 0 on a one-bus package. TT_UMD_EMU_JTAG_V1=1 selects JTAG2AXI V1;
-//   unset selects V2.
-// TT_UMD_EMU_SOC_DESC is the package descriptor (default: the one-Mimir descriptor); it must match
-// the model.
+// Every test is skipped unless the environment names the endpoint; the variables are described in
+// tests/test_utils/emu_endpoint_env.hpp.
 //
-// The tests attach to a model that bring-up has already configured and do not send INIT, which is a
-// full model reset on the emulator and drops that bring-up. Set TT_UMD_EMU_INIT=1 only against a
-// register-map mock server, which has no harts: it also enables the checks that release harts or
-// hold a Mimir CCE's uncore, either of which leaves an emulated model unusable for later clients.
-//
-// TT_UMD_EMU_DRAM=1 enables the GDDR test. Set it only on a model whose bring-up trains GDDR: an
-// access to untrained GDDR stalls the testbench AXI master for the rest of the session.
+// The tests attach to a model that bring-up has already configured. The checks that release harts or
+// hold a Mimir CCE's uncore, either of which leaves an emulated model unusable for later clients, run
+// only with TT_UMD_EMU_INIT=1, against a register-map mock server. The GDDR test runs only with
+// TT_UMD_EMU_DRAM=1.
 //
 // Expected addresses are computed from the chiplet-local table, and checked on the device by reading
 // the flat address back through a LITERAL coordinate, which the device does not fold.
@@ -35,11 +26,10 @@
 #include <iostream>
 #include <memory>
 #include <optional>
-#include <sstream>
 #include <string>
 #include <vector>
 
-#include "tests/test_utils/fetch_local_files.hpp"
+#include "tests/test_utils/emu_endpoint_env.hpp"
 #include "tt-umd/coordinates/att/att_resolver.hpp"
 #include "tt-umd/coordinates/att/configs/grendel_chiplet_att_map.hpp"
 #include "tt-umd/package_layout.hpp"
@@ -73,78 +63,13 @@ constexpr uint64_t UNCORE_RELEASED = 0x1;
 // GDDR bring-up.
 constexpr uint64_t SMC_SRAM_OFFSET = 0x6'0000;
 
-IODeviceType transport_from_env() {
-    return std::getenv("TT_UMD_EMU_JTAG_SERVER") != nullptr ? IODeviceType::JTAG : IODeviceType::AXI;
-}
-
-// The endpoint TT_UMD_EMU_JTAG_SERVER or TT_UMD_EMU_SERVER names, or nothing, with the reason in
-// `why`, when both or neither are set, or a variable in use does not have the form the file header gives.
-std::optional<EndpointDiscoveryOptions> endpoint_from_env(std::string& why) {
-    if (std::getenv("TT_UMD_EMU_JTAG_SERVER") != nullptr && std::getenv("TT_UMD_EMU_SERVER") != nullptr) {
-        why = "TT_UMD_EMU_SERVER and TT_UMD_EMU_JTAG_SERVER are both set; set the one for the transport to test.";
-        return std::nullopt;
-    }
-    const bool jtag = transport_from_env() == IODeviceType::JTAG;
-    const std::string variable = jtag ? "TT_UMD_EMU_JTAG_SERVER" : "TT_UMD_EMU_SERVER";
-    const char* spec = std::getenv(variable.c_str());
-    if (spec == nullptr) {
-        why = "Set TT_UMD_EMU_SERVER=host:port, or TT_UMD_EMU_JTAG_SERVER=host:port, to run this test.";
-        return std::nullopt;
-    }
-    const std::string text(spec);
-    const size_t colon = text.rfind(':');
-    const std::string port = colon == std::string::npos ? "" : text.substr(colon + 1);
-    const bool digits = !port.empty() && port.size() <= 5 && port.find_first_not_of("0123456789") == std::string::npos;
-    const unsigned long number = digits ? std::stoul(port) : 0;
-    if (colon == 0 || number == 0 || number > 65535) {
-        why = variable + "='" + text + "' is not host:port with a port from 1 to 65535.";
-        return std::nullopt;
-    }
-    EndpointDiscoveryOptions endpoint;
-    endpoint.host = text.substr(0, colon);
-    endpoint.port = static_cast<uint16_t>(number);
-    if (!jtag) {
-        endpoint.skip_init = std::getenv("TT_UMD_EMU_INIT") == nullptr;
-        return endpoint;
-    }
-    if (const char* v1 = std::getenv("TT_UMD_EMU_JTAG_V1")) {
-        if (std::string(v1) != "1") {
-            why = "TT_UMD_EMU_JTAG_V1='" + std::string(v1) + "' is not 1; unset it for JTAG2AXI V2.";
-            return std::nullopt;
-        }
-        endpoint.jtag2axi_version = Jtag2AxiVersion::V1;
-    }
-    if (const char* chain = std::getenv("TT_UMD_EMU_JTAG_CHAIN")) {
-        // std::getline reports no field after a trailing comma, so the end of the list is checked here.
-        const std::string list(chain);
-        bool well_formed = !list.empty() && list.back() != ',';
-        std::stringstream positions(list);
-        std::string position;
-        while (well_formed && std::getline(positions, position, ',')) {
-            well_formed = !position.empty() && position.size() <= 9 &&
-                          position.find_first_not_of("0123456789") == std::string::npos;
-            if (well_formed) {
-                endpoint.chain_positions.push_back(static_cast<uint32_t>(std::stoul(position)));
-            }
-        }
-        if (!well_formed) {
-            why = "TT_UMD_EMU_JTAG_CHAIN='" + list + "' is not a comma-separated list of positions.";
-            return std::nullopt;
-        }
-    }
-    return endpoint;
-}
-
 std::shared_ptr<SocArchDescriptor> package_descriptor() {
-    if (const char* path = std::getenv("TT_UMD_EMU_SOC_DESC")) {
-        return std::make_shared<SocArchDescriptor>(path);
-    }
-    return std::make_shared<SocArchDescriptor>(test_utils::get_soc_desc_path("mimir_1x1.yaml"));
+    return std::make_shared<SocArchDescriptor>(test_utils::emu_soc_descriptor_path());
 }
 
 std::unique_ptr<TTDevice> open_device(
     const std::shared_ptr<SocArchDescriptor>& descriptor, const EndpointDiscoveryOptions& endpoint) {
-    std::unique_ptr<TTDevice> device = create_tt_device(transport_from_env(), endpoint, descriptor);
+    std::unique_ptr<TTDevice> device = create_tt_device(test_utils::emu_transport_from_env(), endpoint, descriptor);
     device->init_device();
     return device;
 }
@@ -169,11 +94,11 @@ uint32_t read_flat32(TTDevice& device, uint64_t flat) {
 
 uint64_t hart_mask(uint64_t pf_ctrl_reset) { return (pf_ctrl_reset >> 1) & 0xFF; }
 
-#define SKIP_WITHOUT_SERVER(endpoint)                  \
-    std::string endpoint##_why;                        \
-    auto endpoint = endpoint_from_env(endpoint##_why); \
-    if (!endpoint.has_value()) {                       \
-        GTEST_SKIP() << endpoint##_why;                \
+#define SKIP_WITHOUT_SERVER(endpoint)                                  \
+    std::string endpoint##_why;                                        \
+    auto endpoint = test_utils::emu_endpoint_from_env(endpoint##_why); \
+    if (!endpoint.has_value()) {                                       \
+        GTEST_SKIP() << endpoint##_why;                                \
     }
 
 // A write through a core handle lands at the flat address the chiplet-local table gives for it.

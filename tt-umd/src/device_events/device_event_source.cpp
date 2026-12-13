@@ -30,7 +30,7 @@ std::optional<CoreCoord> find_translated_core(const SocDescriptor& soc_descripto
     // means only that no core is there; anything else still propagates.
     try {
         return soc_descriptor.get_coord_at(location, CoordSystem::TRANSLATED);
-    } catch (const error::RuntimeError&) {
+    } catch (const error::UmdException<error::RuntimeError>&) {
         return std::nullopt;
     }
 }

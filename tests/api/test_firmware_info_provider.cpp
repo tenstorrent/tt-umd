@@ -1036,7 +1036,8 @@ TEST_F(TestFirmwareInfoProvider, BlackholeDeviceEvents) {
         bool has_device_events_flag = fw_info->get_firmware_version() >= FirmwareBundleVersion(19, 18, 0);
 
         std::optional<bool> supported = fw_info->is_capability_supported(FirmwareCapability::DEVICE_EVENTS);
-        EXPECT_EQ(supported.has_value(), has_device_events_flag);
+        // Production firmware that has the flag always supports device events; only recovery builds clear it.
+        EXPECT_EQ(supported, has_device_events_flag ? std::optional<bool>(true) : std::nullopt);
         EXPECT_EQ(
             fw_info->is_capability_enabled(FirmwareCapability::DEVICE_EVENTS).has_value(), supported.value_or(false));
     }

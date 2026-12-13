@@ -388,12 +388,12 @@ FirmwareInfoProviderImplementation::FirmwareInfoProviderImplementation(
     return map;
 }
 
-// Blackhole >= 19.18: firmware reports device events in bit 3 of the capability and active-config words.
+// Blackhole >= 19.18: firmware reports device events in bit 4 of the capability and active-config words.
 /* static */ FirmwareFeatures FirmwareInfoProviderImplementation::create_blackhole_19_18_base() {
     FirmwareFeatures map = create_blackhole_19_13_base();
-    map[FirmwareFeature::DEVICE_EVENTS_SUPPORTED] = {TelemetryTag::FW_CAPABILITIES_0, LinearTransform{3, 0x1}};
+    map[FirmwareFeature::DEVICE_EVENTS_SUPPORTED] = {TelemetryTag::FW_CAPABILITIES_0, LinearTransform{4, 0x1}};
     map[FirmwareFeature::DEVICE_EVENTS_ENABLED] = {
-        TelemetryTag::FW_ACTIVE_CONFIG_0, LinearTransform{3, 0x1}, FirmwareFeature::DEVICE_EVENTS_SUPPORTED};
+        TelemetryTag::FW_ACTIVE_CONFIG_0, LinearTransform{4, 0x1}, FirmwareFeature::DEVICE_EVENTS_SUPPORTED};
     return map;
 }
 

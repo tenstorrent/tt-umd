@@ -96,6 +96,7 @@ INSTANTIATE_TEST_SUITE_P(
     EventSourceUnknownTest,
     ::testing::Values(
         EventSourceUnknownCase{"TileWithoutCore", 0x1FFF, 0x1, 0xFFF},
+        EventSourceUnknownCase{"TileAtArcCore", 0x1008, 0x1, 0x008},
         EventSourceUnknownCase{"NoneWithPayload", 0x0005, 0x0, 0x005},
         EventSourceUnknownCase{"ArcWithPayload", 0x2001, 0x2, 0x001},
         EventSourceUnknownCase{"SpareKind", 0x400B, 0x4, 0x00B},

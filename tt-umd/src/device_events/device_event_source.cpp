@@ -35,6 +35,12 @@ std::optional<CoreCoord> find_translated_core(const SocDescriptor& soc_descripto
     }
 }
 
+// Firmware forwards events only from Tensix, Ethernet and DRAM tiles, but its test command copies any source the host
+// sends, so other cores mapped at those coordinates are not taken for tiles.
+bool is_tile_core(const CoreCoord& core) {
+    return core.core_type == CoreType::TENSIX || core.core_type == CoreType::ETH || core.core_type == CoreType::DRAM;
+}
+
 }  // namespace
 
 EventSource decode_event_source(const uint16_t source, const SocDescriptor& soc_descriptor) {
@@ -48,7 +54,7 @@ EventSource decode_event_source(const uint16_t source, const SocDescriptor& soc_
         case SOURCE_KIND_TILE: {
             const tt_xy_pair location(payload & TILE_X_MASK, payload >> TILE_Y_SHIFT);
             const std::optional<CoreCoord> core = find_translated_core(soc_descriptor, location);
-            return core.has_value() ? EventSource{EventSourceTile{*core}} : EventSource{unknown};
+            return core.has_value() && is_tile_core(*core) ? EventSource{EventSourceTile{*core}} : EventSource{unknown};
         }
         case SOURCE_KIND_ARC:
             return payload == 0 ? EventSource{EventSourceArc{}} : EventSource{unknown};

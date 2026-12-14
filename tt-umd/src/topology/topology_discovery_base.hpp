@@ -87,6 +87,11 @@ protected:
 
     virtual uint32_t get_eth_postcode(TTDevice* tt_device, CoreCoord eth_core) = 0;
 
+    // Reads the FW execution-stage breadcrumb of the given ERISC (0 or 1). Returns 0 on architectures without one.
+    virtual uint32_t get_execution_stage_breadcrumb(TTDevice* tt_device, CoreCoord eth_core, int erisc_no = 0) {
+        return 0;
+    }
+
     uint64_t get_asic_id(TTDevice* tt_device);
 
     virtual uint64_t get_unconnected_device_id(TTDevice* tt_device) = 0;

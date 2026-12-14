@@ -3,7 +3,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include <gtest/gtest.h>
+#include <sys/wait.h>
+#include <unistd.h>
 
+#include <functional>
 #include <mutex>
 #include <optional>
 #include <thread>
@@ -30,6 +33,24 @@ std::optional<int> first_device() {
         return std::nullopt;
     }
     return devices.front();
+}
+
+// Runs body in a forked child and returns the child's exit code, or -1 if it did not exit normally. The child always
+// leaves through _exit, even if body throws, so it never returns into the test runner or runs the parent's destructors.
+int run_in_child(const std::function<int()>& body) {
+    pid_t pid = fork();
+    if (pid == 0) {
+        try {
+            _exit(body());
+        } catch (...) {
+            _exit(2);
+        }
+    }
+    int status = 0;
+    if (pid < 0 || waitpid(pid, &status, 0) != pid || !WIFEXITED(status)) {
+        return -1;
+    }
+    return WEXITSTATUS(status);
 }
 
 }  // namespace
@@ -104,4 +125,45 @@ TEST(TestKmdMutex, HandleInAnotherThreadCannotAcquireWhileHeld) {
     }
 
     EXPECT_TRUE(try_acquire_in_thread()) << "Lock was not released";
+}
+
+// A forked child shares its parent's file descriptors, and KMD keeps a lock until the handle that took it is closed.
+// A lock the child takes must still be given back when the child exits, while the parent keeps its own handle open.
+TEST(TestKmdMutex, LockTakenInForkedChildIsReleasedWhenChildExits) {
+    std::optional<int> device_num = first_device();
+    if (!device_num.has_value()) {
+        GTEST_SKIP() << "No /dev/tenstorrent device present";
+    }
+
+    KmdMutex mutex(*device_num, TEST_KMD_LOCK_INDEX);
+    mutex.initialize();
+
+    ASSERT_EQ(run_in_child([&]() { return mutex.try_lock() ? 0 : 1; }), 0) << "The child could not take a free lock";
+
+    EXPECT_TRUE(mutex.try_lock()) << "The lock the child took outlived the child";
+    mutex.unlock();
+}
+
+// The child never held the lock its parent holds, so unlocking in the child must leave it held.
+TEST(TestKmdMutex, UnlockInForkedChildKeepsParentLock) {
+    std::optional<int> device_num = first_device();
+    if (!device_num.has_value()) {
+        GTEST_SKIP() << "No /dev/tenstorrent device present";
+    }
+
+    KmdMutex mutex(*device_num, TEST_KMD_LOCK_INDEX);
+    mutex.initialize();
+    ASSERT_TRUE(mutex.try_lock());
+
+    ASSERT_EQ(
+        run_in_child([&]() {
+            mutex.unlock();
+            return 0;
+        }),
+        0);
+
+    KmdMutex contender(*device_num, TEST_KMD_LOCK_INDEX);
+    contender.initialize();
+    EXPECT_FALSE(contender.try_lock()) << "The child released a lock its parent holds";
+    mutex.unlock();
 }

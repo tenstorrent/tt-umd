@@ -489,6 +489,17 @@ TEST_P(ClusterDescriptorRejectedIoDeviceTypeTest, YamlIsRejected) {
 INSTANTIATE_TEST_SUITE_P(
     UndefinedAndUnknownNames, ClusterDescriptorRejectedIoDeviceTypeTest, ::testing::Values("Undefined", "Bogus"));
 
+TEST(ApiClusterDescriptorOfflineTest, UnrecognizedBoardTypeIsRejected) {
+    std::ifstream fdesc(test_utils::get_cluster_desc_path("blackhole_P150.yaml"));
+    ASSERT_FALSE(fdesc.fail());
+    std::stringstream buffer;
+    buffer << fdesc.rdbuf();
+    std::string yaml = buffer.str();
+    yaml.replace(yaml.find("board_type: p150"), std::string("board_type: p150").size(), "board_type: p15O");
+
+    EXPECT_THROW(ClusterDescriptor::create_from_yaml_content(yaml), error::UmdException<error::RuntimeError>);
+}
+
 TEST(ApiClusterDescriptorOfflineTest, CreateFromDescription) {
     ClusterDescription description;
     ChipDescription& chip = description.chips[0];

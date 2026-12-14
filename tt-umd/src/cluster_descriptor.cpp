@@ -881,16 +881,14 @@ void load_chips_from_connectivity_descriptor(const YAML::Node &yaml, ClusterDesc
 
             uint64_t board_id = boardEntry[0]["board_id"].as<std::uint64_t>();
             const std::string &board_type_str = boardEntry[1]["board_type"].as<std::string>();
-            BoardType board_type = board_type_from_string(board_type_str);
-
+            // A board UMD has no support for is described as custom_board, so any other unrecognized string is a
+            // mistake in the descriptor rather than a custom board.
             if (board_type_name_map.count(to_lower(board_type_str)) == 0) {
-                log_warning(
-                    LogUMD,
-                    "Unknown board type '{}' for board id {}. "
-                    "Defaulting to CUSTOM_BOARD",
-                    board_type_str,
-                    board_id);
+                UMD_THROW(
+                    error::RuntimeError,
+                    fmt::format("Unknown board type '{}' for board id {}.", board_type_str, board_id));
             }
+            BoardType board_type = board_type_from_string(board_type_str);
 
             for (const auto &chip_node : boardEntry[2]["chips"]) {
                 const ChipId chip_id = chip_node.as<ChipId>();

@@ -22,19 +22,15 @@ class TestSystemMemory(unittest.TestCase):
         self.assertEqual(buffer.get_size(), 4096)
         self.assertEqual(buffer.read_from_sysmem(4, 16), b"\x01\x02\x03\x04")
 
-    def test_memoryview_shares_the_buffer_memory(self):
+    def test_bound_buffer_has_noc_address(self):
+        buffer = self.allocator.allocate_buffer(4096, bind_to_noc=True)
+
+        self.assertIsNotNone(buffer.get_noc_address())
+
+    def test_unbound_buffer_has_no_noc_address(self):
         buffer = self.allocator.allocate_buffer(4096)
 
-        memoryview(buffer)[0:2] = b"\xab\xcd"
-
-        self.assertEqual(buffer.read_from_sysmem(2), b"\xab\xcd")
-
-    def test_noc_address_only_when_bound(self):
-        bound = self.allocator.allocate_buffer(4096, bind_to_noc=True)
-        unbound = self.allocator.allocate_buffer(4096)
-
-        self.assertIsNotNone(bound.get_noc_address())
-        self.assertIsNone(unbound.get_noc_address())
+        self.assertIsNone(buffer.get_noc_address())
 
 
 if __name__ == "__main__":

@@ -16,27 +16,12 @@ using release_gil = nb::call_guard<nb::gil_scoped_release>;
 
 using namespace tt::umd;
 
-namespace {
-
-// Python's buffer protocol: memoryview(buffer) reads and writes the buffer's memory in place, and keeps the
-// buffer alive.
-int system_memory_buffer_getbuffer(PyObject *exporter, Py_buffer *view, int flags) {
-    SysmemBuffer *self = nb::inst_ptr<SysmemBuffer>(exporter);
-    return PyBuffer_FillInfo(view, exporter, self->get_va(), static_cast<Py_ssize_t>(self->get_size()), 0, flags);
-}
-
-PyType_Slot system_memory_buffer_slots[] = {
-    {Py_bf_getbuffer, reinterpret_cast<void *>(system_memory_buffer_getbuffer)}, {0, nullptr}};
-
-}  // namespace
-
 void bind_system_memory(nb::module_ &m) {
     nb::class_<SysmemBuffer>(
         m,
         "SystemMemoryBuffer",
-        nb::type_slots(system_memory_buffer_slots),
         "Host memory that the device can reach, released when the object is destroyed. Created by "
-        "SystemMemoryAllocator.allocate_buffer(). memoryview(buffer) gives its memory without a copy.")
+        "SystemMemoryAllocator.allocate_buffer().")
         .def("get_size", &SysmemBuffer::get_size, "Size of the buffer in bytes.")
         .def(
             "get_noc_address",

@@ -572,12 +572,9 @@ Cluster::Cluster(ClusterOptions options) {
                 }
 
                 // Nothing declared this simulator's topology, so ask the simulator: enumerate its chips and
-                // walk them the way silicon is walked. Quasar is excluded because TTSim models no ARC or
-                // Ethernet for it, so there is no firmware to discover a topology from -- it falls through to
-                // the mock descriptor below, as does RTL simulation. Lifting the exclusion is #3404.
-                const bool discoverable =
-                    is_ttsim_build && get_simulator_arch(options.simulator_directory) != tt::ARCH::QUASAR;
-                if (discoverable) {
+                // walk them the way silicon is walked. RTL simulation has no endpoints to enumerate, so it
+                // falls through to the mock descriptor below.
+                if (is_ttsim_build) {
                     TopologyDiscoveryOptions discovery_options = options.topology_discovery_options;
                     // The auto-detect below cannot run yet -- it reads the descriptor discovery is about
                     // to produce -- and a simulated device sizes its system memory as it is constructed.

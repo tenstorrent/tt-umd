@@ -385,10 +385,6 @@ protected:
         }
 
         arch_ = get_simulator_arch(simulator_path_);
-        if (arch_ == ARCH::QUASAR) {
-            GTEST_SKIP() << "TTSim models neither ARC nor Ethernet for Quasar, so there is no firmware to discover "
-                            "a topology from.";
-        }
 
         // How many chips this image models, which only whoever staged it knows -- the assertions
         // below are otherwise satisfied by a topology that lost a chip, since a discovery that

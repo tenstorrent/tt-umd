@@ -97,7 +97,9 @@ PcieProtocol::~PcieProtocol() {
 SiliconTlbWindow* PcieProtocol::get_cached_window(std::unique_ptr<SiliconTlbWindow>& window, TlbMapping mapping) {
     if (window == nullptr) {
         auto silicon_window = std::make_unique<SiliconTlbWindow>(
-            pci_device_->allocate_tlb(get_architecture_tlbs(pci_device_->get_arch()).cached_window_size, mapping),
+            *pci_device_,
+            get_architecture_tlbs(pci_device_->get_arch()).cached_window_size,
+            mapping,
             tlb_data{},
             static_cast<IoSafety>(use_safe_api_));
         silicon_window->set_io_timeout_hang_check(io_timeout_hang_check_);
@@ -204,11 +206,11 @@ PcieDeviceInfo PcieProtocol::get_device_info() const {
 
 std::unique_ptr<SiliconTlbWindow> PcieProtocol::allocate_tlb_window(size_t size, TlbMapping mapping) {
     if (size != 0) {
-        return std::make_unique<SiliconTlbWindow>(pci_device_->allocate_tlb(size, mapping));
+        return std::make_unique<SiliconTlbWindow>(*pci_device_, size, mapping);
     }
     for (const TlbSizeClass& size_class : get_architecture_tlbs(pci_device_->get_arch()).size_classes) {
         try {
-            return std::make_unique<SiliconTlbWindow>(pci_device_->allocate_tlb(size_class.size, mapping));
+            return std::make_unique<SiliconTlbWindow>(*pci_device_, size_class.size, mapping);
         } catch (const std::exception& e) {
             log_debug(LogUMD, "Failed to allocate TLB window of size {}: {}", size_class.size, e.what());
         }
@@ -635,9 +637,13 @@ SiliconTlbWindow* PcieProtocol::get_cached_dma_tlb_window(const tlb_data& config
     if (cached_dma_tlb_window_ == nullptr) {
         // The DMA engine, not the host, reads through this window, so it is not ordered behind our
         // config write - pass verify_config so every configure() confirms it landed first.
-        auto handle = pci_device_->allocate_tlb(
-            get_dma_tlb_size(pci_device_->get_arch()), TlbMapping::WC, /*verify_config=*/true);
-        cached_dma_tlb_window_ = std::make_unique<SiliconTlbWindow>(std::move(handle), config);
+        cached_dma_tlb_window_ = std::make_unique<SiliconTlbWindow>(
+            *pci_device_,
+            get_dma_tlb_size(pci_device_->get_arch()),
+            TlbMapping::WC,
+            config,
+            IoSafety::Disabled,
+            /*verify_config=*/true);
     }
 
     return cached_dma_tlb_window_.get();

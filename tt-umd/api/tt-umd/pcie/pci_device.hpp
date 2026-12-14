@@ -19,8 +19,6 @@
 #include <utility>
 #include <vector>
 
-#include "tt-umd/pcie/silicon_tlb_handle.hpp"
-#include "tt-umd/pcie/tlb_handle.hpp"
 #include "tt-umd/types/arch.hpp"
 #include "tt-umd/types/host_memory.hpp"
 #include "tt-umd/types/tlb.hpp"
@@ -312,17 +310,6 @@ public:
     static SemVer read_kernel_version();
 
     /**
-     * Allocate TLB resource from KMD.
-     *
-     * @param tlb_size Size of the TLB caller wants to allocate.
-     * @param mapping_type Type of TLB mapping to allocate (UC or WC).
-     * @param verify_config Whether the handle should confirm each configure() reached the device
-     *                      before returning; see TlbHandle's protected verify_config constructor.
-     */
-    std::unique_ptr<TlbHandle> allocate_tlb(
-        const size_t tlb_size, const TlbMapping tlb_mapping = TlbMapping::UC, const bool verify_config = false);
-
-    /**
      * Point a TLB window at the target described by tlb_config.
      *
      * @param tlb_index The TLB index/ID to configure
@@ -337,7 +324,7 @@ public:
      * @param verify Read the register back and wait until it holds the written configuration before
      *               returning. MMIO writes are posted, so without this the mapping is not
      *               guaranteed live on return. Only needed when the next user of the window is not
-     *               the host itself -- see TlbHandle's protected verify_config constructor. Costs a
+     *               the host itself -- see SiliconTlbWindow's verify_config. Costs a
      *               PCIe round trip. Ignored where the driver programs the window.
      */
     void configure_tlb(

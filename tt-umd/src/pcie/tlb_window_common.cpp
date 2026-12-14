@@ -21,7 +21,7 @@ namespace tt::umd {
 // TEMP: these live exactly as long as those casts do, i.e. until tlb_data is gone from the
 // window API and IoOrdering is what callers pass all the way down. tlb_data itself stays either way --
 // it is the hardware register descriptor (see tlb_data::apply_offset) and remains internal to the
-// handle/PCI layer.
+// window/PCI layer.
 static_assert(static_cast<uint64_t>(IoOrdering::RELAXED) == tlb_data::Relaxed);
 static_assert(static_cast<uint64_t>(IoOrdering::STRICT) == tlb_data::Strict);
 static_assert(static_cast<uint64_t>(IoOrdering::POSTED) == tlb_data::Posted);

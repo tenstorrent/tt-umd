@@ -37,9 +37,6 @@ struct ChipDescription {
     tt::ARCH arch = tt::ARCH::Invalid;
     BoardType board_type = BoardType::CUSTOM_BOARD;
     std::optional<uint64_t> board_id;
-    // The board ID in the 20-digit format, on boards flashed with one. board_id holds the 16-digit form, which drops
-    // digits, so two such boards can share it.
-    std::optional<std::string> extended_board_id;
     // Identifies the physical chip across processes. A cluster where any chip lacks one gets placeholder ids that
     // are stable only within the process.
     std::optional<uint64_t> unique_id;
@@ -60,6 +57,9 @@ struct ChipDescription {
     std::optional<uint8_t> asic_location;
     std::set<uint32_t> active_eth_channels;
     std::set<uint32_t> idle_eth_channels;
+    // The board ID in the 20-digit format, on boards flashed with one. board_id holds the 16-digit form, which drops
+    // digits, so two such boards can share it.
+    std::optional<std::string> extended_board_id;
 };
 
 // An Ethernet link between two chips of the cluster. Each link is listed once; it is reported in both directions.

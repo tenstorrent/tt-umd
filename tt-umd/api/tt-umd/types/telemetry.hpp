@@ -91,7 +91,12 @@ enum TelemetryTag : uint8_t {
     // speed and RPM, so these must only be read through Blackhole feature maps.
     FW_CAPABILITIES_0 = 78,
     FW_ACTIVE_CONFIG_0 = 79,
-    NUMBER_OF_TAGS = 80,
+    // The board ID as flashed, on boards that use the 20-digit format: the low 16 bits of BOARD_ID_EXT_HIGH, then
+    // BOARD_ID_EXT_MIDDLE, then BOARD_ID_EXT_LOW.
+    BOARD_ID_EXT_HIGH = 83,
+    BOARD_ID_EXT_MIDDLE = 84,
+    BOARD_ID_EXT_LOW = 85,
+    NUMBER_OF_TAGS = 86,
 };
 
 // Operating mode of a PCIe instance, as configured in the board's firmware table.

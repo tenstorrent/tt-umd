@@ -16,6 +16,7 @@
 
 #include "tt-umd-workload/chip/chip.hpp"
 #include "tt-umd-workload/cluster.hpp"
+#include "tt-umd/simulation/simulator_paths.hpp"
 #include "tt-umd/tt_device/tt_device.hpp"
 #include "tt-umd/types/cluster_descriptor_types.hpp"
 #include "tt-umd/types/cluster_types.hpp"
@@ -36,10 +37,15 @@ class SocDescriptor;
 // in the held TTDevice subtype, not in this class.
 class SimulationChip : public Chip {
 public:
-    static std::string get_soc_descriptor_path_from_simulator_path(const std::filesystem::path& simulator_path);
-    // An optional cluster_descriptor.yaml beside the simulator describes a (possibly multichip) topology.
-    // Returns the path where it would live; the file is not required to exist.
-    static std::string get_cluster_descriptor_path_from_simulator_path(const std::filesystem::path& simulator_path);
+    [[deprecated("Use tt::umd::get_simulator_soc_descriptor_path()")]] static std::string
+    get_soc_descriptor_path_from_simulator_path(const std::filesystem::path& simulator_path) {
+        return get_simulator_soc_descriptor_path(simulator_path);
+    }
+
+    [[deprecated("Use tt::umd::get_simulator_cluster_descriptor_path()")]] static std::string
+    get_cluster_descriptor_path_from_simulator_path(const std::filesystem::path& simulator_path) {
+        return get_simulator_cluster_descriptor_path(simulator_path);
+    }
 
     static std::unique_ptr<SimulationChip> create(
         const std::filesystem::path& simulator_directory,

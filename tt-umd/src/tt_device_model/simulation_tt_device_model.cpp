@@ -17,6 +17,7 @@
 #include "tt_device/firmware/blackhole_device_firmware.hpp"
 #include "tt_device/firmware/simulation_device_firmware.hpp"
 #include "tt_device/firmware/wormhole_device_firmware.hpp"
+#include "tt_device/protocol/io_window_factory.hpp"
 
 namespace tt::umd {
 
@@ -30,22 +31,22 @@ std::shared_ptr<SocArchDescriptor> resolve(
     const SocDescriptor &soc_descriptor, const std::shared_ptr<SocArchDescriptor> &soc_arch_descriptor) {
     if (soc_arch_descriptor != nullptr) {
         log_debug(tt::LogEmulationDriver, "Simulated device uses the SocArchDescriptor supplied by the caller.");
-        return resolve_soc_arch_descriptor(soc_descriptor.arch, soc_arch_descriptor);
+        return resolve_soc_arch_descriptor(soc_descriptor.get_arch(), soc_arch_descriptor);
     }
-    if (!soc_descriptor.device_descriptor_file_path.empty() &&
-        std::filesystem::exists(soc_descriptor.device_descriptor_file_path)) {
+    if (!soc_descriptor.get_device_descriptor_file_path().empty() &&
+        std::filesystem::exists(soc_descriptor.get_device_descriptor_file_path())) {
         log_debug(
             tt::LogEmulationDriver,
             "Simulated device uses the SocArchDescriptor from the simulator's own {}.",
-            soc_descriptor.device_descriptor_file_path);
-        return std::make_shared<SocArchDescriptor>(soc_descriptor.device_descriptor_file_path);
+            soc_descriptor.get_device_descriptor_file_path());
+        return std::make_shared<SocArchDescriptor>(soc_descriptor.get_device_descriptor_file_path());
     }
     log_debug(
         tt::LogEmulationDriver,
         "Simulated device uses the {} architecture constants: no simulator descriptor at '{}'.",
-        arch_to_str(soc_descriptor.arch),
-        soc_descriptor.device_descriptor_file_path);
-    return resolve_soc_arch_descriptor(soc_descriptor.arch, soc_arch_descriptor);
+        arch_to_str(soc_descriptor.get_arch()),
+        soc_descriptor.get_device_descriptor_file_path());
+    return resolve_soc_arch_descriptor(soc_descriptor.get_arch(), soc_arch_descriptor);
 }
 
 // A simulator cannot hang the way a bus can: an access either reaches it in-process or throws. So
@@ -68,12 +69,12 @@ SimulationTTDeviceModel::SimulationTTDeviceModel(
     const SocDescriptor &soc_descriptor,
     std::unique_ptr<SimulationSysmemManager> sysmem_manager,
     const std::shared_ptr<SocArchDescriptor> &soc_arch_descriptor) :
-    arch_(soc_descriptor.arch),
+    arch_(soc_descriptor.get_arch()),
     soc_arch_descriptor_(resolve(soc_descriptor, soc_arch_descriptor)),
-    architecture_impl_(ArchitectureImplementation::create(soc_descriptor.arch)),
+    architecture_impl_(ArchitectureImplementation::create(soc_descriptor.get_arch())),
     tt_sim_protocol_(std::make_unique<TTSimProtocol>(this)),
     hang_detector_(std::make_unique<SimulationHangDetector>()),
-    device_firmware_(std::make_unique<SimulationDeviceFirmware>(soc_descriptor.arch)),
+    device_firmware_(std::make_unique<SimulationDeviceFirmware>(soc_descriptor.get_arch())),
     sysmem_manager_(std::move(sysmem_manager)) {}
 
 // Out-of-line: the unique_ptr members hold forward-declared types, whose deleters need a
@@ -82,7 +83,11 @@ SimulationTTDeviceModel::~SimulationTTDeviceModel() = default;
 
 std::unique_ptr<IoWindow> SimulationTTDeviceModel::create_io_window(
     TargetIoWindowConfig target, HostIoWindowConfig host, IoOrdering ordering) {
-    return nullptr;
+    return io_window_factory_ == nullptr ? nullptr : io_window_factory_->create_io_window(target, host, ordering);
+}
+
+void SimulationTTDeviceModel::set_io_window_factory(std::unique_ptr<IoWindowFactory> io_window_factory) {
+    io_window_factory_ = std::move(io_window_factory);
 }
 
 // Serving a protocol is what lets the architecture's firmware, telemetry reader and firmware-info

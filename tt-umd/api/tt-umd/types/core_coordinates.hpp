@@ -36,6 +36,8 @@ enum class CoreType {
     HARVESTED,
     ETH,
     WORKER,
+    // No Tenstorrent chip has L3; IP client designs place it on their memory tiles.
+    L3,
     COUNT,
     UNSPECIFIED,
 };
@@ -81,6 +83,8 @@ static inline std::string to_str(const CoreType core_type) {
             return "ETH";
         case CoreType::WORKER:
             return "WORKER";
+        case CoreType::L3:
+            return "L3";
         case CoreType::UNSPECIFIED:
             return "UNSPECIFIED";
         default:
@@ -110,6 +114,8 @@ static inline char type_shorthand(const CoreType type) {
             return 's';
         case CoreType::L2CPU:
             return 'l';
+        case CoreType::L3:
+            return 'm';
         case CoreType::UNSPECIFIED:
             return '\0';
         default:

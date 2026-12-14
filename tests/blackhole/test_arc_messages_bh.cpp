@@ -23,9 +23,9 @@
 using namespace tt::umd;
 
 // The ArcMessenger these tests used to create built its own message queue, so it worked without
-// init_tt_device(). The firmware command path refuses to talk to firmware that has not reported
+// init_device(). The firmware command path refuses to talk to firmware that has not reported
 // ready, so each test brings the firmware up first - init_firmware() is the lighter entry that
-// skips the SocDescriptor construction the full init_tt_device() would add.
+// skips the SocDescriptor construction the full init_device() would add.
 
 TEST(BlackholeArcMessages, BlackholeArcMessagesBasic) {
     std::vector<int> pci_device_ids = PCIDevice::enumerate_devices();
@@ -95,7 +95,7 @@ TEST(BlackholeArcMessages, BlackholeArcMessageHigherAIClock) {
     for (int pci_device_id : pci_device_ids) {
         std::unique_ptr<TTDevice> tt_device = create_tt_device(pci_device_id);
         tt_device->set_power_state(PowerState::HIGH);
-        tt_device->init_tt_device();
+        tt_device->init_device();
         tt_devices.push_back(std::move(tt_device));
     }
 
@@ -135,7 +135,7 @@ TEST(BlackholeArcMessages, MultipleThreadsArcMessages) {
     for (int pci_device_id : pci_device_ids) {
         std::unique_ptr<TTDevice> tt_device = create_tt_device(pci_device_id);
         tt_device->set_power_state(PowerState::HIGH);
-        tt_device->init_tt_device();
+        tt_device->init_device();
 
         // Both threads drive the same firmware command path; the named ARC mutex serializes them
         // exactly as it serialized the per-thread ArcMessenger instances this test used to create.

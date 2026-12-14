@@ -573,3 +573,9 @@ INSTANTIATE_TEST_SUITE_P(
         0x78000000000,
         // Firmware's own extended board ID test vector (0x0100, 0x0781DC0F26410001) packed into the legacy layout.
         0x01000781F2641001));
+
+// A board UMD does not know yet must still be describable, so its board ID decodes to UNKNOWN rather than throwing.
+TEST(BoardIdTest, UnknownUpiMapsToUnknownBoardType) {
+    // UPI 0x123 is not assigned to any board.
+    EXPECT_EQ(get_board_type_from_board_id(0x123000000000), BoardType::UNKNOWN);
+}

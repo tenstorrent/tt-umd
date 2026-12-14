@@ -29,9 +29,8 @@ set(BAREMETAL_TESTS_SRCS
     # their tests need no card and no simulation build -- they run in the no-card baremetal CI lane.
     test_simulation_server_socket.cpp
     test_simulation_client.cpp
-    test_eth_ipc.cpp
     test_simulation_server_transport.cpp
-    test_tlb_window_flags.cpp
+    test_silicon_tlb_window.cpp
 )
 
 add_executable(baremetal_tests ${BAREMETAL_TESTS_SRCS})

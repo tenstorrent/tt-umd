@@ -39,7 +39,7 @@ uint64_t TopologyDiscoveryWormhole::get_remote_board_id(TTDevice* tt_device, Cor
     }
 
     uint32_t board_id;
-    tt_device->read_from_device(
+    tt_device->read_data(
         &board_id,
         eth_core,
         EthAddresses::RESULTS_BUF + (4 * EthAddresses::ERISC_REMOTE_BOARD_ID_LO_OFFSET),
@@ -60,14 +60,14 @@ uint64_t TopologyDiscoveryWormhole::get_local_board_id(TTDevice* tt_device, Core
 
 uint64_t TopologyDiscoveryWormhole::get_local_asic_id(TTDevice* tt_device, CoreCoord eth_core) {
     uint32_t asic_id_lo;
-    tt_device->read_from_device(
+    tt_device->read_data(
         &asic_id_lo,
         eth_core,
         EthAddresses::RESULTS_BUF + (4 * EthAddresses::ERISC_LOCAL_BOARD_ID_LO_OFFSET),
         sizeof(uint32_t),
         options.noc);
     uint32_t asic_id_hi;
-    tt_device->read_from_device(
+    tt_device->read_data(
         &asic_id_hi,
         eth_core,
         EthAddresses::RESULTS_BUF + (4 * (EthAddresses::ERISC_LOCAL_BOARD_ID_LO_OFFSET + 1)),
@@ -78,14 +78,14 @@ uint64_t TopologyDiscoveryWormhole::get_local_asic_id(TTDevice* tt_device, CoreC
 
 uint64_t TopologyDiscoveryWormhole::get_remote_asic_id(TTDevice* tt_device, CoreCoord eth_core) {
     uint32_t asic_id_lo;
-    tt_device->read_from_device(
+    tt_device->read_data(
         &asic_id_lo,
         eth_core,
         EthAddresses::RESULTS_BUF + (4 * EthAddresses::ERISC_REMOTE_BOARD_ID_LO_OFFSET),
         sizeof(uint32_t),
         options.noc);
     uint32_t asic_id_hi;
-    tt_device->read_from_device(
+    tt_device->read_data(
         &asic_id_hi,
         eth_core,
         EthAddresses::RESULTS_BUF + (4 * (EthAddresses::ERISC_REMOTE_BOARD_ID_LO_OFFSET + 1)),
@@ -96,7 +96,7 @@ uint64_t TopologyDiscoveryWormhole::get_remote_asic_id(TTDevice* tt_device, Core
 
 std::optional<EthCoord> TopologyDiscoveryWormhole::get_local_eth_coord(TTDevice* tt_device, CoreCoord eth_core) {
     uint32_t current_device_eth_coord_info;
-    tt_device->read_from_device(
+    tt_device->read_data(
         &current_device_eth_coord_info, eth_core, EthAddresses::NODE_INFO + 8, sizeof(uint32_t), options.noc);
 
     EthCoord eth_coord;
@@ -115,13 +115,13 @@ std::optional<EthCoord> TopologyDiscoveryWormhole::get_remote_eth_coord(TTDevice
     EthCoord eth_coord;
     eth_coord.cluster_id = 0;
     uint32_t remote_id;
-    tt_device->read_from_device(
+    tt_device->read_data(
         &remote_id, eth_core, EthAddresses::NODE_INFO + (4 * rack_offset), sizeof(uint32_t), options.noc);
 
     eth_coord.rack = remote_id & 0xFF;
     eth_coord.shelf = (remote_id >> 8) & 0xFF;
 
-    tt_device->read_from_device(
+    tt_device->read_data(
         &remote_id, eth_core, EthAddresses::NODE_INFO + (4 * shelf_offset), sizeof(uint32_t), options.noc);
 
     eth_coord.x = (remote_id >> 16) & 0x3F;
@@ -150,7 +150,7 @@ std::unique_ptr<TTDevice> TopologyDiscoveryWormhole::create_remote_device(
 
 uint32_t TopologyDiscoveryWormhole::get_remote_eth_channel(TTDevice* tt_device, CoreCoord local_eth_core) {
     uint32_t remote_eth_id;
-    tt_device->read_from_device(
+    tt_device->read_data(
         &remote_eth_id,
         local_eth_core,
         EthAddresses::RESULTS_BUF + 4 * EthAddresses::ERISC_REMOTE_ETH_ID_OFFSET,
@@ -171,8 +171,7 @@ void TopologyDiscoveryWormhole::init_first_device(TTDevice* tt_device) {
 
 SemVer TopologyDiscoveryWormhole::get_eth_fw_version_from_core(TTDevice* tt_device, CoreCoord eth_core) {
     uint32_t eth_fw_version_read;
-    tt_device->read_from_device(
-        &eth_fw_version_read, eth_core, wormhole::ETH_FW_VERSION_ADDR, sizeof(uint32_t), options.noc);
+    tt_device->read_data(&eth_fw_version_read, eth_core, wormhole::ETH_FW_VERSION_ADDR, sizeof(uint32_t), options.noc);
     return SemVer::from_wormhole_eth_firmware_tag(eth_fw_version_read);
 }
 
@@ -181,7 +180,7 @@ uint64_t TopologyDiscoveryWormhole::get_unconnected_device_id(TTDevice* tt_devic
 void TopologyDiscoveryWormhole::verify_routing_firmware_state(
     TTDevice* tt_device, uint64_t asic_id, const CoreCoord eth_core) {
     uint32_t routing_firmware_disabled;
-    tt_device->read_from_device(
+    tt_device->read_data(
         &routing_firmware_disabled, eth_core, EthAddresses::ROUTING_FIRMWARE_STATE, sizeof(uint32_t), options.noc);
     bool unexpected_config =
         (galaxy_mode && routing_firmware_disabled == 0) || (!galaxy_mode && routing_firmware_disabled == 1);
@@ -201,7 +200,7 @@ void TopologyDiscoveryWormhole::verify_routing_firmware_state(
 
 bool TopologyDiscoveryWormhole::is_eth_port_disabled(TTDevice* tt_device, CoreCoord eth_core) {
     uint32_t port_disable_mask = 0;
-    tt_device->read_from_device(
+    tt_device->read_data(
         &port_disable_mask, eth_core, wormhole::ETH_BOOT_PARAMS_PORT_DISABLE_ADDR, sizeof(uint32_t), options.noc);
     const uint32_t channel = tt_device->get_soc_descriptor().get_eth_channel_for_core(eth_core);
     return (port_disable_mask >> channel) & 1;
@@ -209,14 +208,13 @@ bool TopologyDiscoveryWormhole::is_eth_port_disabled(TTDevice* tt_device, CoreCo
 
 uint32_t TopologyDiscoveryWormhole::get_eth_heartbeat(TTDevice* tt_device, CoreCoord eth_core) {
     uint32_t heartbeat_value = 0;
-    tt_device->read_from_device(
-        &heartbeat_value, eth_core, wormhole::ETH_HEARTBEAT_ADDR, sizeof(uint32_t), options.noc);
+    tt_device->read_data(&heartbeat_value, eth_core, wormhole::ETH_HEARTBEAT_ADDR, sizeof(uint32_t), options.noc);
     return heartbeat_value;
 }
 
 uint32_t TopologyDiscoveryWormhole::get_eth_postcode(TTDevice* tt_device, CoreCoord eth_core) {
     uint32_t postcode = 0;
-    tt_device->read_from_device(&postcode, eth_core, wormhole::ETH_POSTCODE_ADDR, sizeof(uint32_t), options.noc);
+    tt_device->read_data(&postcode, eth_core, wormhole::ETH_POSTCODE_ADDR, sizeof(uint32_t), options.noc);
     return postcode;
 }
 
@@ -252,7 +250,7 @@ void TopologyDiscoveryWormhole::retrain_eth_cores() {
                 log_debug(
                     LogUMD, "Retraining ETH core {} on device {}, attempt {}.", eth_core.str(), asic_id, attempt + 1);
                 uint32_t trigger_val = wormhole::ETH_TRIGGER_RETRAIN_VAL;
-                tt_device->write_to_device_reg(
+                tt_device->write_ctrl(
                     &trigger_val, eth_core, wormhole::ETH_RETRAIN_ADDR, sizeof(uint32_t), options.noc);
                 all_eth_cores_trained = false;
             }

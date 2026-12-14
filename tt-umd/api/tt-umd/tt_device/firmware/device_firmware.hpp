@@ -4,6 +4,8 @@
 
 #pragma once
 
+#include <fmt/format.h>
+
 #include <chrono>
 #include <cstdint>
 #include <optional>
@@ -14,6 +16,7 @@
 #include "tt-umd/types/noc_id.hpp"
 #include "tt-umd/types/power_state.hpp"
 #include "tt-umd/types/xy_pair.hpp"
+#include "tt-umd/utils/error.hpp"
 
 namespace tt::umd {
 
@@ -157,21 +160,22 @@ public:
         [[maybe_unused]] NocId noc_id = NocId::DEFAULT_NOC) = 0;
 
     /**
-     * @brief Retrieves the address of the runtime telemetry buffer.
+     * @brief Reads the current training status of a DRAM channel.
+     *
+     * Optional to implement: the default reports the status as unavailable by throwing, since every
+     * DramTrainingStatus value would claim a state the firmware never reported, and IN_PROGRESS would keep a
+     * polling caller waiting. Per-channel status is available through
+     * FirmwareInfoProvider::get_dram_training_status().
+     *
+     * @param dram_channel The DRAM channel index to query.
      * @param noc_id NOC to route through.
-     * @return std::optional<uint64_t> NOC address of the runtime telemetry buffer on the ARC core, usable
-     * directly for reads/writes to the ARC core. 0 if firmware has not published the buffer.
+     * @return DramTrainingStatus The current training state.
+     * @throws error::RuntimeError if the implementation does not provide the status.
      */
-    virtual std::optional<uint64_t> get_runtime_telemetry_buffer_address(
-        [[maybe_unused]] NocId noc_id = NocId::DEFAULT_NOC) = 0;
-
-    /**
-     * @brief Retrieves the size of the runtime telemetry buffer.
-     * @param noc_id NOC to route through.
-     * @return std::optional<uint32_t> Size of the runtime telemetry buffer.
-     */
-    virtual std::optional<uint32_t> get_runtime_telemetry_buffer_size(
-        [[maybe_unused]] NocId noc_id = NocId::DEFAULT_NOC) = 0;
+    virtual DramTrainingStatus get_dram_channel_training_status(
+        uint32_t dram_channel, [[maybe_unused]] NocId noc_id = NocId::DEFAULT_NOC) {
+        UMD_THROW(error::RuntimeError, fmt::format("DRAM channel {} training status is not available.", dram_channel));
+    }
 
     /**
      * @brief Reads the free-running reference clock counter the management processor exposes.
@@ -183,6 +187,22 @@ public:
      * @return uint64_t The current reference clock tick count.
      */
     virtual uint64_t get_refclk_counter([[maybe_unused]] NocId noc_id = NocId::DEFAULT_NOC) = 0;
+
+    /**
+     * @brief Retrieves the address of the runtime telemetry buffer; nullopt where the device has none.
+     */
+    [[deprecated("Use FirmwareInfoProvider::get_runtime_telemetry_buffer_address()")]] virtual std::optional<uint64_t>
+    get_runtime_telemetry_buffer_address([[maybe_unused]] NocId noc_id = NocId::DEFAULT_NOC) {
+        return std::nullopt;
+    }
+
+    /**
+     * @brief Retrieves the size of the runtime telemetry buffer; nullopt where the device has none.
+     */
+    [[deprecated("Use FirmwareInfoProvider::get_runtime_telemetry_buffer_size()")]] virtual std::optional<uint32_t>
+    get_runtime_telemetry_buffer_size([[maybe_unused]] NocId noc_id = NocId::DEFAULT_NOC) {
+        return std::nullopt;
+    }
 };
 
 }  // namespace tt::umd

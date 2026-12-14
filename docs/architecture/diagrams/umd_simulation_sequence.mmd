@@ -27,7 +27,7 @@ sequenceDiagram
   Note over SD,HOST: A host can also serve its device on a socket (opt-in), which makes it the host clients attach to
   CL->>SC: SimulationChip(tt_device)
   Note over SC: start/close_device are no-ops, TTDevice owns lifecycle
-  SC->>SD: read_from_device(core, addr, size)
+  SC->>SD: read_data(core, addr, size)
   alt client
     SD->>HOST: READ request over the socket (SimulationClient::transact)
     HOST-->>SD: response

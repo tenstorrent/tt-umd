@@ -4,6 +4,7 @@
 
 #include <gtest/gtest.h>
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -38,7 +39,7 @@ constexpr size_t RANGE_SIZE = 0x20000;
 std::unique_ptr<TTDevice> open_device(int pci_device_id) {
     std::unique_ptr<TTDevice> device = create_tt_device(pci_device_id);
     device->set_power_state(PowerState::HIGH);
-    device->init_tt_device();
+    device->init_device();
     return device;
 }
 
@@ -88,23 +89,22 @@ protected:
         const PeerWindow& window, CoreCoord target_core, uint64_t range_start, uint64_t addr, uint32_t pattern) {
         // Clear the target first, so a pattern left by an earlier run cannot pass the test.
         const uint32_t zero = 0;
-        target_->write_to_device(&zero, target_core, addr, sizeof(zero));
+        target_->write_data(&zero, target_core, addr, sizeof(zero));
         uint32_t cleared = 0xffffffff;
-        target_->read_from_device(&cleared, target_core, addr, sizeof(cleared));
+        target_->read_data(&cleared, target_core, addr, sizeof(cleared));
         ASSERT_EQ(cleared, 0);
 
         const CoreCoord initiator_pcie = first_core(*initiator_, CoreType::PCIE);
         const uint64_t peer_addr = window.get_address() + (addr - range_start);
-        initiator_->write_to_device(&pattern, initiator_pcie, peer_addr, sizeof(pattern));
+        initiator_->write_data(&pattern, initiator_pcie, peer_addr, sizeof(pattern));
 
         // The read follows the write along the same path, so it returns only once the write has landed.
         uint32_t read_through_initiator = 0;
-        initiator_->read_from_device(
-            &read_through_initiator, initiator_pcie, peer_addr, sizeof(read_through_initiator));
+        initiator_->read_data(&read_through_initiator, initiator_pcie, peer_addr, sizeof(read_through_initiator));
         EXPECT_EQ(read_through_initiator, pattern);
 
         uint32_t read_on_target = 0;
-        target_->read_from_device(&read_on_target, target_core, addr, sizeof(read_on_target));
+        target_->read_data(&read_on_target, target_core, addr, sizeof(read_on_target));
         EXPECT_EQ(read_on_target, pattern);
     }
 
@@ -121,6 +121,28 @@ TEST_P(ApiPeerWindowNocTest, WriteThroughInitiatorReachesTargetCore) {
         target_->export_window_to_device(initiator_id(), target_core, 0, RANGE_SIZE, IoOrdering::STRICT, GetParam());
 
     expect_write_through_initiator_lands(*window, target_core, 0, SAFE_IO_L1_ADDRESS, 0x600d600d);
+}
+
+// Polls on the target instead of reading back through the window.
+TEST_P(ApiPeerWindowNocTest, WriteThroughUnicastWriteWindowReachesTargetCore) {
+    const CoreCoord target_core = first_core(*target_, CoreType::TENSIX);
+    const std::unique_ptr<PeerWindow> window = target_->export_window_to_device(
+        initiator_id(), target_core, 0, RANGE_SIZE, IoOrdering::POSTED, GetParam(), WindowFlags::UnicastWrite);
+    const uint32_t zero = 0;
+    target_->write_data(&zero, target_core, SAFE_IO_L1_ADDRESS, sizeof(zero));
+    uint32_t read_on_target = 0xffffffff;
+    target_->read_data(&read_on_target, target_core, SAFE_IO_L1_ADDRESS, sizeof(read_on_target));
+    ASSERT_EQ(read_on_target, 0);
+
+    const uint32_t pattern = 0xa11ce5ed;
+    initiator_->write_data(
+        &pattern, first_core(*initiator_, CoreType::PCIE), window->get_address() + SAFE_IO_L1_ADDRESS, sizeof(pattern));
+
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(1);
+    while (read_on_target != pattern && std::chrono::steady_clock::now() < deadline) {
+        target_->read_data(&read_on_target, target_core, SAFE_IO_L1_ADDRESS, sizeof(read_on_target));
+    }
+    EXPECT_EQ(read_on_target, pattern);
 }
 
 INSTANTIATE_TEST_SUITE_P(
@@ -231,6 +253,29 @@ INSTANTIATE_TEST_SUITE_P(
         RejectedRange{"LargerThanTwoMiB", 0, 0x400000},
         RejectedRange{"EightGiB", 0, 0x200000000ULL}),
     [](const ::testing::TestParamInfo<RejectedRange>& info) { return info.param.name; });
+
+class ApiPeerWindowRejectedFlagsTest : public ApiPeerWindowTest, public ::testing::WithParamInterface<WindowFlags> {};
+
+TEST_P(ApiPeerWindowRejectedFlagsTest, Throws) {
+    EXPECT_THROW(
+        target_->export_window_to_device(
+            initiator_id(),
+            first_core(*target_, CoreType::TENSIX),
+            0,
+            RANGE_SIZE,
+            IoOrdering::POSTED,
+            NocId::NOC0,
+            GetParam()),
+        error::UmdException<error::RuntimeError>);
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    ApiPeerWindowTest,
+    ApiPeerWindowRejectedFlagsTest,
+    ::testing::Values(WindowFlags::UnicastRead, WindowFlags::UnicastWrite | WindowFlags::NonCacheable),
+    [](const ::testing::TestParamInfo<WindowFlags>& info) {
+        return info.param == WindowFlags::UnicastRead ? "UnicastRead" : "UnicastWriteNonCacheable";
+    });
 
 // Rejections that need only the target device.
 class ApiPeerWindowSingleDeviceTest : public ::testing::Test {

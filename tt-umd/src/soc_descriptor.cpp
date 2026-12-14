@@ -55,6 +55,13 @@ static const std::unordered_map<tt_xy_pair, tt_xy_pair> ROUTER_NOC1_TO_TRANSLATE
 
 // clang-format on
 
+static void assert_memory_core_type(const CoreType core_type) {
+    UMD_ASSERT(
+        core_type == CoreType::DRAM || core_type == CoreType::L3,
+        error::RuntimeError,
+        fmt::format("Core type {} has no memory channels.", to_str(core_type)));
+}
+
 void SocDescriptor::write_coords(void *out, const CoreCoord &core) const {
     YAML::Emitter *emitter = static_cast<YAML::Emitter *>(out);
 
@@ -269,12 +276,29 @@ xy_pair SocDescriptor::translate_chip_coord_to_translated(const CoreCoord core, 
     return translate_chip_coord_to_translated_coord(core, noc_id).to_pair();
 }
 
-int SocDescriptor::get_num_dram_channels() const { return static_cast<int>(get_grid_size(CoreType::DRAM).x); }
+int SocDescriptor::get_num_dram_channels() const { return get_num_memory_channels(CoreType::DRAM); }
 
 CoreCoord SocDescriptor::get_dram_core_for_channel(
     int dram_chan, int subchannel, const CoordSystem coord_system) const {
-    const CoreCoord logical_dram_coord = CoreCoord(dram_chan, subchannel, CoreType::DRAM, CoordSystem::LOGICAL);
-    return translate_coord_to(logical_dram_coord, coord_system);
+    return get_memory_core_for_channel(CoreType::DRAM, dram_chan, subchannel, coord_system);
+}
+
+int SocDescriptor::get_num_memory_channels(CoreType type) const {
+    assert_memory_core_type(type);
+    return static_cast<int>(get_grid_size(type).x);
+}
+
+CoreCoord SocDescriptor::get_memory_core_for_channel(
+    CoreType type, int channel, int subchannel, const CoordSystem coord_system) const {
+    assert_memory_core_type(type);
+    return translate_coord_to(CoreCoord(channel, subchannel, type, CoordSystem::LOGICAL), coord_system);
+}
+
+std::pair<int, int> SocDescriptor::get_memory_channel_for_core(
+    const CoreCoord &core_coord, const CoordSystem coord_system) const {
+    assert_memory_core_type(core_coord.core_type);
+    const CoreCoord logical_core = translate_coord_to(core_coord, CoordSystem::LOGICAL);
+    return std::make_pair(logical_core.x, logical_core.y);
 }
 
 std::unordered_set<CoreCoord> SocDescriptor::translate_coords_to(
@@ -524,17 +548,20 @@ tt_xy_pair SocDescriptor::get_harvested_grid_size(const CoreType core_type) cons
     return coordinate_manager->get_harvested_grid_size(core_type);
 }
 
-std::vector<std::vector<CoreCoord>> SocDescriptor::get_dram_cores() const {
-    const std::vector<CoreCoord> dram_cores = coordinate_manager->get_cores(CoreType::DRAM);
-    const tt_xy_pair dram_grid_size = coordinate_manager->get_grid_size(CoreType::DRAM);
+std::vector<std::vector<CoreCoord>> SocDescriptor::get_dram_cores() const { return get_memory_cores(CoreType::DRAM); }
 
-    std::vector<std::vector<CoreCoord>> dram_cores_per_bank(dram_grid_size.x);
-    for (size_t bank = 0; bank < dram_grid_size.x; bank++) {
-        for (size_t noc_port = 0; noc_port < dram_grid_size.y; noc_port++) {
-            dram_cores_per_bank[bank].push_back(dram_cores[bank * dram_grid_size.y + noc_port]);
+std::vector<std::vector<CoreCoord>> SocDescriptor::get_memory_cores(CoreType type) const {
+    assert_memory_core_type(type);
+    const std::vector<CoreCoord> cores = coordinate_manager->get_cores(type);
+    const tt_xy_pair channel_grid_size = coordinate_manager->get_grid_size(type);
+
+    std::vector<std::vector<CoreCoord>> cores_per_channel(channel_grid_size.x);
+    for (size_t channel = 0; channel < channel_grid_size.x; channel++) {
+        for (size_t subchannel = 0; subchannel < channel_grid_size.y; subchannel++) {
+            cores_per_channel[channel].push_back(cores[channel * channel_grid_size.y + subchannel]);
         }
     }
-    return dram_cores_per_bank;
+    return cores_per_channel;
 }
 
 uint32_t SocDescriptor::get_num_eth_channels() const {

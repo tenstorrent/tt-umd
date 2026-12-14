@@ -47,6 +47,12 @@ public:
 
     virtual DeviceL1AddressParams get_l1_address_params() const = 0;
 
+    /**
+     * @brief DRAM address-map parameters: the DRAM barrier the device uses until the caller sets one.
+     * @return The DeviceDramAddressParams for this architecture.
+     */
+    virtual DeviceDramAddressParams get_dram_address_params() const { return {}; }
+
     static std::unique_ptr<ArchitectureImplementation> create(tt::ARCH architecture);
 };
 

@@ -5,7 +5,7 @@ flowchart TD
   A -- BH --> B[TopologyDiscoveryBlackhole]
   W --> L
   B --> L
-  L["for each PCIe device:<br/>create TTDevice, init_tt_device()"] --> LI{init ok?}
+  L["for each PCIe device:<br/>create TTDevice, init_device()"] --> LI{init ok?}
   LI -- no --> LU["mock ASIC ID 0xDEADDEAD..,<br/>record health error"]
   LI -- yes --> F{"first device?"}
   F -- yes --> G["init_first_device():<br/>galaxy_mode = board is UBB"]

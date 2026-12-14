@@ -155,7 +155,10 @@ class TestTTDevice(unittest.TestCase):
             # rejected with a BufferError rather than silently discarding the
             # device data.
             with self.assertRaises(BufferError):
-                dev.noc_read(0, tensix_core.x, tensix_core.y, 0x300, bytes(buffer_size))
+                # Deliberately wrong type: the stub only accepts writable buffers.
+                dev.noc_read(  # type: ignore[call-overload]
+                    0, tensix_core.x, tensix_core.y, 0x300, bytes(buffer_size)
+                )
             dev.set_power_state(tt_umd.TTDevice.PowerState.LOW)
 
     def test_register_write_read(self):
@@ -320,7 +323,10 @@ class TestTTDevice(unittest.TestCase):
             # A read-only buffer (e.g. bytes) cannot be filled and must be
             # rejected with a BufferError.
             with self.assertRaises(BufferError):
-                read_fn(0, tensix_core.x, tensix_core.y, 0x300, bytes(buffer_size))
+                # Deliberately wrong type: the stub only accepts writable buffers.
+                read_fn(  # type: ignore[call-overload]
+                    0, tensix_core.x, tensix_core.y, 0x300, bytes(buffer_size)
+                )
             dev.set_power_state(tt_umd.TTDevice.PowerState.LOW)
 
     def test_remote_tt_device(self):

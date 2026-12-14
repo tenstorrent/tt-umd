@@ -114,7 +114,14 @@ void BlackholeDeviceFirmware::init_firmware(std::chrono::milliseconds timeout_ms
         device_protocol_, tt::ARCH::BLACKHOLE, arc_core_noc0_, arc_core_noc1_);
 
     firmware_info_provider_ = FirmwareInfoProviderImplementation::create_firmware_info_provider(
-        tt::ARCH::BLACKHOLE, device_protocol_, arc_core_noc0_, arc_core_noc1_, firmware_telemetry_reader_.get());
+        tt::ARCH::BLACKHOLE,
+        device_protocol_,
+        arc_core_noc0_,
+        arc_core_noc1_,
+        firmware_telemetry_reader_.get(),
+        [this](void* mem_ptr, uint64_t arc_addr_offset, size_t size, NocId noc_id) {
+            read_from_arc_apb(mem_ptr, arc_addr_offset, size, noc_id);
+        });
 }
 
 FirmwareTelemetryReader* BlackholeDeviceFirmware::get_firmware_telemetry_reader() const {
@@ -123,6 +130,20 @@ FirmwareTelemetryReader* BlackholeDeviceFirmware::get_firmware_telemetry_reader(
 
 FirmwareInfoProvider* BlackholeDeviceFirmware::get_firmware_info_provider() const {
     return firmware_info_provider_.get();
+}
+
+std::optional<uint64_t> BlackholeDeviceFirmware::get_runtime_telemetry_buffer_address(NocId noc_id) {
+    if (firmware_info_provider_ == nullptr) {
+        UMD_THROW(error::UninitializedDeviceError, get_io_device_type(), device_id_, tt::ARCH::BLACKHOLE);
+    }
+    return firmware_info_provider_->get_runtime_telemetry_buffer_address(noc_id);
+}
+
+std::optional<uint32_t> BlackholeDeviceFirmware::get_runtime_telemetry_buffer_size(NocId noc_id) {
+    if (firmware_info_provider_ == nullptr) {
+        UMD_THROW(error::UninitializedDeviceError, get_io_device_type(), device_id_, tt::ARCH::BLACKHOLE);
+    }
+    return firmware_info_provider_->get_runtime_telemetry_buffer_size(noc_id);
 }
 
 DeviceCommandResult BlackholeDeviceFirmware::send_device_command(
@@ -277,6 +298,10 @@ ChipInfo BlackholeDeviceFirmware::get_chip_info(NocId noc_id) {
     chip_info.noc_translation_enabled = get_noc_translation_enabled(noc_id);
     chip_info.board_id = firmware_info_provider_->get_board_id().value_or(0);
     chip_info.board_type = get_board_type_from_board_id(chip_info.board_id);
+    if (chip_info.board_type == BoardType::UNKNOWN) {
+        log_warning(
+            LogUMD, "Board ID {:#x} does not match any known board type, please report it.", chip_info.board_id);
+    }
     chip_info.asic_location = firmware_info_provider_->get_asic_location().value_or(0);
 
     chip_info.harvesting_masks.tensix_harvesting_mask = CoordinateManager::shuffle_tensix_harvesting_mask(
@@ -518,30 +543,6 @@ void BlackholeDeviceFirmware::read_from_arc_apb(void* mem_ptr, uint64_t arc_addr
 void BlackholeDeviceFirmware::write_to_arc_apb(
     const void* mem_ptr, uint64_t arc_addr_offset, size_t size, NocId noc_id) {
     arc_apb_.write(mem_ptr, arc_addr_offset, size, get_firmware_noc_coord(noc_id), noc_id);
-}
-
-std::optional<uint64_t> BlackholeDeviceFirmware::get_runtime_telemetry_buffer_address(NocId noc_id) {
-    if (firmware_info_provider_ == nullptr) {
-        UMD_THROW(error::UninitializedDeviceError, get_io_device_type(), device_id_, tt::ARCH::BLACKHOLE);
-    }
-    if (firmware_info_provider_->get_firmware_version(noc_id) < FirmwareBundleVersion(19, 12, 0)) {
-        return std::nullopt;
-    }
-    uint32_t address = 0;
-    arc_apb_.read(&address, blackhole::SCRATCH_RAM_22, sizeof address, get_firmware_noc_coord(noc_id), noc_id);
-    return address;
-}
-
-std::optional<uint32_t> BlackholeDeviceFirmware::get_runtime_telemetry_buffer_size(NocId noc_id) {
-    if (firmware_info_provider_ == nullptr) {
-        UMD_THROW(error::UninitializedDeviceError, get_io_device_type(), device_id_, tt::ARCH::BLACKHOLE);
-    }
-    if (firmware_info_provider_->get_firmware_version(noc_id) < FirmwareBundleVersion(19, 12, 0)) {
-        return std::nullopt;
-    }
-    uint32_t size = 0;
-    arc_apb_.read(&size, blackhole::SCRATCH_RAM_23, sizeof size, get_firmware_noc_coord(noc_id), noc_id);
-    return size;
 }
 
 }  // namespace tt::umd

@@ -883,7 +883,7 @@ void load_chips_from_connectivity_descriptor(const YAML::Node &yaml, ClusterDesc
             const std::string &board_type_str = boardEntry[1]["board_type"].as<std::string>();
             BoardType board_type = board_type_from_string(board_type_str);
 
-            if (board_type == BoardType::CUSTOM_BOARD) {
+            if (board_type_name_map.count(to_lower(board_type_str)) == 0) {
                 log_warning(
                     LogUMD,
                     "Unknown board type '{}' for board id {}. "

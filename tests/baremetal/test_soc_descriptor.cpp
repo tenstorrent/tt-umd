@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <memory>
 #include <optional>
@@ -169,6 +170,36 @@ TEST(SocDescriptor, MemoryChannelsRejectNonMemoryCoreType) {
     SocDescriptor soc_desc(std::make_shared<SocArchDescriptor>(tt::ARCH::QUASAR));
 
     EXPECT_THROW(soc_desc.get_num_memory_channels(CoreType::TENSIX), std::runtime_error);
+}
+
+TEST(SocDescriptor, MemoryBankSizeQuasarDram) {
+    SocDescriptor soc_desc(std::make_shared<SocArchDescriptor>(tt::ARCH::QUASAR));
+
+    EXPECT_EQ(soc_desc.get_memory_bank_size(CoreType::DRAM), 4294967296);
+}
+
+TEST(SocDescriptor, MemoryBankSizeL3IsZeroWhenNotDeclared) {
+    SocDescriptor soc_desc(std::make_shared<SocArchDescriptor>(tt::ARCH::QUASAR));
+
+    EXPECT_EQ(soc_desc.get_memory_bank_size(CoreType::L3), 0);
+}
+
+TEST(SocDescriptor, MemoryBankSizeL3FromYaml) {
+    const std::filesystem::path path = std::filesystem::temp_directory_path() / "quasar_with_l3.yaml";
+    std::filesystem::copy_file(
+        test_utils::get_soc_desc_path("quasar_32_arch.yaml"), path, std::filesystem::copy_options::overwrite_existing);
+    std::ofstream(path, std::ios::app) << "\nl3_bank_size: 268435456\n";
+
+    SocDescriptor soc_desc(std::make_shared<SocArchDescriptor>(path.string()));
+    std::filesystem::remove(path);
+
+    EXPECT_EQ(soc_desc.get_memory_bank_size(CoreType::L3), 268435456);
+}
+
+TEST(SocDescriptor, MemoryBankSizeRejectsNonMemoryCoreType) {
+    SocDescriptor soc_desc(std::make_shared<SocArchDescriptor>(tt::ARCH::QUASAR));
+
+    EXPECT_THROW(soc_desc.get_memory_bank_size(CoreType::TENSIX), std::runtime_error);
 }
 
 // Test ETH translation from logical to noc0 coordinates.

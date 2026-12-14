@@ -116,6 +116,7 @@ void SocDescriptor::init_from_arch_descriptor(const ChipInfo &chip_info) {
     worker_l1_size = arch_desc_->get_worker_l1_size();
     eth_l1_size = arch_desc_->get_eth_l1_size();
     dram_bank_size = arch_desc_->get_dram_bank_size();
+    l3_bank_size = arch_desc_->get_l3_bank_size();
     trisc_sizes = arch_desc_->get_trisc_sizes();
     device_descriptor_file_path = arch_desc_->get_device_descriptor_file_path();
     overlay_version = arch_desc_->get_overlay_version();
@@ -301,6 +302,11 @@ std::pair<int, int> SocDescriptor::get_memory_channel_for_core(
     return std::make_pair(logical_core.x, logical_core.y);
 }
 
+uint64_t SocDescriptor::get_memory_bank_size(const CoreType type) const {
+    assert_memory_core_type(type);
+    return type == CoreType::DRAM ? dram_bank_size : l3_bank_size;
+}
+
 std::unordered_set<CoreCoord> SocDescriptor::translate_coords_to(
     const std::unordered_set<CoreCoord> &core_coords, const CoordSystem coord_system) const {
     std::unordered_set<CoreCoord> translated_cores;
@@ -403,6 +409,7 @@ std::string SocDescriptor::serialize() const {
     // Fill in the rest that are static to our device.
     out << YAML::Key << "worker_l1_size" << YAML::Value << worker_l1_size;
     out << YAML::Key << "dram_bank_size" << YAML::Value << dram_bank_size;
+    out << YAML::Key << "l3_bank_size" << YAML::Value << l3_bank_size;
     out << YAML::Key << "eth_l1_size" << YAML::Value << eth_l1_size;
     out << YAML::Key << "arch_name" << YAML::Value << tt::arch_to_str(arch);
 

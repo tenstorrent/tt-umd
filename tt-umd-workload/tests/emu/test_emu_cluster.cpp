@@ -9,7 +9,7 @@
 // tests/test_utils/emu_endpoint_env.hpp. One Cluster serves the whole suite.
 //
 // The tests attach to a model that bring-up has already configured. They hold harts and never
-// release one, and never hold a Mimir CCE's uncore: either leaves an emulated model unusable for
+// release one, and never hold a DRAM chiplet CCE's uncore: either leaves an emulated model unusable for
 // later clients. Harts are released only with TT_UMD_EMU_INIT=1, against a register-map mock server.
 // GDDR is accessed only with TT_UMD_EMU_DRAM=1.
 
@@ -65,7 +65,7 @@ constexpr uint64_t PF_CTRL_RESET = 0x20'0000;
 // PF_CTRL_RESET: bit 0 is the uncore, bits 1..8 harts 0..7; 1 = released.
 constexpr uint64_t UNCORE_RELEASED = 0x1;
 
-// The Mimir SMC's SRAM in its config aperture.
+// The DRAM chiplet SMC's SRAM in its config aperture.
 constexpr uint64_t SMC_SRAM_OFFSET = 0x6'0000;
 
 CoreCoord smc_core(tt_xy_pair handle) { return CoreCoord(handle, CoreType::SMC, CoordSystem::NOC0); }
@@ -143,7 +143,7 @@ protected:
         EXPECT_EQ(read_flat32(flat), written) << core.str();
     }
 
-    // Holds the harts of every Keraunos CCE, so a write to its SRAM cannot land under running code.
+    // Holds the harts of every ethernet chiplet CCE, so a write to its SRAM cannot land under running code.
     static void hold_ethernet_chiplet_harts() {
         if (!layout().ethernet_chiplet.has_value()) {
             return;
@@ -153,11 +153,11 @@ protected:
         }
     }
 
-    // Releases the uncore of every Mimir CCE, as a firmware load does before it writes the CCE's
+    // Releases the uncore of every DRAM chiplet CCE, as a firmware load does before it writes the CCE's
     // memory and reset vectors. The harts stay as they are.
-    static void release_mimir_uncores() {
-        for (const MimirInfo& mimir : layout().mimirs) {
-            for (const tt_xy_pair& cce : mimir.cce) {
+    static void release_dram_chiplet_uncores() {
+        for (const DramChipletInfo& dram_chiplet : layout().dram_chiplets) {
+            for (const tt_xy_pair& cce : dram_chiplet.cce) {
                 cluster_->deassert_risc_reset(CHIP, dram_core(cce), RiscType::NEO_DM_UNCORE, false);
             }
         }
@@ -193,8 +193,8 @@ TEST_F(EmuCluster, HasOneChipLaidOutByTheDescriptor) {
     // The one chip holds every chiplet's cores.
     const SocDescriptor& soc_descriptor = cluster_->get_soc_descriptor(CHIP);
     EXPECT_EQ(soc_descriptor.get_arch(), tt::ARCH::QUASAR);
-    EXPECT_EQ(soc_descriptor.get_cores(CoreType::SMC).size(), layout().mimirs.size());
-    EXPECT_EQ(soc_descriptor.get_cores(CoreType::DRAM).size(), 2 * layout().mimirs.size());
+    EXPECT_EQ(soc_descriptor.get_cores(CoreType::SMC).size(), layout().dram_chiplets.size());
+    EXPECT_EQ(soc_descriptor.get_cores(CoreType::DRAM).size(), 2 * layout().dram_chiplets.size());
     const size_t eth_cces = layout().ethernet_chiplet.has_value() ? layout().ethernet_chiplet->cces.size() : 0;
     EXPECT_EQ(soc_descriptor.get_cores(CoreType::ETH).size(), eth_cces);
     EXPECT_TRUE(soc_descriptor.get_cores(CoreType::TENSIX).empty());
@@ -210,18 +210,18 @@ TEST_F(EmuCluster, HasOneChipLaidOutByTheDescriptor) {
 
 TEST_F(EmuCluster, ReadsAndWritesEveryCoreType) {
     hold_ethernet_chiplet_harts();
-    release_mimir_uncores();
+    release_dram_chiplet_uncores();
     constexpr uint64_t OFFSET = 0x900;
     const bool gddr = std::getenv("TT_UMD_EMU_DRAM") != nullptr;
 
     uint32_t value = 0xC1A50000;
-    for (const MimirInfo& mimir : layout().mimirs) {
-        expect_word_round_trip(smc_core(mimir.smc), SMC_SRAM_OFFSET + OFFSET, value++);
-        for (const tt_xy_pair& cce : mimir.cce) {
+    for (const DramChipletInfo& dram_chiplet : layout().dram_chiplets) {
+        expect_word_round_trip(smc_core(dram_chiplet.smc), SMC_SRAM_OFFSET + OFFSET, value++);
+        for (const tt_xy_pair& cce : dram_chiplet.cce) {
             expect_word_round_trip(dram_core(cce), DRAM_CCE_L1_RANGE + OFFSET, value++);
         }
         if (gddr) {
-            expect_word_round_trip(dram_core(mimir.cce[0]), OFFSET, value++);
+            expect_word_round_trip(dram_core(dram_chiplet.cce[0]), OFFSET, value++);
         }
     }
     if (layout().ethernet_chiplet.has_value()) {
@@ -231,7 +231,7 @@ TEST_F(EmuCluster, ReadsAndWritesEveryCoreType) {
     }
 
     // A register access: the reset vector of hart 0 is one 64-bit register in the CCE's control view.
-    std::vector<CoreCoord> cces = {dram_core(layout().mimirs.front().cce[0])};
+    std::vector<CoreCoord> cces = {dram_core(layout().dram_chiplets.front().cce[0])};
     if (layout().ethernet_chiplet.has_value()) {
         cces.push_back(eth_core(layout().ethernet_chiplet->cces.front().core));
     }
@@ -244,9 +244,9 @@ TEST_F(EmuCluster, ReadsAndWritesEveryCoreType) {
 }
 
 TEST_F(EmuCluster, ResetsACce) {
-    // A Mimir CCE: releasing the uncore leaves the harts, and holding one hart leaves the uncore.
-    for (const MimirInfo& mimir : layout().mimirs) {
-        for (const tt_xy_pair& cce : mimir.cce) {
+    // A DRAM chiplet CCE: releasing the uncore leaves the harts, and holding one hart leaves the uncore.
+    for (const DramChipletInfo& dram_chiplet : layout().dram_chiplets) {
+        for (const tt_xy_pair& cce : dram_chiplet.cce) {
             const CoreCoord core = dram_core(cce);
             const uint64_t harts_before = hart_mask(read_reg64(core, CCE_CTRL_RANGE + PF_CTRL_RESET));
 
@@ -272,7 +272,7 @@ TEST_F(EmuCluster, ResetsACce) {
         }
     }
 
-    // A Keraunos CCE: a reset call moves the harts and never the uncore, which bring-up owns.
+    // An ethernet chiplet CCE: a reset call moves the harts and never the uncore, which bring-up owns.
     if (!layout().ethernet_chiplet.has_value()) {
         return;
     }
@@ -313,8 +313,8 @@ TEST_F(EmuCluster, RefusesRefreshClusterDescription) {
 // either works without them, does nothing, or is refused with a RuntimeError.
 TEST_F(EmuCluster, ServesEveryClusterCallOfAHostRuntime) {
     hold_ethernet_chiplet_harts();
-    release_mimir_uncores();
-    const CoreCoord mimir_cce = dram_core(layout().mimirs.front().cce[0]);
+    release_dram_chiplet_uncores();
+    const CoreCoord dram_chiplet_cce = dram_core(layout().dram_chiplets.front().cce[0]);
 
     // Barriers are words in core memory: a CCE's SRAM here, as on a DRAM core an address outside the
     // CCE ranges is GDDR, which needs training.
@@ -329,9 +329,9 @@ TEST_F(EmuCluster, ServesEveryClusterCallOfAHostRuntime) {
     cluster_->l1_membar(CHIP);
     cluster_->dram_membar(CHIP);
     cluster_->dram_membar(CHIP, std::unordered_set<uint32_t>{0}, 1);
-    cluster_->dram_membar(CHIP, std::unordered_set<CoreCoord>{mimir_cce});
+    cluster_->dram_membar(CHIP, std::unordered_set<CoreCoord>{dram_chiplet_cce});
     uint32_t barrier = 0;
-    cluster_->read_from_device(&barrier, CHIP, mimir_cce, barriers.dram_barrier_base, sizeof(barrier));
+    cluster_->read_from_device(&barrier, CHIP, dram_chiplet_cce, barriers.dram_barrier_base, sizeof(barrier));
     EXPECT_EQ(barrier, static_cast<uint32_t>(MemBarFlag::RESET));
     if (layout().ethernet_chiplet.has_value()) {
         const CoreCoord cce = eth_core(layout().ethernet_chiplet->cces.front().core);
@@ -360,13 +360,13 @@ TEST_F(EmuCluster, ServesEveryClusterCallOfAHostRuntime) {
     // No DMA engine.
     uint32_t word = 0;
     try {
-        cluster_->dma_write_to_device(&word, sizeof(word), CHIP, mimir_cce, DRAM_CCE_L1_RANGE + 0xB00);
+        cluster_->dma_write_to_device(&word, sizeof(word), CHIP, dram_chiplet_cce, DRAM_CCE_L1_RANGE + 0xB00);
         ADD_FAILURE() << "dma_write_to_device() did not throw.";
     } catch (const UmdRuntimeError& error) {
         expect_message_contains(error.what(), "dma_write_to_device()");
     }
     try {
-        cluster_->dma_read_from_device(&word, sizeof(word), CHIP, mimir_cce, DRAM_CCE_L1_RANGE + 0xB00);
+        cluster_->dma_read_from_device(&word, sizeof(word), CHIP, dram_chiplet_cce, DRAM_CCE_L1_RANGE + 0xB00);
         ADD_FAILURE() << "dma_read_from_device() did not throw.";
     } catch (const UmdRuntimeError& error) {
         expect_message_contains(error.what(), "dma_read_from_device()");
@@ -374,7 +374,8 @@ TEST_F(EmuCluster, ServesEveryClusterCallOfAHostRuntime) {
 
     // No multicast.
     try {
-        cluster_->noc_multicast_write(&word, sizeof(word), CHIP, mimir_cce, mimir_cce, DRAM_CCE_L1_RANGE + 0xB00);
+        cluster_->noc_multicast_write(
+            &word, sizeof(word), CHIP, dram_chiplet_cce, dram_chiplet_cce, DRAM_CCE_L1_RANGE + 0xB00);
         ADD_FAILURE() << "noc_multicast_write() did not throw.";
     } catch (const UmdRuntimeError& error) {
         expect_message_contains(error.what(), "noc_multicast_write()");
@@ -382,14 +383,14 @@ TEST_F(EmuCluster, ServesEveryClusterCallOfAHostRuntime) {
     }
 
     // The cluster-wide soft reset covers Tensix cores, and a chiplet package has none.
-    const uint64_t reset_before = read_reg64(mimir_cce, CCE_CTRL_RANGE + PF_CTRL_RESET);
+    const uint64_t reset_before = read_reg64(dram_chiplet_cce, CCE_CTRL_RANGE + PF_CTRL_RESET);
     cluster_->assert_risc_reset();
     cluster_->deassert_risc_reset();
-    EXPECT_EQ(read_reg64(mimir_cce, CCE_CTRL_RANGE + PF_CTRL_RESET), reset_before);
+    EXPECT_EQ(read_reg64(dram_chiplet_cce, CCE_CTRL_RANGE + PF_CTRL_RESET), reset_before);
 
     cluster_->close_device();
     // Closing detaches nothing: the cluster still reaches the package.
-    expect_word_round_trip(smc_core(layout().mimirs.front().smc), SMC_SRAM_OFFSET + 0xB00, 0xC105ED00);
+    expect_word_round_trip(smc_core(layout().dram_chiplets.front().smc), SMC_SRAM_OFFSET + 0xB00, 0xC105ED00);
 }
 
 }  // namespace emu_cluster_test

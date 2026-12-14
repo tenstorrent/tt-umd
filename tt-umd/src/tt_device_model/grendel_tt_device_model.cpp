@@ -90,13 +90,13 @@ void grendel_require_row(
             handle.y));
 }
 
-// Every DRAM and eth handle, and every SMC handle bound to a Mimir, must be addressable in each
+// Every DRAM and eth handle, and every SMC handle bound to a DRAM chiplet, must be addressable in each
 // role its core type reaches. A descriptor that classified as its package meets this with the
 // shipped tables, so a failure here means the table and the layout rule disagree.
 void grendel_require_rows(const att::MapData &map, const PackageLayout &layout) {
-    for (const MimirInfo &mimir : layout.mimirs) {
-        grendel_require_row(map, mimir.smc, CoreType::ARC, att::WindowClass::FULL_TILE, "FULL_TILE", false);
-        for (const tt_xy_pair &cce : mimir.cce) {
+    for (const DramChipletInfo &dram_chiplet : layout.dram_chiplets) {
+        grendel_require_row(map, dram_chiplet.smc, CoreType::ARC, att::WindowClass::FULL_TILE, "FULL_TILE", false);
+        for (const tt_xy_pair &cce : dram_chiplet.cce) {
             grendel_require_row(map, cce, CoreType::DRAM, att::WindowClass::DRAM, "DRAM", false);
             grendel_require_row(map, cce, CoreType::DRAM, att::WindowClass::DRAM_CCE_L1, "DRAM_CCE_L1", true);
             grendel_require_row(map, cce, CoreType::DRAM, att::WindowClass::DRAM_CCE_CTRL, "DRAM_CCE_CTRL", true);
@@ -161,7 +161,7 @@ GrendelTTDeviceModel::GrendelTTDeviceModel(
     device_firmware_(std::make_unique<GrendelDeviceFirmware>()) {
     risc_reset_ = std::make_unique<PackageRiscReset>(
         soc_arch_descriptor_.get(),
-        std::make_unique<CceRiscReset>(protocol_.get(), &endpoint_resolver_, package_->spa, soc_arch_descriptor_.get()),
+        std::make_unique<CceRiscReset>(protocol_.get(), &endpoint_resolver_, soc_arch_descriptor_.get()),
         nullptr);
 }
 

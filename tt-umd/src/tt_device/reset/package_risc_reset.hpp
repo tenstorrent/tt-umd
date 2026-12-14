@@ -14,8 +14,8 @@ namespace tt::umd {
 class SocArchDescriptor;
 
 /**
- * @brief The RiscReset of a Grendel chiplet package device. Sends each call on a CCE (a Mimir CCE or
- * a Keraunos CCE, per the descriptor's package layout) to the CCE reset and every other core to the
+ * @brief The RiscReset of a Grendel chiplet package device. Sends each call on a CCE (a DRAM chiplet CCE or
+ * an ethernet chiplet CCE, per the descriptor's package layout) to the CCE reset and every other core to the
  * tile reset, so a package with other core kinds adds a tile reset without touching CCE reset.
  *
  * The descriptor and the tile reset are non-owning and must outlive this object.
@@ -28,7 +28,7 @@ public:
     /**
      * @param descriptor Supplies the package layout.
      * @param cce_reset Resets the package's CCEs (CceRiscReset).
-     * @param tile_reset Resets the other cores; null when the package has none, as in the Mimir-only
+     * @param tile_reset Resets the other cores; null when the package has none, as in the DRAM-chiplet-only
      *                   and mmk packages.
      * @throws error::RuntimeError if @p descriptor or @p cce_reset is null.
      */

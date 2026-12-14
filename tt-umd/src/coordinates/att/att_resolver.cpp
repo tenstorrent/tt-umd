@@ -154,7 +154,7 @@ uint64_t EndpointResolver::resolve(tt_xy_pair core, CoreType core_type, uint64_t
         fmt::format("Core ({}, {}) type {} has no endpoint in this ATT map.", x, y, to_str(core_type)));
 
     const Window& window = map_.windows[static_cast<size_t>(window_class)];
-    // A core whose software is linked above the start of its slot (a Keraunos CCE1) sees the slot at
+    // A core whose software is linked above the start of its slot (an ethernet chiplet CCE1) sees the slot at
     // its row's native base, so that view is folded onto the slot when the map declares one.
     const Table<uint64_t>& native_base = map_.native_base[static_cast<size_t>(window_class)];
     if (entry->second < native_base.size()) {

@@ -39,9 +39,9 @@ struct DecodeRange {
     uint64_t local_mask;
 };
 
-/** A live D2D connection of Mimir @p mimir_instance's port @p d2d. */
+/** A live D2D connection of DRAM chiplet @p dram_chiplet_instance's port @p d2d. */
 struct PackageD2dLink {
-    uint32_t mimir_instance;
+    uint32_t dram_chiplet_instance;
     uint32_t d2d;
     ChipletKind peer;
     uint32_t peer_instance;
@@ -49,14 +49,13 @@ struct PackageD2dLink {
 };
 
 struct PackageMaps {
-    const char* name;                  // the descriptor's `package` value
-    const MapData* spa;                // package-address (SPA) table; null if the package has none
-    const MapData* chiplet_local;      // chiplet-local table; null if the package has none
-    Table<PackageBus> buses;           // the chiplet set and the bus order
-    Table<DecodeRange> decode;         // decode of the chiplet-local encoding
-    uint32_t dram_cce_rows_per_mimir;  // DRAM_CCE_L1 rows per Mimir in the chiplet-local table
-    uint32_t eth_cce_rows_per_hsio;    // ETH_CCE_CTRL rows per HSIO tile; 0 when there is no Keraunos
-    Table<PackageD2dLink> d2d_links;   // live D2D connections of its Mimirs
+    const char* name;                         // the descriptor's `package` value
+    const MapData* chiplet_local;             // chiplet-local table; null if the package has none
+    Table<PackageBus> buses;                  // the chiplet set and the bus order
+    Table<DecodeRange> decode;                // decode of the chiplet-local encoding
+    uint32_t dram_cce_rows_per_dram_chiplet;  // DRAM_CCE_L1 rows per DRAM chiplet in the chiplet-local table
+    uint32_t eth_cce_rows_per_hsio;           // ETH_CCE_CTRL rows per HSIO tile; 0 when there is no ethernet chiplet
+    Table<PackageD2dLink> d2d_links;          // live D2D connections of its DRAM chiplets
 };
 
 /** @throws error::RuntimeError listing the known names when @p name is unknown. */
@@ -78,7 +77,7 @@ ChipletAddress decode_flat_address(const PackageMaps& package, uint64_t flat);
 
 namespace tt::umd {
 
-/** The name of a chiplet kind as error messages spell it: "Mimir", "Keraunos", "Quasar". */
+/** The name of a chiplet kind as error messages spell it: "DRAM chiplet", "ethernet chiplet", "Quasar". */
 const char* chiplet_name(ChipletKind kind);
 
 /**

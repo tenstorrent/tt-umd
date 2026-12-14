@@ -207,7 +207,7 @@ TEST(QuasarDiscovery, EndpointDiscoveryBuildsOneChipFromTheDescriptor) {
     }
 }
 
-TEST(QuasarDiscovery, EndpointDiscoveryOfAMimirOnlyPackageBuildsOneChip) {
+TEST(QuasarDiscovery, EndpointDiscoveryOfADramChipletOnlyPackageBuildsOneChip) {
     const TopologyDiscoveryOptions options = endpoint_discovery(IODeviceType::AXI, "mimir_1x1.yaml");
     RecordingCreator recorder;
     TopologyDiscoveryQuasar discovery(

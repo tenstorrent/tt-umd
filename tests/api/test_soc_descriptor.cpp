@@ -76,7 +76,7 @@ TEST(TestSocDescriptor, DramChipletDescriptorEnumeratesDramAndSmcCores) {
 
     EXPECT_EQ(soc_descriptor.get_arch_descriptor().get_arch(), tt::ARCH::QUASAR);
 
-    // The Mimir's two CCEs are the two entries of its DRAM channel.
+    // The DRAM chiplet's two CCEs are the two entries of its DRAM channel.
     EXPECT_EQ(soc_descriptor.get_cores(tt::CoreType::DRAM).size(), 2);
 
     const std::vector<CoreCoord> smc_cores = soc_descriptor.get_cores(tt::CoreType::SMC);
@@ -156,18 +156,20 @@ TEST(TestSocDescriptor, PackageEtherChipletSurvivesSerialization) {
 
     const PackageLayout& layout = arch.get_package_layout();
     const PackageLayout& reloaded_layout = reloaded_arch.get_package_layout();
-    ASSERT_EQ(reloaded_layout.mimirs.size(), layout.mimirs.size());
-    for (size_t m = 0; m < layout.mimirs.size(); ++m) {
-        EXPECT_EQ(reloaded_layout.mimirs[m].instance, layout.mimirs[m].instance);
-        EXPECT_EQ(reloaded_layout.mimirs[m].dram_channel, layout.mimirs[m].dram_channel);
-        EXPECT_EQ(reloaded_layout.mimirs[m].smc, layout.mimirs[m].smc);
-        EXPECT_EQ(reloaded_layout.mimirs[m].cce, layout.mimirs[m].cce);
-        ASSERT_EQ(reloaded_layout.mimirs[m].links.size(), layout.mimirs[m].links.size());
-        for (size_t i = 0; i < layout.mimirs[m].links.size(); ++i) {
-            EXPECT_EQ(reloaded_layout.mimirs[m].links[i].d2d, layout.mimirs[m].links[i].d2d);
-            EXPECT_EQ(reloaded_layout.mimirs[m].links[i].peer, layout.mimirs[m].links[i].peer);
-            EXPECT_EQ(reloaded_layout.mimirs[m].links[i].peer_instance, layout.mimirs[m].links[i].peer_instance);
-            EXPECT_EQ(reloaded_layout.mimirs[m].links[i].peer_d2d, layout.mimirs[m].links[i].peer_d2d);
+    ASSERT_EQ(reloaded_layout.dram_chiplets.size(), layout.dram_chiplets.size());
+    for (size_t m = 0; m < layout.dram_chiplets.size(); ++m) {
+        EXPECT_EQ(reloaded_layout.dram_chiplets[m].instance, layout.dram_chiplets[m].instance);
+        EXPECT_EQ(reloaded_layout.dram_chiplets[m].dram_channel, layout.dram_chiplets[m].dram_channel);
+        EXPECT_EQ(reloaded_layout.dram_chiplets[m].smc, layout.dram_chiplets[m].smc);
+        EXPECT_EQ(reloaded_layout.dram_chiplets[m].cce, layout.dram_chiplets[m].cce);
+        ASSERT_EQ(reloaded_layout.dram_chiplets[m].links.size(), layout.dram_chiplets[m].links.size());
+        for (size_t i = 0; i < layout.dram_chiplets[m].links.size(); ++i) {
+            EXPECT_EQ(reloaded_layout.dram_chiplets[m].links[i].d2d, layout.dram_chiplets[m].links[i].d2d);
+            EXPECT_EQ(reloaded_layout.dram_chiplets[m].links[i].peer, layout.dram_chiplets[m].links[i].peer);
+            EXPECT_EQ(
+                reloaded_layout.dram_chiplets[m].links[i].peer_instance,
+                layout.dram_chiplets[m].links[i].peer_instance);
+            EXPECT_EQ(reloaded_layout.dram_chiplets[m].links[i].peer_d2d, layout.dram_chiplets[m].links[i].peer_d2d);
         }
     }
     ASSERT_TRUE(layout.ethernet_chiplet.has_value());

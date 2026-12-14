@@ -28,7 +28,7 @@ struct ExpectedBus {
 };
 
 struct ExpectedLink {
-    uint32_t mimir_instance;
+    uint32_t dram_chiplet_instance;
     uint32_t d2d;
     ChipletKind peer;
     uint32_t peer_instance;
@@ -44,7 +44,6 @@ void expect_entry(
     const att::PackageMaps& package = att::find_package_maps(name);
     EXPECT_EQ(std::string(package.name), name);
     EXPECT_EQ(package.chiplet_local, &att::GRENDEL_CHIPLET_LOCAL_MAP);
-    EXPECT_EQ(package.spa, &att::GRENDEL_CHIPLET_SPA_MAP);
 
     ASSERT_EQ(package.buses.size(), buses.size());
     for (uint32_t i = 0; i < buses.size(); ++i) {
@@ -55,10 +54,10 @@ void expect_entry(
 
     // The same four ranges in every entry.
     const std::vector<att::DecodeRange> decode = {
-        {0x0, 0x1000'0000, ChipletKind::MIMIR, 27, 1, 0x0, 0x7FF'FFFF},
-        {0x2000'0000, 0x2000'0000, ChipletKind::KERAUNOS, 0, 0, 0x2000'0000, 0x1FFF'FFFF},
-        {0x4000'0000, 0x100'0000, ChipletKind::MIMIR, 23, 1, 0x4000'0000, 0x7F'FFFF},
-        {0x8'0000'0000, 0x8'0000'0000, ChipletKind::MIMIR, 34, 1, 0x8'0000'0000, 0x1'FFFF'FFFF},
+        {0x0, 0x1000'0000, ChipletKind::DRAM, 27, 1, 0x0, 0x7FF'FFFF},
+        {0x2000'0000, 0x2000'0000, ChipletKind::ETHERNET, 0, 0, 0x2000'0000, 0x1FFF'FFFF},
+        {0x4000'0000, 0x100'0000, ChipletKind::DRAM, 23, 1, 0x4000'0000, 0x7F'FFFF},
+        {0x8'0000'0000, 0x8'0000'0000, ChipletKind::DRAM, 34, 1, 0x8'0000'0000, 0x1'FFFF'FFFF},
     };
     ASSERT_EQ(package.decode.size(), decode.size());
     for (uint32_t i = 0; i < decode.size(); ++i) {
@@ -72,13 +71,13 @@ void expect_entry(
         EXPECT_EQ(range.local_mask, decode[i].local_mask) << "range " << i;
     }
 
-    EXPECT_EQ(package.dram_cce_rows_per_mimir, 2u);
+    EXPECT_EQ(package.dram_cce_rows_per_dram_chiplet, 2u);
     EXPECT_EQ(package.eth_cce_rows_per_hsio, rows_per_hsio);
 
     ASSERT_EQ(package.d2d_links.size(), links.size());
     for (uint32_t i = 0; i < links.size(); ++i) {
         const att::PackageD2dLink& link = package.d2d_links[i];
-        EXPECT_EQ(link.mimir_instance, links[i].mimir_instance) << "link " << i;
+        EXPECT_EQ(link.dram_chiplet_instance, links[i].dram_chiplet_instance) << "link " << i;
         EXPECT_EQ(link.d2d, links[i].d2d) << "link " << i;
         EXPECT_EQ(link.peer, links[i].peer) << "link " << i;
         EXPECT_EQ(link.peer_instance, links[i].peer_instance) << "link " << i;
@@ -110,24 +109,24 @@ void expect_no_decode(uint64_t flat) {
 
 }  // namespace
 
-TEST(GrendelPackages, Mimir1x1HasOneMimirBusAndNoLinks) {
-    expect_entry("mimir_1x1", {{ChipletKind::MIMIR, 0, "m0"}}, 0, {});
+TEST(GrendelPackages, Mimir1x1HasOneDramChipletBusAndNoLinks) {
+    expect_entry("mimir_1x1", {{ChipletKind::DRAM, 0, "m0"}}, 0, {});
 }
 
-TEST(GrendelPackages, Mimir2xLinksItsMimirsD2d1ToD2d0) {
+TEST(GrendelPackages, Mimir2xLinksItsDramChipletsD2d1ToD2d0) {
     expect_entry(
         "mimir_2x",
-        {{ChipletKind::MIMIR, 0, "m0"}, {ChipletKind::MIMIR, 1, "m1"}},
+        {{ChipletKind::DRAM, 0, "m0"}, {ChipletKind::DRAM, 1, "m1"}},
         0,
-        {{0, 1, ChipletKind::MIMIR, 1, 0}, {1, 0, ChipletKind::MIMIR, 0, 1}});
+        {{0, 1, ChipletKind::DRAM, 1, 0}, {1, 0, ChipletKind::DRAM, 0, 1}});
 }
 
-TEST(GrendelPackages, MmkAddsKeraunosOnMimir1D2d1) {
+TEST(GrendelPackages, MmkAddsEthernetChipletOnDramChiplet1D2d1) {
     expect_entry(
         "mmk",
-        {{ChipletKind::MIMIR, 0, "m0"}, {ChipletKind::MIMIR, 1, "m1"}, {ChipletKind::KERAUNOS, 0, "k0"}},
+        {{ChipletKind::DRAM, 0, "m0"}, {ChipletKind::DRAM, 1, "m1"}, {ChipletKind::ETHERNET, 0, "k0"}},
         4,
-        {{0, 1, ChipletKind::MIMIR, 1, 0}, {1, 0, ChipletKind::MIMIR, 0, 1}, {1, 1, ChipletKind::KERAUNOS, 0, 2}});
+        {{0, 1, ChipletKind::DRAM, 1, 0}, {1, 0, ChipletKind::DRAM, 0, 1}, {1, 1, ChipletKind::ETHERNET, 0, 2}});
 }
 
 TEST(GrendelPackages, UnknownNameListsTheKnownNames) {
@@ -143,27 +142,28 @@ TEST(GrendelPackages, UnknownNameListsTheKnownNames) {
 }
 
 TEST(GrendelPackages, DecodeFlatAddressFollowsTheDecodeRanges) {
-    // Mimir config apertures: Mimir addr >> 27, local addr & 0x7FF'FFFF (Mimir 1 CCE 1 control view).
-    expect_decode(0x0B00'0010, ChipletKind::MIMIR, 1, 0x0300'0010);
-    // Keraunos: the address itself (HSIO tile 2 CCE 1 SRAM).
-    expect_decode(0x2AC0'0100, ChipletKind::KERAUNOS, 0, 0x2AC0'0100);
-    // Mimir CCE SRAM: Mimir (addr - 0x4000'0000) >> 23, local 0x4000'0000 + (addr & 0x7F'FFFF).
-    expect_decode(0x4080'1000, ChipletKind::MIMIR, 1, 0x4000'1000);
-    // Mimir GDDR: Mimir (addr >> 34) & 1, local 0x8'0000'0000 + (addr & 0x1'FFFF'FFFF).
-    expect_decode(0xF'0000'0020, ChipletKind::MIMIR, 1, 0x9'0000'0020);
+    // DRAM chiplet config apertures: DRAM chiplet addr >> 27, local addr & 0x7FF'FFFF (DRAM chiplet 1 CCE 1 control
+    // view).
+    expect_decode(0x0B00'0010, ChipletKind::DRAM, 1, 0x0300'0010);
+    // Ethernet chiplet: the address itself (HSIO tile 2 CCE 1 SRAM).
+    expect_decode(0x2AC0'0100, ChipletKind::ETHERNET, 0, 0x2AC0'0100);
+    // DRAM chiplet CCE SRAM: DRAM chiplet (addr - 0x4000'0000) >> 23, local 0x4000'0000 + (addr & 0x7F'FFFF).
+    expect_decode(0x4080'1000, ChipletKind::DRAM, 1, 0x4000'1000);
+    // DRAM chiplet GDDR: DRAM chiplet (addr >> 34) & 1, local 0x8'0000'0000 + (addr & 0x1'FFFF'FFFF).
+    expect_decode(0xF'0000'0020, ChipletKind::DRAM, 1, 0x9'0000'0020);
     // The first address of each range.
-    expect_decode(0x0, ChipletKind::MIMIR, 0, 0x0);
-    expect_decode(0x2000'0000, ChipletKind::KERAUNOS, 0, 0x2000'0000);
-    expect_decode(0x4000'0000, ChipletKind::MIMIR, 0, 0x4000'0000);
-    expect_decode(0x8'0000'0000, ChipletKind::MIMIR, 0, 0x8'0000'0000);
+    expect_decode(0x0, ChipletKind::DRAM, 0, 0x0);
+    expect_decode(0x2000'0000, ChipletKind::ETHERNET, 0, 0x2000'0000);
+    expect_decode(0x4000'0000, ChipletKind::DRAM, 0, 0x4000'0000);
+    expect_decode(0x8'0000'0000, ChipletKind::DRAM, 0, 0x8'0000'0000);
     // The last address of each range.
-    expect_decode(0xFFF'FFFF, ChipletKind::MIMIR, 1, 0x7FF'FFFF);
-    expect_decode(0x3FFF'FFFF, ChipletKind::KERAUNOS, 0, 0x3FFF'FFFF);
-    expect_decode(0x40FF'FFFF, ChipletKind::MIMIR, 1, 0x407F'FFFF);
-    expect_decode(0xF'FFFF'FFFF, ChipletKind::MIMIR, 1, 0x9'FFFF'FFFF);
-    // The GDDR slots of both DRAM handles of Mimir 0, (0, 0) and (1, 0), reach the same bytes.
-    expect_decode(0x8'0000'0020, ChipletKind::MIMIR, 0, 0x8'0000'0020);
-    expect_decode(0xA'0000'0020, ChipletKind::MIMIR, 0, 0x8'0000'0020);
+    expect_decode(0xFFF'FFFF, ChipletKind::DRAM, 1, 0x7FF'FFFF);
+    expect_decode(0x3FFF'FFFF, ChipletKind::ETHERNET, 0, 0x3FFF'FFFF);
+    expect_decode(0x40FF'FFFF, ChipletKind::DRAM, 1, 0x407F'FFFF);
+    expect_decode(0xF'FFFF'FFFF, ChipletKind::DRAM, 1, 0x9'FFFF'FFFF);
+    // The GDDR slots of both DRAM handles of DRAM chiplet 0, (0, 0) and (1, 0), reach the same bytes.
+    expect_decode(0x8'0000'0020, ChipletKind::DRAM, 0, 0x8'0000'0020);
+    expect_decode(0xA'0000'0020, ChipletKind::DRAM, 0, 0x8'0000'0020);
 }
 
 TEST(GrendelPackages, DecodeFlatAddressOutsideEveryRangeThrows) {

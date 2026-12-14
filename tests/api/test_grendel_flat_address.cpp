@@ -50,15 +50,15 @@ using tt::CoreType;
 namespace grendel_flat_address_test {
 
 // mmk handles.
-constexpr tt_xy_pair MIMIR0_CCE0{0, 0};
-constexpr tt_xy_pair MIMIR1_CCE0{2, 0};
-constexpr tt_xy_pair MIMIR1_CCE1{3, 0};
+constexpr tt_xy_pair DRAM_CHIPLET0_CCE0{0, 0};
+constexpr tt_xy_pair DRAM_CHIPLET1_CCE0{2, 0};
+constexpr tt_xy_pair DRAM_CHIPLET1_CCE1{3, 0};
 constexpr tt_xy_pair HSIO2_CCE1{5, 2};
-constexpr tt_xy_pair MIMIR0_SMC{0, 1};
+constexpr tt_xy_pair DRAM_CHIPLET0_SMC{0, 1};
 
-constexpr uint64_t MIMIR0_CCE0_CTRL = 0x0200'0000;
-constexpr uint64_t MIMIR1_CCE0_CTRL = 0x0A00'0000;
-constexpr uint64_t MIMIR1_CCE1_CTRL = 0x0B00'0000;
+constexpr uint64_t DRAM_CHIPLET0_CCE0_CTRL = 0x0200'0000;
+constexpr uint64_t DRAM_CHIPLET1_CCE0_CTRL = 0x0A00'0000;
+constexpr uint64_t DRAM_CHIPLET1_CCE1_CTRL = 0x0B00'0000;
 constexpr uint64_t HSIO2_CCE1_CTRL = 0x2900'0000;
 
 constexpr uint64_t PF_CTRL_RESET = 0x20'0000;
@@ -68,53 +68,6 @@ constexpr uint64_t ALL_HARTS = 0x1FE;
 constexpr uint64_t hart(uint32_t n) { return uint64_t{1} << (1 + n); }
 
 using Write = std::pair<uint64_t, uint64_t>;  // (flat address, value)
-
-// DMRISC remap entries 0..2 of a Mimir with SPA instance k, as (start, end, chiplet-local base, valid)
-// at control view + 0x20'2000 + 0x20 * entry:
-//   entry 0: mimir_config(k) = 0x13'0000'0000 + k * 128 MiB, end + 128 MiB, base 0x0
-//   entry 1: mimir_cce_sram(k, 0) = 0x12'8000'0000 + 2k * 4 MiB, end + 8 MiB, base 0x4000'0000
-//   entry 2: gddr(0, k) = 0x1'0000'0000'0000 + k * 8 GiB, end + 8 GiB, base 0x8'0000'0000
-std::vector<Write> mimir0_remap(uint64_t ctrl) {
-    return {
-        {ctrl + 0x20'2000, 0x13'0000'0000},
-        {ctrl + 0x20'2008, 0x13'0800'0000},
-        {ctrl + 0x20'2010, 0x0},
-        {ctrl + 0x20'2018, 1},
-        {ctrl + 0x20'2020, 0x12'8000'0000},
-        {ctrl + 0x20'2028, 0x12'8080'0000},
-        {ctrl + 0x20'2030, 0x4000'0000},
-        {ctrl + 0x20'2038, 1},
-        {ctrl + 0x20'2040, 0x1'0000'0000'0000},
-        {ctrl + 0x20'2048, 0x1'0002'0000'0000},
-        {ctrl + 0x20'2050, 0x8'0000'0000},
-        {ctrl + 0x20'2058, 1},
-    };
-}
-
-std::vector<Write> mimir1_remap(uint64_t ctrl) {
-    return {
-        {ctrl + 0x20'2000, 0x13'0800'0000},
-        {ctrl + 0x20'2008, 0x13'1000'0000},
-        {ctrl + 0x20'2010, 0x0},
-        {ctrl + 0x20'2018, 1},
-        {ctrl + 0x20'2020, 0x12'8080'0000},
-        {ctrl + 0x20'2028, 0x12'8100'0000},
-        {ctrl + 0x20'2030, 0x4000'0000},
-        {ctrl + 0x20'2038, 1},
-        {ctrl + 0x20'2040, 0x1'0002'0000'0000},
-        {ctrl + 0x20'2048, 0x1'0004'0000'0000},
-        {ctrl + 0x20'2050, 0x8'0000'0000},
-        {ctrl + 0x20'2058, 1},
-    };
-}
-
-std::vector<Write> concat(std::initializer_list<std::vector<Write>> parts) {
-    std::vector<Write> all;
-    for (const auto& part : parts) {
-        all.insert(all.end(), part.begin(), part.end());
-    }
-    return all;
-}
 
 class MockRiscReset : public RiscReset {
 public:
@@ -130,7 +83,7 @@ protected:
     GrendelImplementation() :
         descriptor_(test_utils::get_soc_desc_path("mmk.yaml")),
         resolver_(att::GRENDEL_CHIPLET_LOCAL_MAP),
-        reset_(&protocol_, &resolver_, &att::GRENDEL_CHIPLET_SPA_MAP, &descriptor_) {
+        reset_(&protocol_, &resolver_, &descriptor_) {
         ON_CALL(protocol_, read_ctrl(_, _, _, _, _, _))
             .WillByDefault(
                 [this](
@@ -177,7 +130,7 @@ protected:
     std::vector<Write> writes_;
 };
 
-// The RiscType-to-hart table, through deassert and assert, on a Keraunos CCE so the uncore never adds
+// The RiscType-to-hart table, through deassert and assert, on an ethernet chiplet CCE so the uncore never adds
 // a write.
 TEST_F(GrendelImplementation, CceHartMaskHoldsOnlyTheSelectedHart) {
     const std::vector<std::pair<RiscType, uint64_t>> table = {
@@ -216,40 +169,41 @@ TEST_F(GrendelImplementation, CceHartMaskHoldsOnlyTheSelectedHart) {
 }
 
 TEST_F(GrendelImplementation, HartAssertClearsOnlyTheSelectedHartBits) {
-    set_pf_ctrl_reset(MIMIR1_CCE0_CTRL, ALL_HARTS | UNCORE);
+    set_pf_ctrl_reset(DRAM_CHIPLET1_CCE0_CTRL, ALL_HARTS | UNCORE);
 
-    reset_.assert_risc_reset(MIMIR1_CCE0, RiscType::DM3, NocId::NOC0);
+    reset_.assert_risc_reset(DRAM_CHIPLET1_CCE0, RiscType::DM3, NocId::NOC0);
 
-    EXPECT_EQ(writes_, (std::vector<Write>{{MIMIR1_CCE0_CTRL + PF_CTRL_RESET, (ALL_HARTS | UNCORE) & ~hart(3)}}));
+    EXPECT_EQ(
+        writes_, (std::vector<Write>{{DRAM_CHIPLET1_CCE0_CTRL + PF_CTRL_RESET, (ALL_HARTS | UNCORE) & ~hart(3)}}));
 }
 
-TEST_F(GrendelImplementation, HartResetOnAMimirCceLeavesTheUncore) {
-    reset_.deassert_risc_reset(MIMIR1_CCE0, RiscType::ALL_NEO_DMS, /*staggered_start=*/false, NocId::NOC0);
-    set_pf_ctrl_reset(MIMIR1_CCE1_CTRL, ALL_HARTS | UNCORE);
-    reset_.assert_risc_reset(MIMIR1_CCE1, RiscType::ALL_NEO_DMS, NocId::NOC0);
+TEST_F(GrendelImplementation, HartResetOnADramChipletCceLeavesTheUncore) {
+    reset_.deassert_risc_reset(DRAM_CHIPLET1_CCE0, RiscType::ALL_NEO_DMS, /*staggered_start=*/false, NocId::NOC0);
+    set_pf_ctrl_reset(DRAM_CHIPLET1_CCE1_CTRL, ALL_HARTS | UNCORE);
+    reset_.assert_risc_reset(DRAM_CHIPLET1_CCE1, RiscType::ALL_NEO_DMS, NocId::NOC0);
 
     EXPECT_EQ(
         writes_,
         (std::vector<Write>{
-            {MIMIR1_CCE0_CTRL + PF_CTRL_RESET, ALL_HARTS},
-            {MIMIR1_CCE1_CTRL + PF_CTRL_RESET, UNCORE},
+            {DRAM_CHIPLET1_CCE0_CTRL + PF_CTRL_RESET, ALL_HARTS},
+            {DRAM_CHIPLET1_CCE1_CTRL + PF_CTRL_RESET, UNCORE},
         }));
 }
 
-TEST_F(GrendelImplementation, AssertAllOnAMimirCceHoldsTheHartsThenTheUncore) {
-    set_pf_ctrl_reset(MIMIR1_CCE0_CTRL, ALL_HARTS | UNCORE);
+TEST_F(GrendelImplementation, AssertAllOnADramChipletCceHoldsTheHartsThenTheUncore) {
+    set_pf_ctrl_reset(DRAM_CHIPLET1_CCE0_CTRL, ALL_HARTS | UNCORE);
 
-    reset_.assert_risc_reset(MIMIR1_CCE0, RiscType::ALL, NocId::NOC0);
+    reset_.assert_risc_reset(DRAM_CHIPLET1_CCE0, RiscType::ALL, NocId::NOC0);
 
     EXPECT_EQ(
         writes_,
         (std::vector<Write>{
-            {MIMIR1_CCE0_CTRL + PF_CTRL_RESET, UNCORE},
-            {MIMIR1_CCE0_CTRL + PF_CTRL_RESET, 0},
+            {DRAM_CHIPLET1_CCE0_CTRL + PF_CTRL_RESET, UNCORE},
+            {DRAM_CHIPLET1_CCE0_CTRL + PF_CTRL_RESET, 0},
         }));
 }
 
-TEST_F(GrendelImplementation, AssertAllOnAKeraunosCceLeavesTheUncore) {
+TEST_F(GrendelImplementation, AssertAllOnAnEthernetChipletCceLeavesTheUncore) {
     set_pf_ctrl_reset(HSIO2_CCE1_CTRL, ALL_HARTS | UNCORE);
 
     reset_.assert_risc_reset(HSIO2_CCE1, RiscType::ALL, NocId::NOC0);
@@ -257,19 +211,18 @@ TEST_F(GrendelImplementation, AssertAllOnAKeraunosCceLeavesTheUncore) {
     EXPECT_EQ(writes_, (std::vector<Write>{{HSIO2_CCE1_CTRL + PF_CTRL_RESET, UNCORE}}));
 }
 
-TEST_F(GrendelImplementation, DeassertAllOnAMimirCceReleasesTheUncoreWritesTheRemapThenReleasesTheHarts) {
-    reset_.deassert_risc_reset(MIMIR1_CCE0, RiscType::ALL, /*staggered_start=*/false, NocId::NOC0);
+TEST_F(GrendelImplementation, DeassertAllOnADramChipletCceReleasesTheUncoreThenTheHarts) {
+    reset_.deassert_risc_reset(DRAM_CHIPLET1_CCE0, RiscType::ALL, /*staggered_start=*/false, NocId::NOC0);
 
     EXPECT_EQ(
         writes_,
-        concat({
-            {{MIMIR1_CCE0_CTRL + PF_CTRL_RESET, UNCORE}},
-            mimir1_remap(MIMIR1_CCE0_CTRL),
-            {{MIMIR1_CCE0_CTRL + PF_CTRL_RESET, UNCORE | ALL_HARTS}},
+        (std::vector<Write>{
+            {DRAM_CHIPLET1_CCE0_CTRL + PF_CTRL_RESET, UNCORE},
+            {DRAM_CHIPLET1_CCE0_CTRL + PF_CTRL_RESET, UNCORE | ALL_HARTS},
         }));
 }
 
-TEST_F(GrendelImplementation, DeassertAllOnAKeraunosCceReleasesTheHartsOnly) {
+TEST_F(GrendelImplementation, DeassertAllOnAnEthernetChipletCceReleasesTheHartsOnly) {
     set_pf_ctrl_reset(HSIO2_CCE1_CTRL, UNCORE);
 
     reset_.deassert_risc_reset(HSIO2_CCE1, RiscType::ALL, /*staggered_start=*/false, NocId::NOC0);
@@ -277,50 +230,54 @@ TEST_F(GrendelImplementation, DeassertAllOnAKeraunosCceReleasesTheHartsOnly) {
     EXPECT_EQ(writes_, (std::vector<Write>{{HSIO2_CCE1_CTRL + PF_CTRL_RESET, UNCORE | ALL_HARTS}}));
 }
 
-TEST_F(GrendelImplementation, UncoreReleaseKeepsTheHartsHeldAndWritesTheRemap) {
+TEST_F(GrendelImplementation, UncoreReleaseKeepsTheHartsHeld) {
     for (const RiscType uncore : {RiscType::NEO_DM_UNCORE, RiscType::ALL_NEO_DMS_UNCORE}) {
         registers_.clear();
         writes_.clear();
 
-        reset_.deassert_risc_reset(MIMIR1_CCE0, uncore, /*staggered_start=*/false, NocId::NOC0);
+        reset_.deassert_risc_reset(DRAM_CHIPLET1_CCE0, uncore, /*staggered_start=*/false, NocId::NOC0);
 
-        EXPECT_EQ(writes_, concat({{{MIMIR1_CCE0_CTRL + PF_CTRL_RESET, UNCORE}}, mimir1_remap(MIMIR1_CCE0_CTRL)}))
-            << uncore;
+        EXPECT_EQ(writes_, (std::vector<Write>{{DRAM_CHIPLET1_CCE0_CTRL + PF_CTRL_RESET, UNCORE}})) << uncore;
     }
 }
 
-TEST_F(GrendelImplementation, UncoreReleaseOnAReleasedUncoreKeepsItReleasedAndWritesTheRemap) {
-    set_pf_ctrl_reset(MIMIR1_CCE0_CTRL, UNCORE | hart(2));
+TEST_F(GrendelImplementation, UncoreReleaseOnAReleasedUncoreKeepsItReleased) {
+    set_pf_ctrl_reset(DRAM_CHIPLET1_CCE0_CTRL, UNCORE | hart(2));
 
-    reset_.deassert_risc_reset(MIMIR1_CCE0, RiscType::NEO_DM_UNCORE, /*staggered_start=*/false, NocId::NOC0);
+    reset_.deassert_risc_reset(DRAM_CHIPLET1_CCE0, RiscType::NEO_DM_UNCORE, /*staggered_start=*/false, NocId::NOC0);
 
-    EXPECT_EQ(
-        writes_, concat({{{MIMIR1_CCE0_CTRL + PF_CTRL_RESET, UNCORE | hart(2)}}, mimir1_remap(MIMIR1_CCE0_CTRL)}));
+    EXPECT_EQ(writes_, (std::vector<Write>{{DRAM_CHIPLET1_CCE0_CTRL + PF_CTRL_RESET, UNCORE | hart(2)}}));
 }
 
-TEST_F(GrendelImplementation, RemapEntriesFollowTheMimirInstance) {
-    reset_.deassert_risc_reset(MIMIR0_CCE0, RiscType::NEO_DM_UNCORE, /*staggered_start=*/false, NocId::NOC0);
-    reset_.deassert_risc_reset(MIMIR1_CCE1, RiscType::NEO_DM_UNCORE, /*staggered_start=*/false, NocId::NOC0);
+// The DMRISC remap entries, like every register but PF_CTRL_RESET, are bring-up's: on either DRAM chiplet an
+// uncore release reads and writes PF_CTRL_RESET once and accesses nothing else.
+TEST_F(GrendelImplementation, DramChipletUncoreReleaseIsOnePfCtrlResetReadModifyWrite) {
+    for (const auto& [core, ctrl] : std::vector<std::pair<tt_xy_pair, uint64_t>>{
+             {DRAM_CHIPLET0_CCE0, DRAM_CHIPLET0_CCE0_CTRL}, {DRAM_CHIPLET1_CCE1, DRAM_CHIPLET1_CCE1_CTRL}}) {
+        for (const RiscType uncore : {RiscType::NEO_DM_UNCORE, RiscType::ALL_NEO_DMS_UNCORE}) {
+            registers_.clear();
+            reads_.clear();
+            writes_.clear();
+            set_pf_ctrl_reset(ctrl, hart(4));
 
-    EXPECT_EQ(
-        writes_,
-        concat({
-            {{MIMIR0_CCE0_CTRL + PF_CTRL_RESET, UNCORE}},
-            mimir0_remap(MIMIR0_CCE0_CTRL),
-            {{MIMIR1_CCE1_CTRL + PF_CTRL_RESET, UNCORE}},
-            mimir1_remap(MIMIR1_CCE1_CTRL),
-        }));
+            reset_.deassert_risc_reset(core, uncore, /*staggered_start=*/false, NocId::NOC0);
+
+            EXPECT_EQ(reads_, std::vector<uint64_t>{ctrl + PF_CTRL_RESET}) << core.str() << " " << uncore;
+            EXPECT_EQ(writes_, (std::vector<Write>{{ctrl + PF_CTRL_RESET, hart(4) | UNCORE}}))
+                << core.str() << " " << uncore;
+        }
+    }
 }
 
-TEST_F(GrendelImplementation, UncoreOnlyAssertOnAMimirCceClearsTheUncore) {
-    set_pf_ctrl_reset(MIMIR1_CCE0_CTRL, ALL_HARTS | UNCORE);
+TEST_F(GrendelImplementation, UncoreOnlyAssertOnADramChipletCceClearsTheUncore) {
+    set_pf_ctrl_reset(DRAM_CHIPLET1_CCE0_CTRL, ALL_HARTS | UNCORE);
 
-    reset_.assert_risc_reset(MIMIR1_CCE0, RiscType::NEO_DM_UNCORE, NocId::NOC0);
+    reset_.assert_risc_reset(DRAM_CHIPLET1_CCE0, RiscType::NEO_DM_UNCORE, NocId::NOC0);
 
-    EXPECT_EQ(writes_, (std::vector<Write>{{MIMIR1_CCE0_CTRL + PF_CTRL_RESET, ALL_HARTS}}));
+    EXPECT_EQ(writes_, (std::vector<Write>{{DRAM_CHIPLET1_CCE0_CTRL + PF_CTRL_RESET, ALL_HARTS}}));
 }
 
-TEST_F(GrendelImplementation, UncoreOnlyOnAKeraunosCceDoesNothing) {
+TEST_F(GrendelImplementation, UncoreOnlyOnAnEthernetChipletCceDoesNothing) {
     reset_.deassert_risc_reset(HSIO2_CCE1, RiscType::NEO_DM_UNCORE, /*staggered_start=*/false, NocId::NOC0);
     reset_.assert_risc_reset(HSIO2_CCE1, RiscType::NEO_DM_UNCORE, NocId::NOC0);
     reset_.deassert_risc_reset(HSIO2_CCE1, RiscType::ALL_NEO_DMS_UNCORE, /*staggered_start=*/false, NocId::NOC0);
@@ -330,33 +287,35 @@ TEST_F(GrendelImplementation, UncoreOnlyOnAKeraunosCceDoesNothing) {
     EXPECT_TRUE(writes_.empty());
 }
 
-TEST_F(GrendelImplementation, MixedDeassertOnAMimirCceReleasesTheUncoreWritesTheRemapThenReleasesTheHarts) {
+TEST_F(GrendelImplementation, MixedDeassertOnADramChipletCceReleasesTheUncoreThenTheHarts) {
     reset_.deassert_risc_reset(
-        MIMIR1_CCE0, RiscType::DM0 | RiscType::DM7 | RiscType::NEO_DM_UNCORE, /*staggered_start=*/false, NocId::NOC0);
-
-    EXPECT_EQ(
-        writes_,
-        concat({
-            {{MIMIR1_CCE0_CTRL + PF_CTRL_RESET, UNCORE}},
-            mimir1_remap(MIMIR1_CCE0_CTRL),
-            {{MIMIR1_CCE0_CTRL + PF_CTRL_RESET, UNCORE | hart(0) | hart(7)}},
-        }));
-}
-
-TEST_F(GrendelImplementation, MixedAssertOnAMimirCceHoldsTheHartsThenTheUncore) {
-    set_pf_ctrl_reset(MIMIR1_CCE0_CTRL, ALL_HARTS | UNCORE);
-
-    reset_.assert_risc_reset(MIMIR1_CCE0, RiscType::DM0 | RiscType::ALL_NEO_DMS_UNCORE, NocId::NOC0);
+        DRAM_CHIPLET1_CCE0,
+        RiscType::DM0 | RiscType::DM7 | RiscType::NEO_DM_UNCORE,
+        /*staggered_start=*/false,
+        NocId::NOC0);
 
     EXPECT_EQ(
         writes_,
         (std::vector<Write>{
-            {MIMIR1_CCE0_CTRL + PF_CTRL_RESET, (ALL_HARTS | UNCORE) & ~hart(0)},
-            {MIMIR1_CCE0_CTRL + PF_CTRL_RESET, ALL_HARTS & ~hart(0)},
+            {DRAM_CHIPLET1_CCE0_CTRL + PF_CTRL_RESET, UNCORE},
+            {DRAM_CHIPLET1_CCE0_CTRL + PF_CTRL_RESET, UNCORE | hart(0) | hart(7)},
         }));
 }
 
-TEST_F(GrendelImplementation, MixedSelectionOnAKeraunosCceMovesOnlyTheHarts) {
+TEST_F(GrendelImplementation, MixedAssertOnADramChipletCceHoldsTheHartsThenTheUncore) {
+    set_pf_ctrl_reset(DRAM_CHIPLET1_CCE0_CTRL, ALL_HARTS | UNCORE);
+
+    reset_.assert_risc_reset(DRAM_CHIPLET1_CCE0, RiscType::DM0 | RiscType::ALL_NEO_DMS_UNCORE, NocId::NOC0);
+
+    EXPECT_EQ(
+        writes_,
+        (std::vector<Write>{
+            {DRAM_CHIPLET1_CCE0_CTRL + PF_CTRL_RESET, (ALL_HARTS | UNCORE) & ~hart(0)},
+            {DRAM_CHIPLET1_CCE0_CTRL + PF_CTRL_RESET, ALL_HARTS & ~hart(0)},
+        }));
+}
+
+TEST_F(GrendelImplementation, MixedSelectionOnAnEthernetChipletCceMovesOnlyTheHarts) {
     set_pf_ctrl_reset(HSIO2_CCE1_CTRL, UNCORE);
 
     reset_.deassert_risc_reset(
@@ -372,7 +331,7 @@ TEST_F(GrendelImplementation, MixedSelectionOnAKeraunosCceMovesOnlyTheHarts) {
 }
 
 TEST_F(GrendelImplementation, SelectionWithNoCceBitDoesNothing) {
-    for (const tt_xy_pair core : {MIMIR1_CCE0, HSIO2_CCE1}) {
+    for (const tt_xy_pair core : {DRAM_CHIPLET1_CCE0, HSIO2_CCE1}) {
         for (const RiscType selection : {RiscType::NONE, RiscType::TRISC0, RiscType::ALL_NEO_TRISCS}) {
             reset_.assert_risc_reset(core, selection, NocId::NOC0);
             reset_.deassert_risc_reset(core, selection, /*staggered_start=*/false, NocId::NOC0);
@@ -384,23 +343,22 @@ TEST_F(GrendelImplementation, SelectionWithNoCceBitDoesNothing) {
 }
 
 TEST_F(GrendelImplementation, StaggeredStartIsIgnored) {
-    reset_.deassert_risc_reset(MIMIR1_CCE0, RiscType::ALL, /*staggered_start=*/true, NocId::NOC0);
+    reset_.deassert_risc_reset(DRAM_CHIPLET1_CCE0, RiscType::ALL, /*staggered_start=*/true, NocId::NOC0);
 
     EXPECT_EQ(
         writes_,
-        concat({
-            {{MIMIR1_CCE0_CTRL + PF_CTRL_RESET, UNCORE}},
-            mimir1_remap(MIMIR1_CCE0_CTRL),
-            {{MIMIR1_CCE0_CTRL + PF_CTRL_RESET, UNCORE | ALL_HARTS}},
+        (std::vector<Write>{
+            {DRAM_CHIPLET1_CCE0_CTRL + PF_CTRL_RESET, UNCORE},
+            {DRAM_CHIPLET1_CCE0_CTRL + PF_CTRL_RESET, UNCORE | ALL_HARTS},
         }));
 }
 
-TEST_F(GrendelImplementation, ResetStateReportsHeldHartsAndTheMimirUncore) {
-    set_pf_ctrl_reset(MIMIR1_CCE0_CTRL, ALL_HARTS & ~hart(0) & ~hart(6));
+TEST_F(GrendelImplementation, ResetStateReportsHeldHartsAndTheDramChipletUncore) {
+    set_pf_ctrl_reset(DRAM_CHIPLET1_CCE0_CTRL, ALL_HARTS & ~hart(0) & ~hart(6));
     set_pf_ctrl_reset(HSIO2_CCE1_CTRL, ALL_HARTS & ~hart(0) & ~hart(6));
 
     EXPECT_EQ(
-        reset_.get_risc_reset_state(MIMIR1_CCE0, NocId::NOC0),
+        reset_.get_risc_reset_state(DRAM_CHIPLET1_CCE0, NocId::NOC0),
         std::optional<RiscType>(RiscType::DM0 | RiscType::DM6 | RiscType::NEO_DM_UNCORE));
     EXPECT_EQ(
         reset_.get_risc_reset_state(HSIO2_CCE1, NocId::NOC0), std::optional<RiscType>(RiscType::DM0 | RiscType::DM6));
@@ -409,13 +367,13 @@ TEST_F(GrendelImplementation, ResetStateReportsHeldHartsAndTheMimirUncore) {
 
 TEST_F(GrendelImplementation, ACoreThatIsNotACceIsRefused) {
     try {
-        reset_.deassert_risc_reset(MIMIR0_SMC, RiscType::ALL, /*staggered_start=*/false, NocId::NOC0);
+        reset_.deassert_risc_reset(DRAM_CHIPLET0_SMC, RiscType::ALL, /*staggered_start=*/false, NocId::NOC0);
         FAIL() << "a reset of an SMC core did not throw";
     } catch (const std::runtime_error& error) {
-        EXPECT_NE(std::string(error.what()).find(MIMIR0_SMC.str()), std::string::npos) << error.what();
+        EXPECT_NE(std::string(error.what()).find(DRAM_CHIPLET0_SMC.str()), std::string::npos) << error.what();
     }
-    EXPECT_THROW(reset_.assert_risc_reset(MIMIR0_SMC, RiscType::ALL, NocId::NOC0), std::runtime_error);
-    EXPECT_THROW(reset_.get_risc_reset_state(MIMIR0_SMC, NocId::NOC0), std::runtime_error);
+    EXPECT_THROW(reset_.assert_risc_reset(DRAM_CHIPLET0_SMC, RiscType::ALL, NocId::NOC0), std::runtime_error);
+    EXPECT_THROW(reset_.get_risc_reset_state(DRAM_CHIPLET0_SMC, NocId::NOC0), std::runtime_error);
     EXPECT_TRUE(writes_.empty());
 }
 
@@ -423,12 +381,10 @@ TEST_F(GrendelImplementation, CceRiscResetRefusesNullComponents) {
     const SocArchDescriptor descriptor(test_utils::get_soc_desc_path("mmk.yaml"));
     const att::EndpointResolver resolver(att::GRENDEL_CHIPLET_LOCAL_MAP);
     NiceMock<MockDeviceProtocol> protocol;
-    const att::MapData* spa = &att::GRENDEL_CHIPLET_SPA_MAP;
 
-    EXPECT_THROW((void)CceRiscReset(nullptr, &resolver, spa, &descriptor), std::runtime_error);
-    EXPECT_THROW((void)CceRiscReset(&protocol, nullptr, spa, &descriptor), std::runtime_error);
-    EXPECT_THROW((void)CceRiscReset(&protocol, &resolver, nullptr, &descriptor), std::runtime_error);
-    EXPECT_THROW((void)CceRiscReset(&protocol, &resolver, spa, nullptr), std::runtime_error);
+    EXPECT_THROW((void)CceRiscReset(nullptr, &resolver, &descriptor), std::runtime_error);
+    EXPECT_THROW((void)CceRiscReset(&protocol, nullptr, &descriptor), std::runtime_error);
+    EXPECT_THROW((void)CceRiscReset(&protocol, &resolver, nullptr), std::runtime_error);
 }
 
 TEST_F(GrendelImplementation, PackageRiscResetSendsCcesToTheCceReset) {
@@ -441,15 +397,15 @@ TEST_F(GrendelImplementation, PackageRiscResetSendsCcesToTheCceReset) {
     EXPECT_CALL(tile, get_risc_reset_state(_, _)).Times(0);
     {
         ::testing::InSequence in_order;
-        EXPECT_CALL(*cce, assert_risc_reset(MIMIR1_CCE0, RiscType::ALL_NEO_DMS, NocId::NOC0));
-        EXPECT_CALL(*cce, deassert_risc_reset(MIMIR1_CCE0, RiscType::NEO_DM_UNCORE, true, NocId::NOC0));
+        EXPECT_CALL(*cce, assert_risc_reset(DRAM_CHIPLET1_CCE0, RiscType::ALL_NEO_DMS, NocId::NOC0));
+        EXPECT_CALL(*cce, deassert_risc_reset(DRAM_CHIPLET1_CCE0, RiscType::NEO_DM_UNCORE, true, NocId::NOC0));
         EXPECT_CALL(*cce, deassert_risc_reset(HSIO2_CCE1, RiscType::ALL_NEO_DMS, false, NocId::NOC0));
         EXPECT_CALL(*cce, get_risc_reset_state(HSIO2_CCE1, NocId::NOC0)).WillOnce(Return(RiscType::DM1));
     }
     PackageRiscReset reset(&descriptor, std::move(cce_reset), &tile);
 
-    reset.assert_risc_reset(MIMIR1_CCE0, RiscType::ALL_NEO_DMS, NocId::NOC0);
-    reset.deassert_risc_reset(MIMIR1_CCE0, RiscType::NEO_DM_UNCORE, /*staggered_start=*/true, NocId::NOC0);
+    reset.assert_risc_reset(DRAM_CHIPLET1_CCE0, RiscType::ALL_NEO_DMS, NocId::NOC0);
+    reset.deassert_risc_reset(DRAM_CHIPLET1_CCE0, RiscType::NEO_DM_UNCORE, /*staggered_start=*/true, NocId::NOC0);
     reset.deassert_risc_reset(HSIO2_CCE1, RiscType::ALL_NEO_DMS, /*staggered_start=*/false, NocId::NOC0);
     EXPECT_EQ(reset.get_risc_reset_state(HSIO2_CCE1, NocId::NOC0), std::optional<RiscType>(RiscType::DM1));
 }
@@ -461,12 +417,12 @@ TEST_F(GrendelImplementation, PackageRiscResetSendsOtherCoresToTheTileReset) {
     EXPECT_CALL(*cce, assert_risc_reset(_, _, _)).Times(0);
     EXPECT_CALL(*cce, deassert_risc_reset(_, _, _, _)).Times(0);
     MockRiscReset tile;
-    EXPECT_CALL(tile, assert_risc_reset(MIMIR0_SMC, RiscType::ALL, NocId::NOC0));
-    EXPECT_CALL(tile, deassert_risc_reset(MIMIR0_SMC, RiscType::ALL, false, NocId::NOC0));
+    EXPECT_CALL(tile, assert_risc_reset(DRAM_CHIPLET0_SMC, RiscType::ALL, NocId::NOC0));
+    EXPECT_CALL(tile, deassert_risc_reset(DRAM_CHIPLET0_SMC, RiscType::ALL, false, NocId::NOC0));
     PackageRiscReset reset(&descriptor, std::move(cce_reset), &tile);
 
-    reset.assert_risc_reset(MIMIR0_SMC, RiscType::ALL, NocId::NOC0);
-    reset.deassert_risc_reset(MIMIR0_SMC, RiscType::ALL, /*staggered_start=*/false, NocId::NOC0);
+    reset.assert_risc_reset(DRAM_CHIPLET0_SMC, RiscType::ALL, NocId::NOC0);
+    reset.deassert_risc_reset(DRAM_CHIPLET0_SMC, RiscType::ALL, /*staggered_start=*/false, NocId::NOC0);
 }
 
 TEST_F(GrendelImplementation, PackageRiscResetWithoutTileResetRefusesOtherCores) {
@@ -474,13 +430,13 @@ TEST_F(GrendelImplementation, PackageRiscResetWithoutTileResetRefusesOtherCores)
     PackageRiscReset reset(&descriptor, std::make_unique<NiceMock<MockRiscReset>>(), nullptr);
 
     try {
-        reset.deassert_risc_reset(MIMIR0_SMC, RiscType::ALL, /*staggered_start=*/false, NocId::NOC0);
+        reset.deassert_risc_reset(DRAM_CHIPLET0_SMC, RiscType::ALL, /*staggered_start=*/false, NocId::NOC0);
         FAIL() << "a reset of an SMC core did not throw";
     } catch (const std::runtime_error& error) {
-        EXPECT_NE(std::string(error.what()).find(MIMIR0_SMC.str()), std::string::npos) << error.what();
+        EXPECT_NE(std::string(error.what()).find(DRAM_CHIPLET0_SMC.str()), std::string::npos) << error.what();
     }
-    EXPECT_THROW(reset.assert_risc_reset(MIMIR0_SMC, RiscType::ALL, NocId::NOC0), std::runtime_error);
-    EXPECT_THROW(reset.get_risc_reset_state(MIMIR0_SMC, NocId::NOC0), std::runtime_error);
+    EXPECT_THROW(reset.assert_risc_reset(DRAM_CHIPLET0_SMC, RiscType::ALL, NocId::NOC0), std::runtime_error);
+    EXPECT_THROW(reset.get_risc_reset_state(DRAM_CHIPLET0_SMC, NocId::NOC0), std::runtime_error);
 }
 
 TEST_F(GrendelImplementation, PackageRiscResetRefusesNullComponents) {
@@ -533,37 +489,37 @@ constexpr uint64_t CCE_CTRL_RANGE = 0x21'0000'0000;
 
 TEST(GrendelFlatAddress, ChipletLocalTranslatesToChipletAxi) {
     RoutedPackage mimir_2x("mimir_2x");
-    MemoryBusTransport& mimir0 = *mimir_2x.buses[0];
-    MemoryBusTransport& mimir1 = *mimir_2x.buses[1];
+    MemoryBusTransport& dram_chiplet0 = *mimir_2x.buses[0];
+    MemoryBusTransport& dram_chiplet1 = *mimir_2x.buses[1];
 
-    // SRAM of Mimir 1 CCE 0: the flat slot is past Mimir 0's two; the bus address is CCE 0's SRAM.
+    // SRAM of DRAM chiplet 1 CCE 0: the flat slot is past DRAM chiplet 0's two; the bus address is CCE 0's SRAM.
     const uint64_t sram = mimir_2x.resolver.resolve({2, 0}, CoreType::DRAM, DRAM_CCE_L1_RANGE + 0x1000, 4);
     ASSERT_EQ(sram, 0x4080'1000);
     const uint32_t sram_value = 0xA1B2C3D4;
     mimir_2x.router.write(sram, &sram_value, sizeof(sram_value));
-    EXPECT_EQ(mimir1.word(0x4000'1000), sram_value);
-    EXPECT_EQ(mimir1.transfers, (std::vector<BusTransfer>{{true, 0x4000'1000, 4}}));
-    EXPECT_TRUE(mimir0.transfers.empty());
+    EXPECT_EQ(dram_chiplet1.word(0x4000'1000), sram_value);
+    EXPECT_EQ(dram_chiplet1.transfers, (std::vector<BusTransfer>{{true, 0x4000'1000, 4}}));
+    EXPECT_TRUE(dram_chiplet0.transfers.empty());
 
     uint32_t read_back = 0;
     mimir_2x.router.read(sram, &read_back, sizeof(read_back));
     EXPECT_EQ(read_back, sram_value);
-    EXPECT_EQ(mimir1.transfers.back(), (BusTransfer{false, 0x4000'1000, 4}));
+    EXPECT_EQ(dram_chiplet1.transfers.back(), (BusTransfer{false, 0x4000'1000, 4}));
 
-    // SRAM of Mimir 1 CCE 1 follows CCE 0's on the same bus.
+    // SRAM of DRAM chiplet 1 CCE 1 follows CCE 0's on the same bus.
     const uint64_t cce1_sram = mimir_2x.resolver.resolve({3, 0}, CoreType::DRAM, DRAM_CCE_L1_RANGE + 0x800, 4);
     ASSERT_EQ(cce1_sram, 0x40C0'0800);
     mimir_2x.router.write(cce1_sram, &sram_value, sizeof(sram_value));
-    EXPECT_EQ(mimir1.word(0x4040'0800), sram_value);
+    EXPECT_EQ(dram_chiplet1.word(0x4040'0800), sram_value);
 
-    // GDDR through the second DRAM handle of Mimir 1, 4 GiB into its slot.
+    // GDDR through the second DRAM handle of DRAM chiplet 1, 4 GiB into its slot.
     const uint64_t gddr = mimir_2x.resolver.resolve({3, 0}, CoreType::DRAM, 0x1'0000'0020, 4);
     ASSERT_EQ(gddr, 0xF'0000'0020);
     const uint32_t gddr_value = 0x11223344;
     mimir_2x.router.write(gddr, &gddr_value, sizeof(gddr_value));
-    EXPECT_EQ(mimir1.word(0x9'0000'0020), gddr_value);
+    EXPECT_EQ(dram_chiplet1.word(0x9'0000'0020), gddr_value);
 
-    // The config aperture of each Mimir through its SMC handle, and a CCE control view inside it.
+    // The config aperture of each DRAM chiplet through its SMC handle, and a CCE control view inside it.
     const uint64_t smc0 = mimir_2x.resolver.resolve({0, 1}, CoreType::ARC, 0x6'0000, 4);
     const uint64_t smc1 = mimir_2x.resolver.resolve({1, 1}, CoreType::ARC, 0x6'0000, 4);
     ASSERT_EQ(smc0, 0x6'0000);
@@ -572,70 +528,71 @@ TEST(GrendelFlatAddress, ChipletLocalTranslatesToChipletAxi) {
     const uint32_t smc1_value = 0x51AC0001;
     mimir_2x.router.write(smc0, &smc0_value, sizeof(smc0_value));
     mimir_2x.router.write(smc1, &smc1_value, sizeof(smc1_value));
-    EXPECT_EQ(mimir0.word(0x6'0000), smc0_value);
-    EXPECT_EQ(mimir1.word(0x6'0000), smc1_value);
+    EXPECT_EQ(dram_chiplet0.word(0x6'0000), smc0_value);
+    EXPECT_EQ(dram_chiplet1.word(0x6'0000), smc1_value);
 
     const uint64_t control = mimir_2x.resolver.resolve({3, 0}, CoreType::DRAM, CCE_CTRL_RANGE + PF_CTRL_RESET, 8);
     ASSERT_EQ(control, 0x0B20'0000);
     const uint64_t control_value = 0x1FF;
     mimir_2x.router.write(control, &control_value, sizeof(control_value));
-    EXPECT_EQ(mimir1.dword(0x0320'0000), control_value);
-    EXPECT_EQ(mimir1.transfers.back(), (BusTransfer{true, 0x0320'0000, 8}));
+    EXPECT_EQ(dram_chiplet1.dword(0x0320'0000), control_value);
+    EXPECT_EQ(dram_chiplet1.transfers.back(), (BusTransfer{true, 0x0320'0000, 8}));
 
-    // Mimir 0's bus received its SMC write and nothing else.
-    EXPECT_EQ(mimir0.transfers, (std::vector<BusTransfer>{{true, 0x6'0000, 4}}));
+    // DRAM chiplet 0's bus received its SMC write and nothing else.
+    EXPECT_EQ(dram_chiplet0.transfers, (std::vector<BusTransfer>{{true, 0x6'0000, 4}}));
 }
 
-TEST(GrendelFlatAddress, EtherChipletSramAndControlUseTheK0Transport) {
+TEST(GrendelFlatAddress, EtherChipletSramAndControlUseTheEthernetChipletBus) {
     RoutedPackage mmk("mmk");
-    MemoryBusTransport& mimir0 = *mmk.buses[0];
-    MemoryBusTransport& mimir1 = *mmk.buses[1];
-    MemoryBusTransport& keraunos = *mmk.buses[2];
+    MemoryBusTransport& dram_chiplet0 = *mmk.buses[0];
+    MemoryBusTransport& dram_chiplet1 = *mmk.buses[1];
+    MemoryBusTransport& ethernet_chiplet = *mmk.buses[2];
 
-    // A Keraunos flat address is its chiplet-local address.
+    // An ethernet chiplet flat address is its chiplet-local address.
     const uint64_t sram = mmk.resolver.resolve({4, 0}, CoreType::ETH, 0x800, 4);
     ASSERT_EQ(sram, 0x2280'0800);
     const uint32_t sram_value = 0xA1B2C3D4;
     mmk.router.write(sram, &sram_value, sizeof(sram_value));
-    EXPECT_EQ(keraunos.word(0x2280'0800), sram_value);
+    EXPECT_EQ(ethernet_chiplet.word(0x2280'0800), sram_value);
 
     const uint64_t control = mmk.resolver.resolve({4, 0}, CoreType::ETH, CCE_CTRL_RANGE + PF_CTRL_RESET, 8);
     ASSERT_EQ(control, 0x2020'0000);
     const uint64_t control_value = 0x1;
     mmk.router.write(control, &control_value, sizeof(control_value));
-    EXPECT_EQ(keraunos.dword(0x2020'0000), control_value);
+    EXPECT_EQ(ethernet_chiplet.dword(0x2020'0000), control_value);
 
     // CCE1 of the tile, (5, 0): its SRAM and control view follow CCE0's, on the same bus.
     const uint64_t cce1_sram = mmk.resolver.resolve({5, 0}, CoreType::ETH, 0x800, 4);
     ASSERT_EQ(cce1_sram, 0x22C0'0800);
     mmk.router.write(cce1_sram, &sram_value, sizeof(sram_value));
-    EXPECT_EQ(keraunos.word(0x22C0'0800), sram_value);
+    EXPECT_EQ(ethernet_chiplet.word(0x22C0'0800), sram_value);
     const uint64_t cce1_control = mmk.resolver.resolve({5, 0}, CoreType::ETH, CCE_CTRL_RANGE + PF_CTRL_RESET, 8);
     ASSERT_EQ(cce1_control, 0x2120'0000);
     mmk.router.write(cce1_control, &control_value, sizeof(control_value));
-    EXPECT_EQ(keraunos.dword(0x2120'0000), control_value);
+    EXPECT_EQ(ethernet_chiplet.dword(0x2120'0000), control_value);
 
     // HSIO tile 2 CCE 1 at its native image address, and its PF_CTRL_RESET.
     const uint64_t hsio2_sram = mmk.resolver.resolve(HSIO2_CCE1, CoreType::ETH, 0x40'0100, 4);
     ASSERT_EQ(hsio2_sram, 0x2AC0'0100);
     mmk.router.write(hsio2_sram, &sram_value, sizeof(sram_value));
-    EXPECT_EQ(keraunos.word(0x2AC0'0100), sram_value);
+    EXPECT_EQ(ethernet_chiplet.word(0x2AC0'0100), sram_value);
     const uint64_t hsio2_control = mmk.resolver.resolve(HSIO2_CCE1, CoreType::ETH, CCE_CTRL_RANGE + PF_CTRL_RESET, 8);
     ASSERT_EQ(hsio2_control, HSIO2_CCE1_CTRL + PF_CTRL_RESET);
     mmk.router.write(hsio2_control, &control_value, sizeof(control_value));
-    EXPECT_EQ(keraunos.dword(0x2920'0000), control_value);
+    EXPECT_EQ(ethernet_chiplet.dword(0x2920'0000), control_value);
 
-    EXPECT_TRUE(mimir0.transfers.empty());
-    EXPECT_TRUE(mimir1.transfers.empty());
-    const size_t keraunos_transfers = keraunos.transfers.size();
+    EXPECT_TRUE(dram_chiplet0.transfers.empty());
+    EXPECT_TRUE(dram_chiplet1.transfers.empty());
+    const size_t ethernet_chiplet_transfers = ethernet_chiplet.transfers.size();
 
-    // A Mimir CCE address still belongs to that Mimir's bus.
-    const uint64_t mimir_sram = mmk.resolver.resolve(MIMIR1_CCE0, CoreType::DRAM, DRAM_CCE_L1_RANGE + 0x800, 4);
-    const uint32_t mimir_value = 0x11223344;
-    mmk.router.write(mimir_sram, &mimir_value, sizeof(mimir_value));
-    EXPECT_EQ(mimir1.word(0x4000'0800), mimir_value);
-    EXPECT_TRUE(mimir0.transfers.empty());
-    EXPECT_EQ(keraunos.transfers.size(), keraunos_transfers);
+    // A DRAM chiplet CCE address still belongs to that DRAM chiplet's bus.
+    const uint64_t dram_chiplet_sram =
+        mmk.resolver.resolve(DRAM_CHIPLET1_CCE0, CoreType::DRAM, DRAM_CCE_L1_RANGE + 0x800, 4);
+    const uint32_t dram_chiplet_value = 0x11223344;
+    mmk.router.write(dram_chiplet_sram, &dram_chiplet_value, sizeof(dram_chiplet_value));
+    EXPECT_EQ(dram_chiplet1.word(0x4000'0800), dram_chiplet_value);
+    EXPECT_TRUE(dram_chiplet0.transfers.empty());
+    EXPECT_EQ(ethernet_chiplet.transfers.size(), ethernet_chiplet_transfers);
 }
 
 TEST(GrendelFlatAddress, RouterNeedsOneBusTransportPerBus) {
@@ -662,21 +619,21 @@ TEST(GrendelFlatAddress, AddressOutsideEveryDecodeRangeIsRefused) {
 }
 
 TEST(GrendelFlatAddress, RouteToAChipletThePackageLacksIsRefused) {
-    // A Keraunos address on a package of two Mimirs.
+    // An ethernet chiplet address on a package of two DRAM chiplets.
     RoutedPackage mimir_2x("mimir_2x");
     std::string message = mimir_2x.write_error(0x2280'0800);
     expect_message_contains(message, "0x22800800");
-    expect_message_contains(message, "Keraunos 0");
+    expect_message_contains(message, "ethernet chiplet 0");
     expect_message_contains(message, "mimir_2x");
     uint32_t value = 0;
     EXPECT_THROW(mimir_2x.router.read(0x2280'0800, &value, sizeof(value)), std::runtime_error);
     EXPECT_TRUE(mimir_2x.untouched());
 
-    // Mimir 1 addresses on a package of one Mimir: its config aperture, CCE SRAM and GDDR.
+    // DRAM chiplet 1 addresses on a package of one DRAM chiplet: its config aperture, CCE SRAM and GDDR.
     RoutedPackage mimir_1x1("mimir_1x1");
     message = mimir_1x1.write_error(0x806'0000);
     expect_message_contains(message, "0x8060000");
-    expect_message_contains(message, "Mimir 1");
+    expect_message_contains(message, "DRAM chiplet 1");
     expect_message_contains(mimir_1x1.write_error(0x4080'0000), "0x40800000");
     expect_message_contains(mimir_1x1.write_error(0xC'0000'0000), "0xc00000000");
     EXPECT_TRUE(mimir_1x1.untouched());
@@ -684,9 +641,9 @@ TEST(GrendelFlatAddress, RouteToAChipletThePackageLacksIsRefused) {
 
 TEST(GrendelFlatAddress, TransferThatLeavesItsChipletIsRefused) {
     RoutedPackage mimir_2x("mimir_2x");
-    // The last word of Mimir 0's config aperture and the first of Mimir 1's.
+    // The last word of DRAM chiplet 0's config aperture and the first of DRAM chiplet 1's.
     expect_message_contains(mimir_2x.write_error(0x7FF'FFFC, 8), "0x7fffffc");
-    // The last word of the Mimir config range and the gap after it.
+    // The last word of the DRAM chiplet config range and the gap after it.
     expect_message_contains(mimir_2x.write_error(0xFFF'FFFC, 8), "0xffffffc");
     EXPECT_TRUE(mimir_2x.untouched());
 

@@ -5,11 +5,11 @@
 // The protocol and device model of a Grendel chiplet package at a register endpoint, over mock bus
 // transports. No device, no endpoint and no chippy.
 //
-// GrendelJtagProtocol: ChipletBusProtocol, the one protocol of the emulator AXI and JTAG transports.
+// ChipletBusProtocol: the one protocol of the emulator AXI and JTAG transports.
 // GrendelEndpointModel: the components GrendelTTDeviceModel wires for an AXI or JTAG endpoint, and
 // what its bus transport factory receives.
-// GrendelJtagTTDevice: the JTAG chain positions the factory receives, and the bus each chiplet's
-// accesses take.
+// GrendelJtagEndpointModel: the model at a JTAG endpoint; the chain positions its factory receives,
+// one per chiplet bus in bus order, and the bus each chiplet's accesses take.
 
 #include <gtest/gtest.h>
 #include <unistd.h>
@@ -55,16 +55,16 @@ using tt::CoreType;
 using UmdRuntimeError = error::UmdException<error::RuntimeError>;
 
 // Named, not anonymous: a unity build merges the anonymous namespaces of a batch.
-namespace grendel_jtag_protocol_test {
+namespace chiplet_bus_protocol_test {
 
 constexpr tt_xy_pair ORIGIN{0, 0};
 
 // Flat addresses of the chiplet-local encoding and the bus address each decodes to: the SRAM of
-// CCE 0 on Mimir 0 and on Mimir 1, and the SRAM of HSIO tile 0 CCE 0 on Keraunos.
-constexpr uint64_t MIMIR0_SRAM_FLAT = 0x4000'0100;
-constexpr uint64_t MIMIR1_SRAM_FLAT = 0x4080'0100;
-constexpr uint64_t MIMIR_SRAM_LOCAL = 0x4000'0100;
-constexpr uint64_t KERAUNOS_SRAM = 0x2280'0100;
+// CCE 0 on DRAM chiplet 0 and on DRAM chiplet 1, and the SRAM of HSIO tile 0 CCE 0 on the ethernet chiplet.
+constexpr uint64_t DRAM_CHIPLET0_SRAM_FLAT = 0x4000'0100;
+constexpr uint64_t DRAM_CHIPLET1_SRAM_FLAT = 0x4080'0100;
+constexpr uint64_t DRAM_CHIPLET_SRAM_LOCAL = 0x4000'0100;
+constexpr uint64_t ETHERNET_CHIPLET_SRAM = 0x2280'0100;
 
 // ChipletBusProtocol over the memory buses of one package.
 struct BusProtocol {
@@ -92,10 +92,12 @@ void expect_message_contains(const std::string& message, const std::string& part
     EXPECT_NE(message.find(part), std::string::npos) << "expected '" << part << "' in: " << message;
 }
 
-TEST(GrendelJtagProtocol, RoundTripsBytesPerBus) {
+TEST(ChipletBusProtocol, RoundTripsBytesPerBus) {
     BusProtocol mmk("mmk");
     const std::vector<std::pair<uint64_t, uint64_t>> targets = {
-        {MIMIR0_SRAM_FLAT, MIMIR_SRAM_LOCAL}, {MIMIR1_SRAM_FLAT, MIMIR_SRAM_LOCAL}, {KERAUNOS_SRAM, KERAUNOS_SRAM}};
+        {DRAM_CHIPLET0_SRAM_FLAT, DRAM_CHIPLET_SRAM_LOCAL},
+        {DRAM_CHIPLET1_SRAM_FLAT, DRAM_CHIPLET_SRAM_LOCAL},
+        {ETHERNET_CHIPLET_SRAM, ETHERNET_CHIPLET_SRAM}};
 
     for (size_t bus = 0; bus < targets.size(); ++bus) {
         const uint32_t written = 0xDEAD0000 + static_cast<uint32_t>(bus);
@@ -114,71 +116,77 @@ TEST(GrendelJtagProtocol, RoundTripsBytesPerBus) {
     }
 }
 
-TEST(GrendelJtagProtocol, WholeWordTransferReachesTheBusAsOneTransfer) {
+TEST(ChipletBusProtocol, WholeWordTransferReachesTheBusAsOneTransfer) {
     BusProtocol mmk("mmk");
     std::vector<uint8_t> written(4096);
     for (size_t i = 0; i < written.size(); ++i) {
         written[i] = static_cast<uint8_t>(i * 7);
     }
-    mmk.protocol.write_data(written.data(), ORIGIN, KERAUNOS_SRAM, written.size(), NocId::NOC0);
+    mmk.protocol.write_data(written.data(), ORIGIN, ETHERNET_CHIPLET_SRAM, written.size(), NocId::NOC0);
     std::vector<uint8_t> read_back(written.size());
-    mmk.protocol.read_data(read_back.data(), ORIGIN, KERAUNOS_SRAM, read_back.size(), NocId::NOC0);
+    mmk.protocol.read_data(read_back.data(), ORIGIN, ETHERNET_CHIPLET_SRAM, read_back.size(), NocId::NOC0);
 
     EXPECT_EQ(read_back, written);
     EXPECT_EQ(
-        mmk.buses[2]->transfers, (std::vector<BusTransfer>{{true, KERAUNOS_SRAM, 4096}, {false, KERAUNOS_SRAM, 4096}}));
+        mmk.buses[2]->transfers,
+        (std::vector<BusTransfer>{{true, ETHERNET_CHIPLET_SRAM, 4096}, {false, ETHERNET_CHIPLET_SRAM, 4096}}));
 }
 
-TEST(GrendelJtagProtocol, RejectsNonNoc0) {
+TEST(ChipletBusProtocol, RejectsNonNoc0) {
     BusProtocol mmk("mmk");
     uint32_t value = 0;
     uint64_t wide = 0;
     for (const NocId noc : {NocId::NOC1, NocId::SYSTEM_NOC}) {
-        EXPECT_THROW(mmk.protocol.read_data(&value, ORIGIN, MIMIR0_SRAM_FLAT, sizeof(value), noc), UmdRuntimeError);
-        EXPECT_THROW(mmk.protocol.write_data(&value, ORIGIN, MIMIR0_SRAM_FLAT, sizeof(value), noc), UmdRuntimeError);
         EXPECT_THROW(
-            mmk.protocol.read_ctrl(&wide, ORIGIN, MIMIR0_SRAM_FLAT, sizeof(wide), noc, RegisterAccessWidth::BITS64),
+            mmk.protocol.read_data(&value, ORIGIN, DRAM_CHIPLET0_SRAM_FLAT, sizeof(value), noc), UmdRuntimeError);
+        EXPECT_THROW(
+            mmk.protocol.write_data(&value, ORIGIN, DRAM_CHIPLET0_SRAM_FLAT, sizeof(value), noc), UmdRuntimeError);
+        EXPECT_THROW(
+            mmk.protocol.read_ctrl(
+                &wide, ORIGIN, DRAM_CHIPLET0_SRAM_FLAT, sizeof(wide), noc, RegisterAccessWidth::BITS64),
             UmdRuntimeError);
         EXPECT_THROW(
-            mmk.protocol.write_ctrl(&wide, ORIGIN, MIMIR0_SRAM_FLAT, sizeof(wide), noc, RegisterAccessWidth::BITS64),
+            mmk.protocol.write_ctrl(
+                &wide, ORIGIN, DRAM_CHIPLET0_SRAM_FLAT, sizeof(wide), noc, RegisterAccessWidth::BITS64),
             UmdRuntimeError);
     }
     EXPECT_TRUE(mmk.untouched());
 }
 
-TEST(GrendelJtagProtocol, RejectsACoordinateOtherThanTheOrigin) {
+TEST(ChipletBusProtocol, RejectsACoordinateOtherThanTheOrigin) {
     BusProtocol mmk("mmk");
     uint32_t value = 0;
     for (const tt_xy_pair core : {tt_xy_pair{2, 0}, tt_xy_pair{0, 1}, tt_xy_pair{4, 0}}) {
         EXPECT_THROW(
-            mmk.protocol.read_data(&value, core, MIMIR0_SRAM_FLAT, sizeof(value), NocId::NOC0), UmdRuntimeError);
+            mmk.protocol.read_data(&value, core, DRAM_CHIPLET0_SRAM_FLAT, sizeof(value), NocId::NOC0), UmdRuntimeError);
         EXPECT_THROW(
-            mmk.protocol.write_data(&value, core, MIMIR0_SRAM_FLAT, sizeof(value), NocId::NOC0), UmdRuntimeError);
+            mmk.protocol.write_data(&value, core, DRAM_CHIPLET0_SRAM_FLAT, sizeof(value), NocId::NOC0),
+            UmdRuntimeError);
         EXPECT_THROW(
             mmk.protocol.read_ctrl(
-                &value, core, MIMIR0_SRAM_FLAT, sizeof(value), NocId::NOC0, RegisterAccessWidth::BITS32),
+                &value, core, DRAM_CHIPLET0_SRAM_FLAT, sizeof(value), NocId::NOC0, RegisterAccessWidth::BITS32),
             UmdRuntimeError);
         EXPECT_THROW(
             mmk.protocol.write_ctrl(
-                &value, core, MIMIR0_SRAM_FLAT, sizeof(value), NocId::NOC0, RegisterAccessWidth::BITS32),
+                &value, core, DRAM_CHIPLET0_SRAM_FLAT, sizeof(value), NocId::NOC0, RegisterAccessWidth::BITS32),
             UmdRuntimeError);
     }
     EXPECT_TRUE(mmk.untouched());
 }
 
-TEST(GrendelJtagProtocol, TranslatesTransportErrors) {
+TEST(ChipletBusProtocol, TranslatesTransportErrors) {
     BusProtocol mmk("mmk");
     mmk.buses[1]->failure = "boom";
 
     uint32_t value = 0x12345678;
     std::string message;
     try {
-        mmk.protocol.read_data(&value, ORIGIN, MIMIR1_SRAM_FLAT, sizeof(value), NocId::NOC0);
+        mmk.protocol.read_data(&value, ORIGIN, DRAM_CHIPLET1_SRAM_FLAT, sizeof(value), NocId::NOC0);
     } catch (const UmdRuntimeError& error) {
         message = error.what();
     }
     expect_message_contains(message, "Bus transport read");
-    expect_message_contains(message, "bus m1 (Mimir 1)");
+    expect_message_contains(message, "bus m1 (DRAM chiplet 1)");
     expect_message_contains(message, "0x40000100");
     expect_message_contains(message, "0x40800100");
     expect_message_contains(message, "boom");
@@ -187,28 +195,29 @@ TEST(GrendelJtagProtocol, TranslatesTransportErrors) {
 
     message.clear();
     try {
-        mmk.protocol.write_data(&value, ORIGIN, MIMIR1_SRAM_FLAT, sizeof(value), NocId::NOC0);
+        mmk.protocol.write_data(&value, ORIGIN, DRAM_CHIPLET1_SRAM_FLAT, sizeof(value), NocId::NOC0);
     } catch (const UmdRuntimeError& error) {
         message = error.what();
     }
     expect_message_contains(message, "Bus transport write");
-    expect_message_contains(message, "bus m1 (Mimir 1)");
+    expect_message_contains(message, "bus m1 (DRAM chiplet 1)");
     expect_message_contains(message, "boom");
 
     uint64_t wide = 0;
     EXPECT_THROW(
-        mmk.protocol.read_ctrl(&wide, ORIGIN, MIMIR1_SRAM_FLAT, sizeof(wide), NocId::NOC0, RegisterAccessWidth::BITS64),
+        mmk.protocol.read_ctrl(
+            &wide, ORIGIN, DRAM_CHIPLET1_SRAM_FLAT, sizeof(wide), NocId::NOC0, RegisterAccessWidth::BITS64),
         UmdRuntimeError);
     EXPECT_THROW(
         mmk.protocol.write_ctrl(
-            &wide, ORIGIN, MIMIR1_SRAM_FLAT, sizeof(wide), NocId::NOC0, RegisterAccessWidth::BITS64),
+            &wide, ORIGIN, DRAM_CHIPLET1_SRAM_FLAT, sizeof(wide), NocId::NOC0, RegisterAccessWidth::BITS64),
         UmdRuntimeError);
 
     // The other buses still serve.
-    EXPECT_NO_THROW(mmk.protocol.write_data(&value, ORIGIN, MIMIR0_SRAM_FLAT, sizeof(value), NocId::NOC0));
+    EXPECT_NO_THROW(mmk.protocol.write_data(&value, ORIGIN, DRAM_CHIPLET0_SRAM_FLAT, sizeof(value), NocId::NOC0));
 }
 
-TEST(GrendelJtagProtocol, UnroutableAddressIsRefused) {
+TEST(ChipletBusProtocol, UnroutableAddressIsRefused) {
     BusProtocol mimir_2x("mimir_2x");
     uint32_t value = 0;
     std::string message;
@@ -221,7 +230,7 @@ TEST(GrendelJtagProtocol, UnroutableAddressIsRefused) {
 
     message.clear();
     try {
-        mimir_2x.protocol.write_data(&value, ORIGIN, KERAUNOS_SRAM, sizeof(value), NocId::NOC0);
+        mimir_2x.protocol.write_data(&value, ORIGIN, ETHERNET_CHIPLET_SRAM, sizeof(value), NocId::NOC0);
     } catch (const UmdRuntimeError& error) {
         message = error.what();
     }
@@ -229,10 +238,10 @@ TEST(GrendelJtagProtocol, UnroutableAddressIsRefused) {
     EXPECT_TRUE(mimir_2x.untouched());
 }
 
-TEST(GrendelJtagProtocol, CtrlAccessesValidateWidthAndAlignmentThenShareTheDataPath) {
+TEST(ChipletBusProtocol, CtrlAccessesValidateWidthAndAlignmentThenShareTheDataPath) {
     BusProtocol mmk("mmk");
-    MemoryBusTransport& mimir0 = *mmk.buses[0];
-    // PF_CTRL_RESET of Mimir 0 CCE 0: flat and chiplet-local alike.
+    MemoryBusTransport& dram_chiplet0 = *mmk.buses[0];
+    // PF_CTRL_RESET of DRAM chiplet 0 CCE 0: flat and chiplet-local alike.
     constexpr uint64_t REGISTER = 0x0220'0000;
 
     const uint32_t narrow = 0x5A5A5A5A;
@@ -242,11 +251,11 @@ TEST(GrendelJtagProtocol, CtrlAccessesValidateWidthAndAlignmentThenShareTheDataP
     EXPECT_EQ(narrow_back, narrow);
     // A 32-bit register at an address that is 4-byte but not 8-byte aligned.
     mmk.protocol.write_ctrl(&narrow, ORIGIN, REGISTER + 4, sizeof(narrow), NocId::NOC0, RegisterAccessWidth::BITS32);
-    EXPECT_EQ(mimir0.word(REGISTER + 4), narrow);
+    EXPECT_EQ(dram_chiplet0.word(REGISTER + 4), narrow);
     EXPECT_EQ(
-        mimir0.transfers,
+        dram_chiplet0.transfers,
         (std::vector<BusTransfer>{{true, REGISTER, 4}, {false, REGISTER, 4}, {true, REGISTER + 4, 4}}));
-    mimir0.transfers.clear();
+    dram_chiplet0.transfers.clear();
 
     // An 8-byte access is one 8-byte transfer, whichever register width the caller names.
     const uint64_t wide = 0x1122'3344'5566'7788;
@@ -259,14 +268,14 @@ TEST(GrendelJtagProtocol, CtrlAccessesValidateWidthAndAlignmentThenShareTheDataP
     mmk.protocol.read_ctrl(&wide_back, ORIGIN, REGISTER + 8, sizeof(wide), NocId::NOC0, RegisterAccessWidth::BITS32);
     EXPECT_EQ(wide_back, wide);
     EXPECT_EQ(
-        mimir0.transfers,
+        dram_chiplet0.transfers,
         (std::vector<BusTransfer>{
             {true, REGISTER, 8}, {false, REGISTER, 8}, {true, REGISTER + 8, 8}, {false, REGISTER + 8, 8}}));
     // The data path sees the same bytes.
     wide_back = 0;
     mmk.protocol.read_data(&wide_back, ORIGIN, REGISTER, sizeof(wide_back), NocId::NOC0);
     EXPECT_EQ(wide_back, wide);
-    mimir0.transfers.clear();
+    dram_chiplet0.transfers.clear();
 
     // Several registers in one transfer, and two 32-bit registers at an address that is not 8-byte aligned.
     uint8_t buffer[16] = {};
@@ -283,7 +292,7 @@ TEST(GrendelJtagProtocol, CtrlAccessesValidateWidthAndAlignmentThenShareTheDataP
     mmk.protocol.read_ctrl(buffer_back, ORIGIN, REGISTER + 0xA4, 8, NocId::NOC0, RegisterAccessWidth::BITS32);
     EXPECT_EQ(std::vector<uint8_t>(buffer_back, buffer_back + 8), std::vector<uint8_t>(buffer, buffer + 8));
     EXPECT_EQ(
-        mimir0.transfers,
+        dram_chiplet0.transfers,
         (std::vector<BusTransfer>{
             {true, REGISTER + 0x40, 12},
             {true, REGISTER + 0x60, 16},
@@ -291,7 +300,7 @@ TEST(GrendelJtagProtocol, CtrlAccessesValidateWidthAndAlignmentThenShareTheDataP
             {true, REGISTER + 0xA4, 8},
             {false, REGISTER + 0x60, 16},
             {false, REGISTER + 0xA4, 8}}));
-    mimir0.transfers.clear();
+    dram_chiplet0.transfers.clear();
 
     // A size that is zero or not a whole number of registers.
     for (const size_t size : {size_t{0}, size_t{1}, size_t{2}, size_t{3}, size_t{6}, size_t{10}}) {
@@ -331,63 +340,68 @@ TEST(GrendelJtagProtocol, CtrlAccessesValidateWidthAndAlignmentThenShareTheDataP
     EXPECT_THROW(
         mmk.protocol.write_ctrl(buffer, ORIGIN, REGISTER + 4, 8, NocId::NOC0, RegisterAccessWidth::BITS64),
         UmdRuntimeError);
-    EXPECT_TRUE(mimir0.transfers.empty());
+    EXPECT_TRUE(dram_chiplet0.transfers.empty());
 }
 
-TEST(GrendelJtagProtocol, SubWordWriteIsAReadModifyWriteOfItsLastWord) {
+TEST(ChipletBusProtocol, SubWordWriteIsAReadModifyWriteOfItsLastWord) {
     BusProtocol mmk("mmk");
-    MemoryBusTransport& mimir1 = *mmk.buses[1];
+    MemoryBusTransport& dram_chiplet1 = *mmk.buses[1];
 
     const uint64_t before = 0x8877'6655'4433'2211;
-    mmk.protocol.write_data(&before, ORIGIN, MIMIR1_SRAM_FLAT, sizeof(before), NocId::NOC0);
-    mimir1.transfers.clear();
+    mmk.protocol.write_data(&before, ORIGIN, DRAM_CHIPLET1_SRAM_FLAT, sizeof(before), NocId::NOC0);
+    dram_chiplet1.transfers.clear();
 
     // Six bytes: the first word whole, then two bytes of the second, whose other two stay.
     const uint8_t written[6] = {0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5};
-    mmk.protocol.write_data(written, ORIGIN, MIMIR1_SRAM_FLAT, sizeof(written), NocId::NOC0);
+    mmk.protocol.write_data(written, ORIGIN, DRAM_CHIPLET1_SRAM_FLAT, sizeof(written), NocId::NOC0);
     EXPECT_EQ(
-        mimir1.transfers,
+        dram_chiplet1.transfers,
         (std::vector<BusTransfer>{
-            {true, MIMIR_SRAM_LOCAL, 4}, {false, MIMIR_SRAM_LOCAL + 4, 4}, {true, MIMIR_SRAM_LOCAL + 4, 4}}));
-    EXPECT_EQ(mimir1.dword(MIMIR_SRAM_LOCAL), 0x8877'A5A4'A3A2'A1A0);
-    mimir1.transfers.clear();
+            {true, DRAM_CHIPLET_SRAM_LOCAL, 4},
+            {false, DRAM_CHIPLET_SRAM_LOCAL + 4, 4},
+            {true, DRAM_CHIPLET_SRAM_LOCAL + 4, 4}}));
+    EXPECT_EQ(dram_chiplet1.dword(DRAM_CHIPLET_SRAM_LOCAL), 0x8877'A5A4'A3A2'A1A0);
+    dram_chiplet1.transfers.clear();
 
     // A read of six bytes reads the second word whole and hands back two bytes of it.
     uint8_t read_back[8] = {0, 0, 0, 0, 0, 0, 0xEE, 0xEE};
-    mmk.protocol.read_data(read_back, ORIGIN, MIMIR1_SRAM_FLAT, 6, NocId::NOC0);
+    mmk.protocol.read_data(read_back, ORIGIN, DRAM_CHIPLET1_SRAM_FLAT, 6, NocId::NOC0);
     EXPECT_EQ(
-        mimir1.transfers, (std::vector<BusTransfer>{{false, MIMIR_SRAM_LOCAL, 4}, {false, MIMIR_SRAM_LOCAL + 4, 4}}));
+        dram_chiplet1.transfers,
+        (std::vector<BusTransfer>{{false, DRAM_CHIPLET_SRAM_LOCAL, 4}, {false, DRAM_CHIPLET_SRAM_LOCAL + 4, 4}}));
     const std::vector<uint8_t> expected = {0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5, 0xEE, 0xEE};
     EXPECT_EQ(std::vector<uint8_t>(read_back, read_back + 8), expected);
-    mimir1.transfers.clear();
+    dram_chiplet1.transfers.clear();
 
     // Fewer bytes than a word: no whole-word transfer at all.
     const uint8_t one = 0x5C;
-    mmk.protocol.write_data(&one, ORIGIN, MIMIR1_SRAM_FLAT, 1, NocId::NOC0);
-    EXPECT_EQ(mimir1.transfers, (std::vector<BusTransfer>{{false, MIMIR_SRAM_LOCAL, 4}, {true, MIMIR_SRAM_LOCAL, 4}}));
-    EXPECT_EQ(mimir1.word(MIMIR_SRAM_LOCAL), 0xA3A2'A15C);
-    mimir1.transfers.clear();
+    mmk.protocol.write_data(&one, ORIGIN, DRAM_CHIPLET1_SRAM_FLAT, 1, NocId::NOC0);
+    EXPECT_EQ(
+        dram_chiplet1.transfers,
+        (std::vector<BusTransfer>{{false, DRAM_CHIPLET_SRAM_LOCAL, 4}, {true, DRAM_CHIPLET_SRAM_LOCAL, 4}}));
+    EXPECT_EQ(dram_chiplet1.word(DRAM_CHIPLET_SRAM_LOCAL), 0xA3A2'A15C);
+    dram_chiplet1.transfers.clear();
 
     // A data address is 4-byte aligned.
     uint32_t value = 0;
     for (const uint64_t offset : {uint64_t{1}, uint64_t{2}, uint64_t{3}}) {
         EXPECT_THROW(
-            mmk.protocol.read_data(&value, ORIGIN, MIMIR1_SRAM_FLAT + offset, sizeof(value), NocId::NOC0),
+            mmk.protocol.read_data(&value, ORIGIN, DRAM_CHIPLET1_SRAM_FLAT + offset, sizeof(value), NocId::NOC0),
             UmdRuntimeError)
             << offset;
         EXPECT_THROW(
-            mmk.protocol.write_data(&value, ORIGIN, MIMIR1_SRAM_FLAT + offset, sizeof(value), NocId::NOC0),
+            mmk.protocol.write_data(&value, ORIGIN, DRAM_CHIPLET1_SRAM_FLAT + offset, sizeof(value), NocId::NOC0),
             UmdRuntimeError)
             << offset;
     }
-    EXPECT_TRUE(mimir1.transfers.empty());
+    EXPECT_TRUE(dram_chiplet1.transfers.empty());
 }
 
-TEST(GrendelJtagProtocol, WriteToCoreRangeReturnsFalse) {
+TEST(ChipletBusProtocol, WriteToCoreRangeReturnsFalse) {
     BusProtocol mmk("mmk");
     const uint32_t value = 0;
     EXPECT_FALSE(mmk.protocol.write_to_core_range(
-        &value, tt_xy_pair{0, 0}, tt_xy_pair{1, 0}, MIMIR0_SRAM_FLAT, sizeof(value), NocId::NOC0));
+        &value, tt_xy_pair{0, 0}, tt_xy_pair{1, 0}, DRAM_CHIPLET0_SRAM_FLAT, sizeof(value), NocId::NOC0));
     EXPECT_TRUE(mmk.untouched());
     EXPECT_EQ(mmk.protocol.get_mmio_id(), 0);
 }
@@ -494,7 +508,7 @@ std::string model_error(
     return "";
 }
 
-TEST(GrendelJtagProtocol, BuildsOneBusTransportPerBusOnce) {
+TEST(ChipletBusProtocol, BuildsOneBusTransportPerBusOnce) {
     for (const auto& [file, bus_count] : std::vector<std::pair<std::string, size_t>>{
              {"mimir_1x1.yaml", 1}, {"mimir_2x_package.yaml", 2}, {"mmk.yaml", 3}}) {
         RecordingFactory recorder;
@@ -506,8 +520,8 @@ TEST(GrendelJtagProtocol, BuildsOneBusTransportPerBusOnce) {
         DeviceProtocol* protocol = model.get_device_protocol();
         uint32_t value = 0xC0FFEE00;
         for (int i = 0; i < 3; ++i) {
-            protocol->write_data(&value, ORIGIN, MIMIR0_SRAM_FLAT, sizeof(value), NocId::NOC0);
-            protocol->read_data(&value, ORIGIN, MIMIR0_SRAM_FLAT, sizeof(value), NocId::NOC0);
+            protocol->write_data(&value, ORIGIN, DRAM_CHIPLET0_SRAM_FLAT, sizeof(value), NocId::NOC0);
+            protocol->read_data(&value, ORIGIN, DRAM_CHIPLET0_SRAM_FLAT, sizeof(value), NocId::NOC0);
         }
         EXPECT_EQ(recorder.calls, 1) << file;
         EXPECT_EQ(recorder.buses[0]->transfers.size(), 6u) << file;
@@ -547,7 +561,7 @@ TEST(GrendelEndpointModel, AxiModelWiresTheChipletComponents) {
     EXPECT_EQ(model.get_pcie_interface(), nullptr);
     EXPECT_EQ(model.get_jtag_interface(), nullptr);
 
-    // The chiplet-local table: Mimir 1's config aperture is 128 MiB above Mimir 0's at flat 0.
+    // The chiplet-local table: DRAM chiplet 1's config aperture is 128 MiB above DRAM chiplet 0's at flat 0.
     const att::EndpointResolver* resolver = model.get_endpoint_resolver();
     ASSERT_NE(resolver, nullptr);
     EXPECT_EQ(resolver->resolve({0, 1}, CoreType::ARC, 0, 4), 0x0);
@@ -561,7 +575,7 @@ TEST(GrendelEndpointModel, AxiModelServesNoIoWindow) {
 
     TargetIoWindowConfig target;
     target.core_start = tt_xy_pair{0, 0};
-    target.addr = MIMIR0_SRAM_FLAT;
+    target.addr = DRAM_CHIPLET0_SRAM_FLAT;
     EXPECT_EQ(model->create_io_window(target, HostIoWindowConfig{}, IoOrdering::STRICT), nullptr);
 
     TTDevice device(std::move(model));
@@ -574,14 +588,14 @@ TEST(GrendelEndpointModel, AxiDeviceReachesEveryChipletThroughItsBus) {
     TTDevice device(std::make_unique<GrendelTTDeviceModel>(
         IODeviceType::AXI, emu_endpoint(), package_descriptor("mmk.yaml"), recorder.factory()));
     device.init_device();
-    MemoryBusTransport& mimir0 = *recorder.buses[0];
-    MemoryBusTransport& mimir1 = *recorder.buses[1];
-    MemoryBusTransport& keraunos = *recorder.buses[2];
+    MemoryBusTransport& dram_chiplet0 = *recorder.buses[0];
+    MemoryBusTransport& dram_chiplet1 = *recorder.buses[1];
+    MemoryBusTransport& ethernet_chiplet = *recorder.buses[2];
 
-    // SRAM of Mimir 1 CCE 0, through its DRAM core.
+    // SRAM of DRAM chiplet 1 CCE 0, through its DRAM core.
     const uint32_t sram_value = 0xA1B2C3D4;
     device.write_data(&sram_value, CoreCoord(2, 0, CoreType::DRAM, CoordSystem::NOC0), 0x20'0000'0800, 4);
-    EXPECT_EQ(mimir1.word(0x4000'0800), sram_value);
+    EXPECT_EQ(dram_chiplet1.word(0x4000'0800), sram_value);
 
     // A reset vector of HSIO tile 2 CCE 1: one 8-byte register write in its control view.
     const uint64_t vector = 0x40'0000;
@@ -592,8 +606,8 @@ TEST(GrendelEndpointModel, AxiDeviceReachesEveryChipletThroughItsBus) {
         sizeof(vector),
         NocId::NOC0,
         RegisterAccessWidth::BITS64);
-    EXPECT_EQ(keraunos.dword(0x2900'0008), vector);
-    EXPECT_EQ(keraunos.transfers, (std::vector<BusTransfer>{{true, 0x2900'0008, 8}}));
+    EXPECT_EQ(ethernet_chiplet.dword(0x2900'0008), vector);
+    EXPECT_EQ(ethernet_chiplet.transfers, (std::vector<BusTransfer>{{true, 0x2900'0008, 8}}));
 
     // The same register at its flat address, which a LITERAL coordinate leaves as it is.
     uint64_t vector_back = 0;
@@ -602,27 +616,24 @@ TEST(GrendelEndpointModel, AxiDeviceReachesEveryChipletThroughItsBus) {
 
     // Reset goes to the package's CCE reset: PF_CTRL_RESET of the CCE, on its chiplet's bus.
     const uint64_t released = 0x1FF;
-    keraunos.write(0x2020'0000, &released, sizeof(released));
+    ethernet_chiplet.write(0x2020'0000, &released, sizeof(released));
     device.assert_risc_reset(CoreCoord(4, 0, CoreType::ETH, CoordSystem::NOC0), RiscType::ALL_NEO_DMS);
-    EXPECT_EQ(keraunos.dword(0x2020'0000), 0x001u);
+    EXPECT_EQ(ethernet_chiplet.dword(0x2020'0000), 0x001u);
 
     const uint64_t held = 0x000;
-    mimir0.write(0x0320'0000, &held, sizeof(held));
-    mimir0.transfers.clear();
+    dram_chiplet0.write(0x0320'0000, &held, sizeof(held));
+    dram_chiplet0.transfers.clear();
     device.deassert_risc_reset(CoreCoord(1, 0, CoreType::DRAM, CoordSystem::NOC0), RiscType::NEO_DM_UNCORE, false);
-    EXPECT_EQ(mimir0.dword(0x0320'0000), 0x001u);
-    // Remap entry 1 of Mimir 0: the SPA range of both CCE SRAMs onto chiplet-local SRAM.
-    EXPECT_EQ(mimir0.dword(0x0320'2020), 0x12'8000'0000u);
-    EXPECT_EQ(mimir0.dword(0x0320'2028), 0x12'8080'0000u);
-    EXPECT_EQ(mimir0.dword(0x0320'2030), 0x4000'0000u);
-    EXPECT_EQ(mimir0.dword(0x0320'2038), 1u);
+    EXPECT_EQ(dram_chiplet0.dword(0x0320'0000), 0x001u);
+    // One read-modify-write of PF_CTRL_RESET and no other access.
+    EXPECT_EQ(dram_chiplet0.transfers, (std::vector<BusTransfer>{{false, 0x0320'0000, 8}, {true, 0x0320'0000, 8}}));
 
     // A core that is not a CCE has no reset in these packages.
     EXPECT_THROW(
         device.assert_risc_reset(CoreCoord(0, 1, CoreType::ARC, CoordSystem::NOC0), RiscType::ALL), UmdRuntimeError);
 }
 
-// The mmk descriptor with one more SMC handle, (2, 1), which is bound to no Mimir and keeps the SMC
+// The mmk descriptor with one more SMC handle, (2, 1), which is bound to no DRAM chiplet and keeps the SMC
 // grid full. Null when the shipped descriptor no longer has the SMC list this edits.
 std::shared_ptr<SocArchDescriptor> mmk_descriptor_with_an_extra_smc() {
     std::ifstream in(test_utils::get_soc_desc_path("mmk.yaml"));
@@ -643,7 +654,7 @@ std::shared_ptr<SocArchDescriptor> mmk_descriptor_with_an_extra_smc() {
     return descriptor;
 }
 
-TEST(GrendelEndpointModel, AxiModelAcceptsAnExtraSmcHandleBoundToNoMimir) {
+TEST(GrendelEndpointModel, AxiModelAcceptsAnExtraSmcHandleBoundToNoDramChiplet) {
     const auto descriptor = mmk_descriptor_with_an_extra_smc();
     ASSERT_NE(descriptor, nullptr);
 
@@ -654,7 +665,7 @@ TEST(GrendelEndpointModel, AxiModelAcceptsAnExtraSmcHandleBoundToNoMimir) {
     EXPECT_EQ(recorder.calls, 1);
     EXPECT_EQ(device.get_soc_descriptor().get_cores(CoreType::SMC).size(), 3u);
 
-    // The Mimir SMCs are addressable; the extra handle has no row in the table.
+    // The DRAM chiplet SMCs are addressable; the extra handle has no row in the table.
     uint32_t value = 0;
     EXPECT_NO_THROW(device.read_data(&value, CoreCoord(1, 1, CoreType::ARC, CoordSystem::NOC0), 0x6'0000, 4));
     EXPECT_EQ(recorder.buses[1]->transfers, (std::vector<BusTransfer>{{false, 0x6'0000, 4}}));
@@ -763,7 +774,7 @@ TEST(GrendelEndpointModel, JtagModelServesNoIoWindow) {
 
     TargetIoWindowConfig target;
     target.core_start = tt_xy_pair{0, 0};
-    target.addr = MIMIR0_SRAM_FLAT;
+    target.addr = DRAM_CHIPLET0_SRAM_FLAT;
     EXPECT_EQ(model->create_io_window(target, HostIoWindowConfig{}, IoOrdering::STRICT), nullptr);
 
     TTDevice device(std::move(model));
@@ -771,7 +782,7 @@ TEST(GrendelEndpointModel, JtagModelServesNoIoWindow) {
     EXPECT_TRUE(recorder.buses[0]->transfers.empty());
 }
 
-TEST(GrendelEndpointModel, JtagModelAcceptsAnExtraSmcHandleBoundToNoMimir) {
+TEST(GrendelEndpointModel, JtagModelAcceptsAnExtraSmcHandleBoundToNoDramChiplet) {
     const auto descriptor = mmk_descriptor_with_an_extra_smc();
     ASSERT_NE(descriptor, nullptr);
 
@@ -792,7 +803,7 @@ TEST(GrendelEndpointModel, JtagModelAcceptsAnExtraSmcHandleBoundToNoMimir) {
 
 // The factory builds bus i on chain position i of the list it receives, so the positions it is
 // handed, in bus order, are where each chiplet is opened.
-TEST(GrendelJtagTTDevice, PackageOpensEachChipletOnItsTap) {
+TEST(GrendelJtagEndpointModel, ChainPositionsOpenEachChipletBusInBusOrder) {
     // A chained session scans k0, m0, m1; the bus order is m0, m1, k0.
     RecordingFactory recorder;
     TTDevice device(std::make_unique<GrendelTTDeviceModel>(
@@ -821,15 +832,18 @@ TEST(GrendelJtagTTDevice, PackageOpensEachChipletOnItsTap) {
         }
     }
 
-    RecordingFactory two_mimirs;
+    RecordingFactory two_dram_chiplets;
     GrendelTTDeviceModel model(
-        IODeviceType::JTAG, jtag_endpoint({1, 2}), package_descriptor("mimir_2x_package.yaml"), two_mimirs.factory());
-    EXPECT_EQ(two_mimirs.calls, 1);
-    EXPECT_EQ(two_mimirs.package, &att::find_package_maps("mimir_2x"));
-    EXPECT_EQ(two_mimirs.chain_positions, (std::vector<uint32_t>{1, 2}));
+        IODeviceType::JTAG,
+        jtag_endpoint({1, 2}),
+        package_descriptor("mimir_2x_package.yaml"),
+        two_dram_chiplets.factory());
+    EXPECT_EQ(two_dram_chiplets.calls, 1);
+    EXPECT_EQ(two_dram_chiplets.package, &att::find_package_maps("mimir_2x"));
+    EXPECT_EQ(two_dram_chiplets.chain_positions, (std::vector<uint32_t>{1, 2}));
 }
 
-TEST(GrendelJtagTTDevice, OneDramChipletWithoutATapUsesTheCallerChiplet) {
+TEST(GrendelJtagEndpointModel, OneBusPackageTakesTheListedPositionOrZeroWhenEmpty) {
     // No list on a one-bus package is position 0.
     RecordingFactory unset;
     GrendelTTDeviceModel first(
@@ -846,29 +860,29 @@ TEST(GrendelJtagTTDevice, OneDramChipletWithoutATapUsesTheCallerChiplet) {
     EXPECT_EQ(named.chain_positions, std::vector<uint32_t>{3});
 }
 
-TEST(GrendelJtagTTDevice, TwoDramChipletsWithoutTapsAreRefused) {
+TEST(GrendelJtagEndpointModel, WrongLengthOrRepeatedChainPositionsAreRefused) {
     RecordingFactory recorder;
-    const std::shared_ptr<SocArchDescriptor> two_mimirs = package_descriptor("mimir_2x_package.yaml");
+    const std::shared_ptr<SocArchDescriptor> two_dram_chiplets = package_descriptor("mimir_2x_package.yaml");
     const std::shared_ptr<SocArchDescriptor> mmk = package_descriptor("mmk.yaml");
 
     // An empty list stands for position 0 only on a one-bus package.
-    std::string message = model_error(IODeviceType::JTAG, jtag_endpoint(), two_mimirs, recorder);
+    std::string message = model_error(IODeviceType::JTAG, jtag_endpoint(), two_dram_chiplets, recorder);
     expect_message_contains(message, "chain_positions: ");
     expect_message_contains(message, "m0, m1");
     expect_message_contains(model_error(IODeviceType::JTAG, jtag_endpoint(), mmk, recorder), "chain_positions: ");
 
     // A short list is not padded.
     expect_message_contains(
-        model_error(IODeviceType::JTAG, jtag_endpoint({1}), two_mimirs, recorder), "chain_positions: ");
+        model_error(IODeviceType::JTAG, jtag_endpoint({1}), two_dram_chiplets, recorder), "chain_positions: ");
     message = model_error(IODeviceType::JTAG, jtag_endpoint({1, 2}), mmk, recorder);
     expect_message_contains(message, "chain_positions: ");
     expect_message_contains(message, "m0, m1, k0");
 
     // Nor is a long one truncated, or a repeated position accepted.
     expect_message_contains(
-        model_error(IODeviceType::JTAG, jtag_endpoint({1, 2, 0}), two_mimirs, recorder), "chain_positions: ");
+        model_error(IODeviceType::JTAG, jtag_endpoint({1, 2, 0}), two_dram_chiplets, recorder), "chain_positions: ");
     expect_message_contains(
-        model_error(IODeviceType::JTAG, jtag_endpoint({1, 1}), two_mimirs, recorder), "chain_positions: ");
+        model_error(IODeviceType::JTAG, jtag_endpoint({1, 1}), two_dram_chiplets, recorder), "chain_positions: ");
 
     EXPECT_EQ(recorder.calls, 0);
 }
@@ -897,4 +911,4 @@ TEST(GrendelEndpointModel, CreateTTDeviceWithoutTheBuildOptionNamesTheOption) {
 }
 #endif
 
-}  // namespace grendel_jtag_protocol_test
+}  // namespace chiplet_bus_protocol_test

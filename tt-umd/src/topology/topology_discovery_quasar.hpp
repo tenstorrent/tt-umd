@@ -35,7 +35,7 @@ using TTDeviceCreator = std::function<std::unique_ptr<TTDevice>(
 /**
  * Discovery of one Quasar-architecture package at a register endpoint
  * (TopologyDiscoveryOptions::endpoint): one chip, id 0, MMIO capable, laid out by the SoC descriptor,
- * with no ethernet links. The eth cores of a chiplet package are Keraunos CCEs, which run no ethernet
+ * with no ethernet links. The eth cores of a chiplet package are ethernet chiplet CCEs, which run no ethernet
  * firmware, so the base walk runs with link-training waits and remote discovery off and reads nothing
  * from them.
  *

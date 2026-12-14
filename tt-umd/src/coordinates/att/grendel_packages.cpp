@@ -16,69 +16,66 @@ namespace tt::umd::att {
 namespace {
 
 constexpr PackageBus MIMIR_1X1_BUSES[] = {
-    {ChipletKind::MIMIR, 0, "m0"},
+    {ChipletKind::DRAM, 0, "m0"},
 };
 
 constexpr PackageBus MIMIR_2X_BUSES[] = {
-    {ChipletKind::MIMIR, 0, "m0"},
-    {ChipletKind::MIMIR, 1, "m1"},
+    {ChipletKind::DRAM, 0, "m0"},
+    {ChipletKind::DRAM, 1, "m1"},
 };
 
 constexpr PackageBus MMK_BUSES[] = {
-    {ChipletKind::MIMIR, 0, "m0"},
-    {ChipletKind::MIMIR, 1, "m1"},
-    {ChipletKind::KERAUNOS, 0, "k0"},
+    {ChipletKind::DRAM, 0, "m0"},
+    {ChipletKind::DRAM, 1, "m1"},
+    {ChipletKind::ETHERNET, 0, "k0"},
 };
 
-// Mimir config apertures, Keraunos, Mimir CCE SRAM, Mimir GDDR.
+// DRAM chiplet config apertures, ethernet chiplet, DRAM chiplet CCE SRAM, DRAM chiplet GDDR.
 constexpr DecodeRange GRENDEL_CHIPLET_DECODE[] = {
-    {0x0, 0x1000'0000, ChipletKind::MIMIR, 27, 1, 0x0, 0x7FF'FFFF},
-    {0x2000'0000, 0x2000'0000, ChipletKind::KERAUNOS, 0, 0, 0x2000'0000, 0x1FFF'FFFF},
-    {0x4000'0000, 0x100'0000, ChipletKind::MIMIR, 23, 1, 0x4000'0000, 0x7F'FFFF},
-    {0x8'0000'0000, 0x8'0000'0000, ChipletKind::MIMIR, 34, 1, 0x8'0000'0000, 0x1'FFFF'FFFF},
+    {0x0, 0x1000'0000, ChipletKind::DRAM, 27, 1, 0x0, 0x7FF'FFFF},
+    {0x2000'0000, 0x2000'0000, ChipletKind::ETHERNET, 0, 0, 0x2000'0000, 0x1FFF'FFFF},
+    {0x4000'0000, 0x100'0000, ChipletKind::DRAM, 23, 1, 0x4000'0000, 0x7F'FFFF},
+    {0x8'0000'0000, 0x8'0000'0000, ChipletKind::DRAM, 34, 1, 0x8'0000'0000, 0x1'FFFF'FFFF},
 };
 
 // M0 D2D1 to M1 D2D0, both directions.
 constexpr PackageD2dLink MIMIR_2X_D2D_LINKS[] = {
-    {0, 1, ChipletKind::MIMIR, 1, 0},
-    {1, 0, ChipletKind::MIMIR, 0, 1},
+    {0, 1, ChipletKind::DRAM, 1, 0},
+    {1, 0, ChipletKind::DRAM, 0, 1},
 };
 
-// As mimir_2x, plus M1 D2D1 to Keraunos D2D2. M0 D2D0 is not connected.
+// As mimir_2x, plus M1 D2D1 to ethernet chiplet D2D2. M0 D2D0 is not connected.
 constexpr PackageD2dLink MMK_D2D_LINKS[] = {
-    {0, 1, ChipletKind::MIMIR, 1, 0},
-    {1, 0, ChipletKind::MIMIR, 0, 1},
-    {1, 1, ChipletKind::KERAUNOS, 0, 2},
+    {0, 1, ChipletKind::DRAM, 1, 0},
+    {1, 0, ChipletKind::DRAM, 0, 1},
+    {1, 1, ChipletKind::ETHERNET, 0, 2},
 };
 
 constexpr PackageMaps PACKAGES[] = {
     {
         .name = "mimir_1x1",
-        .spa = &GRENDEL_CHIPLET_SPA_MAP,
         .chiplet_local = &GRENDEL_CHIPLET_LOCAL_MAP,
         .buses = MIMIR_1X1_BUSES,
         .decode = GRENDEL_CHIPLET_DECODE,
-        .dram_cce_rows_per_mimir = 2,
+        .dram_cce_rows_per_dram_chiplet = 2,
         .eth_cce_rows_per_hsio = 0,
         .d2d_links = {},
     },
     {
         .name = "mimir_2x",
-        .spa = &GRENDEL_CHIPLET_SPA_MAP,
         .chiplet_local = &GRENDEL_CHIPLET_LOCAL_MAP,
         .buses = MIMIR_2X_BUSES,
         .decode = GRENDEL_CHIPLET_DECODE,
-        .dram_cce_rows_per_mimir = 2,
+        .dram_cce_rows_per_dram_chiplet = 2,
         .eth_cce_rows_per_hsio = 0,
         .d2d_links = MIMIR_2X_D2D_LINKS,
     },
     {
         .name = "mmk",
-        .spa = &GRENDEL_CHIPLET_SPA_MAP,
         .chiplet_local = &GRENDEL_CHIPLET_LOCAL_MAP,
         .buses = MMK_BUSES,
         .decode = GRENDEL_CHIPLET_DECODE,
-        .dram_cce_rows_per_mimir = 2,
+        .dram_cce_rows_per_dram_chiplet = 2,
         .eth_cce_rows_per_hsio = 4,
         .d2d_links = MMK_D2D_LINKS,
     },

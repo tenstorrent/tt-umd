@@ -21,7 +21,7 @@
 //   chain position of each bus, in bus order and comma separated ("1,2,0" for mmk on a chained
 //   session); unset means position 0 on a one-bus package. TT_UMD_EMU_JTAG_V1=1 selects JTAG2AXI V1;
 //   unset selects V2.
-// TT_UMD_EMU_SOC_DESC is the package descriptor (default: the one-Mimir descriptor); it must match
+// TT_UMD_EMU_SOC_DESC is the package descriptor (default: the one-DRAM-chiplet descriptor); it must match
 // the model.
 // TT_UMD_EMU_INIT=1 sends INIT, a full model reset on the emulator that drops its bring-up. Set it
 // only against a register-map mock server, which has no harts.

@@ -36,7 +36,7 @@ std::optional<RiscType> PackageRiscReset::get_risc_reset_state(tt_xy_pair core, 
 
 RiscReset& PackageRiscReset::reset_for(tt_xy_pair core) const {
     const PackageLayout& layout = descriptor_->get_package_layout();
-    if (layout.mimir_cce_at(core).has_value() || layout.ethernet_chiplet_cce_at(core) != nullptr) {
+    if (layout.dram_chiplet_cce_at(core).has_value() || layout.ethernet_chiplet_cce_at(core) != nullptr) {
         return *cce_reset_;
     }
     UMD_ASSERT(

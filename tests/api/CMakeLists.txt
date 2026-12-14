@@ -5,7 +5,7 @@ set(API_TESTS_SRCS
     test_grendel_device_io.cpp
     test_grendel_att_fold.cpp
     test_grendel_flat_address.cpp
-    test_grendel_jtag_protocol.cpp
+    test_chiplet_bus_protocol.cpp
     test_grendel_table_selection.cpp
     test_device_memcpy.cpp
     test_host_mem_channels.cpp

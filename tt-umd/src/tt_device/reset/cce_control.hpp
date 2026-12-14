@@ -24,17 +24,4 @@ inline constexpr uint64_t PF_CTRL_RESET_UNCORE_BIT = uint64_t{1} << 0;
 /** Bit of hart @p hart in PF_CTRL_RESET. */
 constexpr uint64_t pf_ctrl_reset_hart_bit(uint32_t hart) { return uint64_t{1} << (1 + hart); }
 
-/** DMRISC address remap, Mimir CCEs only. Addresses are bytes, 64-byte aligned. */
-inline constexpr uint64_t DMRISC_REMAP_OFFSET = 0x20'2000;
-inline constexpr uint64_t DMRISC_REMAP_ENTRY_STRIDE = 0x20;
-inline constexpr uint64_t DMRISC_REMAP_START = 0x00;
-inline constexpr uint64_t DMRISC_REMAP_END = 0x08;
-inline constexpr uint64_t DMRISC_REMAP_LOCAL_BASE = 0x10;
-inline constexpr uint64_t DMRISC_REMAP_VALID = 0x18;
-
-/** Offset of field @p field (one of the DMRISC_REMAP_* field offsets) of remap entry @p entry. */
-constexpr uint64_t dmrisc_remap_offset(uint32_t entry, uint64_t field) {
-    return DMRISC_REMAP_OFFSET + DMRISC_REMAP_ENTRY_STRIDE * entry + field;
-}
-
 }  // namespace tt::umd::cce

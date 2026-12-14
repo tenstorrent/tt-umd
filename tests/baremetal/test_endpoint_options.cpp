@@ -132,7 +132,7 @@ TEST(EndpointOptions, JtagRefusesARepeatedChainPosition) {
     expect_refusal(message, "chain_positions", "{1, 1, 0}");
 }
 
-TEST(EndpointOptions, JtagRefusesAKeraunosPositionEqualToAMimirPosition) {
+TEST(EndpointOptions, JtagRefusesAnEthernetChipletPositionEqualToADramChipletPosition) {
     std::string message = validation_error(IODeviceType::JTAG, endpoint({1, 2, 1}), "mmk");
     expect_refusal(message, "chain_positions", "{1, 2, 1}");
     expect_contains(message, "m0, m1, k0");

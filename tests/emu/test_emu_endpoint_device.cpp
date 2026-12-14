@@ -10,7 +10,7 @@
 // tests/test_utils/emu_endpoint_env.hpp.
 //
 // The tests attach to a model that bring-up has already configured. The checks that release harts or
-// hold a Mimir CCE's uncore, either of which leaves an emulated model unusable for later clients, run
+// hold a DRAM chiplet CCE's uncore, either of which leaves an emulated model unusable for later clients, run
 // only with TT_UMD_EMU_INIT=1, against a register-map mock server. The GDDR test runs only with
 // TT_UMD_EMU_DRAM=1.
 //
@@ -48,18 +48,17 @@ using namespace tt::umd;
 using tt::CoordSystem;
 using tt::CoreType;
 
-namespace emu_tt_device_test {
+namespace emu_endpoint_device_test {
 
 // Core-local ranges of a CCE's SRAM (on a DRAM core) and control view, and offsets in the control view.
 constexpr uint64_t DRAM_CCE_L1_RANGE = 0x20'0000'0000;
 constexpr uint64_t CCE_CTRL_RANGE = 0x21'0000'0000;
 constexpr uint64_t PF_CTRL_RESET = 0x20'0000;
-constexpr uint64_t DMRISC_REMAP = 0x20'2000;
 constexpr uint32_t CCE_HARTS = 8;
 // PF_CTRL_RESET: bit 0 is the uncore, bits 1..8 harts 0..7; 1 = released.
 constexpr uint64_t UNCORE_RELEASED = 0x1;
 
-// The Mimir SMC's SRAM in its config aperture. It is the one memory a Mimir serves before any CCE or
+// The DRAM chiplet SMC's SRAM in its config aperture. It is the one memory a DRAM chiplet serves before any CCE or
 // GDDR bring-up.
 constexpr uint64_t SMC_SRAM_OFFSET = 0x6'0000;
 
@@ -102,13 +101,13 @@ uint64_t hart_mask(uint64_t pf_ctrl_reset) { return (pf_ctrl_reset >> 1) & 0xFF;
     }
 
 // A write through a core handle lands at the flat address the chiplet-local table gives for it.
-TEST(EmuTTDevice, WriteLandsAtTheResolvedFlatAddress) {
+TEST(EmuEndpointDevice, WriteLandsAtTheResolvedFlatAddress) {
     SKIP_WITHOUT_SERVER(endpoint);
     const auto descriptor = package_descriptor();
     auto device = open_device(descriptor, *endpoint);
     const att::EndpointResolver resolver(att::GRENDEL_CHIPLET_LOCAL_MAP);
 
-    const tt_xy_pair smc = descriptor->get_package_layout().mimirs.front().smc;
+    const tt_xy_pair smc = descriptor->get_package_layout().dram_chiplets.front().smc;
     const uint32_t written = 0xC0FFEE01;
     device->write_data(&written, smc_core(smc), SMC_SRAM_OFFSET, sizeof(written));
 
@@ -122,11 +121,11 @@ TEST(EmuTTDevice, WriteLandsAtTheResolvedFlatAddress) {
 }
 
 // The flat address follows the offset; it is not pinned to a window base.
-TEST(EmuTTDevice, ConsecutiveOffsetsAddressDistinctWords) {
+TEST(EmuEndpointDevice, ConsecutiveOffsetsAddressDistinctWords) {
     SKIP_WITHOUT_SERVER(endpoint);
     const auto descriptor = package_descriptor();
     auto device = open_device(descriptor, *endpoint);
-    const CoreCoord smc = smc_core(descriptor->get_package_layout().mimirs.front().smc);
+    const CoreCoord smc = smc_core(descriptor->get_package_layout().dram_chiplets.front().smc);
 
     const uint32_t first = 0xAAAA1111;
     const uint32_t second = 0xBBBB2222;
@@ -146,7 +145,7 @@ TEST(EmuTTDevice, ConsecutiveOffsetsAddressDistinctWords) {
     EXPECT_EQ(both, (uint64_t{second} << 32) | first);
 }
 
-TEST(EmuTTDevice, DramCceSramChannelsDoNotAlias) {
+TEST(EmuEndpointDevice, DramCceSramChannelsDoNotAlias) {
     SKIP_WITHOUT_SERVER(endpoint);
     const auto descriptor = package_descriptor();
     auto device = open_device(descriptor, *endpoint);
@@ -155,16 +154,16 @@ TEST(EmuTTDevice, DramCceSramChannelsDoNotAlias) {
     constexpr uint64_t OFFSET = DRAM_CCE_L1_RANGE + 0x800;
 
     uint32_t index = 0;
-    for (const MimirInfo& mimir : layout.mimirs) {
-        for (const tt_xy_pair& cce : mimir.cce) {
+    for (const DramChipletInfo& dram_chiplet : layout.dram_chiplets) {
+        for (const tt_xy_pair& cce : dram_chiplet.cce) {
             const uint32_t value = 0xC0FFEE10 + index++;
             device->write_data(&value, dram_core(cce), OFFSET, sizeof(value));
         }
     }
 
     index = 0;
-    for (const MimirInfo& mimir : layout.mimirs) {
-        for (const tt_xy_pair& cce : mimir.cce) {
+    for (const DramChipletInfo& dram_chiplet : layout.dram_chiplets) {
+        for (const tt_xy_pair& cce : dram_chiplet.cce) {
             const uint32_t expected = 0xC0FFEE10 + index++;
             uint32_t read_back = 0;
             device->read_data(&read_back, dram_core(cce), OFFSET, sizeof(read_back));
@@ -175,35 +174,35 @@ TEST(EmuTTDevice, DramCceSramChannelsDoNotAlias) {
     }
 }
 
-TEST(EmuTTDevice, SmcSramDoesNotAliasAcrossDramChiplets) {
+TEST(EmuEndpointDevice, SmcSramDoesNotAliasAcrossDramChiplets) {
     SKIP_WITHOUT_SERVER(endpoint);
     const auto descriptor = package_descriptor();
     const PackageLayout& layout = descriptor->get_package_layout();
-    if (layout.mimirs.size() < 2) {
-        GTEST_SKIP() << "Needs a package descriptor with two Mimirs.";
+    if (layout.dram_chiplets.size() < 2) {
+        GTEST_SKIP() << "Needs a package descriptor with two DRAM chiplets.";
     }
     auto device = open_device(descriptor, *endpoint);
     const att::EndpointResolver resolver(att::GRENDEL_CHIPLET_LOCAL_MAP);
     constexpr uint64_t OFFSET = SMC_SRAM_OFFSET + 0x100;
 
-    for (const MimirInfo& mimir : layout.mimirs) {
-        const uint32_t value = 0x51AC0000 + mimir.instance;
-        device->write_data(&value, smc_core(mimir.smc), OFFSET, sizeof(value));
+    for (const DramChipletInfo& dram_chiplet : layout.dram_chiplets) {
+        const uint32_t value = 0x51AC0000 + dram_chiplet.instance;
+        device->write_data(&value, smc_core(dram_chiplet.smc), OFFSET, sizeof(value));
     }
-    for (const MimirInfo& mimir : layout.mimirs) {
-        const uint32_t expected = 0x51AC0000 + mimir.instance;
+    for (const DramChipletInfo& dram_chiplet : layout.dram_chiplets) {
+        const uint32_t expected = 0x51AC0000 + dram_chiplet.instance;
         uint32_t read_back = 0;
-        device->read_data(&read_back, smc_core(mimir.smc), OFFSET, sizeof(read_back));
-        EXPECT_EQ(read_back, expected) << mimir.instance;
-        const uint64_t flat = resolver.resolve(mimir.smc, CoreType::SMC, OFFSET, sizeof(expected));
-        EXPECT_EQ(read_flat32(*device, flat), expected) << mimir.instance;
+        device->read_data(&read_back, smc_core(dram_chiplet.smc), OFFSET, sizeof(read_back));
+        EXPECT_EQ(read_back, expected) << dram_chiplet.instance;
+        const uint64_t flat = resolver.resolve(dram_chiplet.smc, CoreType::SMC, OFFSET, sizeof(expected));
+        EXPECT_EQ(read_flat32(*device, flat), expected) << dram_chiplet.instance;
     }
 }
 
-// Bring-up leaves each Mimir CCE with its harts held. The emulated model is left that way: a released
+// Bring-up leaves each DRAM chiplet CCE with its harts held. The emulated model is left that way: a released
 // hart fetches from its reset vector, and that fetch can stall the testbench AXI master for every
 // later client.
-TEST(EmuTTDevice, DramCceResetVectorAndAllHartResetUseTheDevice) {
+TEST(EmuEndpointDevice, DramCceResetVectorAndAllHartResetUseTheDevice) {
     SKIP_WITHOUT_SERVER(endpoint);
     const auto descriptor = package_descriptor();
     auto device = open_device(descriptor, *endpoint);
@@ -211,35 +210,19 @@ TEST(EmuTTDevice, DramCceResetVectorAndAllHartResetUseTheDevice) {
     const bool mock_server = !endpoint->skip_init;
 
     uint32_t index = 0;
-    for (const MimirInfo& mimir : descriptor->get_package_layout().mimirs) {
-        for (const tt_xy_pair& cce : mimir.cce) {
+    for (const DramChipletInfo& dram_chiplet : descriptor->get_package_layout().dram_chiplets) {
+        for (const tt_xy_pair& cce : dram_chiplet.cce) {
             const CoreCoord core = dram_core(cce);
             const auto control = [&](uint64_t offset) {
                 return resolver.resolve(cce, CoreType::DRAM, CCE_CTRL_RANGE + offset, sizeof(uint64_t));
             };
             const uint64_t harts_before = hart_mask(read_flat(*device, control(PF_CTRL_RESET)));
 
-            // Releasing the uncore keeps the harts as they are and writes the DMRISC remap entries.
+            // Releasing the uncore keeps the harts as they are.
             device->deassert_risc_reset(core, RiscType::NEO_DM_UNCORE, false);
             uint64_t reset = read_flat(*device, control(PF_CTRL_RESET));
             EXPECT_EQ(reset & UNCORE_RELEASED, UNCORE_RELEASED) << core.str();
             EXPECT_EQ(hart_mask(reset), harts_before) << core.str();
-
-            // Entries 0..2 map this Mimir's config aperture, both CCE SRAMs and its GDDR, as the
-            // package addresses its CCEs use, onto chiplet-local addresses.
-            const uint64_t k = mimir.instance;
-            const uint64_t remap[3][3] = {
-                {0x13'0000'0000 + k * 0x800'0000, 0x13'0000'0000 + (k + 1) * 0x800'0000, 0x0},
-                {0x12'8000'0000 + k * 0x80'0000, 0x12'8000'0000 + (k + 1) * 0x80'0000, 0x4000'0000},
-                {0x1'0000'0000'0000 + k * 0x2'0000'0000, 0x1'0000'0000'0000 + (k + 1) * 0x2'0000'0000, 0x8'0000'0000},
-            };
-            for (uint32_t entry = 0; entry < 3; ++entry) {
-                const uint64_t base = DMRISC_REMAP + 0x20 * entry;
-                EXPECT_EQ(read_flat(*device, control(base + 0x00)), remap[entry][0]) << core.str() << " " << entry;
-                EXPECT_EQ(read_flat(*device, control(base + 0x08)), remap[entry][1]) << core.str() << " " << entry;
-                EXPECT_EQ(read_flat(*device, control(base + 0x10)), remap[entry][2]) << core.str() << " " << entry;
-                EXPECT_EQ(read_flat(*device, control(base + 0x18)), 1u) << core.str() << " " << entry;
-            }
 
             // A reset vector is one 64-bit register per hart; each write reaches its own hart only.
             for (uint32_t hart = 0; hart < CCE_HARTS; ++hart) {
@@ -296,9 +279,9 @@ TEST(EmuTTDevice, DramCceResetVectorAndAllHartResetUseTheDevice) {
     }
 }
 
-// On a Keraunos CCE a reset call moves the harts and never the uncore: holding the uncore stalls the
+// On an ethernet chiplet CCE a reset call moves the harts and never the uncore: holding the uncore stalls the
 // CCE's AXI master, and bring-up owns it. Harts are released on a mock server only.
-TEST(EmuTTDevice, EtherChipletHartResetLeavesTheUncore) {
+TEST(EmuEndpointDevice, EtherChipletHartResetLeavesTheUncore) {
     SKIP_WITHOUT_SERVER(endpoint);
     const auto descriptor = package_descriptor();
     const PackageLayout& layout = descriptor->get_package_layout();
@@ -322,7 +305,7 @@ TEST(EmuTTDevice, EtherChipletHartResetLeavesTheUncore) {
         const uint32_t written = 0xA5A50000u + static_cast<uint32_t>(index);
         device->write_data(&written, core, OFFSET, sizeof(written));
 
-        // ALL holds the harts only; on a Mimir CCE it would hold the uncore too.
+        // ALL holds the harts only; on a DRAM chiplet CCE it would hold the uncore too.
         device->assert_risc_reset(core, RiscType::ALL);
         const uint64_t held = read_flat(*device, reset_flat);
         EXPECT_EQ(held & UNCORE_RELEASED, uncore_before) << core.str();
@@ -361,9 +344,9 @@ TEST(EmuTTDevice, EtherChipletHartResetLeavesTheUncore) {
     }
 }
 
-// Each Keraunos CCE has its own PF_CTRL_RESET, and holding one CCE's harts leaves every other CCE's
+// Each ethernet chiplet CCE has its own PF_CTRL_RESET, and holding one CCE's harts leaves every other CCE's
 // reset word alone. The harts stay held at the end.
-TEST(EmuTTDevice, EtherChipletControlWindowsDoNotAlias) {
+TEST(EmuEndpointDevice, EtherChipletControlWindowsDoNotAlias) {
     SKIP_WITHOUT_SERVER(endpoint);
     const auto descriptor = package_descriptor();
     const PackageLayout& layout = descriptor->get_package_layout();
@@ -446,8 +429,8 @@ void time_sram_write(TTDevice& device, const CoreCoord& core, const char* label,
     }
 }
 
-// The Mimir SMC leg is the control: it tells a slow Keraunos SRAM window from a slow transport.
-TEST(EmuTTDevice, EtherChipletSramWriteRate) {
+// The DRAM chiplet SMC leg is the control: it tells a slow ethernet chiplet SRAM window from a slow transport.
+TEST(EmuEndpointDevice, EtherChipletSramWriteRate) {
     SKIP_WITHOUT_SERVER(endpoint);
     const auto descriptor = package_descriptor();
     const PackageLayout& layout = descriptor->get_package_layout();
@@ -471,13 +454,14 @@ TEST(EmuTTDevice, EtherChipletSramWriteRate) {
 
     constexpr uint64_t PROBE_OFFSET = 0x1000;
     for (const size_t size : {size_t{4}, size_t{256}, size_t{4096}, size_t{65536}}) {
-        time_sram_write(*device, core, "Keraunos CCE sram", PROBE_OFFSET, size);
-        time_sram_write(*device, smc_core(layout.mimirs.front().smc), "Mimir SMC sram", SMC_SRAM_OFFSET, size);
+        time_sram_write(*device, core, "ethernet chiplet CCE sram", PROBE_OFFSET, size);
+        time_sram_write(
+            *device, smc_core(layout.dram_chiplets.front().smc), "DRAM chiplet SMC sram", SMC_SRAM_OFFSET, size);
     }
 }
 
-// Both DRAM handles of a Mimir reach that Mimir's GDDR, and each Mimir has its own.
-TEST(EmuTTDevice, DramCoresDoNotAlias) {
+// Both DRAM handles of a DRAM chiplet reach that DRAM chiplet's GDDR, and each DRAM chiplet has its own.
+TEST(EmuEndpointDevice, DramCoresDoNotAlias) {
     SKIP_WITHOUT_SERVER(endpoint);
     if (std::getenv("TT_UMD_EMU_DRAM") == nullptr) {
         GTEST_SKIP() << "GDDR needs training; set TT_UMD_EMU_DRAM=1 on a model whose bring-up trains it.";
@@ -488,13 +472,13 @@ TEST(EmuTTDevice, DramCoresDoNotAlias) {
     const PackageLayout& layout = descriptor->get_package_layout();
     constexpr uint64_t OFFSET = 0x800;
 
-    for (const MimirInfo& mimir : layout.mimirs) {
-        const uint32_t value = 0xAAAA1111 + mimir.instance;
-        device->write_data(&value, dram_core(mimir.cce[0]), OFFSET, sizeof(value));
+    for (const DramChipletInfo& dram_chiplet : layout.dram_chiplets) {
+        const uint32_t value = 0xAAAA1111 + dram_chiplet.instance;
+        device->write_data(&value, dram_core(dram_chiplet.cce[0]), OFFSET, sizeof(value));
     }
-    for (const MimirInfo& mimir : layout.mimirs) {
-        const uint32_t expected = 0xAAAA1111 + mimir.instance;
-        for (const tt_xy_pair& cce : mimir.cce) {
+    for (const DramChipletInfo& dram_chiplet : layout.dram_chiplets) {
+        const uint32_t expected = 0xAAAA1111 + dram_chiplet.instance;
+        for (const tt_xy_pair& cce : dram_chiplet.cce) {
             uint32_t read_back = 0;
             device->read_data(&read_back, dram_core(cce), OFFSET, sizeof(read_back));
             EXPECT_EQ(read_back, expected) << dram_core(cce).str();
@@ -504,4 +488,4 @@ TEST(EmuTTDevice, DramCoresDoNotAlias) {
     }
 }
 
-}  // namespace emu_tt_device_test
+}  // namespace emu_endpoint_device_test

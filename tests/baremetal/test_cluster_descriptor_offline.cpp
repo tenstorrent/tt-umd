@@ -517,6 +517,25 @@ TEST(ApiClusterDescriptorOfflineTest, CreateFromDescription) {
     EXPECT_TRUE(cluster_desc->get_ethernet_connections().at(0).empty());
 }
 
+TEST(ApiClusterDescriptorOfflineTest, ExtendedBoardIdSurvivesSerializeRoundTrip) {
+    ClusterDescription description;
+    ChipDescription& chip = description.chips[0];
+    chip.arch = tt::ARCH::BLACKHOLE;
+    chip.mmio_device_id = 0;
+    chip.extended_board_id = "10000781021226451234";
+
+    std::unique_ptr<ClusterDescriptor> reloaded =
+        ClusterDescriptor::create_from_yaml_content(create_cluster_descriptor(std::move(description))->serialize());
+
+    EXPECT_EQ(reloaded->get_extended_board_id_for_chip(0), "10000781021226451234");
+}
+
+TEST(ApiClusterDescriptorOfflineTest, ExtendedBoardIdUnknownWhenAbsentFromYaml) {
+    std::unique_ptr<ClusterDescriptor> cluster_desc =
+        ClusterDescriptor::create_from_yaml(test_utils::get_cluster_desc_path("blackhole_P150.yaml"));
+    EXPECT_EQ(cluster_desc->get_extended_board_id_for_chip(0), std::nullopt);
+}
+
 class MockClusterBoardTypeTest : public ::testing::TestWithParam<std::tuple<tt::ARCH, BoardType>> {};
 
 // A simulation client builds its devices from the descriptor its host serializes, so the round trip must

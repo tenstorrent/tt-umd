@@ -661,6 +661,6 @@ class TestTTDevice(unittest.TestCase):
             )
 
             dev.write_to_core_range(0x1000, data)
-            for core in (tensix_cores[0], tensix_cores[-1]):
+            for core in tensix_cores:
                 self.assertEqual(dev.noc_read(core.x, core.y, 0x1000, 8), data)
             dev.set_power_state(tt_umd.TTDevice.PowerState.LOW)

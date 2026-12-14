@@ -21,6 +21,7 @@
 #include "topology/topology_discovery_quasar.hpp"
 #include "tt-umd-workload/cluster.hpp"
 #include "tt-umd/cluster_descriptor.hpp"
+#include "tt-umd/pcie/pci_device.hpp"
 #include "tt-umd/soc_arch_descriptor.hpp"
 #include "tt-umd/soc_descriptor.hpp"
 #include "tt-umd/topology/topology_discovery.hpp"
@@ -32,6 +33,7 @@
 #include "tt-umd/types/communication_protocol.hpp"
 #include "tt-umd/types/core_coordinates.hpp"
 #include "tt-umd/utils/error.hpp"
+#include "tt_device_model/grendel_table_selection.hpp"
 #include "tt_device_model/grendel_tt_device_model.hpp"
 
 using namespace tt::umd;
@@ -251,6 +253,60 @@ TEST(QuasarDiscovery, CreateClusterDescriptorRefusesAnEndpoint) {
         } catch (const UmdRuntimeError& error) {
             expect_message_contains(error.what(), "create_cluster_descriptor()");
             expect_message_contains(error.what(), "get_cluster_description()");
+        }
+    }
+}
+
+// The refusal comes before the bus is probed, so it holds whatever devices are installed.
+TEST(QuasarDiscovery, ChipletPackageOverTheKernelDriverIsRefusedAsTheDeviceModelRefusesIt) {
+    for (const std::string file : {"mimir_1x1.yaml", "mimir_2x_package.yaml", "mmk.yaml"}) {
+        TopologyDiscoveryOptions options;
+        options.io_device_type = IODeviceType::PCIe;
+        options.soc_descriptor_path = test_utils::get_soc_desc_path(file);
+        const SocArchDescriptor descriptor(options.soc_descriptor_path);
+        ASSERT_TRUE(descriptor.get_package_name().has_value()) << file;
+        const std::string refusal = chiplet_package_over_kernel_driver_refusal(*descriptor.get_package_name());
+        expect_message_contains(refusal, "not supported yet");
+        expect_message_contains(refusal, "endpoint");
+
+        // The direct path: the table selection every Grendel device model constructor starts with.
+        std::string model_message;
+        try {
+            select_address_table(descriptor, IODeviceType::PCIe);
+        } catch (const UmdRuntimeError& error) {
+            model_message = error.what();
+        }
+        expect_message_contains(model_message, refusal);
+
+        expect_message_contains(discover_error(options), refusal);
+
+        ClusterOptions cluster_options;
+        cluster_options.topology_discovery_options = options;
+        try {
+            Cluster cluster(cluster_options);
+            ADD_FAILURE() << file << ": the Cluster opened.";
+        } catch (const UmdRuntimeError& error) {
+            expect_message_contains(error.what(), refusal);
+        }
+    }
+}
+
+// Without `package` nothing is refused before the bus is probed: with no device installed discovery
+// finds nothing, and with one installed the architecture checks that follow the probe decide.
+TEST(QuasarDiscovery, NoPackageOverTheKernelDriverIsLeftToTheBusProbe) {
+    TopologyDiscoveryOptions plain_quasar;
+    plain_quasar.io_device_type = IODeviceType::PCIe;
+    plain_quasar.soc_descriptor_path = test_utils::get_soc_desc_path("quasar_simulation_1x1.yaml");
+    ASSERT_FALSE(SocArchDescriptor(plain_quasar.soc_descriptor_path).get_package_name().has_value());
+    TopologyDiscoveryOptions no_descriptor;
+    no_descriptor.io_device_type = IODeviceType::PCIe;
+
+    const bool no_device = PCIDevice::enumerate_devices().empty();
+    for (const TopologyDiscoveryOptions& options : {plain_quasar, no_descriptor}) {
+        const std::string message = discover_error(options);
+        EXPECT_EQ(message.find("not supported yet"), std::string::npos) << message;
+        if (no_device) {
+            EXPECT_EQ(message, "") << options.soc_descriptor_path;
         }
     }
 }

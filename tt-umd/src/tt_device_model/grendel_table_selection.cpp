@@ -34,6 +34,13 @@ std::string grendel_transport_name(IODeviceType transport) {
 
 }  // namespace
 
+std::string chiplet_package_over_kernel_driver_refusal(const std::string& package) {
+    return fmt::format(
+        "Grendel package '{}' over {} is not supported yet; open it at an emu_axi (AXI) or JTAG endpoint.",
+        package,
+        grendel_transport_name(IODeviceType::PCIe));
+}
+
 const att::MapData& select_address_table(const SocArchDescriptor& descriptor, IODeviceType transport) {
     const std::optional<std::string> package = descriptor.get_package_name();
     switch (transport) {
@@ -41,10 +48,7 @@ const att::MapData& select_address_table(const SocArchDescriptor& descriptor, IO
             if (!package.has_value()) {
                 return att::GRENDEL_QSR1_MAP;
             }
-            UMD_THROW(
-                error::RuntimeError,
-                fmt::format(
-                    "Grendel package '{}' over {} is not supported yet.", *package, grendel_transport_name(transport)));
+            UMD_THROW(error::RuntimeError, chiplet_package_over_kernel_driver_refusal(*package));
         case IODeviceType::AXI:
         case IODeviceType::JTAG: {
             if (!package.has_value()) {

@@ -4,6 +4,8 @@
 
 #pragma once
 
+#include <string>
+
 #include "tt-umd/coordinates/att/att_map.hpp"
 #include "tt-umd/types/communication_protocol.hpp"
 
@@ -25,5 +27,12 @@ class SocArchDescriptor;
  *         and the transport; also for any other transport, and for an unknown package name.
  */
 const att::MapData& select_address_table(const SocArchDescriptor& descriptor, IODeviceType transport);
+
+/**
+ * The message of the refusal of a chiplet package over the kernel driver (PCIe). The device model and
+ * topology discovery both raise it, so a caller reads the same refusal whichever path it opens the
+ * package through.
+ */
+std::string chiplet_package_over_kernel_driver_refusal(const std::string& package);
 
 }  // namespace tt::umd

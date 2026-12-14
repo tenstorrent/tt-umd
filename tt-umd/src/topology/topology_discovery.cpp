@@ -57,6 +57,7 @@
 #include "tt-umd/utils/error.hpp"
 #include "tt-umd/utils/semver.hpp"
 #include "tt-umd/utils/timeouts.hpp"
+#include "tt_device_model/grendel_table_selection.hpp"
 #include "utils.hpp"
 
 #ifdef TT_UMD_BUILD_SIMULATION
@@ -133,6 +134,17 @@ std::unique_ptr<TopologyDiscoveryBase> TopologyDiscoveryBase::create_topology_di
         return std::make_unique<TopologyDiscoveryQuasar>(std::move(soc_arch_descriptor), options);
     }
 
+    // Without an endpoint or a simulator the devices are reached through the kernel driver, which
+    // does not reach a chiplet package. The descriptor is read before the bus is probed so the refusal
+    // does not depend on what is installed, and it is the device model's refusal, word for word.
+    std::shared_ptr<SocArchDescriptor> soc_arch_descriptor = nullptr;
+    if (!options.simulation.has_value() && !options.soc_descriptor_path.empty()) {
+        soc_arch_descriptor = std::make_shared<SocArchDescriptor>(options.soc_descriptor_path);
+        if (const std::optional<std::string> package = soc_arch_descriptor->get_package_name()) {
+            UMD_THROW(error::RuntimeError, chiplet_package_over_kernel_driver_refusal(*package));
+        }
+    }
+
     // A simulator's architecture is read from the image itself rather than from the supplied
     // descriptor, which is what gives the cross-check below two things to compare -- a supplied
     // descriptor that disagrees with the image selects no topology at all instead of the subclass
@@ -152,11 +164,12 @@ std::unique_ptr<TopologyDiscoveryBase> TopologyDiscoveryBase::create_topology_di
         return nullptr;
     }
 
-    std::shared_ptr<SocArchDescriptor> soc_arch_descriptor = nullptr;
     if (options.soc_descriptor_path.empty()) {
         soc_arch_descriptor = create_soc_arch_descriptor(current_arch);
     } else {
-        soc_arch_descriptor = std::make_shared<SocArchDescriptor>(options.soc_descriptor_path);
+        if (soc_arch_descriptor == nullptr) {
+            soc_arch_descriptor = std::make_shared<SocArchDescriptor>(options.soc_descriptor_path);
+        }
         if (soc_arch_descriptor->get_arch() != current_arch) {
             UMD_THROW(
                 error::RuntimeError,

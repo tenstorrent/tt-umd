@@ -401,12 +401,12 @@ TEST(TestClusterDescriptor, TopologyDiscoveryPowerModes) {
     }
 }
 
-// Quasar has no firmware or ethernet to discover from yet, so each local Grendel device is found as
+// Quasar has no firmware or ethernet to discover from yet, so each local Quasar device is found as
 // an unconnected chip. Discovery reads nothing from the device, so this is safe on the emulator.
-TEST(TestClusterDescriptor, TopologyDiscoveryFindsGrendelDevicesAsUnconnectedChips) {
+TEST(TestClusterDescriptor, TopologyDiscoveryFindsQuasarDevicesAsUnconnectedChips) {
     const std::vector<int> device_ids = PCIDevice::enumerate_devices();
     if (device_ids.empty() || PCIDevice(device_ids.front()).get_arch() != tt::ARCH::QUASAR) {
-        GTEST_SKIP() << "No Grendel device is bound to the driver.";
+        GTEST_SKIP() << "No Quasar device is bound to the driver.";
     }
 
     auto [cluster_desc, devices] = TopologyDiscovery::discover(TopologyDiscoveryOptions{});

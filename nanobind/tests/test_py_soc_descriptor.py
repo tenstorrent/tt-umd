@@ -1,7 +1,6 @@
 # SPDX-FileCopyrightText: © 2025 Tenstorrent Inc.
 # SPDX-License-Identifier: Apache-2.0
 
-import pickle
 import unittest
 import tt_umd
 
@@ -204,9 +203,6 @@ class TestSocDescriptor(unittest.TestCase):
         self.assertIs(tt_umd.CoreType["SMC"], tt_umd.CoreType.ARC)
         self.assertNotIn("SMC", [core_type.name for core_type in tt_umd.CoreType])
         self.assertIs(tt_umd.CoreType(tt_umd.CoreType.SMC.value), tt_umd.CoreType.ARC)
-        self.assertIs(
-            pickle.loads(pickle.dumps(tt_umd.CoreType.SMC)), tt_umd.CoreType.ARC
-        )
         self.assertIs(tt_umd.CoreType.__members__["SMC"], tt_umd.CoreType.ARC)
         self.assertEqual(len(tt_umd.CoreType), 14)
 

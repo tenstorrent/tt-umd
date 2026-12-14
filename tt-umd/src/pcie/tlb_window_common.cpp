@@ -10,7 +10,6 @@
 #include <string_view>
 
 #include "tt-umd/arch/architecture_tlbs.hpp"
-#include "tt-umd/pcie/tlb_handle.hpp"
 #include "tt-umd/types/xy_pair.hpp"
 #include "tt-umd/utils/error.hpp"
 
@@ -27,12 +26,11 @@ static_assert(static_cast<uint64_t>(IoOrdering::RELAXED) == tlb_data::Relaxed);
 static_assert(static_cast<uint64_t>(IoOrdering::STRICT) == tlb_data::Strict);
 static_assert(static_cast<uint64_t>(IoOrdering::POSTED) == tlb_data::Posted);
 
-uint64_t configure_tlb_aligned(TlbHandle& handle, const tlb_data& config) {
-    const uint64_t aligned_addr = config.local_offset & ~(handle.get_size() - 1);
-    tlb_data aligned_config = config;
-    aligned_config.local_offset = aligned_addr;
-    handle.configure(aligned_config);
-    return config.local_offset - aligned_addr;
+AlignedTlbConfig align_tlb_config(size_t tlb_size, const tlb_data& config) {
+    const uint64_t aligned_addr = config.local_offset & ~(tlb_size - 1);
+    AlignedTlbConfig aligned{config, config.local_offset - aligned_addr};
+    aligned.config.local_offset = aligned_addr;
+    return aligned;
 }
 
 void validate_tlb_window_range(uint64_t offset, size_t size, size_t window_size) {
@@ -108,10 +106,6 @@ TargetIoWindowConfig make_target_config(const tlb_data& config, uint64_t base_ad
     target.noc = static_cast<NocId>(config.noc_sel);
     target.flags = window_flags;
     return target;
-}
-
-uint64_t simulated_tlb_device_address(const TlbHandle& handle, uint64_t window_offset) {
-    return handle.get_config().local_offset * handle.get_size() + window_offset;
 }
 
 IoOrdering get_tlb_ordering(const tlb_data& config) { return static_cast<IoOrdering>(config.ordering); }

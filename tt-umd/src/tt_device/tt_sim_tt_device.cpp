@@ -16,7 +16,6 @@
 
 #include "pcie/io_window_reconfigure.hpp"
 #include "pcie/simulation_tlb_allocator.hpp"
-#include "pcie/tt_sim_tlb_handle.hpp"
 #include "pcie/tt_sim_tlb_window.hpp"
 #include "simulation/simulation_server_socket.hpp"
 #include "simulation/simulator_paths.hpp"
@@ -234,8 +233,7 @@ TTSimTTDevice::TTSimTTDevice(
 }
 
 std::unique_ptr<IoWindow> TTSimTTDevice::create_tlb_window(int tlb_index, size_t size, TlbMapping mapping) {
-    auto handle = TTSimTlbHandle::create(tlb_allocator_, communicator_.get(), tlb_index, size, mapping);
-    return std::make_unique<TTSimTlbWindow>(std::move(handle), communicator_.get());
+    return std::make_unique<TTSimTlbWindow>(tlb_allocator_, communicator_.get(), tlb_index, size, mapping);
 }
 
 TTSimTTDevice::~TTSimTTDevice() {

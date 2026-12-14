@@ -18,7 +18,6 @@
 #include <vector>
 
 #include "noc_access.hpp"
-#include "pcie/rtl_sim_tlb_handle.hpp"
 #include "pcie/rtl_sim_tlb_window.hpp"
 #include "pcie/simulation_tlb_allocator.hpp"
 #include "simulation/simulation_server_socket.hpp"
@@ -458,11 +457,13 @@ void RtlSimulationTTDevice::initialize_backend(int num_host_mem_channels) {
 }
 
 std::unique_ptr<IoWindow> RtlSimulationTTDevice::create_tlb_window(int tlb_index, size_t size, TlbMapping mapping) {
-    auto handle = RtlSimTlbHandle::create(tlb_allocator_, tlb_index, size, mapping);
     // Static TLB windows resolve addresses like every other host access: through the resolver in
     // flat-address mode, as raw coordinates otherwise.
     return std::make_unique<RtlSimTlbWindow>(
-        std::move(handle),
+        tlb_allocator_,
+        tlb_index,
+        size,
+        mapping,
         communicator_.get(),
         global_address_mode_ ? noc_address_resolver_.get() : nullptr,
         &get_soc_descriptor());

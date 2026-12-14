@@ -4,15 +4,18 @@
 
 #include "pcie/rtl_sim_tlb_window.hpp"
 
+#include <cstddef>
+#include <cstdint>
 #include <functional>
+#include <memory>
+#include <tt-logger/tt-logger.hpp>
 #include <utility>
 
-#include "pcie/rtl_sim_tlb_handle.hpp"
+#include "pcie/simulation_tlb_allocator.hpp"
 #include "pcie/tlb_window_common.hpp"
 #include "register_access.hpp"
 #include "simulation/word_access.hpp"
 #include "tt-umd/coordinates/att/att_resolver.hpp"
-#include "tt-umd/pcie/tlb_handle.hpp"
 #include "tt-umd/simulation/rtl_sim_communicator.hpp"
 #include "tt-umd/tt_device/tt_device.hpp"
 #include "tt-umd/types/io_window_config.hpp"
@@ -36,19 +39,37 @@ uint64_t user_bits_from_window_flags(WindowFlags flags) {
 }  // namespace
 
 RtlSimTlbWindow::RtlSimTlbWindow(
-    std::unique_ptr<TlbHandle> handle,
+    std::shared_ptr<SimulationTlbAllocator> allocator,
+    int tlb_id,
+    size_t size,
+    TlbMapping mapping,
     RtlSimCommunicator* communicator,
     const att::EndpointResolver* resolver,
     const SocDescriptor* soc_descriptor) :
-    tlb_handle_(std::move(handle)), communicator_(communicator), resolver_(resolver), soc_descriptor_(soc_descriptor) {
-    offset_from_aligned_addr_ = configure_tlb_aligned(*tlb_handle_, tlb_data{});
+    allocator_(std::move(allocator)),
+    tlb_id_(tlb_id),
+    tlb_size_(size),
+    tlb_mapping_(mapping),
+    communicator_(communicator),
+    resolver_(resolver),
+    soc_descriptor_(soc_descriptor) {
+    const AlignedTlbConfig aligned = align_tlb_config(tlb_size_, tlb_data{});
+    tlb_config_ = aligned.config;
+    offset_from_aligned_addr_ = aligned.offset_from_aligned_addr;
+
+    log_debug(LogUMD, "Created RtlSimTlbWindow with ID {} size {}", tlb_id_, tlb_size_);
+}
+
+RtlSimTlbWindow::~RtlSimTlbWindow() noexcept {
+    allocator_->deallocate_tlb_index(tlb_id_);
+
+    log_debug(LogUMD, "Freed RTL sim TLB with ID {}", tlb_id_);
 }
 
 void RtlSimTlbWindow::translate_and_write(uint64_t offset, const void* data, size_t size) {
     validate_tlb_window_range(offset, size, get_size());
-    const auto& config = tlb_handle_->get_config();
-    const tt_xy_pair core(config.x_end, config.y_end);
-    const uint64_t device_addr = simulated_tlb_device_address(*tlb_handle_, offset_from_aligned_addr_ + offset);
+    const tt_xy_pair core(tlb_config_.x_end, tlb_config_.y_end);
+    const uint64_t device_addr = get_device_address(offset);
     const uint64_t user_bits = user_bits_from_window_flags(window_flags_);
     if (resolver_ == nullptr) {
         communicator_->tile_write_bytes(
@@ -73,9 +94,8 @@ void RtlSimTlbWindow::translate_and_write(uint64_t offset, const void* data, siz
 
 void RtlSimTlbWindow::translate_and_read(uint64_t offset, void* data, size_t size) {
     validate_tlb_window_range(offset, size, get_size());
-    const auto& config = tlb_handle_->get_config();
-    const tt_xy_pair core(config.x_end, config.y_end);
-    const uint64_t device_addr = simulated_tlb_device_address(*tlb_handle_, offset_from_aligned_addr_ + offset);
+    const tt_xy_pair core(tlb_config_.x_end, tlb_config_.y_end);
+    const uint64_t device_addr = get_device_address(offset);
     const uint64_t user_bits = user_bits_from_window_flags(window_flags_);
     if (resolver_ == nullptr) {
         communicator_->tile_read_bytes(
@@ -138,26 +158,35 @@ void RtlSimTlbWindow::configure(const TargetIoWindowConfig& config) {
 }
 
 void RtlSimTlbWindow::configure(const TargetIoWindowConfig& config, IoOrdering ordering) {
-    const tlb_data tlb_config =
-        make_tlb_config(tlb_handle_->get_arch(), config, ordering, supported_window_flags(), /*carries_ordering=*/true);
+    const tlb_data tlb_config = make_tlb_config(
+        allocator_->get_architecture(), config, ordering, supported_window_flags(), /*carries_ordering=*/true);
     window_flags_ = config.flags & ~WindowFlags::DirectionMask;
-    offset_from_aligned_addr_ = configure_tlb_aligned(*tlb_handle_, tlb_config);
+    const AlignedTlbConfig aligned = align_tlb_config(tlb_size_, tlb_config);
+    tlb_config_ = aligned.config;
+    offset_from_aligned_addr_ = aligned.offset_from_aligned_addr;
     ordering_ = ordering;
+
+    log_debug(
+        LogUMD,
+        "Configured RTL sim TLB {} with local_offset: {}, x_end: {}, y_end: {}",
+        tlb_id_,
+        tlb_config_.local_offset,
+        tlb_config_.x_end,
+        tlb_config_.y_end);
 }
 
 TargetIoWindowConfig RtlSimTlbWindow::get_target_config() const {
-    return make_target_config(
-        tlb_handle_->get_config(),
-        simulated_tlb_device_address(*tlb_handle_, offset_from_aligned_addr_),
-        window_flags_);
+    return make_target_config(tlb_config_, get_device_address(0), window_flags_);
 }
 
 IoOrdering RtlSimTlbWindow::get_io_ordering() const { return ordering_; }
 
-size_t RtlSimTlbWindow::get_size() const { return tlb_handle_->get_size() - offset_from_aligned_addr_; }
+size_t RtlSimTlbWindow::get_size() const { return tlb_size_ - offset_from_aligned_addr_; }
 
-HostMemoryCaching RtlSimTlbWindow::get_memory_caching_type() const {
-    return get_tlb_memory_caching(tlb_handle_->get_tlb_mapping());
+HostMemoryCaching RtlSimTlbWindow::get_memory_caching_type() const { return get_tlb_memory_caching(tlb_mapping_); }
+
+uint64_t RtlSimTlbWindow::get_device_address(uint64_t window_offset) const {
+    return tlb_config_.local_offset + offset_from_aligned_addr_ + window_offset;
 }
 
 }  // namespace tt::umd

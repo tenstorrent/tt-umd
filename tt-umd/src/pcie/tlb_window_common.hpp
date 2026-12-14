@@ -13,14 +13,18 @@
 #include "tt-umd/types/tlb.hpp"
 
 // IoWindow logic shared by the TLB-backed windows (silicon, TTSim, RTL simulation). Each window keeps its own
-// handle, offset into the mapping and flags; these work on those values so the windows agree on the contract.
+// TLB state, offset into the mapping and flags; these work on those values so the windows agree on the contract.
 namespace tt::umd {
 
-class TlbHandle;
+struct AlignedTlbConfig {
+    // The request with local_offset moved down to the TLB-size aligned address, which is what an entry can map.
+    tlb_data config;
+    // How far the requested local_offset lies past that address: the offset of the window base inside the mapping.
+    uint64_t offset_from_aligned_addr;
+};
 
-// Programs handle with config moved down to the TLB-size aligned address the entry can map, and returns how
-// far config.local_offset lies past it: the offset of the window base inside the mapping.
-uint64_t configure_tlb_aligned(TlbHandle& handle, const tlb_data& config);
+// tlb_size must be a power of two.
+AlignedTlbConfig align_tlb_config(size_t tlb_size, const tlb_data& config);
 
 // Throws std::out_of_range unless [offset, offset + size) lies inside a window of window_size bytes.
 void validate_tlb_window_range(uint64_t offset, size_t size, size_t window_size);
@@ -45,10 +49,6 @@ tlb_data make_tlb_config(
 // The target a window programmed with config reports. base_address is the device address of the window base;
 // window_flags are the non-direction flags the window keeps, since the descriptor has no field for them.
 TargetIoWindowConfig make_target_config(const tlb_data& config, uint64_t base_address, WindowFlags window_flags);
-
-// Device address of window_offset bytes past the aligned address a simulated TLB handle maps. Simulated
-// handles store local_offset in units of the TLB size, so it is scaled back here.
-uint64_t simulated_tlb_device_address(const TlbHandle& handle, uint64_t window_offset);
 
 IoOrdering get_tlb_ordering(const tlb_data& config);
 

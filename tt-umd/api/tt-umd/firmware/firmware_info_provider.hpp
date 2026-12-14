@@ -89,18 +89,6 @@ public:
     virtual std::optional<uint64_t> get_board_id([[maybe_unused]] NocId noc_id = NocId::DEFAULT_NOC) const = 0;
 
     /**
-     * @brief Retrieves the board ID as flashed, on boards that use the 20-digit board ID format. Blackhole only.
-     * get_board_id() reports these boards in the 16-digit format, which drops four of the digits, so two boards can
-     * share it.
-     * @param noc_id NOC to route through.
-     * @return std::optional<std::string> The 20 hex digits of the board ID, or std::nullopt if the board uses the
-     * 16-digit format or the firmware does not report the 20-digit one.
-     */
-    virtual std::optional<std::string> get_extended_board_id([[maybe_unused]] NocId noc_id = NocId::DEFAULT_NOC) const {
-        return std::nullopt;
-    }
-
-    /**
      * @brief Retrieves the physical slot index of this chip on a multi-chip board.
      * @param noc_id NOC to route through.
      * @return std::optional<uint8_t> ASIC location index, or std::nullopt if unavailable.
@@ -621,6 +609,18 @@ public:
      */
     virtual std::optional<uint32_t> get_runtime_telemetry_buffer_size(
         [[maybe_unused]] NocId noc_id = NocId::DEFAULT_NOC) const {
+        return std::nullopt;
+    }
+
+    /**
+     * @brief Retrieves the board ID as flashed, on boards that use the 20-digit board ID format. Blackhole only.
+     * get_board_id() reports these boards in the 16-digit format, which drops four of the digits, so two boards can
+     * share it.
+     * @param noc_id NOC to route through.
+     * @return std::optional<std::string> The 20 hex digits of the board ID, or std::nullopt if the board uses the
+     * 16-digit format or the firmware does not report the 20-digit one.
+     */
+    virtual std::optional<std::string> get_extended_board_id([[maybe_unused]] NocId noc_id = NocId::DEFAULT_NOC) const {
         return std::nullopt;
     }
 };

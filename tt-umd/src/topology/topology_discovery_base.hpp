@@ -164,7 +164,7 @@ protected:
 
     virtual bool verify_eth_core_fw_version(TTDevice* tt_device, uint64_t asic_id, CoreCoord eth_core);
 
-    void verify_fw_bundle_version(TTDevice* tt_device, uint64_t asic_id);
+    virtual void verify_fw_bundle_version(TTDevice* tt_device, uint64_t asic_id);
 
     // The expected ETH FW version, matching the version shipped in the firmware bundle.
     // If there is no available expected version, we use the version from the first discovered local device.

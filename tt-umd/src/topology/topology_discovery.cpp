@@ -26,6 +26,7 @@
 #include "simulation/simulator_paths.hpp"
 #include "topology/topology_discovery_base.hpp"
 #include "topology/topology_discovery_blackhole.hpp"
+#include "topology/topology_discovery_grendel.hpp"
 #include "topology/topology_discovery_wormhole.hpp"
 #include "tt-umd-utils/internal/polling.hpp"
 #include "tt-umd-utils/internal/tracy.hpp"
@@ -154,6 +155,8 @@ std::unique_ptr<TopologyDiscoveryBase> TopologyDiscoveryBase::create_topology_di
             return std::make_unique<TopologyDiscoveryWormhole>(soc_arch_descriptor, options);
         case tt::ARCH::BLACKHOLE:
             return std::make_unique<TopologyDiscoveryBlackhole>(soc_arch_descriptor, options);
+        case tt::ARCH::QUASAR:
+            return std::make_unique<TopologyDiscoveryGrendel>(soc_arch_descriptor, options);
         default:
             UMD_THROW(error::RuntimeError, fmt::format("Unsupported architecture for topology discovery."));
     }

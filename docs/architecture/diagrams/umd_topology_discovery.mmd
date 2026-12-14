@@ -3,8 +3,10 @@ flowchart TD
   A -- none --> E([empty ClusterDescriptor])
   A -- WH --> W[TopologyDiscoveryWormhole]
   A -- BH --> B[TopologyDiscoveryBlackhole]
+  A -- Quasar --> GR["TopologyDiscoveryGrendel<br/>(no firmware, no eth)"]
   W --> L
   B --> L
+  GR --> L
   L["for each PCIe device:<br/>create TTDevice, init_device()"] --> LI{init ok?}
   LI -- no --> LU["mock ASIC ID 0xDEADDEAD..,<br/>record health error"]
   LI -- yes --> F{"first device?"}
@@ -16,7 +18,7 @@ flowchart TD
   Q --> R["WH galaxy: retrain_eth_cores()"]
   R --> P{queue empty?}
   P -- yes --> PATCH["BH: patch_eth_connections()<br/>(remote logical channels)"] --> TUN["tunnel_remote_devices_over_all_gateway_links()"] --> CD([fill ClusterDescriptor])
-  P -- no --> POP["pop chip, verify FW bundle version"]
+  P -- no --> POP["pop chip, verify FW bundle version<br/>(Quasar: none to verify)"]
   POP --> UH{unhealthy?}
   UH -- yes --> P
   UH -- no --> EC["for each eth core"]

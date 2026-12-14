@@ -131,30 +131,22 @@ add_custom_target(umd_all_generated_files)
 # Configure clang-tidy AFTER third_party so dependencies are not linted
 option(TT_UMD_ENABLE_CLANG_TIDY "Enable clang-tidy checks during the build" ON)
 if(TT_UMD_ENABLE_CLANG_TIDY)
-    # .clang-tidy is validated against clang-tidy 20 (the CI version), so prefer it over a
-    # possibly newer unversioned clang-tidy.
-    set(_umd_clang_tidy_version 20)
+    # Prefer the clang-tidy version CI checks .clang-tidy against.
     find_program(
         CLANG_TIDY_EXE
         NAMES
-            clang-tidy-${_umd_clang_tidy_version}
+            clang-tidy-20
             clang-tidy
     )
     if(CLANG_TIDY_EXE)
         execute_process(
             COMMAND
                 ${CLANG_TIDY_EXE} --version
-            OUTPUT_VARIABLE _clang_tidy_version_output
-            ERROR_QUIET
+            OUTPUT_VARIABLE clang_tidy_version
         )
-        string(REGEX MATCH "version ([0-9]+)" _ "${_clang_tidy_version_output}")
-        # .clang-tidy enables all checks, so a newer clang-tidy fails the build on checks it adds.
-        if(CMAKE_MATCH_1 GREATER _umd_clang_tidy_version)
-            message(
-                WARNING
-                "${CLANG_TIDY_EXE} is version ${CMAKE_MATCH_1}, newer than the ${_umd_clang_tidy_version} that .clang-tidy is checked against; "
-                "the build will likely fail on checks added since. Install clang-tidy-${_umd_clang_tidy_version} or set -DCLANG_TIDY_EXE=<path>."
-            )
+        # .clang-tidy enables all checks, so checks added after version 20 fail the build.
+        if(clang_tidy_version MATCHES "version ([0-9]+)" AND CMAKE_MATCH_1 GREATER 20)
+            message(WARNING "clang-tidy ${CMAKE_MATCH_1} is newer than 20; set -DCLANG_TIDY_EXE to clang-tidy-20.")
         endif()
     endif()
     # These flags are needed because clang-tidy might reference warning options in

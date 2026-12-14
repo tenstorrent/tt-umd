@@ -101,13 +101,6 @@ struct MapData {
     uint64_t worker_atomic_compare = 0;
 
     /**
-     * Per endpoint row, the core-local offset at which that core's own software sees the start of
-     * its slot; an empty table or a missing row means 0. A transfer at or above it that fits the slot
-     * once it is subtracted has it subtracted, so the offsets x and native_base + x reach the same word.
-     */
-    std::array<Table<uint64_t>, WINDOW_CLASS_COUNT> native_base = {};
-
-    /**
      * Per role, the core-local offsets of a DRAM or eth core that select it. The range base is
      * subtracted before the offset reaches the window. A role with no range is not selected this way.
      */

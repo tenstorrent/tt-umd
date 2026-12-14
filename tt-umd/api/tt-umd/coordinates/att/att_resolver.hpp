@@ -46,8 +46,7 @@ public:
      *                  MapData::local_range, the offset also chooses: on a DRAM core, an offset in
      *                  the DRAM_CCE_CTRL or DRAM_CCE_L1 range selects that role, else DRAM; on an eth
      *                  core, an offset in the ETH_CCE_CTRL range selects it, else ETH_CCE_L1 when the
-     *                  map populates it, else FULL_TILE. The range base is subtracted, then the row's
-     *                  MapData::native_base rule applies.
+     *                  map populates it, else FULL_TILE. The range base is subtracted.
      * @throws error::RuntimeError if the core has no window in this map, or the transfer would
      *         run past the target's slot.
      */

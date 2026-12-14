@@ -154,16 +154,6 @@ uint64_t EndpointResolver::resolve(tt_xy_pair core, CoreType core_type, uint64_t
         fmt::format("Core ({}, {}) type {} has no endpoint in this ATT map.", x, y, to_str(core_type)));
 
     const Window& window = map_.windows[static_cast<size_t>(window_class)];
-    // A core whose software is linked above the start of its slot (an ethernet chiplet CCE1) sees the slot at
-    // its row's native base, so that view is folded onto the slot when the map declares one.
-    const Table<uint64_t>& native_base = map_.native_base[static_cast<size_t>(window_class)];
-    if (entry->second < native_base.size()) {
-        const uint64_t base = native_base[entry->second];
-        if (base != 0 && window_offset >= base && window.transfer_supported(window_offset - base, size)) {
-            window_offset -= base;
-        }
-    }
-
     UMD_ASSERT(
         window.transfer_supported(window_offset, size),
         error::RuntimeError,

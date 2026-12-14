@@ -19,8 +19,6 @@ namespace tt::umd::att {
  * Handles (soc descriptor coordinates, package_offset 0): DRAM chiplet i CCE c, a DRAM core, is (2i + c, 0);
  * DRAM chiplet i's SMC is (i, 1); ethernet chiplet HSIO tile h CCE c, an eth core, is (4 + c, h). The DRAM chiplet rows
  * hold for every package; the eth rows are reached only by descriptors that list eth cores.
- *
- * An ethernet chiplet CCE1's SRAM is also reached at its native base, 4 MiB, where its firmware is linked.
  */
 
 // clang-format off
@@ -47,18 +45,6 @@ inline constexpr uint16_t GRENDEL_CHIPLET_LOCAL_ETH_CCE_L1_ENDPOINT_WORDS[] = {
     0xffff, 0xffff, 0x084,  0x085,  0xffff, 0xffff, 0xffff, 0xffff,
     0xffff, 0xffff, 0xffff, 0xffff, 0xffff, 0xffff, 0xffff, 0xffff,
     0xffff, 0xffff, 0x0c4,  0x0c5,
-};
-
-// Native base of each row above: 4 MiB for CCE1 (selector 16h + 11).
-inline constexpr uint64_t GRENDEL_CHIPLET_LOCAL_ETH_CCE_L1_NATIVE_BASE[] = {
-    0,         0,         0,         0,         0,         0,         0,         0,
-    0,         0,         0,         0x40'0000, 0,         0,         0,         0,
-    0,         0,         0,         0,         0,         0,         0,         0,
-    0,         0,         0,         0x40'0000, 0,         0,         0,         0,
-    0,         0,         0,         0,         0,         0,         0,         0,
-    0,         0,         0,         0x40'0000, 0,         0,         0,         0,
-    0,         0,         0,         0,         0,         0,         0,         0,
-    0,         0,         0,         0x40'0000,
 };
 
 // Chiplet-local selector 4h + c: eth core (4 + c, h).
@@ -144,7 +130,6 @@ inline constexpr MapData GRENDEL_CHIPLET_LOCAL_MAP{
     }},
     .package_offset_x = 0,
     .package_offset_y = 0,
-    .native_base = {{{}, {}, {}, {}, {}, GRENDEL_CHIPLET_LOCAL_ETH_CCE_L1_NATIVE_BASE, {}}},
     // On a DRAM core, [0x20'0000'0000, +4 GiB) selects the CCE's SRAM and [0x21'0000'0000, +16 MiB) its
     // control view; on an eth core, [0x21'0000'0000, +16 MiB) selects the CCE's control view.
     .local_range = {{

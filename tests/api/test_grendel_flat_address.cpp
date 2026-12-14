@@ -571,8 +571,8 @@ TEST(GrendelFlatAddress, EtherChipletSramAndControlUseTheEthernetChipletBus) {
     mmk.router.write(cce1_control, &control_value, sizeof(control_value));
     EXPECT_EQ(ethernet_chiplet.dword(0x2120'0000), control_value);
 
-    // HSIO tile 2 CCE 1 at its native image address, and its PF_CTRL_RESET.
-    const uint64_t hsio2_sram = mmk.resolver.resolve(HSIO2_CCE1, CoreType::ETH, 0x40'0100, 4);
+    // HSIO tile 2 CCE 1 at offset 0x100 of its SRAM, and its PF_CTRL_RESET.
+    const uint64_t hsio2_sram = mmk.resolver.resolve(HSIO2_CCE1, CoreType::ETH, 0x100, 4);
     ASSERT_EQ(hsio2_sram, 0x2AC0'0100);
     mmk.router.write(hsio2_sram, &sram_value, sizeof(sram_value));
     EXPECT_EQ(ethernet_chiplet.word(0x2AC0'0100), sram_value);

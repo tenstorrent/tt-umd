@@ -4,7 +4,6 @@
 
 #include <gtest/gtest.h>
 
-#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <map>
@@ -259,7 +258,7 @@ TEST(GrendelChipletAttMap, SmcResolvesToItsDramChipletConfigAperture) {
 }
 
 // Flat addresses of one core per view: DRAM chiplet 1 CCE 0's SRAM; DRAM chiplet 1's GDDR through DRAM core (3, 0)
-// at 4 GiB + 0x20; ethernet chiplet HSIO 2 CCE 1's SRAM at its native address, and its PF_CTRL_RESET.
+// at 4 GiB + 0x20; ethernet chiplet HSIO 2 CCE 1's SRAM, and its PF_CTRL_RESET.
 TEST(GrendelChipletAttMap, WorkedExamplesResolveToTheirFlatAddresses) {
     const att::EndpointResolver local(att::GRENDEL_CHIPLET_LOCAL_MAP);
 
@@ -269,22 +268,25 @@ TEST(GrendelChipletAttMap, WorkedExamplesResolveToTheirFlatAddresses) {
     // 2. GDDR through the view on channel 1, endpoint 1, address_offset 4 GiB, byte 0x20.
     EXPECT_EQ(local.resolve({3, 0}, CoreType::DRAM, 0x1'0000'0020, 4), 0xF'0000'0020ULL);
 
-    // 3. Ethernet chiplet HSIO 2 CCE 1, image address 0x40'0100 in its native view, and its PF_CTRL_RESET.
-    EXPECT_EQ(local.resolve({5, 2}, CoreType::ETH, 0x40'0100, 4), 0x2AC0'0100ULL);
+    // 3. Ethernet chiplet HSIO 2 CCE 1, offset 0x100 of its SRAM, and its PF_CTRL_RESET.
+    EXPECT_EQ(local.resolve({5, 2}, CoreType::ETH, 0x100, 4), 0x2AC0'0100ULL);
     EXPECT_EQ(local.resolve({5, 2}, CoreType::ETH, 0x21'0020'0000, 8), 0x2920'0000ULL);
 }
 
-// An ethernet chiplet CCE1's firmware is linked at 4 MiB, so its SRAM is reached both from its slot view and
-// from that native view.
-TEST(GrendelChipletAttMap, EtherChipletCce1NativeBaseAliasesItsSram) {
+// A CCE1 handle takes the CCE-relative offset only: [0, 4 MiB) is its SRAM slot, and the 4 MiB its
+// images are linked at is not a second view of it.
+TEST(GrendelChipletAttMap, EtherChipletCce1SramTakesOnlyTheCceRelativeOffset) {
     const att::EndpointResolver resolver(att::GRENDEL_CHIPLET_LOCAL_MAP);
     for (uint32_t hsio = 0; hsio < 4; ++hsio) {
         SCOPED_TRACE("hsio " + std::to_string(hsio));
-        EXPECT_EQ(
-            resolver.resolve(eth_core(hsio, 1), CoreType::ETH, 0x100, 4),
-            resolver.resolve(eth_core(hsio, 1), CoreType::ETH, 0x40'0100, 4));
-        EXPECT_RESOLVE_ERROR(resolver.resolve(eth_core(hsio, 1), CoreType::ETH, 0x40'0000 + 4 * MiB, 4), SLOT_OVERRUN);
-        // CCE0 has no native base above zero.
+        const uint64_t slot = 0x22C0'0000ULL + hsio * 64 * MiB;
+        EXPECT_EQ(resolver.resolve(eth_core(hsio, 1), CoreType::ETH, 0, 4), slot);
+        EXPECT_EQ(resolver.resolve(eth_core(hsio, 1), CoreType::ETH, 0x100, 4), slot + 0x100);
+        EXPECT_EQ(resolver.resolve(eth_core(hsio, 1), CoreType::ETH, 4 * MiB - 4, 4), slot + 4 * MiB - 4);
+        EXPECT_RESOLVE_ERROR(resolver.resolve(eth_core(hsio, 1), CoreType::ETH, 4 * MiB, 4), SLOT_OVERRUN);
+        EXPECT_RESOLVE_ERROR(resolver.resolve(eth_core(hsio, 1), CoreType::ETH, 0x40'0100, 4), SLOT_OVERRUN);
+        EXPECT_RESOLVE_ERROR(resolver.resolve(eth_core(hsio, 1), CoreType::ETH, 4 * MiB - 2, 4), SLOT_OVERRUN);
+        // Nor does a CCE0 handle reach CCE1's SRAM, which follows its own.
         EXPECT_RESOLVE_ERROR(resolver.resolve(eth_core(hsio, 0), CoreType::ETH, 0x40'0100, 4), SLOT_OVERRUN);
     }
 }
@@ -347,18 +349,12 @@ TEST(GrendelChipletAttMap, CceRolesFollowTheMapData) {
         0x4000'0000ULL);
 }
 
-// The control range of an eth core lies above every offset its SRAM view takes, the native view
-// included, so no SRAM offset selects the control view.
+// The control range of an eth core lies above every offset its SRAM view takes, so no SRAM offset
+// selects the control view.
 TEST(GrendelChipletAttMap, EtherChipletControlRangeLiesAboveItsSramView) {
     const att::MapData& map = att::GRENDEL_CHIPLET_LOCAL_MAP;
-    const att::Table<uint64_t>& native_base = map.native_base[index_of(att::WindowClass::ETH_CCE_L1)];
-    uint64_t highest_native_base = 0;
-    for (uint32_t row = 0; row < native_base.size(); ++row) {
-        highest_native_base = std::max(highest_native_base, native_base[row]);
-    }
-    EXPECT_EQ(highest_native_base, 4 * MiB);
-    const uint64_t sram_view_end =
-        highest_native_base + map.windows[index_of(att::WindowClass::ETH_CCE_L1)].local_address_limit();
+    const uint64_t sram_view_end = map.windows[index_of(att::WindowClass::ETH_CCE_L1)].local_address_limit();
+    EXPECT_EQ(sram_view_end, 4 * MiB);
     EXPECT_GE(map.local_range[index_of(att::WindowClass::ETH_CCE_CTRL)].base, sram_view_end);
 }
 

@@ -588,5 +588,27 @@ public:
     virtual std::optional<uint32_t> get_nop_on_duration([[maybe_unused]] NocId noc_id = NocId::DEFAULT_NOC) const {
         return std::nullopt;
     }
+
+    /**
+     * @brief Retrieves the address of the runtime telemetry buffer.
+     * @param noc_id NOC to route through.
+     * @return std::optional<uint64_t> NOC address of the runtime telemetry buffer on the firmware core, usable
+     * directly for reads/writes to that core. 0 if firmware has not published the buffer, std::nullopt if the
+     * firmware does not support it.
+     */
+    virtual std::optional<uint64_t> get_runtime_telemetry_buffer_address(
+        [[maybe_unused]] NocId noc_id = NocId::DEFAULT_NOC) const {
+        return std::nullopt;
+    }
+
+    /**
+     * @brief Retrieves the size of the runtime telemetry buffer.
+     * @param noc_id NOC to route through.
+     * @return std::optional<uint32_t> Size of the runtime telemetry buffer, or std::nullopt if unavailable.
+     */
+    virtual std::optional<uint32_t> get_runtime_telemetry_buffer_size(
+        [[maybe_unused]] NocId noc_id = NocId::DEFAULT_NOC) const {
+        return std::nullopt;
+    }
 };
 }  // namespace tt::umd

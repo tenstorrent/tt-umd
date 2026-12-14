@@ -621,3 +621,46 @@ class TestTTDevice(unittest.TestCase):
                 )
 
             dev.set_power_state(tt_umd.TTDevice.PowerState.LOW)
+
+    def test_write_to_core_range(self):
+        pci_ids = tt_umd.PCIDevice.enumerate_devices()
+        if len(pci_ids) == 0:
+            print("No PCI devices found.")
+            return
+
+        data = bytes.fromhex("efbeadde78563412")
+        for pci_id in pci_ids:
+            dev = tt_umd.TTDevice.create(pci_id)
+            dev.set_power_state(tt_umd.TTDevice.PowerState.HIGH)
+            dev.init_tt_device()
+            start = tt_umd.SocDescriptor(dev).get_cores(
+                tt_umd.CoreType.TENSIX, tt_umd.CoordSystem.TRANSLATED
+            )[0]
+
+            # Translated Tensix coordinates are contiguous, so the core right of the first one is Tensix too.
+            dev.write_to_core_range(
+                start.x, start.y, start.x + 1, start.y, 0x1000, data
+            )
+            self.assertEqual(dev.noc_read(start.x, start.y, 0x1000, 8), data)
+            self.assertEqual(dev.noc_read(start.x + 1, start.y, 0x1000, 8), data)
+            dev.set_power_state(tt_umd.TTDevice.PowerState.LOW)
+
+    def test_write_to_core_range_reaches_every_tensix_core(self):
+        pci_ids = tt_umd.PCIDevice.enumerate_devices()
+        if len(pci_ids) == 0:
+            print("No PCI devices found.")
+            return
+
+        data = bytes.fromhex("0df0feca0dd0edfe")
+        for pci_id in pci_ids:
+            dev = tt_umd.TTDevice.create(pci_id)
+            dev.set_power_state(tt_umd.TTDevice.PowerState.HIGH)
+            dev.init_tt_device()
+            tensix_cores = tt_umd.SocDescriptor(dev).get_cores(
+                tt_umd.CoreType.TENSIX, tt_umd.CoordSystem.TRANSLATED
+            )
+
+            dev.write_to_core_range(0x1000, data)
+            for core in (tensix_cores[0], tensix_cores[-1]):
+                self.assertEqual(dev.noc_read(core.x, core.y, 0x1000, 8), data)
+            dev.set_power_state(tt_umd.TTDevice.PowerState.LOW)

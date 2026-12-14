@@ -18,7 +18,6 @@
 #include <utility>
 #include <vector>
 
-#include "noc_access.hpp"
 #include "system_memory/silicon_sysmem_manager.hpp"
 #include "tt-umd-utils/internal/polling.hpp"
 #include "tt-umd-utils/internal/tracy.hpp"

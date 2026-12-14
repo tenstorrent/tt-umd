@@ -75,16 +75,6 @@ public:
         return true;
     }
 
-    std::optional<uint64_t> get_runtime_telemetry_buffer_address(
-        [[maybe_unused]] NocId noc_id = NocId::DEFAULT_NOC) override {
-        return std::nullopt;
-    }
-
-    std::optional<uint32_t> get_runtime_telemetry_buffer_size(
-        [[maybe_unused]] NocId noc_id = NocId::DEFAULT_NOC) override {
-        return std::nullopt;
-    }
-
     /**
      * Unlike the calls above, there is no no-op that would be honest here: zero is a valid reading
      * of a stopped counter, and a caller cannot tell it apart from one this device cannot take.

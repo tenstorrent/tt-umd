@@ -26,9 +26,9 @@ struct TopologyDiscoveryOptions;
  * descriptor gaining ETH cores before this class learns to read them fails here instead of
  * reading addresses that mean nothing on Quasar.
  */
-class TopologyDiscoveryGrendel : public TopologyDiscoveryBase {
+class TopologyDiscoveryQuasar : public TopologyDiscoveryBase {
 public:
-    TopologyDiscoveryGrendel(
+    TopologyDiscoveryQuasar(
         std::shared_ptr<SocArchDescriptor> soc_arch_descriptor, const TopologyDiscoveryOptions& options) :
         TopologyDiscoveryBase(std::move(soc_arch_descriptor), options) {}
 

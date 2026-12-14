@@ -3,10 +3,10 @@ flowchart TD
   A -- none --> E([empty ClusterDescriptor])
   A -- WH --> W[TopologyDiscoveryWormhole]
   A -- BH --> B[TopologyDiscoveryBlackhole]
-  A -- Quasar --> GR["TopologyDiscoveryGrendel<br/>(no firmware, no eth)"]
+  A -- Quasar --> QS["TopologyDiscoveryQuasar<br/>(no firmware, no eth)"]
   W --> L
   B --> L
-  GR --> L
+  QS --> L
   L["for each PCIe device:<br/>create TTDevice, init_device()"] --> LI{init ok?}
   LI -- no --> LU["mock ASIC ID 0xDEADDEAD..,<br/>record health error"]
   LI -- yes --> F{"first device?"}

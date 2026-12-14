@@ -720,7 +720,7 @@ std::unique_ptr<ClusterDescriptor> ClusterDescriptor::create_mock_cluster(
         case tt::ARCH::GRENDEL:
             // A Grendel package's contents come from its YAML SoC descriptor, so there is no
             // board type to assume and nothing is harvested by default.
-            board_type = BoardType::UNKNOWN;
+            board_type = BoardType::CUSTOM_BOARD;
             break;
         default:
             board_type = BoardType::CUSTOM_BOARD;

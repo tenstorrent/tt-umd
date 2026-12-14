@@ -21,10 +21,10 @@ struct TopologyDiscoveryOptions;
 /**
  * Discovery for Quasar, whose devices have no firmware to query and no ethernet to walk yet.
  *
- * Every locally reachable device is discovered as an unconnected chip. Quasar's SoC descriptors
- * declare no ETH cores, so the walk never reaches the ethernet hooks; they throw, so that a
- * descriptor gaining ETH cores before this class learns to read them fails here instead of
- * reading addresses that mean nothing on Quasar.
+ * Every locally reachable device is discovered as an unconnected chip. Ethernet is not
+ * discoverable, so the walk never reaches the ethernet hooks; they throw, so that a path reaching
+ * them before this class learns to read Quasar ethernet fails here instead of reading addresses
+ * that mean nothing on Quasar.
  */
 class TopologyDiscoveryQuasar : public TopologyDiscoveryBase {
 public:
@@ -40,6 +40,8 @@ protected:
      * is unique among the devices of one discovery run, though not across hosts or reboots.
      */
     uint64_t get_unconnected_device_id(TTDevice* tt_device) override;
+
+    bool is_ethernet_discoverable() const override { return false; }
 
     bool is_using_eth_coords() override { return false; }
 

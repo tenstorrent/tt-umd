@@ -25,8 +25,8 @@
 #include "tt-umd-workload/cluster.hpp"
 #include "tt-umd-workload/cluster_device_event_listener.hpp"
 #include "tt-umd/cluster_descriptor.hpp"
+#include "tt-umd/device_events/blackhole_event_source.hpp"
 #include "tt-umd/device_events/device_event_listener.hpp"
-#include "tt-umd/device_events/device_event_source.hpp"
 #include "tt-umd/pcie/pci_device.hpp"
 #include "tt-umd/soc_descriptor.hpp"
 #include "tt-umd/tt_device/firmware/device_firmware.hpp"
@@ -573,9 +573,9 @@ TEST(ClusterBH, EventListenerReportsRecordsUnderChipId) {
     EXPECT_EQ(batches[0].chip_id, chip_id);
     ASSERT_EQ(batches[0].batch.events.size(), 1u);
     EXPECT_EQ(batches[0].batch.events[0].data[2], 17u);
-    const EventSource source =
-        decode_event_source(batches[0].batch.events[0].source, cluster->get_soc_descriptor(chip_id));
-    const auto* tile = std::get_if<EventSourceTile>(&source);
+    const blackhole::EventSource source =
+        blackhole::decode_event_source(batches[0].batch.events[0].source, cluster->get_soc_descriptor(chip_id));
+    const auto* tile = std::get_if<blackhole::EventSourceTile>(&source);
     ASSERT_NE(tile, nullptr);
     EXPECT_EQ(tile->core, CoreCoord(1, 2, CoreType::TENSIX, CoordSystem::TRANSLATED));
 }

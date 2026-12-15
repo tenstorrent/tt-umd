@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-#include "tt-umd/device_events/device_event_source.hpp"
+#include "tt-umd/device_events/blackhole_event_source.hpp"
 
 #include <optional>
 
@@ -10,11 +10,11 @@
 #include "tt-umd/types/xy_pair.hpp"
 #include "tt-umd/utils/error.hpp"
 
-namespace tt::umd {
+namespace tt::umd::blackhole {
 
 namespace {
 
-// See device_event_source.hpp.
+// See blackhole_event_source.hpp.
 constexpr uint8_t SOURCE_KIND_NONE = 0x0;
 constexpr uint8_t SOURCE_KIND_TILE = 0x1;
 constexpr uint8_t SOURCE_KIND_ARC = 0x2;
@@ -65,4 +65,4 @@ EventSource decode_event_source(const uint16_t source, const SocDescriptor& soc_
     }
 }
 
-}  // namespace tt::umd
+}  // namespace tt::umd::blackhole

@@ -10,10 +10,13 @@
 #include "tt-umd/types/core_coordinates.hpp"
 
 namespace tt::umd {
-
 class SocDescriptor;
+}  // namespace tt::umd
 
-// What a DeviceEvent came from or is about, decoded from DeviceEvent::source.
+namespace tt::umd::blackhole {
+
+// What a DeviceEvent from a Blackhole chip came from or is about, decoded from DeviceEvent::source. Other chips don't
+// define this layout.
 //
 // source[15:12] is the kind of source and source[11:0] is that kind's payload, as firmware defines them in
 // EVENT_SOURCE_KIND_* (tt-system-firmware lib/tenstorrent/bh_arc/device_events.h):
@@ -52,8 +55,8 @@ struct EventSourceUnknown {
 using EventSource =
     std::variant<EventSourceNone, EventSourceTile, EventSourceArc, EventSourceGddrController, EventSourceUnknown>;
 
-// Decodes the DeviceEvent::source of an event raised by the chip that soc_descriptor describes. To decode events after
-// the descriptor's owner, such as a Cluster, is gone, pass a copy taken while it was alive.
+// Decodes the DeviceEvent::source of an event raised by the Blackhole chip that soc_descriptor describes. To decode
+// events after the descriptor's owner, such as a Cluster, is gone, pass a copy taken while it was alive.
 EventSource decode_event_source(uint16_t source, const SocDescriptor& soc_descriptor);
 
-}  // namespace tt::umd
+}  // namespace tt::umd::blackhole

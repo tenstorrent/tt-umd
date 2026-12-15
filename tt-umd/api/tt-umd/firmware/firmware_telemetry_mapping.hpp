@@ -88,6 +88,10 @@ enum class FirmwareFeature {
     // Board identification.
     BOARD_ID_HIGH,
     BOARD_ID_LOW,
+    HAS_EXTENDED_BOARD_ID,
+    BOARD_ID_EXT_HIGH,
+    BOARD_ID_EXT_MIDDLE,
+    BOARD_ID_EXT_LOW,
     ASIC_LOCATION,
 
     // Temperature readings.

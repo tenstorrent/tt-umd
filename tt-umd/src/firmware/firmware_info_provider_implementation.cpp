@@ -4,6 +4,8 @@
 
 #include "tt-umd/firmware/firmware_info_provider_implementation.hpp"
 
+#include <fmt/format.h>
+
 #include <memory>
 #include <optional>
 #include <string>
@@ -371,6 +373,16 @@ FirmwareInfoProviderImplementation::FirmwareInfoProviderImplementation(
         TelemetryTag::FW_ACTIVE_CONFIG_0, LinearTransform{1, 0x1}, FirmwareFeature::GDDR_THERMAL_TRIP_ACTION_SUPPORTED};
     map[FirmwareFeature::KERNEL_NOP_THROTTLER_STOP_FREQ] = {
         TelemetryTag::KERNEL_THROTTLER, LinearTransform{16, 0xFFFF}, FirmwareFeature::KERNEL_NOP_THROTTLER_SUPPORTED};
+    // Bit 2 is a board property: the board was flashed with a 20-digit board ID. Firmware sets it only in the
+    // capability word. The extended board ID tags are present only from firmware that publishes them, and on
+    // boards with a 16-digit ID they repeat the legacy board ID, so the flag decides whether they are reported.
+    map[FirmwareFeature::HAS_EXTENDED_BOARD_ID] = {TelemetryTag::FW_CAPABILITIES_0, LinearTransform{2, 0x1}};
+    map[FirmwareFeature::BOARD_ID_EXT_HIGH] = {
+        TelemetryTag::BOARD_ID_EXT_HIGH, LinearTransform{0, 0xFFFF}, FirmwareFeature::HAS_EXTENDED_BOARD_ID};
+    map[FirmwareFeature::BOARD_ID_EXT_MIDDLE] = {
+        TelemetryTag::BOARD_ID_EXT_MIDDLE, LinearTransform{}, FirmwareFeature::HAS_EXTENDED_BOARD_ID};
+    map[FirmwareFeature::BOARD_ID_EXT_LOW] = {
+        TelemetryTag::BOARD_ID_EXT_LOW, LinearTransform{}, FirmwareFeature::HAS_EXTENDED_BOARD_ID};
     return map;
 }
 
@@ -495,6 +507,16 @@ std::optional<uint64_t> FirmwareInfoProviderImplementation::get_board_id(NocId n
     uint32_t high = read_scalar<uint32_t>(FirmwareFeature::BOARD_ID_HIGH).value_or(0);
     uint32_t low = read_scalar<uint32_t>(FirmwareFeature::BOARD_ID_LOW).value_or(0);
     return (static_cast<uint64_t>(high) << 32) | low;
+}
+
+std::optional<std::string> FirmwareInfoProviderImplementation::get_extended_board_id(NocId noc_id) const {
+    std::optional<uint32_t> high = read_scalar<uint32_t>(FirmwareFeature::BOARD_ID_EXT_HIGH);
+    std::optional<uint32_t> middle = read_scalar<uint32_t>(FirmwareFeature::BOARD_ID_EXT_MIDDLE);
+    std::optional<uint32_t> low = read_scalar<uint32_t>(FirmwareFeature::BOARD_ID_EXT_LOW);
+    if (!high.has_value() || !middle.has_value() || !low.has_value()) {
+        return std::nullopt;
+    }
+    return fmt::format("{:04x}{:08x}{:08x}", *high, *middle, *low);
 }
 
 std::optional<uint32_t> FirmwareInfoProviderImplementation::get_eth_fw_version(NocId noc_id) const {

@@ -57,8 +57,12 @@ TEST_P(DeviceEventsCapabilityTest, DecodesBit4OfBothWords) {
         {static_cast<uint8_t>(TelemetryTag::FW_CAPABILITIES_0), GetParam().capabilities_word},
         {static_cast<uint8_t>(TelemetryTag::FW_ACTIVE_CONFIG_0), GetParam().active_config_word},
     });
+    // Capabilities come from telemetry alone; nothing here reads ARC memory.
+    const auto read_arc = [](void* /*mem_ptr*/, uint64_t /*arc_addr_offset*/, size_t /*size*/, NocId /*noc_id*/) {
+        ADD_FAILURE() << "Unexpected ARC read";
+    };
     const FirmwareInfoProviderImplementation fw_info(
-        FirmwareBundleVersion(19, 18, 0), tt::ARCH::BLACKHOLE, &protocol, {8, 0}, {8, 0}, &telemetry);
+        FirmwareBundleVersion(19, 18, 0), tt::ARCH::BLACKHOLE, &protocol, {8, 0}, {8, 0}, &telemetry, read_arc);
 
     EXPECT_EQ(fw_info.is_capability_supported(FirmwareCapability::DEVICE_EVENTS), GetParam().supported);
     EXPECT_EQ(fw_info.is_capability_enabled(FirmwareCapability::DEVICE_EVENTS), GetParam().enabled);

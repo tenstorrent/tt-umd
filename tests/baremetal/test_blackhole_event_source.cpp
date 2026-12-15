@@ -22,7 +22,7 @@ using namespace tt::umd::blackhole;
 
 class BlackholeEventSourceTest : public ::testing::Test {
 protected:
-    EventSource decode(uint16_t source) const { return decode_event_source(source, soc_descriptor_); }
+    EventSource decode(uint16_t source) const { return EventSource::decode(source, soc_descriptor_); }
 
 private:
     // A full Blackhole has two of its Ethernet cores harvested.

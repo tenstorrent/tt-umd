@@ -41,7 +41,7 @@ std::optional<uint16_t> EventSource::gddr_controller() const {
     return kind_ == EventSourceKind::GDDR_CONTROLLER ? std::optional<uint16_t>(payload_) : std::nullopt;
 }
 
-EventSource decode_event_source(const uint16_t source, const SocDescriptor& soc_descriptor) {
+EventSource EventSource::decode(const uint16_t source, const SocDescriptor& soc_descriptor) {
     const auto kind = static_cast<EventSourceKind>(source >> SOURCE_KIND_SHIFT);
     const auto payload = static_cast<uint16_t>(source & SOURCE_PAYLOAD_MASK);
     if (kind != EventSourceKind::TILE) {

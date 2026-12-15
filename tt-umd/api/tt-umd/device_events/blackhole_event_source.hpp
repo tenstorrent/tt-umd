@@ -43,6 +43,10 @@ enum class EventSourceKind : uint8_t {
 // becomes named in a later version keeps its value and payload, so code matching on them keeps working.
 class EventSource {
 public:
+    // Decodes the DeviceEvent::source of an event raised by the Blackhole chip that soc_descriptor describes. To decode
+    // events after the descriptor's owner, such as a Cluster, is gone, pass a copy taken while it was alive.
+    static EventSource decode(uint16_t source, const SocDescriptor& soc_descriptor);
+
     EventSourceKind kind() const { return kind_; }
 
     uint16_t payload() const { return payload_; }
@@ -55,8 +59,6 @@ public:
     std::optional<uint16_t> gddr_controller() const;
 
 private:
-    friend EventSource decode_event_source(uint16_t source, const SocDescriptor& soc_descriptor);
-
     EventSource(EventSourceKind kind, uint16_t payload, std::optional<CoreCoord> core) :
         kind_(kind), payload_(payload), core_(core) {}
 
@@ -64,9 +66,5 @@ private:
     uint16_t payload_;
     std::optional<CoreCoord> core_;
 };
-
-// Decodes the DeviceEvent::source of an event raised by the Blackhole chip that soc_descriptor describes. To decode
-// events after the descriptor's owner, such as a Cluster, is gone, pass a copy taken while it was alive.
-EventSource decode_event_source(uint16_t source, const SocDescriptor& soc_descriptor);
 
 }  // namespace tt::umd::blackhole

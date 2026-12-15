@@ -573,7 +573,7 @@ TEST(ClusterBH, EventListenerReportsRecordsUnderChipId) {
     ASSERT_EQ(batches[0].batch.events.size(), 1u);
     EXPECT_EQ(batches[0].batch.events[0].data[2], 17u);
     const blackhole::EventSource source =
-        blackhole::decode_event_source(batches[0].batch.events[0].source, cluster->get_soc_descriptor(chip_id));
+        blackhole::EventSource::decode(batches[0].batch.events[0].source, cluster->get_soc_descriptor(chip_id));
     EXPECT_EQ(source.kind(), blackhole::EventSourceKind::TILE);
     EXPECT_EQ(source.core(), CoreCoord(1, 2, CoreType::TENSIX, CoordSystem::TRANSLATED));
 }

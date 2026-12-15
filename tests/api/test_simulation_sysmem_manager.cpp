@@ -678,6 +678,17 @@ TEST_P(ApiSimulationSysmemManagerByArch, DestroyedBufferUnmapsCleanly) {
     EXPECT_NE(buffer2, nullptr);
 }
 
+// A freed buffer returns its arena pages: allocating and freeing one buffer at a time never runs the arena dry.
+TEST_P(ApiSimulationSysmemManagerByArch, FreedBufferReturnsArenaSpace) {
+    auto sysmem = std::make_unique<SimulationSysmemManager>(4, GetParam());
+    const size_t size = sysmem->get_mapped_arena_size() / 2;
+    std::vector<uint8_t> host(size);
+    for (int i = 0; i < 4; i++) {
+        EXPECT_NE(sysmem->allocate_buffer(size), nullptr);
+        EXPECT_NE(sysmem->map_user_buffer(host.data(), host.size()), nullptr);
+    }
+}
+
 // Verify that concurrent allocations do not crash (tests the mutex on owned_allocations_).
 TEST_P(ApiSimulationSysmemManagerByArch, ConcurrentAllocateDoesNotCrash) {
     auto sysmem = std::make_unique<SimulationSysmemManager>(1, GetParam());

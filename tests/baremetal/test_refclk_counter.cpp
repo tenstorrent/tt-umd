@@ -25,17 +25,17 @@ using ::testing::Return;
 
 namespace {
 
-// The Blackhole PCIe tile x-coordinate that has the direct AXI path to ARC.
-constexpr uint32_t PCIE_X_ARC_OVER_AXI = 11;
-
-// The firmware names its ARC message lock after the device id, so the mock reports one that no real
-// device has, keeping the lock apart from a real device's.
-constexpr int UNUSED_DEVICE_ID = 4244;
-
 // The device is opened over PCIe with the ARC tile reachable through the BAR, so that every ARC
 // register read on both architectures is a BAR read, where the counter words are served.
 class RefclkCounterTest : public ::testing::TestWithParam<tt::ARCH> {
 protected:
+    // The Blackhole PCIe tile x-coordinate that has the direct AXI path to ARC.
+    static constexpr uint32_t PCIE_X_ARC_OVER_AXI = 11;
+
+    // The firmware names its ARC message lock after the device id, so the mock reports one that no
+    // real device has, keeping the lock apart from a real device's.
+    static constexpr int UNUSED_DEVICE_ID = 4244;
+
     RefclkCounterTest() : architecture_impl_(create_architecture_implementation(GetParam())) {
         // Blackhole also reads its routing probe and NOC translation state over the BAR; only the
         // counter words are of interest.

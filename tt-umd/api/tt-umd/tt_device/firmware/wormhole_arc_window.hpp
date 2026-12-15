@@ -75,9 +75,6 @@ public:
      *
      * Same transport rule as arc_apb(). CSM holds memory rather than registers, so a remote access
      * takes the data path.
-     *
-     * Blackhole has no counterpart: BlackholeTTDevice's CSM accessors only ever threw, so there
-     * was nothing to extract there.
      */
     static WormholeArcWindow arc_csm(
         DeviceProtocol* device_protocol, PcieInterface* pcie_interface, RemoteInterface* remote_interface);

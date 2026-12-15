@@ -689,6 +689,22 @@ TEST_P(ApiSimulationSysmemManagerByArch, FreedBufferReturnsArenaSpace) {
     }
 }
 
+// A freed buffer's space between two live buffers goes to the next buffer that fits, and the live ones keep theirs.
+TEST_P(ApiSimulationSysmemManagerByArch, FreedGapBetweenLiveBuffersIsReused) {
+    const size_t page = sysconf(_SC_PAGESIZE);
+    SimulationSysmemManager sysmem(0, GetParam());
+    auto first = sysmem.allocate_buffer(page);
+    auto middle = sysmem.allocate_buffer(page);
+    auto last = sysmem.allocate_buffer(page);
+    middle.reset();
+
+    auto reused = sysmem.allocate_buffer(page);
+    EXPECT_EQ(reused->get_iova(), sysmem.get_noc_base() + page);
+    EXPECT_EQ(sysmem.get_mapped_host_ptr(first->get_iova()), first->get_va());
+    EXPECT_EQ(sysmem.get_mapped_host_ptr(reused->get_iova()), reused->get_va());
+    EXPECT_EQ(sysmem.get_mapped_host_ptr(last->get_iova()), last->get_va());
+}
+
 // Verify that concurrent allocations do not crash (tests the mutex on owned_allocations_).
 TEST_P(ApiSimulationSysmemManagerByArch, ConcurrentAllocateDoesNotCrash) {
     auto sysmem = std::make_unique<SimulationSysmemManager>(1, GetParam());

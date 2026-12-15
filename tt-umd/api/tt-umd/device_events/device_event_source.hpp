@@ -18,11 +18,14 @@ class SocDescriptor;
 // source[15:12] is the kind of source and source[11:0] is that kind's payload, as firmware defines them in
 // EVENT_SOURCE_KIND_* (tt-system-firmware lib/tenstorrent/bh_arc/device_events.h):
 //
-//   Kind  Source              Payload
-//   0x0   none                0
-//   0x1   a tile              translated NOC coordinates, x | y << 6
-//   0x2   ARC                 0
-//   0x3   a GDDR controller   its index
+//   Kind  Source                                     Payload
+//   0x0   none                                       0
+//   0x1   a tile (Tensix, Ethernet or DRAM)          translated NOC coordinates, x | y << 6
+//   0x2   ARC, about itself or the chip as a whole   0
+//   0x3   ARC, about a GDDR controller               the controller's instance
+//
+// A tile source names the tile only, not which of its cores raised the event. Only ARC raises the ARC and GDDR kinds;
+// a GDDR controller raises no events itself.
 
 struct EventSourceNone {};
 
@@ -31,9 +34,10 @@ struct EventSourceTile {
     CoreCoord core;  // In CoordSystem::TRANSLATED, with the core's type.
 };
 
-// ARC itself, or the chip as a whole.
+// Raised by ARC about itself or the chip as a whole.
 struct EventSourceArc {};
 
+// Raised by ARC about a GDDR controller it monitors.
 struct EventSourceGddrController {
     uint16_t index;
 };

@@ -48,16 +48,13 @@ BlackholeDeviceFirmware::BlackholeDeviceFirmware(
         architecture_impl_ != nullptr,
         error::RuntimeError,
         "BlackholeDeviceFirmware requires an ArchitectureImplementation.");
-    // The PcieInterface the BAR reads below rely on is required by arc_apb_, which is constructed from it above.
+    UMD_ASSERT(pcie_interface_ != nullptr, error::RuntimeError, "BlackholeDeviceFirmware requires a PcieInterface.");
 
     // Read after the checks above, not in the member initialiser list: that runs first, so a null
     // protocol faulted there before the assert could report it.
     device_id_ = device_protocol_->get_mmio_id();
 
-    // acquire_mutex() throws unless the mutex was initialized first, so claim it up front. For a
-    // PCIe device this is the same key BlackholeArcMessenger uses (its device-number argument
-    // defaults the type to PCIe), so this path and the messenger - still alive for tests - exclude
-    // each other.
+    // acquire_mutex() throws unless the mutex was initialized first, so claim it up front.
     LockManager::initialize_mutex(MutexType::ARC_MSG, device_id_, get_io_device_type(), kmd_lock_available);
 
     // Resolve both ARC coordinates once. The NOC translation state they depend on is fixed for the
@@ -179,11 +176,9 @@ void BlackholeDeviceFirmware::set_clock_state(ClockState state, NocId noc_id) {
             UMD_THROW(error::RuntimeError, "Unrecognized clock state.");
     }
 
-    // Only PCIe devices on a supporting KMD can request the clock through the driver; the message path
-    // is the fallback for everything else.
-    const bool request_through_driver = pcie_interface_ != nullptr && pcie_interface_->supports_power_state_requests();
-
-    if (request_through_driver) {
+    // Only a supporting KMD can request the clock through the driver; the message path is the
+    // fallback otherwise.
+    if (pcie_interface_->supports_power_state_requests()) {
         pcie_interface_->set_power_state(
             state == ClockState::BUSY ? TT_POWER_FLAG_MAX_AI_CLK : 0, TT_POWER_FLAG_MAX_AI_CLK);
     } else {

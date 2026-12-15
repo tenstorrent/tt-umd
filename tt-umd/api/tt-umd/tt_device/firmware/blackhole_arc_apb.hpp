@@ -18,9 +18,8 @@ class PcieInterface;
  * @brief Access to the Blackhole ARC APB register window.
  *
  * A single access goes over the NOC when the ARC tile is not reachable over AXI, and otherwise
- * through the PCIe BAR.
- * Callers pass the ARC core coordinate and the NOC to route over, so this holds no NOC state of its
- * own.
+ * through the PCIe BAR. Callers pass the ARC core coordinate and the NOC to route over, so this holds
+ * no NOC state of its own.
  *
  * The interfaces are non-owning and must outlive this object.
  */

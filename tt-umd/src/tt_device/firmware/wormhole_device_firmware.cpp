@@ -36,9 +36,9 @@
 namespace tt::umd {
 
 // How this class picks a route for ARC accesses: a non-null RemoteInterface means the device is
-// reached over ethernet through a gateway, and otherwise it is reached over PCIe. Inferring the route from which
-// optional interface is present is sound because a TTDevice is built for exactly one communication protocol. The
-// routing itself lives in WormholeArcWindow.
+// reached over ethernet through a gateway, and otherwise it is reached over PCIe. Inferring the route
+// from which optional interface is present is sound because a TTDevice is built for exactly one
+// communication protocol. The routing itself lives in WormholeArcWindow.
 
 WormholeDeviceFirmware::WormholeDeviceFirmware(
     DeviceProtocol* device_protocol,

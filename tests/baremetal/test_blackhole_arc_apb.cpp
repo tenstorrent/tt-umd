@@ -29,9 +29,8 @@ constexpr uint32_t PCIE_X_ARC_OVER_NOC = 2;
 constexpr uint64_t BLACKHOLE_APB_OFFSET = 0x100;
 
 // Every routing case is run against both NOCs. BlackholeArcApb does not branch on the NOC today --
-// it forwards whatever it is given -- so this is not covering a branch so much as pinning that
-// contract: pinning an access to one NOC should fail a test rather than need to be spotted in
-// review.
+// it forwards whatever it is given -- so this is not covering a branch so much as fixing that
+// contract: an access tied to one NOC should fail a test rather than need to be spotted in review.
 class BlackholeArcApbTest : public ::testing::TestWithParam<NocId> {
 protected:
     NocId noc() const { return GetParam(); }

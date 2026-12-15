@@ -73,10 +73,9 @@ WormholeArcWindow::WormholeArcWindow(
 void WormholeArcWindow::check_access(uint64_t arc_addr_offset, size_t size) const {
     UMD_ASSERT(size != 0, error::RuntimeError, fmt::format("Zero-length {} access.", config_.name));
 
-    // The BAR route moves exactly one word whatever size the caller asked for, so anything
-    // else is a caller error: a smaller size overruns mem_ptr, a larger one leaves it short. Both
-    // were silent in WormholeTTDevice, where the accessors were private and every caller passed a
-    // word.
+    // The BAR route moves exactly one word whatever size the caller asked for, so anything else is a
+    // caller error: a smaller size overruns mem_ptr, a larger one leaves it short. Both were silent in
+    // WormholeTTDevice, where the accessors were private and every caller passed a word.
     UMD_ASSERT(
         remote_interface_ != nullptr || size == sizeof(uint32_t),
         error::RuntimeError,

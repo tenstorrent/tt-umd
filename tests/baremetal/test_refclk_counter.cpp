@@ -25,6 +25,13 @@ using ::testing::Return;
 
 namespace {
 
+// The Blackhole PCIe tile x-coordinate that has the direct AXI path to ARC.
+constexpr uint32_t PCIE_X_ARC_OVER_AXI = 11;
+
+// The firmware names its ARC message lock after the device id, so the mock reports one that no real
+// device has, keeping the lock apart from a real device's.
+constexpr int UNUSED_DEVICE_ID = 4244;
+
 // The device is opened over PCIe with the ARC tile reachable through the BAR, so that every ARC
 // register read on both architectures is a BAR read, where the counter words are served.
 class RefclkCounterTest : public ::testing::TestWithParam<tt::ARCH> {
@@ -33,14 +40,14 @@ protected:
         // Blackhole also reads its routing probe and NOC translation state over the BAR; only the
         // counter words are of interest.
         EXPECT_CALL(pcie_, bar_read32(_)).Times(AnyNumber());
+        ON_CALL(protocol_, get_mmio_id()).WillByDefault(Return(UNUSED_DEVICE_ID));
         if (GetParam() == tt::ARCH::WORMHOLE_B0) {
             firmware_ = std::make_unique<WormholeDeviceFirmware>(
                 &protocol_, &pcie_, nullptr, architecture_impl_.get(), /*kmd_lock_available=*/false);
         } else {
-            // Blackhole only takes the BAR route when its PCIe tile is the one wired to ARC over AXI,
-            // which the tile reports as x=11.
+            // Blackhole only takes the BAR route when its PCIe tile is the one wired to ARC over AXI.
             ON_CALL(pcie_, bar_read32(blackhole::NIU_CFG_NOC0_BAR_PCIE_ADDR + blackhole::NOC_NODE_ID_OFFSET))
-                .WillByDefault(Return(11));
+                .WillByDefault(Return(PCIE_X_ARC_OVER_AXI));
             firmware_ = std::make_unique<BlackholeDeviceFirmware>(
                 &protocol_, &pcie_, architecture_impl_.get(), /*kmd_lock_available=*/false);
         }

@@ -52,7 +52,7 @@ BlackholeDeviceFirmware::BlackholeDeviceFirmware(
     // which the NOC translation read and the power and clock state calls rely on.
 
     // Read after the checks above, not in the member initialiser list: that runs first, so a null
-    // protocol faulted there before the assert could report it.
+    // protocol would fault there before the assert could report it.
     device_id_ = device_protocol_->get_mmio_id();
 
     // acquire_mutex() throws unless the mutex was initialized first, so claim it up front.
@@ -319,8 +319,6 @@ ChipInfo BlackholeDeviceFirmware::get_chip_info(NocId noc_id) {
 }
 
 void BlackholeDeviceFirmware::wait_firmware_ready(std::chrono::milliseconds timeout_ms, NocId noc_id) {
-    // Every read here uses noc_id for both the ARC coordinate and the routing, so the two always
-    // describe the same NOC.
     // One throwaway read before the poll, so a dead ARC APB path faults on an access that is
     // clearly a probe rather than partway into the boot-status loop.
     uint32_t dummy;

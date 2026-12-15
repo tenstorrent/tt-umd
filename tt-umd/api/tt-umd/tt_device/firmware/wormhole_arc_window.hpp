@@ -27,8 +27,7 @@ class RemoteInterface;
  * PCIe BAR. Callers pass the ARC core coordinate and the NOC to route over, so this holds no NOC
  * state of its own.
  *
- * The interfaces are non-owning and must outlive this object. This is the only copy of the APB
- * routing; the firmware component reaches it directly.
+ * The interfaces are non-owning and must outlive this object.
  */
 class WormholeArcWindow {
 public:

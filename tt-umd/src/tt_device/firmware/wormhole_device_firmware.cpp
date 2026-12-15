@@ -64,7 +64,7 @@ WormholeDeviceFirmware::WormholeDeviceFirmware(
         "present is how it picks the route for an access.");
 
     // Read after the checks above, not in the member initialiser list: that runs first, so a null
-    // protocol faulted there before the assert could report it.
+    // protocol would fault there before the assert could report it.
     device_id_ = device_protocol_->get_mmio_id();
 
     // Wormhole serializes all ARC traffic on one system-wide mutex rather than a per-device one. The case that would

@@ -64,6 +64,8 @@ private:
 
     EventSourceKind kind_;
     uint16_t payload_;
+    // Resolved by decode() because it needs the SocDescriptor; readings that need only kind_ and payload_ are not
+    // stored.
     std::optional<CoreCoord> core_;
 };
 

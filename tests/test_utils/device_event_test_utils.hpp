@@ -11,10 +11,12 @@
 // Shared by the device event tests, which a unity build may compile into one translation unit.
 namespace tt::umd::test_utils {
 
-// Firmware's test command TT_SMC_MSG_TEST_CMD (0x91) with submessage TT_SUB_MSG_TEST_EVENT_RECORD (0x1, in byte 1 of
-// the message word) publishes TEST records with fields the host chooses, so tests can drive the device event path
-// without a real error source. Mirrors tt-system-firmware's smc_msg.h and msgqueue.h.
-inline constexpr uint32_t TEST_EVENT_RECORD_MSG = 0x91 | (0x1 << 8);
+// Firmware's test command with its event record submessage publishes TEST records with fields the host chooses, so
+// tests can drive the device event path without a real error source. The command goes in byte 0 of the message word
+// and the submessage in byte 1. Mirrors tt-system-firmware's smc_msg.h and msgqueue.h.
+inline constexpr uint32_t TEST_CMD_MSG = 0x91;             // TT_SMC_MSG_TEST_CMD
+inline constexpr uint32_t TEST_EVENT_RECORD_SUBMSG = 0x1;  // TT_SUB_MSG_TEST_EVENT_RECORD
+inline constexpr uint32_t TEST_EVENT_RECORD_MSG = TEST_CMD_MSG | (TEST_EVENT_RECORD_SUBMSG << 8);
 inline constexpr uint16_t EVENT_TYPE_TEST = 0x0000;
 
 // Fields of TEST_EVENT_RECORD_MSG (struct test_event_record_submsg), named so that callers set only the ones they

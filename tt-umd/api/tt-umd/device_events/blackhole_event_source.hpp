@@ -5,7 +5,7 @@
 #pragma once
 
 #include <cstdint>
-#include <variant>
+#include <optional>
 
 #include "tt-umd/types/core_coordinates.hpp"
 
@@ -30,30 +30,40 @@ namespace tt::umd::blackhole {
 // A tile source names the tile only, not which of its cores raised the event. Only ARC raises the ARC and GDDR kinds;
 // a GDDR controller raises no events itself.
 
-struct EventSourceNone {};
-
-// A Tensix, Ethernet or DRAM core.
-struct EventSourceTile {
-    CoreCoord core;  // In CoordSystem::TRANSLATED, with the core's type.
+// The kinds firmware defines. A source's kind can also be a value this version doesn't name (0x4-0xF); it is kept as
+// is.
+enum class EventSourceKind : uint8_t {
+    NONE = 0x0,
+    TILE = 0x1,
+    ARC = 0x2,
+    GDDR_CONTROLLER = 0x3,
 };
 
-// Raised by ARC about itself or the chip as a whole.
-struct EventSourceArc {};
+// The kind and payload as firmware reports them, with the payload read for the kinds that carry one. A kind that
+// becomes named in a later version keeps its value and payload, so code matching on them keeps working.
+class EventSource {
+public:
+    EventSourceKind kind() const { return kind_; }
 
-// Raised by ARC about a GDDR controller it monitors.
-struct EventSourceGddrController {
-    uint16_t index;
+    uint16_t payload() const { return payload_; }
+
+    // For a tile source, the Tensix, Ethernet or DRAM core at its coordinates, in CoordSystem::TRANSLATED with the
+    // core's type. Empty for other kinds, and for coordinates at which the chip has no such core.
+    std::optional<CoreCoord> core() const { return core_; }
+
+    // For a GDDR controller source, the controller's instance as firmware reports it. Empty for other kinds.
+    std::optional<uint16_t> gddr_controller() const;
+
+private:
+    friend EventSource decode_event_source(uint16_t source, const SocDescriptor& soc_descriptor);
+
+    EventSource(EventSourceKind kind, uint16_t payload, std::optional<CoreCoord> core) :
+        kind_(kind), payload_(payload), core_(core) {}
+
+    EventSourceKind kind_;
+    uint16_t payload_;
+    std::optional<CoreCoord> core_;
 };
-
-// A kind this version doesn't know, a nonzero payload for a kind that has none (none, ARC), or tile coordinates at
-// which the chip has no Tensix, Ethernet or DRAM core. A GDDR controller index is passed on as firmware reports it.
-struct EventSourceUnknown {
-    uint8_t kind;
-    uint16_t payload;
-};
-
-using EventSource =
-    std::variant<EventSourceNone, EventSourceTile, EventSourceArc, EventSourceGddrController, EventSourceUnknown>;
 
 // Decodes the DeviceEvent::source of an event raised by the Blackhole chip that soc_descriptor describes. To decode
 // events after the descriptor's owner, such as a Cluster, is gone, pass a copy taken while it was alive.

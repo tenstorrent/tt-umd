@@ -6,8 +6,8 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
-#include <variant>
 
 #include "tests/test_utils/fetch_local_files.hpp"
 #include "tt-umd/device_events/blackhole_event_source.hpp"
@@ -31,72 +31,59 @@ private:
         ChipInfo{.noc_translation_enabled = true, .harvesting_masks = {.eth_harvesting_mask = 0x3}}};
 };
 
-struct EventSourceTileCase {
+// One source each, with every accessor's expected answer, so a failure names the source that broke.
+struct EventSourceCase {
     std::string name;
     uint16_t source;
-    CoreCoord core;
-};
-
-class EventSourceTileTest : public BlackholeEventSourceTest,
-                            public ::testing::WithParamInterface<EventSourceTileCase> {};
-
-TEST_P(EventSourceTileTest, DecodesTranslatedCoreWithItsType) {
-    const EventSource source = decode(GetParam().source);
-
-    const auto* tile = std::get_if<EventSourceTile>(&source);
-    ASSERT_NE(tile, nullptr);
-    EXPECT_EQ(tile->core, GetParam().core);
-}
-
-INSTANTIATE_TEST_SUITE_P(
-    BlackholeEventSource,
-    EventSourceTileTest,
-    ::testing::Values(
-        EventSourceTileCase{"Tensix", 0x1081, CoreCoord(1, 2, CoreType::TENSIX, CoordSystem::TRANSLATED)},
-        EventSourceTileCase{"Ethernet", 0x1654, CoreCoord(20, 25, CoreType::ETH, CoordSystem::TRANSLATED)},
-        EventSourceTileCase{"Dram", 0x1311, CoreCoord(17, 12, CoreType::DRAM, CoordSystem::TRANSLATED)}),
-    [](const ::testing::TestParamInfo<EventSourceTileCase>& info) { return info.param.name; });
-
-TEST_F(BlackholeEventSourceTest, DecodesNone) { EXPECT_TRUE(std::holds_alternative<EventSourceNone>(decode(0x0000))); }
-
-TEST_F(BlackholeEventSourceTest, DecodesArc) { EXPECT_TRUE(std::holds_alternative<EventSourceArc>(decode(0x2000))); }
-
-TEST_F(BlackholeEventSourceTest, DecodesGddrController) {
-    const EventSource source = decode(0x3005);
-
-    const auto* gddr_controller = std::get_if<EventSourceGddrController>(&source);
-    ASSERT_NE(gddr_controller, nullptr);
-    EXPECT_EQ(gddr_controller->index, 5);
-}
-
-// Sources the decoder can't place keep their raw kind and payload, so a client can still log or handle them.
-struct EventSourceUnknownCase {
-    std::string name;
-    uint16_t source;
-    uint8_t kind;
+    EventSourceKind kind;
     uint16_t payload;
+    std::optional<CoreCoord> core;
+    std::optional<uint16_t> gddr_controller;
 };
 
-class EventSourceUnknownTest : public BlackholeEventSourceTest,
-                               public ::testing::WithParamInterface<EventSourceUnknownCase> {};
+class EventSourceDecodeTest : public BlackholeEventSourceTest, public ::testing::WithParamInterface<EventSourceCase> {};
 
-TEST_P(EventSourceUnknownTest, KeepsKindAndPayload) {
+TEST_P(EventSourceDecodeTest, DecodesKindPayloadAndTarget) {
     const EventSource source = decode(GetParam().source);
 
-    const auto* unknown = std::get_if<EventSourceUnknown>(&source);
-    ASSERT_NE(unknown, nullptr);
-    EXPECT_EQ(unknown->kind, GetParam().kind);
-    EXPECT_EQ(unknown->payload, GetParam().payload);
+    EXPECT_EQ(source.kind(), GetParam().kind);
+    EXPECT_EQ(source.payload(), GetParam().payload);
+    EXPECT_EQ(source.core(), GetParam().core);
+    EXPECT_EQ(source.gddr_controller(), GetParam().gddr_controller);
 }
 
 INSTANTIATE_TEST_SUITE_P(
     BlackholeEventSource,
-    EventSourceUnknownTest,
+    EventSourceDecodeTest,
     ::testing::Values(
-        EventSourceUnknownCase{"TileWithoutCore", 0x1FFF, 0x1, 0xFFF},
-        EventSourceUnknownCase{"TileAtArcCore", 0x1008, 0x1, 0x008},
-        EventSourceUnknownCase{"NoneWithPayload", 0x0005, 0x0, 0x005},
-        EventSourceUnknownCase{"ArcWithPayload", 0x2001, 0x2, 0x001},
-        EventSourceUnknownCase{"SpareKind", 0x400B, 0x4, 0x00B},
-        EventSourceUnknownCase{"HighKind", 0xE123, 0xE, 0x123}),
-    [](const ::testing::TestParamInfo<EventSourceUnknownCase>& info) { return info.param.name; });
+        EventSourceCase{"None", 0x0000, EventSourceKind::NONE, 0x000, std::nullopt, std::nullopt},
+        EventSourceCase{
+            "Tensix",
+            0x1081,
+            EventSourceKind::TILE,
+            0x081,
+            CoreCoord(1, 2, CoreType::TENSIX, CoordSystem::TRANSLATED),
+            std::nullopt},
+        EventSourceCase{
+            "Ethernet",
+            0x1654,
+            EventSourceKind::TILE,
+            0x654,
+            CoreCoord(20, 25, CoreType::ETH, CoordSystem::TRANSLATED),
+            std::nullopt},
+        EventSourceCase{
+            "Dram",
+            0x1311,
+            EventSourceKind::TILE,
+            0x311,
+            CoreCoord(17, 12, CoreType::DRAM, CoordSystem::TRANSLATED),
+            std::nullopt},
+        // No core at these coordinates, and the ARC core, which is not a tile, keep the tile kind without a core.
+        EventSourceCase{"TileWithoutCore", 0x1FFF, EventSourceKind::TILE, 0xFFF, std::nullopt, std::nullopt},
+        EventSourceCase{"TileAtArcCore", 0x1008, EventSourceKind::TILE, 0x008, std::nullopt, std::nullopt},
+        EventSourceCase{"Arc", 0x2000, EventSourceKind::ARC, 0x000, std::nullopt, std::nullopt},
+        EventSourceCase{"GddrController", 0x3005, EventSourceKind::GDDR_CONTROLLER, 0x005, std::nullopt, 5},
+        // Kinds this version doesn't name keep their raw value and payload.
+        EventSourceCase{"SpareKind", 0x400B, EventSourceKind{0x4}, 0x00B, std::nullopt, std::nullopt},
+        EventSourceCase{"HighKind", 0xE123, EventSourceKind{0xE}, 0x123, std::nullopt, std::nullopt}),
+    [](const ::testing::TestParamInfo<EventSourceCase>& info) { return info.param.name; });

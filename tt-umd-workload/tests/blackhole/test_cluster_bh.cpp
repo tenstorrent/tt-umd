@@ -16,7 +16,6 @@
 #include <string>
 #include <thread>
 #include <unordered_set>
-#include <variant>
 #include <vector>
 
 #include "tests/test_utils/device_event_test_utils.hpp"
@@ -575,9 +574,8 @@ TEST(ClusterBH, EventListenerReportsRecordsUnderChipId) {
     EXPECT_EQ(batches[0].batch.events[0].data[2], 17u);
     const blackhole::EventSource source =
         blackhole::decode_event_source(batches[0].batch.events[0].source, cluster->get_soc_descriptor(chip_id));
-    const auto* tile = std::get_if<blackhole::EventSourceTile>(&source);
-    ASSERT_NE(tile, nullptr);
-    EXPECT_EQ(tile->core, CoreCoord(1, 2, CoreType::TENSIX, CoordSystem::TRANSLATED));
+    EXPECT_EQ(source.kind(), blackhole::EventSourceKind::TILE);
+    EXPECT_EQ(source.core(), CoreCoord(1, 2, CoreType::TENSIX, CoordSystem::TRANSLATED));
 }
 
 TEST(ClusterBH, EventListenerForChipSubsetLeavesOtherChipsOut) {

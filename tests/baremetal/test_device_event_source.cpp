@@ -19,17 +19,16 @@
 using namespace tt;
 using namespace tt::umd;
 
-namespace {
+class DeviceEventSourceTest : public ::testing::Test {
+protected:
+    EventSource decode(uint16_t source) const { return decode_event_source(source, soc_descriptor_); }
 
-EventSource decode_blackhole_event_source(uint16_t source) {
-    static const SocDescriptor soc_descriptor(
+private:
+    // A full Blackhole has two of its Ethernet cores harvested.
+    const SocDescriptor soc_descriptor_{
         std::make_shared<SocArchDescriptor>(test_utils::get_soc_desc_path("blackhole_140_arch.yaml")),
-        // A full Blackhole has two of its Ethernet cores harvested.
-        ChipInfo{.noc_translation_enabled = true, .harvesting_masks = {.eth_harvesting_mask = 0x3}});
-    return decode_event_source(source, soc_descriptor);
-}
-
-}  // namespace
+        ChipInfo{.noc_translation_enabled = true, .harvesting_masks = {.eth_harvesting_mask = 0x3}}};
+};
 
 struct EventSourceTileCase {
     std::string name;
@@ -37,10 +36,10 @@ struct EventSourceTileCase {
     CoreCoord core;
 };
 
-class EventSourceTileTest : public ::testing::TestWithParam<EventSourceTileCase> {};
+class EventSourceTileTest : public DeviceEventSourceTest, public ::testing::WithParamInterface<EventSourceTileCase> {};
 
 TEST_P(EventSourceTileTest, DecodesTranslatedCoreWithItsType) {
-    const EventSource source = decode_blackhole_event_source(GetParam().source);
+    const EventSource source = decode(GetParam().source);
 
     const auto* tile = std::get_if<EventSourceTile>(&source);
     ASSERT_NE(tile, nullptr);
@@ -56,16 +55,12 @@ INSTANTIATE_TEST_SUITE_P(
         EventSourceTileCase{"Dram", 0x1311, CoreCoord(17, 12, CoreType::DRAM, CoordSystem::TRANSLATED)}),
     [](const ::testing::TestParamInfo<EventSourceTileCase>& info) { return info.param.name; });
 
-TEST(DeviceEventSource, DecodesNone) {
-    EXPECT_TRUE(std::holds_alternative<EventSourceNone>(decode_blackhole_event_source(0x0000)));
-}
+TEST_F(DeviceEventSourceTest, DecodesNone) { EXPECT_TRUE(std::holds_alternative<EventSourceNone>(decode(0x0000))); }
 
-TEST(DeviceEventSource, DecodesArc) {
-    EXPECT_TRUE(std::holds_alternative<EventSourceArc>(decode_blackhole_event_source(0x2000)));
-}
+TEST_F(DeviceEventSourceTest, DecodesArc) { EXPECT_TRUE(std::holds_alternative<EventSourceArc>(decode(0x2000))); }
 
-TEST(DeviceEventSource, DecodesGddrController) {
-    const EventSource source = decode_blackhole_event_source(0x3005);
+TEST_F(DeviceEventSourceTest, DecodesGddrController) {
+    const EventSource source = decode(0x3005);
 
     const auto* gddr_controller = std::get_if<EventSourceGddrController>(&source);
     ASSERT_NE(gddr_controller, nullptr);
@@ -80,10 +75,11 @@ struct EventSourceUnknownCase {
     uint16_t payload;
 };
 
-class EventSourceUnknownTest : public ::testing::TestWithParam<EventSourceUnknownCase> {};
+class EventSourceUnknownTest : public DeviceEventSourceTest,
+                               public ::testing::WithParamInterface<EventSourceUnknownCase> {};
 
 TEST_P(EventSourceUnknownTest, KeepsKindAndPayload) {
-    const EventSource source = decode_blackhole_event_source(GetParam().source);
+    const EventSource source = decode(GetParam().source);
 
     const auto* unknown = std::get_if<EventSourceUnknown>(&source);
     ASSERT_NE(unknown, nullptr);

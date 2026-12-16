@@ -117,9 +117,10 @@ TTSimTTDevice::TTSimTTDevice(
 void TTSimTTDevice::install_risc_reset() {
     // Quasar holds its DM cores in reset with the bit cleared, which is all the register write
     // differs by between architectures.
-    const bool inverted_reset_polarity = get_soc_descriptor().get_arch() == tt::ARCH::QUASAR;
-    get_simulation_model()->set_risc_reset(std::make_unique<TTSimRiscReset>(
-        this, get_architecture_implementation(), inverted_reset_polarity, device_lock));
+    const tt::ARCH arch = get_soc_descriptor().get_arch();
+    const bool inverted_reset_polarity = arch == tt::ARCH::QUASAR;
+    get_simulation_model()->set_risc_reset(
+        std::make_unique<TTSimRiscReset>(this, arch, inverted_reset_polarity, device_lock));
 }
 
 void TTSimTTDevice::initialize_backend() {

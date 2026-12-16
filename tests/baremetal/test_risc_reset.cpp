@@ -6,10 +6,9 @@
 #include <gtest/gtest.h>
 
 #include <cstdint>
-#include <memory>
 
+#include "arch/tensix_soft_reset_layout.hpp"
 #include "tests/test_utils/protocol_mocks.hpp"
-#include "tt-umd/arch/architecture_implementation_factory.hpp"
 #include "tt-umd/types/arch.hpp"
 #include "tt_device/reset/classic_tile_risc_reset.hpp"
 
@@ -27,15 +26,14 @@ constexpr tt_xy_pair TENSIX_CORE = {1, 1};
 class RiscResetImplementationTest : public ::testing::TestWithParam<tt::ARCH> {
 protected:
     RiscResetImplementationTest() :
-        architecture_impl_(create_architecture_implementation(GetParam())),
-        risc_reset_(&protocol_, architecture_impl_.get()) {}
+        soft_reset_layout_(get_tensix_soft_reset_layout(GetParam())), risc_reset_(&protocol_, GetParam()) {}
 
-    uint32_t bits_for(RiscType riscs) const { return architecture_impl_->get_soft_reset_reg_value(riscs); }
+    uint32_t bits_for(RiscType riscs) const { return soft_reset_layout_.to_register_bits(riscs); }
 
-    uint64_t reset_address() const { return architecture_impl_->get_tensix_soft_reset_addr(); }
+    uint64_t reset_address() const { return soft_reset_layout_.address; }
 
     NiceMock<MockDeviceProtocol> protocol_;
-    std::unique_ptr<ArchitectureImplementation> architecture_impl_;
+    const TensixSoftResetLayout& soft_reset_layout_;
     ClassicTileRiscReset risc_reset_;
 };
 
@@ -82,7 +80,7 @@ TEST_P(RiscResetImplementationTest, DeassertWithStaggeredStartSetsTheStaggeredBi
 
     risc_reset_.deassert_risc_reset(TENSIX_CORE, RiscType::ALL_TENSIX, /*staggered_start=*/true, NocId::NOC0);
 
-    EXPECT_EQ(written, architecture_impl_->get_soft_reset_staggered_start());
+    EXPECT_EQ(written, soft_reset_layout_.staggered_start_bits);
 }
 
 TEST_P(RiscResetImplementationTest, ReportsTheRiscsHeldInReset) {

@@ -106,7 +106,7 @@ public:
     SystemMemoryAllocator *get_system_memory_allocator();
 
     DeviceProtocol *get_device_protocol();
-    // Null when the device is not reached over PCIe.
+    // Each of these is null when the device is not reached over that transport.
     PcieInterface *get_pcie_interface();
     JtagInterface *get_jtag_interface();
     RemoteInterface *get_remote_interface();
@@ -346,6 +346,7 @@ public:
 
     ChipInfo get_chip_info([[maybe_unused]] NocId noc = NocId::DEFAULT_NOC);
 
+    // A default-constructed version when the device has no firmware info provider.
     FirmwareBundleVersion get_firmware_version([[maybe_unused]] NocId noc = NocId::DEFAULT_NOC);
 
     /**
@@ -408,8 +409,11 @@ public:
         const std::chrono::milliseconds timeout_ms = timeout::DRAM_TRAINING_TIMEOUT,
         NocId noc = NocId::DEFAULT_NOC);
 
+    // Null when the device has none, which includes before init_device() has run.
     FirmwareTelemetryReader *get_firmware_telemetry_reader() const;
 
+    // Null when the device has none, which includes before init_device() has run. The firmware info getters below
+    // (board id, ASIC location and temperature, clock frequencies) report 0 in that case.
     FirmwareInfoProvider *get_firmware_info_provider() const;
 
     /**
@@ -447,9 +451,8 @@ public:
     /**
      * @brief Retrieves the current AICLK frequency, read from the telemetry the firmware publishes.
      *
-     * @return uint32_t Current AICLK frequency in MHz.
-     * @throws error::UninitializedDeviceError before init_device() has run.
-     * @throws error::RuntimeError if the firmware publishes no AICLK telemetry.
+     * @return uint32_t Current AICLK frequency in MHz, or 0 if the device has no firmware info provider or its
+     * firmware publishes no AICLK telemetry.
      */
     uint32_t get_clock_freq([[maybe_unused]] NocId noc = NocId::DEFAULT_NOC) const;
 

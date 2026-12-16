@@ -655,8 +655,7 @@ uint64_t TopologyDiscoveryBase::get_asic_id(TTDevice* tt_device) {
 void TopologyDiscoveryBase::patch_eth_connections() {}
 
 void TopologyDiscoveryBase::verify_fw_bundle_version(TTDevice* tt_device, uint64_t asic_id) {
-    FirmwareBundleVersion fw_bundle_version =
-        tt_device->get_firmware_info_provider()->get_firmware_version(options.noc);
+    FirmwareBundleVersion fw_bundle_version = tt_device->get_firmware_version(options.noc);
 
     if (first_fw_bundle_version.has_value()) {
         if (fw_bundle_version != first_fw_bundle_version.value()) {

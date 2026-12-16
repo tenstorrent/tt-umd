@@ -99,7 +99,7 @@ constexpr uint32_t TDP_LIMIT_WATTS_IGNORED = 0;
 
 static bool is_tdp_limit_supported(TTDevice* tt_device) {
     return tt_device->get_arch() == tt::ARCH::BLACKHOLE &&
-           tt_device->get_firmware_info_provider()->get_firmware_version() >= TDP_LIMIT_MIN_FIRMWARE_VERSION;
+           tt_device->get_firmware_version() >= TDP_LIMIT_MIN_FIRMWARE_VERSION;
 }
 
 void set_tdp_limit(TTDevice* tt_device, const uint32_t tdp_limit_watts) {
@@ -119,7 +119,7 @@ void set_tdp_limit(TTDevice* tt_device, const uint32_t tdp_limit_watts) {
             "Setting the TDP limit needs Blackhole with firmware {} or newer, but this device is {} running {}.",
             TDP_LIMIT_MIN_FIRMWARE_VERSION.to_string(),
             tt_device->get_arch(),
-            tt_device->get_firmware_info_provider()->get_firmware_version().to_string()));
+            tt_device->get_firmware_version().to_string()));
 
     tt_device->send_device_command(
         static_cast<uint32_t>(blackhole::ArcMessageType::SET_TDP_LIMIT),
@@ -129,6 +129,7 @@ void set_tdp_limit(TTDevice* tt_device, const uint32_t tdp_limit_watts) {
 
     // Firmware refuses a limit above chip_limits.max_tdp_limit through an exit code that send_message drops,
     // so the outcome is read back: firmware rewrites the limit only once it has accepted one.
+    // A supported firmware version means the device has a firmware info provider to read it back from.
     std::optional<uint32_t> applied_limit = tt_device->get_firmware_info_provider()->get_tdp_limit();
     UMD_ASSERT(
         !applied_limit.has_value() || applied_limit.value() == tdp_limit_watts,
@@ -150,7 +151,7 @@ void restore_default_tdp_limit(TTDevice* tt_device) {
             "Restoring the TDP limit needs Blackhole with firmware {} or newer, but this device is {} running {}.",
             TDP_LIMIT_MIN_FIRMWARE_VERSION.to_string(),
             tt_device->get_arch(),
-            tt_device->get_firmware_info_provider()->get_firmware_version().to_string()));
+            tt_device->get_firmware_version().to_string()));
 
     // Firmware takes the default from chip_limits.tdp_limit in the SPI firmware table.
     tt_device->send_device_command(

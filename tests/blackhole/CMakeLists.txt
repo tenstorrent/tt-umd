@@ -1,6 +1,7 @@
 set(UNIT_TESTS_BH_SRCS
     test_arc_messages_bh.cpp
     test_chip_info_bh.cpp
+    test_clock_votes_bh.cpp
     test_kmd_lib_events_bh.cpp
     test_device_event_reader_bh.cpp
     test_device_event_listener_bh.cpp

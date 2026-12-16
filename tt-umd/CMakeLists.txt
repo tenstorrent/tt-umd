@@ -228,7 +228,6 @@ if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.23)
                 api/tt-umd/pcie/pci_device.hpp
                 api/tt-umd/pcie/pcie_device_info.hpp
                 api/tt-umd/pcie/silicon_tlb_window.hpp
-                api/tt-umd/pcie/tlb_window.hpp
                 api/tt-umd/pcie/tlb_handle.hpp
                 api/tt-umd/pcie/silicon_tlb_handle.hpp
                 api/tt-umd/io_window/io_window.hpp

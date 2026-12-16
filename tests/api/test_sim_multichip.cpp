@@ -537,16 +537,27 @@ TEST_F(TTSimDiscoveryTest, HarvestingComesFromTheDevice) {
     ASSERT_FALSE(cluster_desc->get_all_chips().empty());
 
     for (const ChipId chip : cluster_desc->get_all_chips()) {
-        // ENABLED_ETH has a bit set per live ETH channel, so the harvested ones are its clear bits
-        // within Blackhole's 14 channels. Which channels the image harvests is its own choice;
-        // matching the descriptor to the telemetry is what keeps discovery honest about reading
-        // harvesting from the device instead of assuming it.
+        // The images harvest one of two ETH channel sets: 12 and 13 (ENABLED_ETH 0x0FFF), or 5 and 8
+        // as on silicon (0x3EDF). Pinning the mask each one must produce is what keeps discovery
+        // honest about reading harvesting from the device instead of assuming it.
         FirmwareTelemetryReader* telemetry = cluster.get_chip(chip)->get_tt_device()->get_firmware_telemetry_reader();
         ASSERT_NE(telemetry, nullptr) << "chip " << chip;
-        const uint32_t eth_harvested_on_device = ~telemetry->read_entry(TelemetryTag::ENABLED_ETH) & 0x3FFF;
-        EXPECT_EQ(cluster_desc->get_harvesting_masks(chip).eth_harvesting_mask, eth_harvested_on_device)
+        const uint32_t enabled_eth = telemetry->read_entry(TelemetryTag::ENABLED_ETH);
+        uint32_t expected_eth_harvesting_mask = 0;
+        switch (enabled_eth) {
+            case 0x0FFF:
+                expected_eth_harvesting_mask = 0x3000;
+                break;
+            case 0x3EDF:
+                expected_eth_harvesting_mask = 0x120;
+                break;
+            default:
+                FAIL() << "chip " << chip << " reports ENABLED_ETH " << fmt::format("0x{:04X}", enabled_eth)
+                       << ", which this test has no expected ETH harvesting mask for";
+        }
+        EXPECT_EQ(cluster_desc->get_harvesting_masks(chip).eth_harvesting_mask, expected_eth_harvesting_mask)
             << "chip " << chip << " ETH harvesting did not come from telemetry";
-        EXPECT_EQ(cluster.get_soc_descriptor(chip).harvesting_masks.eth_harvesting_mask, eth_harvested_on_device)
+        EXPECT_EQ(cluster.get_soc_descriptor(chip).harvesting_masks.eth_harvesting_mask, expected_eth_harvesting_mask)
             << "chip " << chip << " SoC descriptor ETH harvesting did not come from telemetry";
 
         // Whatever the image harvests, the descriptor and the SoC descriptor built from it have to

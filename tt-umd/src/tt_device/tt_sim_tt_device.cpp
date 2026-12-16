@@ -66,28 +66,19 @@ std::unique_ptr<TTSimTTDevice> TTSimTTDevice::create_for_chip(
     const std::string soc_desc_path = find_simulator_soc_descriptor_path(simulator_directory);
     auto soc_arch_descriptor =
         soc_desc_path.empty() ? create_soc_arch_descriptor(arch) : std::make_shared<SocArchDescriptor>(soc_desc_path);
-    if (arch == tt::ARCH::BLACKHOLE) {
-        // Which ETH channels are harvested is the device's to report (ENABLED_ETH telemetry), and the
-        // SoC descriptor cannot be built without it. So bring the backend up first and build the
-        // descriptor from what the device reports, the way silicon does.
-        auto device = std::unique_ptr<TTSimTTDevice>(new TTSimTTDevice(
-            std::make_unique<SimulationTTDeviceModel>(
-                arch, make_sysmem_manager(num_host_mem_channels, arch, chip_id), soc_arch_descriptor),
-            /*soc_descriptor=*/std::nullopt,
-            simulator_directory,
-            chip_id,
-            num_chips,
-            pci_bdf));
-        device->init_device();
-        return device;
-    }
-    return std::make_unique<TTSimTTDevice>(
+    // Harvesting is the device's to report, and the SoC descriptor cannot be built without it. So
+    // bring the backend up first and build the descriptor from what the device reports, the way
+    // silicon does.
+    auto device = std::unique_ptr<TTSimTTDevice>(new TTSimTTDevice(
+        std::make_unique<SimulationTTDeviceModel>(
+            arch, make_sysmem_manager(num_host_mem_channels, arch, chip_id), soc_arch_descriptor),
+        /*soc_descriptor=*/std::nullopt,
         simulator_directory,
-        SocDescriptor(soc_arch_descriptor, ChipInfo{}),
         chip_id,
-        num_host_mem_channels,
         num_chips,
-        pci_bdf);
+        pci_bdf));
+    device->init_device();
+    return device;
 }
 
 std::unique_ptr<TTSimTTDevice> TTSimTTDevice::create_client(

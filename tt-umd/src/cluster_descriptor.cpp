@@ -175,6 +175,14 @@ void ClusterDescriptor::add_chip(ChipId chip_id, ChipDescription chip) {
         add_chip_to_board(chip_id, *chip.board_id);
     }
     if (chip.extended_board_id.has_value()) {
+        // Checked here so that the getter's 20 hex digit format holds for every source, hand-edited YAML included.
+        const std::string &extended_board_id = *chip.extended_board_id;
+        UMD_ASSERT(
+            extended_board_id.size() == 20 &&
+                extended_board_id.find_first_not_of("0123456789abcdef") == std::string::npos,
+            error::RuntimeError,
+            fmt::format(
+                "Extended board ID '{}' of chip {} is not 20 lowercase hex digits.", extended_board_id, chip_id));
         chip_extended_board_ids.emplace(chip_id, std::move(*chip.extended_board_id));
     }
     // Placeholder ids are stable within the process but don't name a physical chip.
@@ -1307,7 +1315,8 @@ std::string ClusterDescriptor::serialize() const {
         const std::map<ChipId, std::string> sorted_extended_board_ids(
             chip_extended_board_ids.begin(), chip_extended_board_ids.end());
         for (const auto &[chip_id, extended_board_id] : sorted_extended_board_ids) {
-            // Quoted so that an ID made only of decimal digits is read back as a string, not a number.
+            // UMD reads the value back as a string either way, but other YAML readers, such as Python's
+            // yaml.safe_load, would turn an ID made only of decimal digits into a number and drop leading zeros.
             out << YAML::Key << chip_id << YAML::Value << YAML::DoubleQuoted << extended_board_id;
         }
         out << YAML::EndMap;

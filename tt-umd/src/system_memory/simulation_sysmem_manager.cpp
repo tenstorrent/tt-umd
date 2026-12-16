@@ -212,6 +212,7 @@ std::unique_ptr<SysmemBuffer> SimulationSysmemManager::allocate_buffer(size_t si
     // Hold the arena lock through allocation and registration so an exhaustion failure cannot
     // allocate/populate host memory first, or race another allocation after the capacity check.
     std::lock_guard<std::mutex> lock(registry_->mutex);
+    // Only the exhaustion check: register_and_wrap picks the offset once the mapping exists.
     find_arena_offset(extent);
     void* mapping = mmap(nullptr, size, PROT_READ | PROT_WRITE, MAP_ANONYMOUS | MAP_PRIVATE | MAP_POPULATE, -1, 0);
     UMD_ASSERT(mapping != MAP_FAILED, error::RuntimeError, "Simulation sysmem buffer mmap() failed");

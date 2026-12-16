@@ -28,8 +28,9 @@ using test_utils::CANCELLED_READ_BOUND;
 using test_utils::CANCELLED_READ_TIMEOUT;
 using test_utils::EVENT_READ_TIMEOUT;
 using test_utils::EVENT_TYPE_TEST;
-using test_utils::test_event_record_args;
 using test_utils::TEST_EVENT_RECORD_MSG;
+
+using test_utils::test_event_record_args;
 
 // The tests publish TEST records through firmware.
 

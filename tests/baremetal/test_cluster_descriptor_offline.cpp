@@ -530,6 +530,33 @@ TEST(ApiClusterDescriptorOfflineTest, ExtendedBoardIdSurvivesSerializeRoundTrip)
     EXPECT_EQ(reloaded->get_extended_board_id_for_chip(0), "10000781021226451234");
 }
 
+TEST(ApiClusterDescriptorOfflineTest, ExtendedBoardIdFollowsChipWhenConstrained) {
+    ClusterDescription description;
+    for (ChipId chip_id : {0, 1}) {
+        ChipDescription& chip = description.chips[chip_id];
+        chip.arch = tt::ARCH::BLACKHOLE;
+        chip.mmio_device_id = chip_id;
+    }
+    description.chips[1].extended_board_id = "10000781021226451234";
+    std::unique_ptr<ClusterDescriptor> full_desc = create_cluster_descriptor(std::move(description));
+
+    // Keeping only chip 1 renumbers it to chip 0.
+    std::unique_ptr<ClusterDescriptor> constrained_desc =
+        ClusterDescriptor::create_constrained_cluster_descriptor(full_desc.get(), {1});
+
+    EXPECT_EQ(constrained_desc->get_extended_board_id_for_chip(0), "10000781021226451234");
+}
+
+TEST(ApiClusterDescriptorOfflineTest, MalformedExtendedBoardIdRejected) {
+    ClusterDescription description;
+    ChipDescription& chip = description.chips[0];
+    chip.arch = tt::ARCH::BLACKHOLE;
+    chip.mmio_device_id = 0;
+    chip.extended_board_id = "10000781021226451ABC";
+
+    EXPECT_THROW(create_cluster_descriptor(std::move(description)), error::UmdException<error::RuntimeError>);
+}
+
 TEST(ApiClusterDescriptorOfflineTest, ExtendedBoardIdUnknownWhenAbsentFromYaml) {
     std::unique_ptr<ClusterDescriptor> cluster_desc =
         ClusterDescriptor::create_from_yaml(test_utils::get_cluster_desc_path("blackhole_P150.yaml"));

@@ -126,10 +126,21 @@ RemoteCommunication *TTDevice::get_remote_communication() {
 
 void TTDevice::set_power_state(PowerState state, NocId noc) { get_device_firmware()->set_power_state(state, noc); }
 
-void TTDevice::set_clock_state(ClockState state, NocId /*noc*/) {
-    // The per-arch overrides this replaces ignored the parameter and let ArcMessenger route on the
-    // thread-selected NOC; keep that until the parameter is honored end-to-end.
-    get_device_firmware()->set_clock_state(state, get_selected_noc_id());
+void TTDevice::set_power_domains(const PowerDomains &domains, NocId noc) {
+    get_device_firmware()->set_power_domains(domains, noc);
+}
+
+// The clock calls ignore the noc parameter and route on the thread-selected NOC, as ArcMessenger did, until the
+// parameter is honored end-to-end.
+void TTDevice::set_clock_state(ClockState state, NocId /*noc*/, ClockWait wait) {
+    get_device_firmware()->request_clock_state(state, get_selected_noc_id());
+    if (wait == ClockWait::SETTLE) {
+        get_device_firmware()->wait_for_clock_state(state, get_selected_noc_id());
+    }
+}
+
+void TTDevice::wait_for_clock_state(ClockState state, NocId /*noc*/) {
+    get_device_firmware()->wait_for_clock_state(state, get_selected_noc_id());
 }
 
 bool TTDevice::get_noc_translation_enabled(NocId noc) const {

@@ -179,45 +179,73 @@ void BlackholeDeviceFirmware::set_power_state(PowerState state, NocId noc_id) {
     pcie_interface_->set_power_state(state);
 }
 
-void BlackholeDeviceFirmware::set_clock_state(ClockState state, NocId noc_id) {
-    // The BUSY branch reads the info provider before send_device_command can run its own pre-init
-    // check, so refuse here with the same error the deleted TTDevice path produced.
+void BlackholeDeviceFirmware::set_power_domains(const PowerDomains& domains, NocId noc_id) {
+    // Same reach as set_power_state(): only PCIe devices have a KMD handle to vote on.
+    if (pcie_interface_ == nullptr) {
+        return;
+    }
+
+    uint16_t flags = 0;
+    uint16_t valid_flags = 0;
+    const auto vote = [&](const std::optional<bool>& on, uint16_t flag) {
+        if (on.has_value()) {
+            valid_flags |= flag;
+            flags |= *on ? flag : 0;
+        }
+    };
+    vote(domains.gddr_phy, TT_POWER_FLAG_MRISC_PHY_WAKEUP);
+    vote(domains.tensix, TT_POWER_FLAG_TENSIX_ENABLE);
+    vote(domains.l2cpu, TT_POWER_FLAG_L2CPU_ENABLE);
+
+    if (valid_flags == 0) {
+        return;
+    }
+    pcie_interface_->set_power_state(flags, valid_flags);
+}
+
+bool BlackholeDeviceFirmware::clock_requested_through_driver() const {
+    // Only PCIe devices on a supporting KMD can request the clock through the driver; the message path
+    // is the fallback for everything else.
+    return pcie_interface_ != nullptr && pcie_interface_->supports_power_state_requests();
+}
+
+void BlackholeDeviceFirmware::request_clock_state(ClockState state, NocId noc_id) {
+    if (state != ClockState::BUSY && state != ClockState::IDLE) {
+        UMD_THROW(error::RuntimeError, "Unrecognized clock state.");
+    }
+
+    if (clock_requested_through_driver()) {
+        pcie_interface_->set_power_state(
+            state == ClockState::BUSY ? TT_POWER_FLAG_MAX_AI_CLK : 0, TT_POWER_FLAG_MAX_AI_CLK);
+        return;
+    }
+
+    const auto msg_code = static_cast<uint32_t>(
+        state == ClockState::BUSY ? blackhole::ArcMessageType::AICLK_GO_BUSY
+                                  : blackhole::ArcMessageType::AICLK_GO_LONG_IDLE);
+    DeviceCommandResult result = send_device_command(msg_code, {}, timeout::FIRMWARE_MESSAGE_TIMEOUT, noc_id);
+    UMD_ASSERT(
+        result.exit_code == 0,
+        error::RuntimeError,
+        fmt::format("Failed to set clock state to {} with exit code: {}", (int)state, result.exit_code));
+}
+
+void BlackholeDeviceFirmware::wait_for_clock_state(ClockState state, NocId noc_id) {
+    // Through the driver, an IDLE request only withdraws this handle's vote for maximum AICLK. The firmware
+    // keeps AICLK at maximum while any other handle, in this process or another, still votes for it, so this
+    // request cannot promise the minimum clock, and the clock staying high is not a failure. Waiting here
+    // would block for the whole AICLK_TIMEOUT, and log a false "failed to settle" warning, every time another
+    // client holds the clock.
+    if (state == ClockState::IDLE && clock_requested_through_driver()) {
+        return;
+    }
+
+    // The BUSY target comes from the info provider, which only exists once the firmware is initialized.
     if (firmware_info_provider_ == nullptr) {
         UMD_THROW(error::UninitializedDeviceError, get_io_device_type(), device_id_, tt::ARCH::BLACKHOLE);
     }
-
-    uint32_t msg_code = 0;
-    uint32_t target_aiclk = 0;
-    switch (state) {
-        case ClockState::BUSY:
-            msg_code = static_cast<uint32_t>(blackhole::ArcMessageType::AICLK_GO_BUSY);
-            target_aiclk = firmware_info_provider_->get_max_clock_freq().value_or(0);
-            break;
-        case ClockState::IDLE:
-            msg_code = static_cast<uint32_t>(blackhole::ArcMessageType::AICLK_GO_LONG_IDLE);
-            target_aiclk = blackhole::AICLK_IDLE_VAL;
-            break;
-        default:
-            UMD_THROW(error::RuntimeError, "Unrecognized clock state.");
-    }
-
-    // Only PCIe devices on a supporting KMD can request the clock through the driver; the message path
-    // is the fallback for everything else.
-    const bool request_through_driver = pcie_interface_ != nullptr && pcie_interface_->supports_power_state_requests();
-
-    if (request_through_driver) {
-        pcie_interface_->set_power_state(
-            state == ClockState::BUSY ? TT_POWER_FLAG_MAX_AI_CLK : 0, TT_POWER_FLAG_MAX_AI_CLK);
-    } else {
-        DeviceCommandResult result = send_device_command(msg_code, {}, timeout::FIRMWARE_MESSAGE_TIMEOUT, noc_id);
-        UMD_ASSERT(
-            result.exit_code == 0,
-            error::RuntimeError,
-            fmt::format("Failed to set clock state to {} with exit code: {}", (int)state, result.exit_code));
-    }
-
-    // Only warns on timeout: firmware holds AICLK at max while any other client requests it, so an idle request
-    // may legitimately never reach the idle value.
+    const uint32_t target_aiclk = state == ClockState::BUSY ? firmware_info_provider_->get_max_clock_freq().value_or(0)
+                                                            : blackhole::AICLK_IDLE_VAL;
     wait_for_aiclk_value(target_aiclk);
 }
 

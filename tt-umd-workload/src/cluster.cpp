@@ -1313,7 +1313,8 @@ void Cluster::broadcast_tensix_risc_reset_to_cluster(uint32_t reg_value) {
     wait_for_non_mmio_flush();
 }
 
-void Cluster::set_clock_state(DevicePowerState device_state) {
+std::vector<Chip*> Cluster::get_power_managed_chips() {
+    std::vector<Chip*> chips;
     for (auto& [_, chip] : chips_) {
         // No ttsim chip can service ARC messages, not even the gateway (a SimulationChip, whose is_mmio_capable()
         // is also false), so skip power state transitions for every chip in a simulation cluster. This is
@@ -1322,7 +1323,26 @@ void Cluster::set_clock_state(DevicePowerState device_state) {
         if (options_.chip_type == ChipType::SIMULATION && !chip->is_mmio_capable()) {
             continue;
         }
-        chip->set_clock_state(device_state);
+        chips.push_back(chip.get());
+    }
+    return chips;
+}
+
+void Cluster::set_clock_state(DevicePowerState device_state, ClockWait wait) {
+    const std::vector<Chip*> chips = get_power_managed_chips();
+    for (Chip* chip : chips) {
+        chip->set_clock_state(device_state, ClockWait::NONE);
+    }
+    if (wait == ClockWait::SETTLE) {
+        for (Chip* chip : chips) {
+            chip->wait_for_clock_state(device_state);
+        }
+    }
+}
+
+void Cluster::set_power_domains(const PowerDomains& domains) {
+    for (Chip* chip : get_power_managed_chips()) {
+        chip->set_power_domains(domains);
     }
 }
 

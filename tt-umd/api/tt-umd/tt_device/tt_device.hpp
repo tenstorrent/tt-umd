@@ -431,18 +431,45 @@ public:
     virtual void set_power_state(PowerState state, NocId noc = NocId::DEFAULT_NOC);
 
     /**
+     * @brief Votes for individual hardware power domains, leaving the domains left empty unchanged.
+     *
+     * The finer-grained form of set_power_state(); see PowerDomains for how votes combine. No-op for remote
+     * devices. Leaves the clock request made by set_clock_state() untouched.
+     *
+     * @param domains The domains to vote for.
+     * @param noc NOC to route through (if the feature is routed through NOC).
+     */
+    void set_power_domains(const PowerDomains &domains, NocId noc = NocId::DEFAULT_NOC);
+
+    /**
      * @brief Sets the device clock frequency.
      *
      * Controls the AICLK frequency the device runs at. Distinct from set_power_state(), which
      * manages hardware power domains and can be combined with it in any order.
      *
-     * Waits for AICLK to reach the requested value, and only warns if it does not settle: the firmware keeps
-     * AICLK at maximum while any other client requests it, so an IDLE request may never reach the minimum.
+     * With ClockWait::SETTLE, waits for AICLK to reach the requested value and only warns if it does not
+     * settle. Where the clock is a vote shared with other clients, an IDLE request cannot promise the
+     * minimum, since AICLK stays at maximum while any other client asks for it; it then returns without
+     * waiting. ClockWait::NONE returns once the request is made, for callers that can start work while
+     * the clock is still changing.
      *
      * @param state The target clock state (BUSY = max frequency, IDLE = min frequency).
      * @param noc NOC to route through (if the feature is routed through NOC).
+     * @param wait Whether to wait for AICLK to reach the requested value.
      */
-    void set_clock_state(ClockState state, NocId noc = NocId::DEFAULT_NOC);
+    void set_clock_state(ClockState state, NocId noc = NocId::DEFAULT_NOC, ClockWait wait = ClockWait::SETTLE);
+
+    /**
+     * @brief Waits for AICLK to reach the value of a state requested with set_clock_state(), as
+     * ClockWait::SETTLE would have.
+     *
+     * Lets a caller request the clock on several devices first and then wait on all of them, so the clocks
+     * change in parallel.
+     *
+     * @param state The clock state that was requested.
+     * @param noc NOC to route through (if the feature is routed through NOC).
+     */
+    void wait_for_clock_state(ClockState state, NocId noc = NocId::DEFAULT_NOC);
 
     /**
      * @brief Retrieves the current AICLK frequency, read from the telemetry the firmware publishes.

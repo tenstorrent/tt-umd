@@ -25,6 +25,7 @@ set(BAREMETAL_TESTS_SRCS
     test_refclk_counter.cpp
     test_extended_board_id.cpp
     test_blackhole_arc_message_queue.cpp
+    test_blackhole_power_requests.cpp
     test_register_access.cpp
     # SimulationServerSocket and SimulationClient have no simulation deps (always compiled), so
     # their tests need no card and no simulation build -- they run in the no-card baremetal CI lane.

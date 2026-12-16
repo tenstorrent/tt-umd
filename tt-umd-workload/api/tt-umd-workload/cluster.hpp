@@ -324,10 +324,19 @@ public:
     void close_device();
 
     /**
-     * Explicitly set the clock state of the device.
+     * Explicitly set the clock state of the devices.
      * Note that start/close the device already do this implicitly.
+     *
+     * The request is made on every chip before waiting on any, so with ClockWait::SETTLE the wait lasts as
+     * long as the slowest chip. See TTDevice::set_clock_state() for what each ClockWait guarantees.
      */
-    void set_clock_state(DevicePowerState state);
+    void set_clock_state(DevicePowerState state, ClockWait wait = ClockWait::SETTLE);
+
+    /**
+     * Vote for individual power domains on every chip, leaving the domains left empty unchanged.
+     * See PowerDomains for how votes combine.
+     */
+    void set_power_domains(const PowerDomains& domains);
 
     /**
      * Broadcast deassert BRISC soft Tensix Reset to the entire device.
@@ -783,6 +792,9 @@ private:
     // Broadcast.
     void broadcast_tensix_risc_reset_to_cluster(uint32_t reg_value);
     void deassert_resets_and_set_clock_state();
+
+    // The chips whose clock and power state the cluster controls.
+    std::vector<Chip*> get_power_managed_chips();
 
     std::unique_ptr<ClusterDeviceEventListener> create_listener_for_chips(
         const std::set<ChipId>& chip_ids, std::set<ChipId>* uncovered_chip_ids);

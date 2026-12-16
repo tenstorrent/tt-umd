@@ -40,6 +40,14 @@ enum class ClockState {
 };
 
 /**
+ * @brief Whether a clock state request waits for AICLK to reach the requested frequency.
+ */
+enum class ClockWait {
+    SETTLE,  ///< Return once AICLK is near the target, or after AICLK_TIMEOUT with a warning.
+    NONE,    ///< Return as soon as the request is made; AICLK keeps moving towards the target.
+};
+
+/**
  * @brief Interface to the device's management firmware.
  *
  * Owns the interaction with the firmware running on the device's management processor: waiting for
@@ -84,15 +92,26 @@ public:
         [[maybe_unused]] NocId noc_id = NocId::DEFAULT_NOC) = 0;
 
     /**
-     * @brief Sets the device clock frequency.
+     * @brief Requests the device clock frequency without waiting for it.
      *
-     * Distinct from a power-state change: this drives AICLK through the firmware, then waits for
-     * the clock to settle near the target before returning.
+     * Distinct from a power-state change: this drives AICLK through the firmware. Use
+     * wait_for_clock_state() to wait for the clock to get there.
      *
      * @param state The target clock state.
      * @param noc_id NOC to route through (if the feature is routed through NOC).
      */
-    virtual void set_clock_state(ClockState state, [[maybe_unused]] NocId noc_id = NocId::DEFAULT_NOC) = 0;
+    virtual void request_clock_state(ClockState state, [[maybe_unused]] NocId noc_id = NocId::DEFAULT_NOC) = 0;
+
+    /**
+     * @brief Waits for AICLK to reach the frequency of a clock state requested before.
+     *
+     * Only warns if the clock does not settle within AICLK_TIMEOUT. Returns at once where the request
+     * does not determine the clock, so there is nothing to wait for.
+     *
+     * @param state The clock state requested with request_clock_state().
+     * @param noc_id NOC to route through (if the feature is routed through NOC).
+     */
+    virtual void wait_for_clock_state(ClockState state, [[maybe_unused]] NocId noc_id = NocId::DEFAULT_NOC) = 0;
 
     /**
      * @brief Requests a hardware power domain state change.
@@ -103,6 +122,16 @@ public:
      * @param noc_id NOC to route through (if the feature is routed through NOC).
      */
     virtual void set_power_state(PowerState state, [[maybe_unused]] NocId noc_id = NocId::DEFAULT_NOC) = 0;
+
+    /**
+     * @brief Votes for individual hardware power domains, leaving the domains left empty unchanged.
+     *
+     * See PowerDomains for how votes combine. A no-op where the domains cannot be controlled.
+     *
+     * @param domains The domains to vote for.
+     * @param noc_id NOC to route through (if the feature is routed through NOC).
+     */
+    virtual void set_power_domains(const PowerDomains &domains, [[maybe_unused]] NocId noc_id = NocId::DEFAULT_NOC) = 0;
 
     /**
      * @brief Queries whether NOC address translation is active on this chip.

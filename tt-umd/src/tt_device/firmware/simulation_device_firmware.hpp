@@ -42,12 +42,18 @@ public:
     }
 
     // Simulated devices have no controllable clock.
-    void set_clock_state(
+    void request_clock_state(
+        [[maybe_unused]] ClockState state, [[maybe_unused]] NocId noc_id = NocId::DEFAULT_NOC) override {}
+
+    void wait_for_clock_state(
         [[maybe_unused]] ClockState state, [[maybe_unused]] NocId noc_id = NocId::DEFAULT_NOC) override {}
 
     // Simulated devices have no power domains to manage.
     void set_power_state(
         [[maybe_unused]] PowerState state, [[maybe_unused]] NocId noc_id = NocId::DEFAULT_NOC) override {}
+
+    void set_power_domains(
+        [[maybe_unused]] const PowerDomains& domains, [[maybe_unused]] NocId noc_id = NocId::DEFAULT_NOC) override {}
 
     // Simulation backends operate on logical/virtual coordinates end-to-end; NOC translation is
     // never applied.

@@ -60,9 +60,13 @@ public:
         std::chrono::milliseconds timeout,
         NocId noc_id = NocId::DEFAULT_NOC) override;
 
-    void set_clock_state(ClockState state, NocId noc_id = NocId::DEFAULT_NOC) override;
+    void request_clock_state(ClockState state, NocId noc_id = NocId::DEFAULT_NOC) override;
+
+    void wait_for_clock_state(ClockState state, NocId noc_id = NocId::DEFAULT_NOC) override;
 
     void set_power_state(PowerState state, NocId noc_id = NocId::DEFAULT_NOC) override;
+
+    void set_power_domains(const PowerDomains& domains, NocId noc_id = NocId::DEFAULT_NOC) override;
 
     bool get_noc_translation_enabled(NocId noc_id = NocId::DEFAULT_NOC) override;
 

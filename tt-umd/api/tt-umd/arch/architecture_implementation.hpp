@@ -52,8 +52,6 @@ public:
      * @return The DeviceDramAddressParams for this architecture.
      */
     virtual DeviceDramAddressParams get_dram_address_params() const { return {}; }
-
-    static std::unique_ptr<ArchitectureImplementation> create(tt::ARCH architecture);
 };
 
 }  // namespace tt::umd

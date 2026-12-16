@@ -8,7 +8,7 @@
 #include <tt-logger/tt-logger.hpp>
 
 #include "soc_arch_descriptor_resolver.hpp"
-#include "tt-umd/arch/architecture_implementation.hpp"
+#include "tt-umd/arch/architecture_implementation_factory.hpp"
 #include "tt-umd/soc_arch_descriptor.hpp"
 #include "tt-umd/soc_descriptor.hpp"
 #include "tt-umd/tt_device/hang_detection/hang_detector.hpp"
@@ -71,7 +71,7 @@ SimulationTTDeviceModel::SimulationTTDeviceModel(
     const std::shared_ptr<SocArchDescriptor> &soc_arch_descriptor) :
     arch_(soc_descriptor.get_arch()),
     soc_arch_descriptor_(resolve(soc_descriptor, soc_arch_descriptor)),
-    architecture_impl_(ArchitectureImplementation::create(soc_descriptor.get_arch())),
+    architecture_impl_(create_architecture_implementation(soc_descriptor.get_arch())),
     tt_sim_protocol_(std::make_unique<TTSimProtocol>(this)),
     hang_detector_(std::make_unique<SimulationHangDetector>()),
     device_firmware_(std::make_unique<SimulationDeviceFirmware>(soc_descriptor.get_arch())),

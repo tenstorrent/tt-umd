@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-#include "tt-umd/arch/architecture_implementation.hpp"
+#include "tt-umd/arch/architecture_implementation_factory.hpp"
 
 #include <memory>
 
@@ -12,7 +12,7 @@
 
 namespace tt::umd {
 
-std::unique_ptr<ArchitectureImplementation> ArchitectureImplementation::create(tt::ARCH architecture) {
+std::unique_ptr<ArchitectureImplementation> create_architecture_implementation(tt::ARCH architecture) {
     switch (architecture) {
         case tt::ARCH::QUASAR:
             return std::make_unique<GrendelImplementation>();

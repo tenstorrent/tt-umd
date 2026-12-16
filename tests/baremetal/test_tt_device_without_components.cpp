@@ -8,6 +8,7 @@
 
 #include "tt-umd/tt_device/tt_device.hpp"
 #include "tt-umd/tt_device_model/tt_device_model.hpp"
+#include "tt-umd/types/dma.hpp"
 #include "tt-umd/types/io_window_config.hpp"
 #include "tt-umd/types/noc_id.hpp"
 
@@ -45,4 +46,14 @@ TEST(TTDeviceWithoutComponents, HangChecksReportNoHang) {
 
     EXPECT_FALSE(device.is_bus_hung());
     EXPECT_FALSE(device.is_noc_hung(NocId::NOC0));
+}
+
+// The bounce-buffer DMA calls fall back to regular IO instead, which needs a device that can do IO, so only the
+// zero-copy queries are pinned here.
+TEST(TTDeviceWithoutComponents, ZeroCopyQueriesReportNoDma) {
+    TTDevice device(std::make_unique<ModelWithoutComponents>());
+
+    EXPECT_EQ(device.dma_write_zero_copy_check(), DmaTransferState::IDLE);
+    EXPECT_EQ(device.dma_read_zero_copy_check(), DmaTransferState::IDLE);
+    EXPECT_EQ(device.dma_zero_copy_max_size(0x0), 0);
 }

@@ -456,51 +456,35 @@ std::unique_ptr<PeerWindow> TTDevice::export_window_to_device(
         device_id, resolve_coordinate(core, noc), addr, size, ordering, noc, flags);
 }
 
+// The bounce-buffer DMA calls below fall back to regular IO whenever DMA cannot carry the transfer, including on a
+// device with no DmaInterface at all, such as a remote one.
 void TTDevice::dma_write(const void *src, uint64_t dst_addr, size_t size, CoreCoord core, NocId noc) {
     ZoneScopedC(tracy::Color::MediumPurple);
-    if (is_remote()) {
-        UMD_THROW(error::RuntimeError, "DMA write not supported for remote device.");
-    }
-    // Returns true if DMA transfer succeeded, false if DMA is not available.
-    bool dma_success = get_dma_interface()->dma_write(src, dst_addr, size, resolve_coordinate(core, noc), noc);
-    if (dma_success) {
+    DmaInterface *dma_interface = model_->get_dma_interface();
+    if (dma_interface != nullptr && dma_interface->dma_write(src, dst_addr, size, resolve_coordinate(core, noc), noc)) {
         return;
     }
-
-    // DMA unavailable, fall back to regular write.
     write_data(src, core, dst_addr, size, noc);
 }
 
 void TTDevice::dma_read(void *dst, uint64_t src_addr, size_t size, CoreCoord core, NocId noc) {
     ZoneScopedC(tracy::Color::MediumPurple);
-    if (is_remote()) {
-        UMD_THROW(error::RuntimeError, "DMA read from device not supported for remote device.");
-    }
-    // Returns true if DMA transfer succeeded, false if DMA is not available.
-    bool dma_success = get_dma_interface()->dma_read(dst, src_addr, size, resolve_coordinate(core, noc), noc);
-    if (dma_success) {
+    DmaInterface *dma_interface = model_->get_dma_interface();
+    if (dma_interface != nullptr && dma_interface->dma_read(dst, src_addr, size, resolve_coordinate(core, noc), noc)) {
         return;
     }
-
-    // DMA unavailable, fall back to regular read.
     read_data(dst, core, src_addr, size, noc);
 }
 
 void TTDevice::dma_write_to_core_range(
     const void *src, uint64_t dst_addr, size_t size, CoreCoord core_start, CoreCoord core_end, NocId noc) {
     ZoneScopedC(tracy::Color::MediumPurple);
-    if (is_remote()) {
-        UMD_THROW(error::RuntimeError, "DMA write to core range not supported for remote device.");
-    }
-    // Returns true if DMA transfer succeeded, false if DMA is not available.
-    bool dma_success = get_dma_interface()->dma_multicast_write(
-        src, dst_addr, size, resolve_coordinate(core_start, noc), resolve_coordinate(core_end, noc), noc);
-
-    if (dma_success) {
+    DmaInterface *dma_interface = model_->get_dma_interface();
+    if (dma_interface != nullptr &&
+        dma_interface->dma_multicast_write(
+            src, dst_addr, size, resolve_coordinate(core_start, noc), resolve_coordinate(core_end, noc), noc)) {
         return;
     }
-
-    // DMA unavailable, fall back to regular multicast write.
     write_to_core_range(src, size, core_start, core_end, dst_addr, noc);
 }
 
@@ -542,12 +526,20 @@ bool TTDevice::dma_read_zero_copy_start(uint64_t dst_iova, uint64_t src_addr, si
     return get_dma_interface()->dma_read_zero_copy_start(dst_iova, src_addr, size, resolve_coordinate(core, noc), noc);
 }
 
-DmaTransferState TTDevice::dma_write_zero_copy_check() { return get_dma_interface()->dma_write_zero_copy_check(); }
+// A device without DMA never has a transfer in flight, and can move nothing in one.
+DmaTransferState TTDevice::dma_write_zero_copy_check() {
+    DmaInterface *dma_interface = model_->get_dma_interface();
+    return dma_interface != nullptr ? dma_interface->dma_write_zero_copy_check() : DmaTransferState::IDLE;
+}
 
-DmaTransferState TTDevice::dma_read_zero_copy_check() { return get_dma_interface()->dma_read_zero_copy_check(); }
+DmaTransferState TTDevice::dma_read_zero_copy_check() {
+    DmaInterface *dma_interface = model_->get_dma_interface();
+    return dma_interface != nullptr ? dma_interface->dma_read_zero_copy_check() : DmaTransferState::IDLE;
+}
 
 size_t TTDevice::dma_zero_copy_max_size(uint64_t device_addr) const {
-    return get_dma_interface()->dma_zero_copy_max_size(device_addr);
+    DmaInterface *dma_interface = model_->get_dma_interface();
+    return dma_interface != nullptr ? dma_interface->dma_zero_copy_max_size(device_addr) : 0;
 }
 
 const SocDescriptor &TTDevice::get_soc_descriptor() const {

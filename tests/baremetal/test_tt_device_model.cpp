@@ -16,6 +16,7 @@
 #include "tt-umd/tt_device_model/tt_device_model.hpp"
 #include "tt-umd/types/cluster_descriptor_types.hpp"
 #include "tt-umd/types/core_coordinates.hpp"
+#include "tt-umd/types/dma.hpp"
 #include "tt-umd/types/io_window_config.hpp"
 #include "tt-umd/types/noc_id.hpp"
 #include "tt-umd/utils/semver.hpp"
@@ -198,4 +199,14 @@ TEST(TTDeviceWithoutComponents, MaxClockFreqIsZero) {
     TTDevice device(std::make_unique<EmptyModel>());
 
     EXPECT_EQ(device.get_max_clock_freq(), 0);
+}
+
+// The bounce-buffer DMA calls fall back to regular IO instead, which needs a device that can do IO, so only the
+// zero-copy queries are pinned here.
+TEST(TTDeviceWithoutComponents, ZeroCopyQueriesReportNoDma) {
+    TTDevice device(std::make_unique<EmptyModel>());
+
+    EXPECT_EQ(device.dma_write_zero_copy_check(), DmaTransferState::IDLE);
+    EXPECT_EQ(device.dma_read_zero_copy_check(), DmaTransferState::IDLE);
+    EXPECT_EQ(device.dma_zero_copy_max_size(0x0), 0);
 }

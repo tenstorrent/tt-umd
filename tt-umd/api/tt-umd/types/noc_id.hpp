@@ -10,7 +10,16 @@
 namespace tt::umd {
 
 // NOC Identifiers that can be selected when communicating with the device.
-enum class NocId : uint8_t { DEFAULT_NOC = 0, NOC0 = 0, NOC1 = 1, SYSTEM_NOC = 2 };
+enum class NocId : uint8_t {
+    DEFAULT_NOC = 0,
+    NOC = 0,
+    NOC0 = 0,
+    NOC1 = 1,
+    SYSTEM_NOC = 2,
+
+    // Base API 1.0 spelling, kept until 2.0.
+    DEFAULT [[deprecated("Use NocId::DEFAULT_NOC")]] = DEFAULT_NOC,
+};
 
 inline std::string noc_to_str(NocId noc_id) noexcept {
     switch (noc_id) {

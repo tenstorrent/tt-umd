@@ -100,14 +100,25 @@ TEST_P(RtlSimTlbWindowFlags, ConfigureRejectsUnsupportedFlags) {
     EXPECT_ANY_THROW(window->configure(target)) << "A supported flag must not smuggle an unsupported one through";
 }
 
-// The simulator does not carry user bits on the global accesses a flat-address device makes, so
-// snoop must be refused there rather than dropped on the way out.
-TEST_P(RtlSimTlbWindowFlags, FlatAddressWindowRejectsSnoop) {
+// The global accesses a flat-address device makes carry AXI user bits too, so snoop is expressible
+// there as on a device that sends coordinates.
+TEST_P(RtlSimTlbWindowFlags, FlatAddressWindowAcceptsSnoop) {
     const att::EndpointResolver resolver(att::GRENDEL_QSR1_MAP);
     auto window = make_window(&resolver);
 
     TargetIoWindowConfig target = make_target();
     target.flags = WindowFlags::Snoop;
+    window->configure(target);
+
+    EXPECT_EQ(window->get_target_config().flags, WindowFlags::Snoop);
+}
+
+TEST_P(RtlSimTlbWindowFlags, FlatAddressWindowRejectsAtomic) {
+    const att::EndpointResolver resolver(att::GRENDEL_QSR1_MAP);
+    auto window = make_window(&resolver);
+
+    TargetIoWindowConfig target = make_target();
+    target.flags = WindowFlags::Atomic;
     EXPECT_ANY_THROW(window->configure(target));
 }
 

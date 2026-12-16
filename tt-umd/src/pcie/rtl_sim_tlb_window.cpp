@@ -61,14 +61,15 @@ void RtlSimTlbWindow::translate_and_write(uint64_t offset, const void* data, siz
         return;
     }
     // In flat-address mode the address alone names the destination, and the simulator moves whole
-    // words, so a partial first or last word is read, merged and written back (see word_access.hpp).
+    // words, so a partial first or last word is read, merged and written back (see word_access.hpp);
+    // the read carries the same user bits as the write, so a snooped merge reads what the write targets.
     const uint64_t flat_addr = att::resolve_translated(*resolver_, *soc_descriptor_, core, device_addr, size);
     write_bytes_as_words(
         flat_addr,
         data,
         static_cast<uint32_t>(size),
-        [this](uint64_t a, void* d, uint32_t n) { communicator_->global_read_words(a, d, n); },
-        [this](uint64_t a, const void* d, uint32_t n) { communicator_->global_write_words(a, d, n); });
+        [&](uint64_t a, void* d, uint32_t n) { communicator_->global_read_words(a, d, n, user_bits); },
+        [&](uint64_t a, const void* d, uint32_t n) { communicator_->global_write_words(a, d, n, user_bits); });
 }
 
 void RtlSimTlbWindow::translate_and_read(uint64_t offset, void* data, size_t size) {
@@ -88,8 +89,8 @@ void RtlSimTlbWindow::translate_and_read(uint64_t offset, void* data, size_t siz
         return;
     }
     const uint64_t flat_addr = att::resolve_translated(*resolver_, *soc_descriptor_, core, device_addr, size);
-    read_bytes_as_words(flat_addr, data, static_cast<uint32_t>(size), [this](uint64_t a, void* d, uint32_t n) {
-        communicator_->global_read_words(a, d, n);
+    read_bytes_as_words(flat_addr, data, static_cast<uint32_t>(size), [&](uint64_t a, void* d, uint32_t n) {
+        communicator_->global_read_words(a, d, n, user_bits);
     });
 }
 
@@ -139,7 +140,7 @@ void RtlSimTlbWindow::configure(const TargetIoWindowConfig& config) {
 
 void RtlSimTlbWindow::configure(const TargetIoWindowConfig& config, IoOrdering ordering) {
     const tlb_data tlb_config =
-        make_tlb_config(tlb_handle_->get_arch(), config, ordering, supported_window_flags(), /*carries_ordering=*/true);
+        make_tlb_config(tlb_handle_->get_arch(), config, ordering, WindowFlags::Snoop, /*carries_ordering=*/true);
     window_flags_ = config.flags & ~WindowFlags::DirectionMask;
     offset_from_aligned_addr_ = configure_tlb_aligned(*tlb_handle_, tlb_config);
     ordering_ = ordering;

@@ -47,14 +47,6 @@ public:
     // Create from a YAML SoC descriptor file.
     SocArchDescriptor(const std::string& soc_descriptor_path);
 
-    // Populates the descriptor with the topology data selected at construction (architecture
-    // constants or the YAML file) and rebuilds the derived data. The constructors invoke it
-    // non-virtually (virtual dispatch does not reach derived overrides during base construction),
-    // so it always runs this class' population. It is virtual to reserve an override point for
-    // future TTDeviceModel compositions, which would invoke init() explicitly on a fully
-    // constructed object rather than rely on the base constructor.
-    virtual void init();
-
     // Helpers for extracting info from a YAML descriptor file without fully constructing.
     static tt::ARCH get_arch_from_path(const std::string& soc_descriptor_path);
     static tt_xy_pair get_grid_size_from_path(const std::string& soc_descriptor_path);
@@ -142,6 +134,9 @@ private:
 
     // Load from YAML node.
     void load_from_yaml(YAML::Node& device_descriptor_yaml);
+
+    // Load from the hardcoded constants of arch_.
+    void load_from_arch_constants();
 
     // Helper for YAML parsing.
     static std::vector<tt_xy_pair> convert_to_tt_xy_pair(const std::vector<std::string>& core_strings);

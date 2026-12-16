@@ -25,32 +25,23 @@ namespace tt::umd {
 
 SocArchDescriptor::SocArchDescriptor(tt::ARCH arch_enum) {
     arch_ = arch_enum;
-    // Explicit non-virtual call: dispatch during construction always resolves to this class, and
-    // qualifying makes that intent clear (see the init() declaration).
-    SocArchDescriptor::init();
+    load_from_arch_constants();
+    build_derived_data();
 }
 
 SocArchDescriptor::SocArchDescriptor(const std::string& soc_descriptor_path) {
     device_descriptor_file_path_ = soc_descriptor_path;
-    SocArchDescriptor::init();
+    std::ifstream soc_descriptor_file(device_descriptor_file_path_);
+    if (soc_descriptor_file.fail()) {
+        UMD_THROW(error::RuntimeError, "SoC descriptor file does not exist at path: " + device_descriptor_file_path_);
+    }
+    soc_descriptor_file.close();
+    YAML::Node device_descriptor_yaml = YAML::LoadFile(device_descriptor_file_path_);
+    load_from_yaml(device_descriptor_yaml);
+    build_derived_data();
 }
 
-void SocArchDescriptor::init() {
-    // When constructed from a YAML descriptor the file path is set; otherwise populate from the
-    // hardcoded architecture constants selected by arch_.
-    if (!device_descriptor_file_path_.empty()) {
-        std::ifstream soc_descriptor_file(device_descriptor_file_path_);
-        if (soc_descriptor_file.fail()) {
-            UMD_THROW(
-                error::RuntimeError, "SoC descriptor file does not exist at path: " + device_descriptor_file_path_);
-        }
-        soc_descriptor_file.close();
-        YAML::Node device_descriptor_yaml = YAML::LoadFile(device_descriptor_file_path_);
-        load_from_yaml(device_descriptor_yaml);
-        build_derived_data();
-        return;
-    }
-
+void SocArchDescriptor::load_from_arch_constants() {
     switch (arch_) {
         case tt::ARCH::WORMHOLE_B0:
             grid_size_ = wormhole::GRID_SIZE;
@@ -104,8 +95,6 @@ void SocArchDescriptor::init() {
         default:
             UMD_THROW(error::RuntimeError, "Invalid architecture for creating SocArchDescriptor.");
     }
-
-    build_derived_data();
 }
 
 tt::ARCH SocArchDescriptor::get_arch_from_path(const std::string& soc_descriptor_path) {

@@ -18,7 +18,7 @@ enum class NocId : uint8_t {
     SYSTEM_NOC = 2,
 
     // Base API 1.0 spelling, kept until 2.0.
-    DEFAULT [[deprecated("Use NocId::DEFAULT_NOC")]] = DEFAULT_NOC,
+    DEFAULT [[deprecated("Use DEFAULT_NOC")]] = DEFAULT_NOC,
 };
 
 inline std::string noc_to_str(NocId noc_id) noexcept {

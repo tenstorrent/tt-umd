@@ -16,20 +16,13 @@
 using namespace tt::umd;
 using namespace tt::umd::test_utils;
 
-TEST(DeviceProtocol, ReadCtrlWithoutWidthReadsRegistersAs32Bit) {
+TEST(DeviceProtocol, CtrlWithoutWidthAccessesRegistersAs32Bit) {
     MockDeviceProtocol mock;
     DeviceProtocol& protocol = mock;
-    uint32_t value = 0;
+    uint32_t value = 0xCAFE;
 
     EXPECT_CALL(mock, read_ctrl(&value, tt_xy_pair(1, 2), 0x100, 4, NocId::NOC1, RegisterAccessWidth::BITS32));
-    protocol.read_ctrl(&value, tt_xy_pair(1, 2), 0x100, 4, NocId::NOC1);
-}
-
-TEST(DeviceProtocol, WriteCtrlWithoutWidthWritesRegistersAs32Bit) {
-    MockDeviceProtocol mock;
-    DeviceProtocol& protocol = mock;
-    const uint32_t value = 0xCAFE;
-
     EXPECT_CALL(mock, write_ctrl(&value, tt_xy_pair(1, 2), 0x100, 4, NocId::NOC1, RegisterAccessWidth::BITS32));
+    protocol.read_ctrl(&value, tt_xy_pair(1, 2), 0x100, 4, NocId::NOC1);
     protocol.write_ctrl(&value, tt_xy_pair(1, 2), 0x100, 4, NocId::NOC1);
 }

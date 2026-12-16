@@ -159,7 +159,7 @@ tt::ARCH TTDevice::get_arch() const { return model_->get_architecture_impl()->ge
 bool TTDevice::is_bus_hung(std::uint32_t data_read, TTDevice::HangAction action) {
     HangDetector *hang_detector = model_->get_hang_detector();
     if (hang_detector == nullptr) {
-        UMD_THROW(error::RuntimeError, "HangDetector is not available for this device.");
+        return false;
     }
     auto result = hang_detector->is_bus_hung(data_read);
     if (!result.has_value()) {
@@ -178,7 +178,7 @@ bool TTDevice::is_bus_hung(std::uint32_t data_read, TTDevice::HangAction action)
 bool TTDevice::is_noc_hung(NocId noc, TTDevice::HangAction action) {
     HangDetector *hang_detector = model_->get_hang_detector();
     if (hang_detector == nullptr) {
-        UMD_THROW(error::RuntimeError, "HangDetector is not available for this device.");
+        return false;
     }
     auto result = hang_detector->is_noc_hung(noc);
     if (!result.has_value()) {

@@ -158,7 +158,7 @@ DeviceCommandResult BlackholeDeviceFirmware::send_device_command(
     auto lock = LockManager::acquire_mutex(MutexType::ARC_MSG, device_id_, get_io_device_type());
 
     std::vector<uint32_t> return_values;
-    uint32_t exit_code = arc_msg_queue_->send_message((ArcMessageType)msg_code, return_values, args, timeout, noc_id);
+    uint32_t exit_code = arc_msg_queue_->send_message(msg_code, return_values, args, timeout, noc_id);
 
     log_debug(
         LogUMD,

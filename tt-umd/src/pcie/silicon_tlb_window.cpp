@@ -99,7 +99,15 @@ void SiliconTlbWindow::update_io_timeout_callback() {
 template <typename Access>
 void SiliconTlbWindow::access_mapped(uint64_t offset, size_t size, size_t unit_size, const Access &access) {
     validate(offset, size);
-    access_tlb_mapping(*tlb_handle_, config_, tlb_handle_->get_config().local_offset, offset, size, unit_size, access);
+    access_tlb_mapping(
+        *tlb_handle_,
+        config_,
+        tlb_handle_->get_config().local_offset,
+        mapping_unknown_,
+        offset,
+        size,
+        unit_size,
+        access);
 }
 
 void SiliconTlbWindow::write16_impl(uint64_t offset, uint16_t value) {
@@ -184,10 +192,12 @@ void SiliconTlbWindow::read_block_impl(uint64_t offset, void *data, size_t size)
     });
 }
 
-// A fault here updates nothing (the handle assigns tlb_config_ only after the write lands), and every
-// transfer reconfigures first, so a half-written window is always fully rewritten before it is used.
+// A fault here keeps the previous config_ and leaves mapping_unknown_ set, so the next access rewrites the entry
+// whatever range the half-written entry or the handle shows.
 void SiliconTlbWindow::configure_impl(const tlb_data &new_config) {
+    mapping_unknown_ = true;
     configure_tlb_aligned(*tlb_handle_, new_config);
+    mapping_unknown_ = false;
     config_ = new_config;
     update_io_timeout_callback();
 }

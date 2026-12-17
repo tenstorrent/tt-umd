@@ -31,7 +31,14 @@ template <typename Access>
 void TTSimTlbWindow::access_mapped(uint64_t offset, size_t size, size_t unit_size, const Access& access) {
     validate_tlb_window_range(offset, size, get_size());
     access_tlb_mapping(
-        *tlb_handle_, config_, simulated_tlb_device_address(*tlb_handle_, 0), offset, size, unit_size, access);
+        *tlb_handle_,
+        config_,
+        simulated_tlb_device_address(*tlb_handle_, 0),
+        mapping_unknown_,
+        offset,
+        size,
+        unit_size,
+        access);
 }
 
 void TTSimTlbWindow::write_units(uint64_t offset, const void* data, size_t size, size_t unit_size) {
@@ -141,7 +148,9 @@ void TTSimTlbWindow::configure(const TargetIoWindowConfig& config) {
 void TTSimTlbWindow::configure(const TargetIoWindowConfig& config, IoOrdering ordering) {
     const tlb_data tlb_config =
         make_tlb_config(tlb_handle_->get_arch(), config, ordering, WindowFlags::None, /*carries_ordering=*/true);
+    mapping_unknown_ = true;
     configure_tlb_aligned(*tlb_handle_, tlb_config);
+    mapping_unknown_ = false;
     config_ = tlb_config;
     ordering_ = ordering;
 }

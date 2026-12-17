@@ -157,6 +157,8 @@ private:
     // The descriptor last configured, base address unaligned. The entry maps it moved to some TLB-size aligned
     // range, which an access past the base's own range changes; the window's target always comes from here.
     tlb_data config_;
+    // Set while the entry is being reprogrammed, so one that failed midway is rewritten by the next access.
+    bool mapping_unknown_ = false;
     const IoSafety io_safety_;
     // Non-direction WindowFlags of the last configure(TargetIoWindowConfig), reported by get_target_config().
     WindowFlags window_flags_ = WindowFlags::None;

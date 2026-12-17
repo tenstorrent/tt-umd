@@ -33,6 +33,8 @@ constexpr size_t FAKE_TLB_SIZE = 2 * 1024 * 1024;
 
 // Software-only handle that stores whatever configure() is handed and counts the calls. Given device_memory, it
 // maps the configured aligned range of it the way a TLB maps device memory; otherwise the base stays null.
+// fail_after_programming makes the next configure() map the new range and then throw without recording it, as a
+// failed read-back of the written entry does.
 class FakeTlbHandle : public TlbHandle {
 public:
     explicit FakeTlbHandle(tt::ARCH arch, std::vector<uint8_t>* device_memory = nullptr) :
@@ -44,15 +46,20 @@ public:
 
     void configure(const tlb_data& new_config) override {
         configure_calls++;
-        tlb_config_ = new_config;
         if (device_memory_ != nullptr) {
             tlb_base_ = device_memory_->data() + new_config.local_offset;
         }
+        if (fail_after_programming) {
+            fail_after_programming = false;
+            throw std::runtime_error("TLB entry read-back mismatch");
+        }
+        tlb_config_ = new_config;
     }
 
     tt::ARCH get_arch() const override { return arch_; }
 
     int configure_calls = 0;
+    bool fail_after_programming = false;
 
 private:
     void free_tlb() noexcept override {}
@@ -321,6 +328,17 @@ TEST_F(SiliconTlbWindowPastMapping, EntryLeftOnTheNextRangeKeepsTheConfiguredTar
 
     EXPECT_EQ(window_.get_base_address(), 0x1FFF00u);
     EXPECT_EQ(window_.get_target_config().addr, 0x1FFF00u);
+    EXPECT_EQ(device_bytes(0x1FFF00, 4), (std::vector<uint8_t>{0x0D, 0xF0, 0xA5, 0xA5}));
+}
+
+// A remap that throws after moving the entry leaves the handle reporting the base range. The next access at the
+// base must reprogram the entry rather than trust the handle, or it lands in the next range.
+TEST_F(SiliconTlbWindowPastMapping, AccessAfterAFailedRemapLandsAtTheBase) {
+    dynamic_cast<FakeTlbHandle&>(window_.handle_ref()).fail_after_programming = true;
+    EXPECT_THROW(window_.write_block(0xFC, PATTERN.data(), PATTERN.size()), std::runtime_error);
+
+    window_.write32(0, 0xA5A5F00D);
+
     EXPECT_EQ(device_bytes(0x1FFF00, 4), (std::vector<uint8_t>{0x0D, 0xF0, 0xA5, 0xA5}));
 }
 

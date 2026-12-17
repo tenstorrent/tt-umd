@@ -69,6 +69,8 @@ private:
     // The descriptor last configured, base address unaligned. The entry maps it moved to some TLB-size aligned
     // range, which an access past the base's own range changes; the window's target always comes from here.
     tlb_data config_;
+    // Set while the entry is being reprogrammed, so one that failed midway is rewritten by the next access.
+    bool mapping_unknown_ = false;
     // The simulated handle keeps no ordering, and the simulator serves every access synchronously, so any
     // ordering is honored; the window reports the one it was configured with.
     IoOrdering ordering_ = IoOrdering::STRICT;

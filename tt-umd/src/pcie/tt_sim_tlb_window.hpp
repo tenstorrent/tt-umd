@@ -48,6 +48,15 @@ public:
     HostMemoryCaching get_memory_caching_type() const override;
 
 private:
+    // Performs an access of size bytes at offset past the window base, calling access for each piece in one
+    // TLB-size aligned range. unit_size is the width of one device access, which a TLB-size boundary must not split.
+    template <typename Access>
+    void access_mapped(uint64_t offset, size_t size, size_t unit_size, const Access& access);
+
+    // Transfers size bytes, each piece in one simulator access; unit_size as for access_mapped().
+    void write_units(uint64_t offset, const void* data, size_t size, size_t unit_size);
+    void read_units(uint64_t offset, void* data, size_t size, size_t unit_size);
+
     // Access size bytes at mapping_offset past the aligned address the TLB currently maps; the range must lie
     // inside the mapping.
     void write_mapped(uint64_t mapping_offset, const void* data, size_t size);

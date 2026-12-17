@@ -12,7 +12,6 @@
 
 #include "pcie/tlb_window_common.hpp"
 #include "pcie/tt_sim_tlb_handle.hpp"
-#include "register_access.hpp"
 #include "tt-umd/pcie/tlb_handle.hpp"
 #include "tt-umd/simulation/tt_sim_communicator.hpp"
 #include "tt-umd/tt_device/tt_device.hpp"
@@ -26,68 +25,79 @@ TTSimTlbWindow::TTSimTlbWindow(std::unique_ptr<TlbHandle> handle, TTSimCommunica
     configure_tlb_aligned(*tlb_handle_, config_);
 }
 
-void TTSimTlbWindow::write16(uint64_t offset, uint16_t value) { write_block(offset, &value, sizeof(value)); }
+// The simulator decodes a BAR access through the TLB entry like the hardware does, so an access running past the
+// mapping is split and the entry moved for the rest, as on silicon.
+template <typename Access>
+void TTSimTlbWindow::access_mapped(uint64_t offset, size_t size, size_t unit_size, const Access& access) {
+    validate_tlb_window_range(offset, size, get_size());
+    access_tlb_mapping(
+        *tlb_handle_, config_, simulated_tlb_device_address(*tlb_handle_, 0), offset, size, unit_size, access);
+}
+
+void TTSimTlbWindow::write_units(uint64_t offset, const void* data, size_t size, size_t unit_size) {
+    access_mapped(offset, size, unit_size, [&](uint64_t mapping_offset, size_t piece_start, size_t piece_size) {
+        write_mapped(mapping_offset, static_cast<const uint8_t*>(data) + piece_start, piece_size);
+    });
+}
+
+void TTSimTlbWindow::read_units(uint64_t offset, void* data, size_t size, size_t unit_size) {
+    access_mapped(offset, size, unit_size, [&](uint64_t mapping_offset, size_t piece_start, size_t piece_size) {
+        read_mapped(mapping_offset, static_cast<uint8_t*>(data) + piece_start, piece_size);
+    });
+}
+
+void TTSimTlbWindow::write16(uint64_t offset, uint16_t value) {
+    write_units(offset, &value, sizeof(value), sizeof(value));
+}
 
 uint16_t TTSimTlbWindow::read16(uint64_t offset) {
     uint16_t value = 0;
-    read_block(offset, &value, sizeof(value));
+    read_units(offset, &value, sizeof(value), sizeof(value));
     return value;
 }
 
-void TTSimTlbWindow::write32(uint64_t offset, uint32_t value) { write_block(offset, &value, sizeof(value)); }
+void TTSimTlbWindow::write32(uint64_t offset, uint32_t value) {
+    write_units(offset, &value, sizeof(value), sizeof(value));
+}
 
 uint32_t TTSimTlbWindow::read32(uint64_t offset) {
     uint32_t value = 0;
-    read_block(offset, &value, sizeof(value));
+    read_units(offset, &value, sizeof(value), sizeof(value));
     return value;
 }
 
-void TTSimTlbWindow::write64(uint64_t offset, uint64_t value) { write_block(offset, &value, sizeof(value)); }
+void TTSimTlbWindow::write64(uint64_t offset, uint64_t value) {
+    write_units(offset, &value, sizeof(value), sizeof(value));
+}
 
 uint64_t TTSimTlbWindow::read64(uint64_t offset) {
     uint64_t value = 0;
-    read_block(offset, &value, sizeof(value));
+    read_units(offset, &value, sizeof(value), sizeof(value));
     return value;
 }
 
+void TTSimTlbWindow::write_block(uint64_t offset, const void* data, size_t size) { write_units(offset, data, size, 1); }
+
+void TTSimTlbWindow::read_block(uint64_t offset, void* data, size_t size) { read_units(offset, data, size, 1); }
+
+// One register per simulator access, since a wider request reaches only a single register.
 void TTSimTlbWindow::write_aligned(uint64_t offset, const void* data, size_t size) {
     validate_tlb_window_aligned(offset, size, "write_aligned");
-    write_registers_individually(*this, offset, data, size);
+    access_mapped(offset, size, sizeof(uint32_t), [&](uint64_t mapping_offset, size_t piece_start, size_t piece_size) {
+        for (size_t word = 0; word < piece_size; word += sizeof(uint32_t)) {
+            write_mapped(
+                mapping_offset + word, static_cast<const uint8_t*>(data) + piece_start + word, sizeof(uint32_t));
+        }
+    });
 }
 
 void TTSimTlbWindow::read_aligned(uint64_t offset, void* data, size_t size) {
     validate_tlb_window_aligned(offset, size, "read_aligned");
-    read_registers_individually(*this, offset, data, size);
-}
-
-// The simulator decodes a BAR access through the TLB entry like the hardware does, so an access running past the
-// mapping is split and the entry moved for the rest, as on silicon.
-void TTSimTlbWindow::write_block(uint64_t offset, const void* data, size_t size) {
-    validate_tlb_window_range(offset, size, get_size());
-    access_tlb_mapping(
-        *tlb_handle_,
-        config_,
-        simulated_tlb_device_address(*tlb_handle_, 0),
-        offset,
-        size,
-        1,
-        [&](uint64_t mapping_offset, size_t piece_start, size_t piece_size) {
-            write_mapped(mapping_offset, static_cast<const uint8_t*>(data) + piece_start, piece_size);
-        });
-}
-
-void TTSimTlbWindow::read_block(uint64_t offset, void* data, size_t size) {
-    validate_tlb_window_range(offset, size, get_size());
-    access_tlb_mapping(
-        *tlb_handle_,
-        config_,
-        simulated_tlb_device_address(*tlb_handle_, 0),
-        offset,
-        size,
-        1,
-        [&](uint64_t mapping_offset, size_t piece_start, size_t piece_size) {
-            read_mapped(mapping_offset, static_cast<uint8_t*>(data) + piece_start, piece_size);
-        });
+    access_mapped(offset, size, sizeof(uint32_t), [&](uint64_t mapping_offset, size_t piece_start, size_t piece_size) {
+        for (size_t word = 0; word < piece_size; word += sizeof(uint32_t)) {
+            read_mapped(mapping_offset + word, static_cast<uint8_t*>(data) + piece_start + word, sizeof(uint32_t));
+        }
+    });
 }
 
 void TTSimTlbWindow::write_mapped(uint64_t mapping_offset, const void* data, size_t size) {

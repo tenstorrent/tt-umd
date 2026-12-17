@@ -12,7 +12,6 @@
 #include <tt-logger/tt-logger.hpp>
 
 #include "arch/tlb_window_size.hpp"
-#include "noc_access.hpp"
 #include "pcie/io_window_reconfigure.hpp"
 #include "pcie/simulation_tlb_allocator.hpp"
 #include "simulation/simulation_server_socket.hpp"
@@ -24,6 +23,7 @@
 #include "tt-umd/types/arch.hpp"
 #include "tt-umd/types/core_coordinates.hpp"
 #include "tt-umd/types/io_window_config.hpp"
+#include "tt-umd/types/noc_id.hpp"
 #include "tt-umd/types/tlb.hpp"
 #include "tt-umd/utils/error.hpp"
 #include "tt_device/protocol/io_window_factory.hpp"
@@ -182,18 +182,18 @@ void SimulationTTDevice::write_data(
     // than a bare client_ null-check. Each helper takes device_lock itself (the client path always;
     // the host path after its is_device_closed() gate), so the lock is never dropped on either.
     if (client_mode()) {
-        client_write(core, addr, mem_ptr, size);
+        client_write(core, addr, mem_ptr, size, noc_id);
     } else {
-        host_write(core, addr, mem_ptr, size);
+        host_write(core, addr, mem_ptr, size, noc_id);
     }
 }
 
 void SimulationTTDevice::read_data(
     void* mem_ptr, CoreCoord core, uint64_t addr, size_t size, NocId noc_id, [[maybe_unused]] IoOrdering ordering) {
     if (client_mode()) {
-        client_read(core, addr, mem_ptr, size);
+        client_read(core, addr, mem_ptr, size, noc_id);
     } else {
-        host_read(core, addr, mem_ptr, size);
+        host_read(core, addr, mem_ptr, size, noc_id);
     }
 }
 
@@ -219,54 +219,55 @@ void SimulationTTDevice::write_ctrl(
     }
 }
 
-void SimulationTTDevice::noc_write_translated(tt_xy_pair core, uint64_t addr, const void* mem_ptr, size_t size) {
+void SimulationTTDevice::noc_write_translated(
+    tt_xy_pair core, uint64_t addr, const void* mem_ptr, size_t size, NocId noc_id) {
     if (is_device_closed()) {
         return;
     }
     std::lock_guard<std::recursive_mutex> lock(device_lock);
-    if (handle_special_write(mem_ptr, core, addr, size)) {
+    if (handle_special_write(mem_ptr, core, addr, size, noc_id)) {
         return;
     }
     if (global_address_mode_) {
         addr = att::resolve_translated(*noc_address_resolver_, get_soc_descriptor(), core, addr, size);
     }
     if (should_use_cached_tlb_window()) {
-        write_block_reconfigure(*cached_tlb_window_, mem_ptr, core, addr, size, get_selected_noc_id());
+        write_block_reconfigure(*cached_tlb_window_, mem_ptr, core, addr, size, noc_id);
     } else {
         tile_write_bytes(core, addr, mem_ptr, size);
     }
 }
 
-void SimulationTTDevice::noc_read_translated(tt_xy_pair core, uint64_t addr, void* mem_ptr, size_t size) {
+void SimulationTTDevice::noc_read_translated(tt_xy_pair core, uint64_t addr, void* mem_ptr, size_t size, NocId noc_id) {
     if (is_device_closed()) {
         return;
     }
     std::lock_guard<std::recursive_mutex> lock(device_lock);
-    if (handle_special_read(mem_ptr, core, addr, size)) {
+    if (handle_special_read(mem_ptr, core, addr, size, noc_id)) {
         return;
     }
     if (global_address_mode_) {
         addr = att::resolve_translated(*noc_address_resolver_, get_soc_descriptor(), core, addr, size);
     }
     if (should_use_cached_tlb_window()) {
-        read_block_reconfigure(*cached_tlb_window_, mem_ptr, core, addr, size, get_selected_noc_id());
+        read_block_reconfigure(*cached_tlb_window_, mem_ptr, core, addr, size, noc_id);
     } else {
         tile_read_bytes(core, addr, mem_ptr, size);
     }
     after_read();
 }
 
-void SimulationTTDevice::host_write(CoreCoord core, uint64_t addr, const void* mem_ptr, size_t size) {
+void SimulationTTDevice::host_write(CoreCoord core, uint64_t addr, const void* mem_ptr, size_t size, NocId noc_id) {
     noc_write_translated(
-        get_soc_descriptor().translate_chip_coord_to_translated(core, get_selected_noc_id()), addr, mem_ptr, size);
+        get_soc_descriptor().translate_chip_coord_to_translated(core, noc_id), addr, mem_ptr, size, noc_id);
 }
 
-void SimulationTTDevice::host_read(CoreCoord core, uint64_t addr, void* mem_ptr, size_t size) {
+void SimulationTTDevice::host_read(CoreCoord core, uint64_t addr, void* mem_ptr, size_t size, NocId noc_id) {
     noc_read_translated(
-        get_soc_descriptor().translate_chip_coord_to_translated(core, get_selected_noc_id()), addr, mem_ptr, size);
+        get_soc_descriptor().translate_chip_coord_to_translated(core, noc_id), addr, mem_ptr, size, noc_id);
 }
 
-void SimulationTTDevice::client_write(CoreCoord core, uint64_t addr, const void* mem_ptr, size_t size) {
+void SimulationTTDevice::client_write(CoreCoord core, uint64_t addr, const void* mem_ptr, size_t size, NocId noc_id) {
     // Serialized against the host's own access and other clients sharing the one socket.
     std::lock_guard<std::recursive_mutex> lock(device_lock);
     // Translation is client-side and stateless (same SoC descriptor the host used); the host
@@ -277,8 +278,7 @@ void SimulationTTDevice::client_write(CoreCoord core, uint64_t addr, const void*
         size <= std::numeric_limits<uint32_t>::max(),
         error::RuntimeError,
         fmt::format("Remote write size {} exceeds the protocol maximum of {} bytes", size, UINT32_MAX));
-    const xy_pair translated_core =
-        get_soc_descriptor().translate_chip_coord_to_translated(core, get_selected_noc_id());
+    const xy_pair translated_core = get_soc_descriptor().translate_chip_coord_to_translated(core, noc_id);
     SimulationServerRequest request;
     request.command = SimulationServerCommand::WRITE;
     request.x = static_cast<uint32_t>(translated_core.x);
@@ -295,7 +295,7 @@ void SimulationTTDevice::client_write(CoreCoord core, uint64_t addr, const void*
         fmt::format("Remote simulation host failed the write (status {})", response.status));
 }
 
-void SimulationTTDevice::client_read(CoreCoord core, uint64_t addr, void* mem_ptr, size_t size) {
+void SimulationTTDevice::client_read(CoreCoord core, uint64_t addr, void* mem_ptr, size_t size, NocId noc_id) {
     // Serialized against the host's own access and other clients sharing the one socket.
     std::lock_guard<std::recursive_mutex> lock(device_lock);
     // The wire protocol carries size as uint32; reject a read that would truncate it.
@@ -303,8 +303,7 @@ void SimulationTTDevice::client_read(CoreCoord core, uint64_t addr, void* mem_pt
         size <= std::numeric_limits<uint32_t>::max(),
         error::RuntimeError,
         fmt::format("Remote read size {} exceeds the protocol maximum of {} bytes", size, UINT32_MAX));
-    const xy_pair translated_core =
-        get_soc_descriptor().translate_chip_coord_to_translated(core, get_selected_noc_id());
+    const xy_pair translated_core = get_soc_descriptor().translate_chip_coord_to_translated(core, noc_id);
     SimulationServerRequest request;
     request.command = SimulationServerCommand::READ;
     request.x = static_cast<uint32_t>(translated_core.x);
@@ -380,7 +379,7 @@ void SimulationTTDevice::write_to_core_range(
 
 void SimulationTTDevice::write_to_core_range(const void* src, size_t size, uint64_t addr, NocId noc_id) {
     auto [start, end] =
-        get_soc_descriptor().get_bounding_rectangle(is_selected_noc1() ? CoordSystem::NOC1 : CoordSystem::NOC0);
+        get_soc_descriptor().get_bounding_rectangle(noc_id == NocId::NOC1 ? CoordSystem::NOC1 : CoordSystem::NOC0);
     write_to_core_range(src, size, start, end, addr, noc_id);
 }
 

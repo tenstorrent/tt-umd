@@ -114,8 +114,8 @@ protected:
     std::unique_ptr<IoWindow> create_tlb_window(int tlb_index, size_t size, TlbMapping mapping) override;
     void tile_read_bytes(tt_xy_pair core, uint64_t addr, void* mem_ptr, size_t size) override;
     void tile_write_bytes(tt_xy_pair core, uint64_t addr, const void* mem_ptr, size_t size) override;
-    bool handle_special_read(void* mem_ptr, tt_xy_pair core, uint64_t addr, size_t size) override;
-    bool handle_special_write(const void* mem_ptr, tt_xy_pair core, uint64_t addr, size_t size) override;
+    bool handle_special_read(void* mem_ptr, tt_xy_pair core, uint64_t addr, size_t size, NocId noc_id) override;
+    bool handle_special_write(const void* mem_ptr, tt_xy_pair core, uint64_t addr, size_t size, NocId noc_id) override;
     bool should_use_cached_tlb_window() override;
 
 private:
@@ -132,8 +132,8 @@ private:
     // System NOC (SMN) fast path (Quasar only). `core` is a TRANSLATED coordinate; returns true when
     // the access was routed over the system NOC. These back handle_special_read/write and can grow to
     // dispatch additional special cases later.
-    bool smn_read(void* mem_ptr, tt_xy_pair core, uint64_t addr, size_t size);
-    bool smn_write(const void* mem_ptr, tt_xy_pair core, uint64_t addr, size_t size);
+    bool smn_read(void* mem_ptr, tt_xy_pair core, uint64_t addr, size_t size, NocId noc_id);
+    bool smn_write(const void* mem_ptr, tt_xy_pair core, uint64_t addr, size_t size, NocId noc_id);
 
     // Client-mode constructor: this device does not own a simulator; it forwards device operations
     // to a remote host through client. Reached only via create_client(), which validates the

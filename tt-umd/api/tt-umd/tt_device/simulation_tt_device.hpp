@@ -123,8 +123,8 @@ public:
     // host_read/host_write do first. Exposed so a DeviceProtocol serving this backend can reach the
     // same path the device uses rather than reimplementing it -- the arch decision between the
     // cached TLB window and direct tile access lives here and is shared.
-    void noc_read_translated(tt_xy_pair core, uint64_t addr, void* mem_ptr, size_t size);
-    void noc_write_translated(tt_xy_pair core, uint64_t addr, const void* mem_ptr, size_t size);
+    void noc_read_translated(tt_xy_pair core, uint64_t addr, void* mem_ptr, size_t size, NocId noc_id);
+    void noc_write_translated(tt_xy_pair core, uint64_t addr, const void* mem_ptr, size_t size, NocId noc_id);
 
 protected:
     // Carries the model together with a typed pointer to it, taken while this still owns it: the
@@ -179,9 +179,11 @@ protected:
 
     // Backend-specific fast paths handled entirely outside the cached-TLB / tile path. Return true if
     // the access was fully handled (and nothing further should run).
-    virtual bool handle_special_read(void* mem_ptr, tt_xy_pair core, uint64_t addr, size_t size) { return false; }
+    virtual bool handle_special_read(void* mem_ptr, tt_xy_pair core, uint64_t addr, size_t size, NocId noc_id) {
+        return false;
+    }
 
-    virtual bool handle_special_write(const void* mem_ptr, tt_xy_pair core, uint64_t addr, size_t size) {
+    virtual bool handle_special_write(const void* mem_ptr, tt_xy_pair core, uint64_t addr, size_t size, NocId noc_id) {
         return false;
     }
 
@@ -250,15 +252,15 @@ private:
 
     // Host-mode device memory access: run the transfer against the local backend (cached TLB
     // window or direct tile access), guarded by is_device_closed() and device_lock.
-    void host_read(CoreCoord core, uint64_t addr, void* mem_ptr, size_t size);
-    void host_write(CoreCoord core, uint64_t addr, const void* mem_ptr, size_t size);
+    void host_read(CoreCoord core, uint64_t addr, void* mem_ptr, size_t size, NocId noc_id);
+    void host_write(CoreCoord core, uint64_t addr, const void* mem_ptr, size_t size, NocId noc_id);
 
     // Client-mode device memory access: translate the coordinate (client-side, stateless), send
     // the encoded request to the host over client_, and apply the decoded reply. The host runs
     // the access against the real backend and answers (see handle_request). Serialized by
     // device_lock so concurrent callers don't interleave request/response on the one socket.
-    void client_read(CoreCoord core, uint64_t addr, void* mem_ptr, size_t size);
-    void client_write(CoreCoord core, uint64_t addr, const void* mem_ptr, size_t size);
+    void client_read(CoreCoord core, uint64_t addr, void* mem_ptr, size_t size, NocId noc_id);
+    void client_write(CoreCoord core, uint64_t addr, const void* mem_ptr, size_t size, NocId noc_id);
 };
 
 }  // namespace tt::umd

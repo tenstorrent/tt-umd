@@ -17,7 +17,6 @@
 #include <utility>
 #include <vector>
 
-#include "noc_access.hpp"
 #include "pcie/rtl_sim_tlb_handle.hpp"
 #include "pcie/rtl_sim_tlb_window.hpp"
 #include "pcie/simulation_tlb_allocator.hpp"
@@ -38,6 +37,7 @@
 #include "tt-umd/soc_descriptor.hpp"
 #include "tt-umd/types/arch.hpp"
 #include "tt-umd/types/core_coordinates.hpp"
+#include "tt-umd/types/noc_id.hpp"
 #include "tt-umd/types/risc_type.hpp"
 #include "tt-umd/types/tlb.hpp"
 #include "tt-umd/types/xy_pair.hpp"
@@ -513,16 +513,17 @@ void RtlSimulationTTDevice::tile_write_bytes(tt_xy_pair core, uint64_t addr, con
         static_cast<uint32_t>(core.x), static_cast<uint32_t>(core.y), addr, mem_ptr, static_cast<uint32_t>(size));
 }
 
-bool RtlSimulationTTDevice::handle_special_read(void* mem_ptr, tt_xy_pair core, uint64_t addr, size_t size) {
-    return smn_read(mem_ptr, core, addr, size);
+bool RtlSimulationTTDevice::handle_special_read(
+    void* mem_ptr, tt_xy_pair core, uint64_t addr, size_t size, NocId noc_id) {
+    return smn_read(mem_ptr, core, addr, size, noc_id);
 }
 
-bool RtlSimulationTTDevice::handle_special_write(const void* mem_ptr, tt_xy_pair core, uint64_t addr, size_t size) {
-    return smn_write(mem_ptr, core, addr, size);
+bool RtlSimulationTTDevice::handle_special_write(
+    const void* mem_ptr, tt_xy_pair core, uint64_t addr, size_t size, NocId noc_id) {
+    return smn_write(mem_ptr, core, addr, size, noc_id);
 }
 
-bool RtlSimulationTTDevice::smn_read(void* mem_ptr, tt_xy_pair core, uint64_t addr, size_t size) {
-    NocId noc_id = get_selected_noc_id();
+bool RtlSimulationTTDevice::smn_read(void* mem_ptr, tt_xy_pair core, uint64_t addr, size_t size, NocId noc_id) {
     validate_noc_for_arch(noc_id, get_soc_descriptor().get_arch());
     if (noc_id == NocId::SYSTEM_NOC) {
         communicator_->smn_tile_read_bytes(
@@ -532,9 +533,8 @@ bool RtlSimulationTTDevice::smn_read(void* mem_ptr, tt_xy_pair core, uint64_t ad
     return false;
 }
 
-bool RtlSimulationTTDevice::smn_write(const void* mem_ptr, tt_xy_pair core, uint64_t addr, size_t size) {
+bool RtlSimulationTTDevice::smn_write(const void* mem_ptr, tt_xy_pair core, uint64_t addr, size_t size, NocId noc_id) {
     log_debug(tt::LogEmulationDriver, "Device writing {} bytes to l1_dest {} in core {}", size, addr, core.str());
-    NocId noc_id = get_selected_noc_id();
     validate_noc_for_arch(noc_id, get_soc_descriptor().get_arch());
     if (noc_id == NocId::SYSTEM_NOC) {
         communicator_->smn_tile_write_bytes(

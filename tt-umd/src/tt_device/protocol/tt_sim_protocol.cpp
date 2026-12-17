@@ -37,18 +37,13 @@ void TTSimProtocol::read_data(
     // fatal on them; Quasar has no TLBs and uses tile access. Reaching that path rather than
     // duplicating it is what keeps both architectures served by one protocol.
     UMD_ASSERT(device_ != nullptr, error::RuntimeError, "TTSimProtocol used before it was attached to a device.");
-    // That path configures its window from the thread-selected NOC, but the caller resolved the
-    // coordinate for noc_id. Selecting it here keeps the transaction on the NOC its coordinate was
-    // translated for, which is what PcieProtocol does by passing noc_id down to the window.
-    NocIdSwitcher noc_switcher(noc_id);
-    device_->noc_read_translated(core, addr, dst, size);
+    device_->noc_read_translated(core, addr, dst, size, noc_id);
 }
 
 void TTSimProtocol::write_data(
     const void* src, tt_xy_pair core, uint64_t addr, size_t size, NocId noc_id, [[maybe_unused]] IoOrdering ordering) {
     UMD_ASSERT(device_ != nullptr, error::RuntimeError, "TTSimProtocol used before it was attached to a device.");
-    NocIdSwitcher noc_switcher(noc_id);
-    device_->noc_write_translated(core, addr, src, size);
+    device_->noc_write_translated(core, addr, src, size, noc_id);
 }
 
 void TTSimProtocol::read_ctrl(

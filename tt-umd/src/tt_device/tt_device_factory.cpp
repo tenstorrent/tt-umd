@@ -16,6 +16,7 @@
 #include "tt-umd/tt_device/tt_device.hpp"
 #include "tt-umd/types/arch.hpp"
 #include "tt-umd/utils/error.hpp"
+#include "tt_device/tt_device_factory_internal.hpp"
 #include "tt_device_model/blackhole_tt_device_model.hpp"
 #include "tt_device_model/grendel_tt_device_model.hpp"
 #include "tt_device_model/wormhole_tt_device_model.hpp"
@@ -74,6 +75,13 @@ std::unique_ptr<TTDevice> create_tt_device(
                 error::RuntimeError,
                 fmt::format("Remote TTDevice creation is not supported for {} architecture.", arch_to_str(arch)));
     }
+}
+
+std::unique_ptr<TTDevice> create_tt_device_with_soc_descriptor(
+    std::unique_ptr<TTDeviceModel> model, const SocDescriptor &soc_descriptor) {
+    auto device = std::make_unique<TTDevice>(std::move(model));
+    device->set_soc_descriptor(soc_descriptor);
+    return device;
 }
 
 #ifdef TT_UMD_BUILD_SIMULATION

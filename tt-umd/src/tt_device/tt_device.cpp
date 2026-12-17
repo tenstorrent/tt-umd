@@ -361,6 +361,7 @@ uint32_t TTDevice::get_clock_freq(NocId noc) const {
 uint32_t TTDevice::get_min_clock_freq(NocId noc) const { return model_->get_architecture_impl()->get_min_clock_freq(); }
 
 void TTDevice::advance_device_execution() {
+    model_->advance_device_execution();
     if (model_->get_remote_interface() != nullptr) {
         get_remote_interface()->get_remote_communication()->get_local_device()->advance_device_execution();
     }

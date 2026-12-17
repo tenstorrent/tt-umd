@@ -35,4 +35,6 @@ std::unique_ptr<IoWindow> SWEmuleTTDeviceModel::create_io_window(
     return std::make_unique<SWEmuleIoWindow>(memory_, target, host, ordering);
 }
 
+void SWEmuleTTDeviceModel::advance_device_execution() { SWEmuleDeviceMemory::advance_execution(); }
+
 }  // namespace tt::umd

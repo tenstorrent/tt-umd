@@ -187,7 +187,6 @@ if(TT_UMD_BUILD_EMULE)
             src/io_window/sw_emule_io_window.cpp
             src/tt_device/protocol/sw_emule_protocol.cpp
             src/tt_device/sw_emule_device_memory.cpp
-            src/tt_device/sw_emule_tt_device.cpp
             src/tt_device_model/sw_emule_tt_device_model.cpp
     )
     target_link_libraries(tt-umd-base PRIVATE tt-emule::headers)

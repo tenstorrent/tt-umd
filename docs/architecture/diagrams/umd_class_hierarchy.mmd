@@ -12,7 +12,7 @@ classDiagram
   Chip <|-- SWEmuleChip
   LocalChip *-- TTDevice : owns
   RemoteChip *-- TTDevice : owns
-  SWEmuleChip *-- SWEmuleTTDevice : owns
+  SWEmuleChip *-- TTDevice : owns
   SWEmuleChip ..> SWEmuleTTDeviceModel : builds it, reads the emulated memory
   RemoteChip --> Chip : gateway (LocalChip or SimulationChip)
 
@@ -23,7 +23,6 @@ classDiagram
   TTDevice <|-- SimulationTTDevice
   SimulationTTDevice <|-- TTSimTTDevice
   SimulationTTDevice <|-- RtlSimulationTTDevice
-  TTDevice <|-- SWEmuleTTDevice : tt-emule, in process
   TTDevice *-- TTDeviceModel : owns model_
   class TTDeviceModel {
     <<interface>>

@@ -38,9 +38,8 @@ using namespace tt::umd;
 
 namespace {
 
-// How many of these servers are the directory under test. The listing is machine-wide, so a test
-// may only assert about its own directory -- a concurrent run's servers are legitimately in there
-// alongside it.
+// How many of these servers are the directory under test. A test may plant several servers, so it
+// asserts only about the one under test.
 int count_directory(const std::vector<SimulationServerInfo>& servers, const std::filesystem::path& directory) {
     return static_cast<int>(
         std::count_if(servers.begin(), servers.end(), [&directory](const SimulationServerInfo& server) {
@@ -53,11 +52,18 @@ unsigned mode_of(const std::filesystem::path& path) {
     return static_cast<unsigned>(std::filesystem::status(path).permissions()) & 07777;
 }
 
+// Gives each test its own simulation server namespace, so a concurrent UMD process (another test
+// binary, a host on the machine) neither sees this test's servers nor sweeps them away.
+class SimulationConnectorTest : public ::testing::Test {
+private:
+    test_utils::IsolatedTempDirectory temp_directory_;
+};
+
 }  // namespace
 
 // Integration: with no live host, discovery creates a host device that binds + exposes its
 // socket, and tears it down with the device. Requires TT_UMD_SIMULATOR.
-TEST(SimulationConnector, CreatesHostDeviceAndExposesSocket) {
+TEST_F(SimulationConnectorTest, CreatesHostDeviceAndExposesSocket) {
     const char* simulator_path = std::getenv("TT_UMD_SIMULATOR");
     if (simulator_path == nullptr) {
         GTEST_SKIP() << "TT_UMD_SIMULATOR is not set.";
@@ -86,7 +92,7 @@ TEST(SimulationConnector, CreatesHostDeviceAndExposesSocket) {
 // With serving off (the default), discover() still creates a working host device, but it is private
 // in-process: no socket is published, so nothing else can attach. This is the direct-use entry point
 // into the TTDevice layer for callers that don't want cross-process IPC. Requires TT_UMD_SIMULATOR.
-TEST(SimulationConnector, CreatesPrivateHostDeviceWhenNotServing) {
+TEST_F(SimulationConnectorTest, CreatesPrivateHostDeviceWhenNotServing) {
     const char* simulator_path = std::getenv("TT_UMD_SIMULATOR");
     if (simulator_path == nullptr) {
         GTEST_SKIP() << "TT_UMD_SIMULATOR is not set.";
@@ -112,7 +118,7 @@ TEST(SimulationConnector, CreatesPrivateHostDeviceWhenNotServing) {
 // directory of sockets is a client, any other directory hosts RTL). A path that is neither a .so
 // file nor a directory is unrecognized and must fail loudly rather than silently mis-hosting. No
 // simulator needed -- this exercises the path classifier's rejection branch.
-TEST(SimulationConnector, ThrowsOnUnrecognizedSimulatorPath) {
+TEST_F(SimulationConnectorTest, ThrowsOnUnrecognizedSimulatorPath) {
     SimulationConnectorOptions options;
     options.simulator_directory = "/nonexistent/neither-a-so-nor-a-directory";
     EXPECT_THROW(SimulationConnector::discover(options), std::exception);
@@ -122,7 +128,7 @@ TEST(SimulationConnector, ThrowsOnUnrecognizedSimulatorPath) {
 // process here) reads back what the host wrote, and a client write is visible to the host --
 // exercising handle_request + the protocol + the transport against a real backend. Coordinates
 // are translated client-side and passed through the host verbatim. Requires TT_UMD_SIMULATOR.
-TEST(SimulationConnector, HostServesClientMemoryOverSocket) {
+TEST_F(SimulationConnectorTest, HostServesClientMemoryOverSocket) {
     const char* simulator_path = std::getenv("TT_UMD_SIMULATOR");
     if (simulator_path == nullptr) {
         GTEST_SKIP() << "TT_UMD_SIMULATOR is not set.";
@@ -183,7 +189,7 @@ TEST(SimulationConnector, HostServesClientMemoryOverSocket) {
 // The host serves its full device identity over the socket; a client reads it back and it matches
 // the host's live SoC descriptor field for field (serialization/deserialization through the socket).
 // Requires TT_UMD_SIMULATOR.
-TEST(SimulationConnector, HostServesDeviceInfoOverSocket) {
+TEST_F(SimulationConnectorTest, HostServesDeviceInfoOverSocket) {
     const char* simulator_path = std::getenv("TT_UMD_SIMULATOR");
     if (simulator_path == nullptr) {
         GTEST_SKIP() << "TT_UMD_SIMULATOR is not set.";
@@ -232,7 +238,7 @@ TEST(SimulationConnector, HostServesDeviceInfoOverSocket) {
 // *directory* yields a client-mode device whose read_data/write_data marshal over the
 // socket. What the client writes the host sees, and what the host writes the client reads back.
 // Requires TT_UMD_SIMULATOR.
-TEST(SimulationConnector, ClientDeviceReadsAndWritesOverSocket) {
+TEST_F(SimulationConnectorTest, ClientDeviceReadsAndWritesOverSocket) {
     const char* simulator_path = std::getenv("TT_UMD_SIMULATOR");
     if (simulator_path == nullptr) {
         GTEST_SKIP() << "TT_UMD_SIMULATOR is not set.";
@@ -281,7 +287,7 @@ TEST(SimulationConnector, ClientDeviceReadsAndWritesOverSocket) {
 // End to end at the Cluster level: one Cluster hosts from the .so (serving a per-chip socket); a
 // second Cluster pointed at the socket *directory* attaches as a client, reconstructs the topology
 // over the wire, and cluster-level I/O crosses the socket. Requires TT_UMD_SIMULATOR.
-TEST(SimulationConnector, HostAndClientClustersShareDeviceMemory) {
+TEST_F(SimulationConnectorTest, HostAndClientClustersShareDeviceMemory) {
     const char* simulator_path = std::getenv("TT_UMD_SIMULATOR");
     if (simulator_path == nullptr) {
         GTEST_SKIP() << "TT_UMD_SIMULATOR is not set.";
@@ -354,7 +360,7 @@ TEST(SimulationConnector, HostAndClientClustersShareDeviceMemory) {
 // discover() reports the connection it opened, not just the devices: as a serving host, the
 // simulator it runs, the backend and arch behind it, and the directory and per-chip sockets it
 // serves on. Requires TT_UMD_SIMULATOR.
-TEST(SimulationConnector, ReportsServingHostConnection) {
+TEST_F(SimulationConnectorTest, ReportsServingHostConnection) {
     const char* simulator_path = std::getenv("TT_UMD_SIMULATOR");
     if (simulator_path == nullptr) {
         GTEST_SKIP() << "TT_UMD_SIMULATOR is not set.";
@@ -383,7 +389,7 @@ TEST(SimulationConnector, ReportsServingHostConnection) {
 // The point of reporting the connection on the host side: with server_directory left empty the
 // connector allocates one internally, and the caller has no other way to learn which. Requires
 // TT_UMD_SIMULATOR.
-TEST(SimulationConnector, ReportsTheServerDirectoryItAllocated) {
+TEST_F(SimulationConnectorTest, ReportsTheServerDirectoryItAllocated) {
     const char* simulator_path = std::getenv("TT_UMD_SIMULATOR");
     if (simulator_path == nullptr) {
         GTEST_SKIP() << "TT_UMD_SIMULATOR is not set.";
@@ -405,7 +411,7 @@ TEST(SimulationConnector, ReportsTheServerDirectoryItAllocated) {
 
 // A private in-process host still reports its role and simulator; an empty server_directory is how
 // "not serving" reads. Requires TT_UMD_SIMULATOR.
-TEST(SimulationConnector, ReportsPrivateHostConnection) {
+TEST_F(SimulationConnectorTest, ReportsPrivateHostConnection) {
     const char* simulator_path = std::getenv("TT_UMD_SIMULATOR");
     if (simulator_path == nullptr) {
         GTEST_SKIP() << "TT_UMD_SIMULATOR is not set.";
@@ -426,7 +432,7 @@ TEST(SimulationConnector, ReportsPrivateHostConnection) {
 
 // A client reports the directory it attached to and the simulator the host runs -- the latter comes
 // over the wire, since a client has no local simulator build to read. Requires TT_UMD_SIMULATOR.
-TEST(SimulationConnector, ReportsClientConnection) {
+TEST_F(SimulationConnectorTest, ReportsClientConnection) {
     const char* simulator_path = std::getenv("TT_UMD_SIMULATOR");
     if (simulator_path == nullptr) {
         GTEST_SKIP() << "TT_UMD_SIMULATOR is not set.";
@@ -456,7 +462,7 @@ TEST(SimulationConnector, ReportsClientConnection) {
 // A socket file proves only that someone bound the path once. A directory holding nothing but
 // sockets a crashed host left behind is not a server to attach to, and saying so beats falling
 // through to hosting an RTL build out of a server directory. Needs no simulator.
-TEST(SimulationConnector, ThrowsOnADirectoryOfOnlyStaleSockets) {
+TEST_F(SimulationConnectorTest, ThrowsOnADirectoryOfOnlyStaleSockets) {
     const std::filesystem::path directory = SimulationServerSocket::allocate_server_directory();
     test_utils::leave_stale_socket(SimulationServerSocket::default_socket_path(directory, 0));
 
@@ -470,7 +476,7 @@ TEST(SimulationConnector, ThrowsOnADirectoryOfOnlyStaleSockets) {
 
 // A socket the caller may not connect to (another user's host) reads as live, so the directory is a
 // server to attach to rather than one of only stale sockets. Needs no simulator.
-TEST(SimulationConnector, RoleForIsClientForASocketTheCallerMayNotConnectTo) {
+TEST_F(SimulationConnectorTest, RoleForIsClientForASocketTheCallerMayNotConnectTo) {
     const test_utils::ScopedServerDirectory directory(SimulationServerSocket::allocate_server_directory());
     // Listable by everyone, so only the socket itself keeps the caller out.
     std::filesystem::permissions(directory.path(), static_cast<std::filesystem::perms>(0755));
@@ -483,7 +489,7 @@ TEST(SimulationConnector, RoleForIsClientForASocketTheCallerMayNotConnectTo) {
 
 // A directory the caller cannot list (another user's server directory) is neither a server it can
 // attach to nor an RTL build to host. Needs no simulator.
-TEST(SimulationConnector, RoleForThrowsOnADirectoryTheCallerCannotRead) {
+TEST_F(SimulationConnectorTest, RoleForThrowsOnADirectoryTheCallerCannotRead) {
     const test_utils::ScopedServerDirectory directory(SimulationServerSocket::allocate_server_directory());
 
     EXPECT_TRUE(test_utils::holds_for_a_user_who_may_not_read(directory.path(), [&directory] {
@@ -491,7 +497,7 @@ TEST(SimulationConnector, RoleForThrowsOnADirectoryTheCallerCannotRead) {
     }));
 }
 
-TEST(SimulationConnector, DiscoverThrowsOnADirectoryTheCallerCannotRead) {
+TEST_F(SimulationConnectorTest, DiscoverThrowsOnADirectoryTheCallerCannotRead) {
     const test_utils::ScopedServerDirectory directory(SimulationServerSocket::allocate_server_directory());
     SimulationConnectorOptions options;
     options.simulator_directory = directory.path();
@@ -503,7 +509,7 @@ TEST(SimulationConnector, DiscoverThrowsOnADirectoryTheCallerCannotRead) {
 
 // One stale socket beside a live one must not drag the healthy chip out of the client's device
 // list, nor make the topology probe pick the dead socket. Requires TT_UMD_SIMULATOR.
-TEST(SimulationConnector, IgnoresAStaleSocketBesideALiveOne) {
+TEST_F(SimulationConnectorTest, IgnoresAStaleSocketBesideALiveOne) {
     const char* simulator_path = std::getenv("TT_UMD_SIMULATOR");
     if (simulator_path == nullptr) {
         GTEST_SKIP() << "TT_UMD_SIMULATOR is not set.";
@@ -536,7 +542,7 @@ TEST(SimulationConnector, IgnoresAStaleSocketBesideALiveOne) {
 // A killed host leaves its sockets behind, and stat() cannot tell one of those from a live host's.
 // Nothing can attach to that directory, so it is not a server: listing must both leave it out and
 // clear it up, without anyone having to ask for a sweep. Needs no simulator.
-TEST(SimulationConnector, ListingLeavesOutAndClearsUpAServerWhoseHostIsGone) {
+TEST_F(SimulationConnectorTest, ListingLeavesOutAndClearsUpAServerWhoseHostIsGone) {
     test_utils::ServerDirectoryOfAnotherProcess directory;
     test_utils::leave_stale_socket(SimulationServerSocket::default_socket_path(directory.path(), 0));
     directory.kill_owner();
@@ -547,7 +553,7 @@ TEST(SimulationConnector, ListingLeavesOutAndClearsUpAServerWhoseHostIsGone) {
 
 // The same sweep, reported rather than silent: a caller that wants to clear up without listing --
 // and to say what it cleared up -- gets the servers that were removed. Needs no simulator.
-TEST(SimulationConnector, PruneReportsTheServerItCleared) {
+TEST_F(SimulationConnectorTest, PruneReportsTheServerItCleared) {
     test_utils::ServerDirectoryOfAnotherProcess directory;
     test_utils::leave_stale_socket(SimulationServerSocket::default_socket_path(directory.path(), 0));
     directory.kill_owner();
@@ -560,7 +566,7 @@ TEST(SimulationConnector, PruneReportsTheServerItCleared) {
 
 // A host that died after claiming its directory but before binding a socket left nothing to probe,
 // yet its claim says it is gone. Needs no simulator.
-TEST(SimulationConnector, PruneClearsUpAServerWhoseHostDiedBeforeServing) {
+TEST_F(SimulationConnectorTest, PruneClearsUpAServerWhoseHostDiedBeforeServing) {
     test_utils::ServerDirectoryOfAnotherProcess directory;
     directory.kill_owner();
 
@@ -570,7 +576,7 @@ TEST(SimulationConnector, PruneClearsUpAServerWhoseHostDiedBeforeServing) {
 
 // A directory made by a UMD that predates claims has none to test, so its sockets decide: one whose
 // every socket is stale is gone. Needs no simulator.
-TEST(SimulationConnector, PruneClearsUpAnUnclaimedServerWhoseSocketsAreStale) {
+TEST_F(SimulationConnectorTest, PruneClearsUpAnUnclaimedServerWhoseSocketsAreStale) {
     test_utils::ServerDirectoryOfAnotherProcess directory;
     std::filesystem::remove(directory.path() / "server.lock");
     test_utils::leave_stale_socket(SimulationServerSocket::default_socket_path(directory.path(), 0));
@@ -582,7 +588,7 @@ TEST(SimulationConnector, PruneClearsUpAnUnclaimedServerWhoseSocketsAreStale) {
 
 // Both halves come from one pass, so a caller acting on the live list and on what was swept sees
 // one consistent view rather than two scans that can disagree. Needs no simulator.
-TEST(SimulationConnector, ScanReportsBothHalvesFromOnePass) {
+TEST_F(SimulationConnectorTest, ScanReportsBothHalvesFromOnePass) {
     test_utils::ServerDirectoryOfAnotherProcess gone;
     gone.kill_owner();
     const std::filesystem::path coming_up = SimulationServerSocket::allocate_server_directory();
@@ -599,7 +605,7 @@ TEST(SimulationConnector, ScanReportsBothHalvesFromOnePass) {
 
 // A host that has claimed its directory and not bound its socket yet is still coming up, so neither
 // the listing nor the sweep may act on it. Needs no simulator.
-TEST(SimulationConnector, KeepsAClaimedServerDirectoryWithNoSocketYet) {
+TEST_F(SimulationConnectorTest, KeepsAClaimedServerDirectoryWithNoSocketYet) {
     const std::filesystem::path directory = SimulationServerSocket::allocate_server_directory();
 
     EXPECT_EQ(count_directory(SimulationConnector::list_servers(), directory), 1);
@@ -609,7 +615,7 @@ TEST(SimulationConnector, KeepsAClaimedServerDirectoryWithNoSocketYet) {
 
 // The claim, not the sockets, is what keeps a server: one whose owner lives is kept even when every
 // socket in it is stale. Needs no simulator.
-TEST(SimulationConnector, KeepsAServerWhoseOwnerIsAliveDespiteStaleSockets) {
+TEST_F(SimulationConnectorTest, KeepsAServerWhoseOwnerIsAliveDespiteStaleSockets) {
     const test_utils::ServerDirectoryOfAnotherProcess directory;
     test_utils::leave_stale_socket(SimulationServerSocket::default_socket_path(directory.path(), 0));
 
@@ -621,7 +627,7 @@ TEST(SimulationConnector, KeepsAServerWhoseOwnerIsAliveDespiteStaleSockets) {
 // its host is gone, though root could remove it. Giving a directory another owner needs root, which
 // the CI containers run as; no sweep of ours clears it up afterwards, so the test does. Needs no
 // simulator.
-TEST(SimulationConnector, PruneLeavesAnotherUsersServerAlone) {
+TEST_F(SimulationConnectorTest, PruneLeavesAnotherUsersServerAlone) {
     if (::geteuid() != 0) {
         GTEST_SKIP() << "needs root to give a directory another owner";
     }
@@ -639,7 +645,7 @@ TEST(SimulationConnector, PruneLeavesAnotherUsersServerAlone) {
 // Another spelling of a server directory is still that directory: a host that takes over a dead
 // owner's directory through it claims it, so the sweep keeps it and the host's shutdown clears it
 // up. Needs no simulator.
-TEST(SimulationConnector, HostingThroughAnotherSpellingOfTheDirectoryClaimsIt) {
+TEST_F(SimulationConnectorTest, HostingThroughAnotherSpellingOfTheDirectoryClaimsIt) {
     test_utils::ServerDirectoryOfAnotherProcess directory;
     directory.kill_owner();
 
@@ -653,7 +659,7 @@ TEST(SimulationConnector, HostingThroughAnotherSpellingOfTheDirectoryClaimsIt) {
 
 // A UMD that predates claims serves without taking one, so a free claim beside a listening socket
 // still means a live host: listing keeps it and the sweep leaves it alone. Needs no simulator.
-TEST(SimulationConnector, KeepsAServerWhoseHostServesWithoutAClaim) {
+TEST_F(SimulationConnectorTest, KeepsAServerWhoseHostServesWithoutAClaim) {
     test_utils::ServerDirectoryOfAnotherProcess directory;
     directory.kill_owner();
     ASSERT_TRUE(std::filesystem::exists(directory.path() / "server.lock"));  // left behind, no longer held
@@ -669,7 +675,7 @@ TEST(SimulationConnector, KeepsAServerWhoseHostServesWithoutAClaim) {
 
 // A failed attempt to host beside a host that serves without a claim gives back the claim it took, so
 // once the other host is gone its directory is cleared up while this process still runs. Needs no simulator.
-TEST(SimulationConnector, PruneClearsUpAServerThisProcessFailedToHostIn) {
+TEST_F(SimulationConnectorTest, PruneClearsUpAServerThisProcessFailedToHostIn) {
     test_utils::ServerDirectoryOfAnotherProcess directory;
     directory.kill_owner();
     const std::filesystem::path socket = SimulationServerSocket::default_socket_path(directory.path(), 0);
@@ -685,7 +691,7 @@ TEST(SimulationConnector, PruneClearsUpAServerThisProcessFailedToHostIn) {
 
 // A failed attempt to host does not give up a claim the process held before it: a directory it
 // allocated stays claimed for its whole life, so the sweep keeps it. Needs no simulator.
-TEST(SimulationConnector, KeepsAServerDirectoryThisProcessAllocatedAfterAFailedHost) {
+TEST_F(SimulationConnectorTest, KeepsAServerDirectoryThisProcessAllocatedAfterAFailedHost) {
     const std::filesystem::path directory = SimulationServerSocket::allocate_server_directory();
     const std::filesystem::path socket = SimulationServerSocket::default_socket_path(directory, 0);
     { std::ofstream(socket) << "not a socket"; }
@@ -698,7 +704,7 @@ TEST(SimulationConnector, KeepsAServerDirectoryThisProcessAllocatedAfterAFailedH
 // A directory made by a UMD that predates claims has no claim file at all, so a socket its host
 // still listens on is what keeps it: listing reports it and the sweep leaves it alone. Needs no
 // simulator.
-TEST(SimulationConnector, KeepsAnUnclaimedServerWithALiveHost) {
+TEST_F(SimulationConnectorTest, KeepsAnUnclaimedServerWithALiveHost) {
     test_utils::ServerDirectoryOfAnotherProcess directory;
     std::filesystem::remove(directory.path() / "server.lock");
     directory.kill_owner();
@@ -715,7 +721,7 @@ TEST(SimulationConnector, KeepsAnUnclaimedServerWithALiveHost) {
 // A server directory an older UMD made may be writable by other users, so anyone can leave a FIFO
 // under the claim file's name there; the sweep must not block opening it. Run in a child with a deadline, so a hang
 // fails this test rather than stalling the whole run. Needs no simulator.
-TEST(SimulationConnector, AFifoInPlaceOfTheClaimFileDoesNotHangTheSweep) {
+TEST_F(SimulationConnectorTest, AFifoInPlaceOfTheClaimFileDoesNotHangTheSweep) {
     test_utils::ServerDirectoryOfAnotherProcess directory;
     directory.kill_owner();
     const std::filesystem::path claim_file = directory.path() / "server.lock";
@@ -737,7 +743,7 @@ TEST(SimulationConnector, AFifoInPlaceOfTheClaimFileDoesNotHangTheSweep) {
 
 // The sweep is machine-wide, so the thing it must never do is take a working server with it.
 // Requires TT_UMD_SIMULATOR.
-TEST(SimulationConnector, KeepsAServerWithALiveHost) {
+TEST_F(SimulationConnectorTest, KeepsAServerWithALiveHost) {
     const char* simulator_path = std::getenv("TT_UMD_SIMULATOR");
     if (simulator_path == nullptr) {
         GTEST_SKIP() << "TT_UMD_SIMULATOR is not set.";
@@ -760,7 +766,7 @@ TEST(SimulationConnector, KeepsAServerWithALiveHost) {
 // A server directory handed out for a caller to serve in is private to that caller: other users
 // can neither list the sockets in it nor attach to them, nor open its claim file to hold the claim.
 // Needs no simulator.
-TEST(SimulationConnector, AllocatesAServerDirectoryOnlyItsUserCanOpen) {
+TEST_F(SimulationConnectorTest, AllocatesAServerDirectoryOnlyItsUserCanOpen) {
     const std::filesystem::path directory = SimulationConnector::allocate_server_directory();
 
     EXPECT_EQ(mode_of(directory), 0700u);
@@ -770,7 +776,7 @@ TEST(SimulationConnector, AllocatesAServerDirectoryOnlyItsUserCanOpen) {
 // Serving over sockets shares a simulation with the same user's other processes only: the
 // directory the host allocates and the sockets it serves in it are owner-only. Requires
 // TT_UMD_SIMULATOR.
-TEST(SimulationConnector, ServesOnlyToItsOwnUser) {
+TEST_F(SimulationConnectorTest, ServesOnlyToItsOwnUser) {
     const char* simulator_path = std::getenv("TT_UMD_SIMULATOR");
     if (simulator_path == nullptr) {
         GTEST_SKIP() << "TT_UMD_SIMULATOR is not set.";
@@ -790,7 +796,7 @@ TEST(SimulationConnector, ServesOnlyToItsOwnUser) {
 // Opening devices is only half of what a caller needs: how they are wired together is the other
 // half. A build that ships a cluster descriptor is reported as that topology; for a descriptor-less
 // one the chips actually opened are the whole topology. Requires TT_UMD_SIMULATOR.
-TEST(SimulationConnector, ReportsTheTopologyOfAHost) {
+TEST_F(SimulationConnectorTest, ReportsTheTopologyOfAHost) {
     const char* simulator_path = std::getenv("TT_UMD_SIMULATOR");
     if (simulator_path == nullptr) {
         GTEST_SKIP() << "TT_UMD_SIMULATOR is not set.";
@@ -819,7 +825,7 @@ TEST(SimulationConnector, ReportsTheTopologyOfAHost) {
 // A host reports the topology it serves, which is the simulator build's own: a descriptor the caller
 // hands in configures nothing, so it must not change what the host -- or its clients -- see.
 // Requires TT_UMD_SIMULATOR.
-TEST(SimulationConnector, IgnoresATopologyTheCallerSupplies) {
+TEST_F(SimulationConnectorTest, IgnoresATopologyTheCallerSupplies) {
     const char* simulator_path = std::getenv("TT_UMD_SIMULATOR");
     if (simulator_path == nullptr) {
         GTEST_SKIP() << "TT_UMD_SIMULATOR is not set.";
@@ -845,7 +851,7 @@ TEST(SimulationConnector, IgnoresATopologyTheCallerSupplies) {
 
 // A client runs no simulator of its own, so the only place its topology can come from is the host
 // over the wire -- and it must describe the same cluster. Requires TT_UMD_SIMULATOR.
-TEST(SimulationConnector, ClientTakesTheTopologyFromTheHost) {
+TEST_F(SimulationConnectorTest, ClientTakesTheTopologyFromTheHost) {
     const char* simulator_path = std::getenv("TT_UMD_SIMULATOR");
     if (simulator_path == nullptr) {
         GTEST_SKIP() << "TT_UMD_SIMULATOR is not set.";

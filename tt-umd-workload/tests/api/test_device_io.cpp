@@ -854,8 +854,7 @@ TEST_F(TestDeviceIOFixture, WriteDataReadReg) {
 // The register accessors on the TTDevice itself, rather than through Cluster. The two are not the
 // same path: a Chip may answer register access without ever entering TTDevice's register accessors
 // (SimulationChip delegates them to the bulk path a layer above), so only a direct call exercises
-// the TTDevice-level implementation -- the shared one on silicon, the simulation override on a
-// simulation backend.
+// the TTDevice-level implementation over the device's protocol.
 TEST_F(TestDeviceIOFixture, TTDeviceRegReadWrite) {
     std::unique_ptr<Cluster> cluster = test_utils::make_default_test_cluster();
 

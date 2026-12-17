@@ -41,6 +41,16 @@ void validate_tlb_window_range(uint64_t offset, size_t size, size_t window_size)
     }
 }
 
+void validate_tlb_split(uint64_t mapping_offset, size_t unit_size) {
+    UMD_ASSERT(
+        mapping_offset % unit_size == 0,
+        error::RuntimeError,
+        fmt::format(
+            "An access of {}-byte units at offset {:#x} into the TLB mapping would split a unit at the TLB boundary.",
+            unit_size,
+            mapping_offset));
+}
+
 void validate_tlb_window_aligned(uint64_t offset, size_t size, std::string_view operation) {
     UMD_ASSERT(
         offset % sizeof(uint32_t) == 0 && size % sizeof(uint32_t) == 0,

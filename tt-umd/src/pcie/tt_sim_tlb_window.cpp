@@ -4,6 +4,8 @@
 
 #include "pcie/tt_sim_tlb_window.hpp"
 
+#include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <utility>
@@ -58,8 +60,35 @@ void TTSimTlbWindow::read_aligned(uint64_t offset, void* data, size_t size) {
     read_registers_individually(*this, offset, data, size);
 }
 
+// The simulator decodes a BAR access through the TLB entry like the hardware does, so an access running past the
+// mapping is split and the entry moved for the rest, as on silicon.
 void TTSimTlbWindow::write_block(uint64_t offset, const void* data, size_t size) {
     validate_tlb_window_range(offset, size, get_size());
+    access_tlb_mapping(
+        *tlb_handle_,
+        simulated_tlb_device_address(*tlb_handle_, 0),
+        offset_from_aligned_addr_ + offset,
+        size,
+        1,
+        [&](uint64_t mapping_offset, size_t piece_start, size_t piece_size) {
+            write_mapped(mapping_offset, static_cast<const uint8_t*>(data) + piece_start, piece_size);
+        });
+}
+
+void TTSimTlbWindow::read_block(uint64_t offset, void* data, size_t size) {
+    validate_tlb_window_range(offset, size, get_size());
+    access_tlb_mapping(
+        *tlb_handle_,
+        simulated_tlb_device_address(*tlb_handle_, 0),
+        offset_from_aligned_addr_ + offset,
+        size,
+        1,
+        [&](uint64_t mapping_offset, size_t piece_start, size_t piece_size) {
+            read_mapped(mapping_offset, static_cast<uint8_t*>(data) + piece_start, piece_size);
+        });
+}
+
+void TTSimTlbWindow::write_mapped(uint64_t mapping_offset, const void* data, size_t size) {
     // Quasar's TLB handle programs no TLB registers and is left without a base address, so a
     // physical address derived from it carries no identity for the core this window was created
     // for. Name the core explicitly. Wormhole and Blackhole keep the physical-address path.
@@ -67,31 +96,28 @@ void TTSimTlbWindow::write_block(uint64_t offset, const void* data, size_t size)
     // This is an arch check rather than a capability check because the simulator does not model
     // Quasar TLBs at all. If it ever does, this needs to become a capability check.
     if (tlb_handle_->get_arch() != tt::ARCH::QUASAR) {
-        sim_communicator_->pci_mem_write_bytes(get_physical_address(offset), data, static_cast<uint32_t>(size));
+        sim_communicator_->pci_mem_write_bytes(get_physical_address(mapping_offset), data, static_cast<uint32_t>(size));
         return;
     }
     const tlb_data& config = tlb_handle_->get_config();
-    const uint64_t device_addr = simulated_tlb_device_address(*tlb_handle_, offset_from_aligned_addr_ + offset);
     sim_communicator_->tile_write_bytes(
         static_cast<uint32_t>(config.x_end),
         static_cast<uint32_t>(config.y_end),
-        device_addr,
+        simulated_tlb_device_address(*tlb_handle_, mapping_offset),
         data,
         static_cast<uint32_t>(size));
 }
 
-void TTSimTlbWindow::read_block(uint64_t offset, void* data, size_t size) {
-    validate_tlb_window_range(offset, size, get_size());
+void TTSimTlbWindow::read_mapped(uint64_t mapping_offset, void* data, size_t size) {
     if (tlb_handle_->get_arch() != tt::ARCH::QUASAR) {
-        sim_communicator_->pci_mem_read_bytes(get_physical_address(offset), data, static_cast<uint32_t>(size));
+        sim_communicator_->pci_mem_read_bytes(get_physical_address(mapping_offset), data, static_cast<uint32_t>(size));
         return;
     }
     const tlb_data& config = tlb_handle_->get_config();
-    const uint64_t device_addr = simulated_tlb_device_address(*tlb_handle_, offset_from_aligned_addr_ + offset);
     sim_communicator_->tile_read_bytes(
         static_cast<uint32_t>(config.x_end),
         static_cast<uint32_t>(config.y_end),
-        device_addr,
+        simulated_tlb_device_address(*tlb_handle_, mapping_offset),
         data,
         static_cast<uint32_t>(size));
 }
@@ -117,16 +143,14 @@ TargetIoWindowConfig TTSimTlbWindow::get_target_config() const {
 
 IoOrdering TTSimTlbWindow::get_io_ordering() const { return ordering_; }
 
-size_t TTSimTlbWindow::get_size() const { return tlb_handle_->get_size() - offset_from_aligned_addr_; }
+size_t TTSimTlbWindow::get_size() const { return tlb_handle_->get_size(); }
 
 HostMemoryCaching TTSimTlbWindow::get_memory_caching_type() const {
     return get_tlb_memory_caching(tlb_handle_->get_tlb_mapping());
 }
 
-uint64_t TTSimTlbWindow::get_physical_address(uint64_t offset) const {
-    // Get the base address from the TLB handle and add the offset
-    // This should give us the physical address in the simulated device memory space.
-    return reinterpret_cast<uint64_t>(tlb_handle_->get_base()) + offset_from_aligned_addr_ + offset;
+uint64_t TTSimTlbWindow::get_physical_address(uint64_t mapping_offset) const {
+    return reinterpret_cast<uint64_t>(tlb_handle_->get_base()) + mapping_offset;
 }
 
 }  // namespace tt::umd

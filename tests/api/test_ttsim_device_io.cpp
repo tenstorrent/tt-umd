@@ -579,4 +579,38 @@ TEST_F(TTSimTlbWindowFixture, FourGBTlbBar4PathDramRoundTrip) {
     EXPECT_EQ(write_data, bar0_read) << "BAR0-window read disagrees with 4GB-TLB write to DRAM";
 }
 
+// A 2MB window based 0x100 bytes short of a 2MB boundary still spans 2MB, and a block written across that
+// boundary lands at consecutive device addresses rather than wrapping within the window's own mapping.
+TEST_F(TTSimTlbWindowFixture, BlockAcrossTlbBoundaryFromUnalignedBaseRoundTrips) {
+    const SocDescriptor& soc = tt_device->get_soc_descriptor();
+    if (soc.get_arch() != tt::ARCH::BLACKHOLE) {
+        GTEST_SKIP() << "Sized for Blackhole's 2MB TLBs; skipping for arch " << tt::arch_to_str(soc.get_arch());
+    }
+
+    auto dram_cores = soc.get_cores(CoreType::DRAM);
+    ASSERT_FALSE(dram_cores.empty()) << "No DRAM cores in SOC descriptor";
+    const tt_xy_pair core = soc.translate_coord_to(dram_cores.at(0), CoordSystem::TRANSLATED).to_pair();
+
+    constexpr size_t SIZE_2MB = 2ULL * 1024ULL * 1024ULL;
+    constexpr uint64_t base_addr = 0x1FFF00;
+    std::unique_ptr<IoWindow> window = tt_device->create_io_window(
+        {.core_start = core, .addr = base_addr}, {.mapping = HostMemoryCaching::WC, .size = SIZE_2MB});
+    ASSERT_NE(window, nullptr);
+    ASSERT_EQ(window->get_size(), SIZE_2MB);
+
+    constexpr size_t data_size = 0x200;
+    auto write_data = make_pattern(data_size, [](size_t i) { return (i * 11 + 3) % 256; });
+    window->write_block(0, write_data.data(), data_size);
+
+    std::vector<uint8_t> window_read(data_size, 0);
+    window->read_block(0, window_read.data(), data_size);
+    EXPECT_EQ(write_data, window_read) << "Window read disagrees with the window write across the boundary";
+
+    std::vector<uint8_t> direct_read(data_size, 0);
+    tt_device->read_data(direct_read.data(), core, base_addr, data_size, NocId::NOC0);
+    EXPECT_EQ(write_data, direct_read) << "The write across the boundary did not land at consecutive device addresses";
+
+    EXPECT_EQ(window->get_target_config().addr, base_addr);
+}
+
 }  // namespace tt::umd

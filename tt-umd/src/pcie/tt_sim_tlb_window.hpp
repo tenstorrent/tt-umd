@@ -22,7 +22,8 @@ class TTSimCommunicator;
  * dereferencing. This allows TLB operations to work with TTSim where the device memory is not mapped into
  * the user process.
  *
- * configure() honors no WindowFlags beyond the direction and accepts every ordering.
+ * configure() honors no WindowFlags beyond the direction and accepts every ordering. get_size() is the TLB size
+ * whatever address the window is configured to, as on SiliconTlbWindow.
  */
 class TTSimTlbWindow : public IoWindow {
 public:
@@ -46,11 +47,13 @@ public:
     HostMemoryCaching get_memory_caching_type() const override;
 
 private:
-    /**
-     * Get the physical address for a TLB window offset.
-     * This combines the TLB's base address with the given offset.
-     */
-    uint64_t get_physical_address(uint64_t offset) const;
+    // Access size bytes at mapping_offset past the aligned address the TLB currently maps; the range must lie
+    // inside the mapping.
+    void write_mapped(uint64_t mapping_offset, const void* data, size_t size);
+    void read_mapped(uint64_t mapping_offset, void* data, size_t size);
+
+    // Host physical address, in the simulated BAR, of mapping_offset bytes into the TLB's mapping.
+    uint64_t get_physical_address(uint64_t mapping_offset) const;
 
     std::unique_ptr<TlbHandle> tlb_handle_;
     // Distance from the TLB-size aligned address the entry maps to the window base.

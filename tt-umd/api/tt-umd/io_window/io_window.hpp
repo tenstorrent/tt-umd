@@ -140,10 +140,10 @@ public:
     /**
      * @brief Returns the number of bytes accessible through this window.
      *
-     * Counted from the window base, the address this window is currently configured to. The window
-     * is backed by a fixed-size mapping chosen by the implementation, which may be larger than the
-     * size requested in HostIoWindowConfig; the accessible span is what remains of that mapping
-     * from the base onward, so reconfiguring to a less aligned address can shrink it.
+     * Counted from the window base, the address this window is currently configured to. The size is
+     * determined by the implementation at construction, may differ from the size requested in
+     * HostIoWindowConfig, and does not change when the window is reconfigured: the whole span is
+     * reachable from any base configure() accepts.
      *
      * @return size_t Number of accessible bytes; valid offsets are [0, size).
      */

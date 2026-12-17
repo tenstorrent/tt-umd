@@ -123,6 +123,17 @@ TEST_P(RtlSimTlbWindowFlags, TargetConfigReportsTheConfiguredAddress) {
     EXPECT_EQ(window->get_target_config().addr, 0x100200100u);
 }
 
+// The window spans the full TLB size from any base, not only what is left of the mapping past it.
+TEST_P(RtlSimTlbWindowFlags, SizeIsTheTlbSizeFromAnUnalignedBase) {
+    auto window = make_window();
+
+    TargetIoWindowConfig target = make_target();
+    target.addr = 0x1FFF00;
+    window->configure(target);
+
+    EXPECT_EQ(window->get_size(), window_size_for(GetParam()));
+}
+
 // The simulated handle keeps no ordering, so the window itself must report the one it was configured with.
 TEST_P(RtlSimTlbWindowFlags, ConfigureReportsTheRequestedOrdering) {
     auto window = make_window();

@@ -97,78 +97,93 @@ void SiliconTlbWindow::update_io_timeout_callback() {
     io_timeout_callback_ = [hang_check, noc]() -> bool { return !hang_check(noc); };
 }
 
+template <typename Access>
+void SiliconTlbWindow::access_mapped(uint64_t offset, size_t size, size_t unit_size, const Access &access) {
+    validate(offset, size);
+    access_tlb_mapping(
+        *tlb_handle_, tlb_handle_->get_config().local_offset, get_total_offset(offset), size, unit_size, access);
+}
+
 void SiliconTlbWindow::write16_impl(uint64_t offset, uint16_t value) {
-    validate(offset, sizeof(uint16_t));
-    write16_to_device(tlb_handle_->get_base() + get_total_offset(offset), value, io_timeout_callback_);
+    access_mapped(offset, sizeof(value), sizeof(value), [&](uint64_t mapping_offset, size_t, size_t) {
+        write16_to_device(tlb_handle_->get_base() + mapping_offset, value, io_timeout_callback_);
+    });
 }
 
 uint16_t SiliconTlbWindow::read16_impl(uint64_t offset) {
-    validate(offset, sizeof(uint16_t));
-    return read16_from_device(tlb_handle_->get_base() + get_total_offset(offset), io_timeout_callback_);
+    uint16_t value = 0;
+    access_mapped(offset, sizeof(value), sizeof(value), [&](uint64_t mapping_offset, size_t, size_t) {
+        value = read16_from_device(tlb_handle_->get_base() + mapping_offset, io_timeout_callback_);
+    });
+    return value;
 }
 
 void SiliconTlbWindow::write32_impl(uint64_t offset, uint32_t value) {
-    validate(offset, sizeof(uint32_t));
-    write32_to_device(tlb_handle_->get_base() + get_total_offset(offset), value, io_timeout_callback_);
+    access_mapped(offset, sizeof(value), sizeof(value), [&](uint64_t mapping_offset, size_t, size_t) {
+        write32_to_device(tlb_handle_->get_base() + mapping_offset, value, io_timeout_callback_);
+    });
 }
 
 uint32_t SiliconTlbWindow::read32_impl(uint64_t offset) {
-    validate(offset, sizeof(uint32_t));
-    return read32_from_device(tlb_handle_->get_base() + get_total_offset(offset), io_timeout_callback_);
+    uint32_t value = 0;
+    access_mapped(offset, sizeof(value), sizeof(value), [&](uint64_t mapping_offset, size_t, size_t) {
+        value = read32_from_device(tlb_handle_->get_base() + mapping_offset, io_timeout_callback_);
+    });
+    return value;
 }
 
 void SiliconTlbWindow::write64_impl(uint64_t offset, uint64_t value) {
-    validate(offset, sizeof(uint64_t));
-    write64_to_device(tlb_handle_->get_base() + get_total_offset(offset), value, io_timeout_callback_);
+    access_mapped(offset, sizeof(value), sizeof(value), [&](uint64_t mapping_offset, size_t, size_t) {
+        write64_to_device(tlb_handle_->get_base() + mapping_offset, value, io_timeout_callback_);
+    });
 }
 
 uint64_t SiliconTlbWindow::read64_impl(uint64_t offset) {
-    validate(offset, sizeof(uint64_t));
-    return read64_from_device(tlb_handle_->get_base() + get_total_offset(offset), io_timeout_callback_);
+    uint64_t value = 0;
+    access_mapped(offset, sizeof(value), sizeof(value), [&](uint64_t mapping_offset, size_t, size_t) {
+        value = read64_from_device(tlb_handle_->get_base() + mapping_offset, io_timeout_callback_);
+    });
+    return value;
 }
 
 void SiliconTlbWindow::write_register_impl(uint64_t offset, const void *data, size_t size) {
-    size_t n = size / sizeof(uint32_t);
-    auto *src = static_cast<const uint32_t *>(data);
-    auto *dst = reinterpret_cast<volatile uint32_t *>(tlb_handle_->get_base() + get_total_offset(offset));
-
-    validate(offset, size);
-
-    write_regs(dst, src, n, io_timeout_callback_);
+    access_mapped(offset, size, sizeof(uint32_t), [&](uint64_t mapping_offset, size_t piece_start, size_t piece_size) {
+        auto *dst = reinterpret_cast<volatile uint32_t *>(tlb_handle_->get_base() + mapping_offset);
+        auto *src = reinterpret_cast<const uint32_t *>(static_cast<const uint8_t *>(data) + piece_start);
+        write_regs(dst, src, piece_size / sizeof(uint32_t), io_timeout_callback_);
+    });
 }
 
 void SiliconTlbWindow::read_register_impl(uint64_t offset, void *data, size_t size) {
-    size_t n = size / sizeof(uint32_t);
-    auto *src = reinterpret_cast<const volatile uint32_t *>(tlb_handle_->get_base() + get_total_offset(offset));
-    auto *dst = static_cast<uint32_t *>(data);
-
-    validate(offset, size);
-
-    read_regs((void *)src, n, (void *)dst, io_timeout_callback_);
+    access_mapped(offset, size, sizeof(uint32_t), [&](uint64_t mapping_offset, size_t piece_start, size_t piece_size) {
+        auto *src = tlb_handle_->get_base() + mapping_offset;
+        auto *dst = static_cast<uint8_t *>(data) + piece_start;
+        read_regs(src, piece_size / sizeof(uint32_t), dst, io_timeout_callback_);
+    });
 }
 
 void SiliconTlbWindow::write_block_impl(uint64_t offset, const void *data, size_t size) {
-    auto *dst = reinterpret_cast<volatile uint32_t *>(tlb_handle_->get_base() + get_total_offset(offset));
-
-    validate(offset, size);
-
-    if (tlb_handle_->get_arch() == tt::ARCH::WORMHOLE_B0) {
-        memcpy_to_device((void *)dst, data, size, io_timeout_callback_);
-    } else {
-        umd::memcpy_to_device(dst, data, size, io_timeout_callback_);
-    }
+    access_mapped(offset, size, 1, [&](uint64_t mapping_offset, size_t piece_start, size_t piece_size) {
+        auto *dst = reinterpret_cast<volatile uint32_t *>(tlb_handle_->get_base() + mapping_offset);
+        const auto *src = static_cast<const uint8_t *>(data) + piece_start;
+        if (tlb_handle_->get_arch() == tt::ARCH::WORMHOLE_B0) {
+            memcpy_to_device((void *)dst, src, piece_size, io_timeout_callback_);
+        } else {
+            umd::memcpy_to_device(dst, src, piece_size, io_timeout_callback_);
+        }
+    });
 }
 
 void SiliconTlbWindow::read_block_impl(uint64_t offset, void *data, size_t size) {
-    const volatile void *src = tlb_handle_->get_base() + get_total_offset(offset);
-
-    validate(offset, size);
-
-    if (tlb_handle_->get_arch() == tt::ARCH::WORMHOLE_B0) {
-        memcpy_from_device(data, src, size, io_timeout_callback_);
-    } else {
-        umd::memcpy_from_device(data, src, size, io_timeout_callback_);
-    }
+    access_mapped(offset, size, 1, [&](uint64_t mapping_offset, size_t piece_start, size_t piece_size) {
+        const volatile void *src = tlb_handle_->get_base() + mapping_offset;
+        auto *dst = static_cast<uint8_t *>(data) + piece_start;
+        if (tlb_handle_->get_arch() == tt::ARCH::WORMHOLE_B0) {
+            memcpy_from_device(dst, src, piece_size, io_timeout_callback_);
+        } else {
+            umd::memcpy_from_device(dst, src, piece_size, io_timeout_callback_);
+        }
+    });
 }
 
 // A fault here updates nothing (the handle assigns tlb_config_ only after the write lands), and every
@@ -414,7 +429,7 @@ TargetIoWindowConfig SiliconTlbWindow::get_target_config() const {
 
 IoOrdering SiliconTlbWindow::get_io_ordering() const { return get_tlb_ordering(tlb_handle_->get_config()); }
 
-size_t SiliconTlbWindow::get_size() const { return tlb_handle_->get_size() - offset_from_aligned_addr_; }
+size_t SiliconTlbWindow::get_size() const { return tlb_handle_->get_size(); }
 
 HostMemoryCaching SiliconTlbWindow::get_memory_caching_type() const {
     return get_tlb_memory_caching(tlb_handle_->get_tlb_mapping());

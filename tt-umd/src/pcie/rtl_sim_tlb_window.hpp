@@ -25,7 +25,9 @@ class EndpointResolver;
  * IoWindow over a simulated TLB that translates TLB-based memory access
  * into read/write calls on RtlSimCommunicator.
  * Since RTL sim has no PCIe BAR0, the TLB config (core coordinates + address)
- * is used to reconstruct the target core and address for each access.
+ * is used to reconstruct the target core and address for each access. get_size() is the TLB size
+ * whatever address the window is configured to, as on SiliconTlbWindow; an access running past the
+ * mapping needs no remapping, since it is addressed by device address and simply continues there.
  *
  * It honors WindowFlags::Snoop: on a device that sends coordinates, Snoop requested through
  * configure(TargetIoWindowConfig) is translated into AXI awuser/aruser bit 8 (cce_cmd_snoop)

@@ -34,8 +34,11 @@ enum class IoSafety : bool {
 /**
  * IoWindow over a TLB mapped into a PCIe BAR: every access is a direct load or store to the mapping.
  *
- * The TLB entry maps a TLB-size aligned device address. A target address that is not aligned places the
- * window base that far into the mapping, and get_size() shrinks by the same amount.
+ * get_size() is the TLB size, whatever address the window is configured to. The TLB entry maps a TLB-size
+ * aligned device address, so a target address that is not aligned places the window base partway into the
+ * mapping. An access running past the end of the mapping is split there: the entry is moved to the next aligned
+ * range for the rest of the access and moved back afterwards. A single 16/32/64-bit access, or a register word,
+ * that a TLB-size boundary would split is refused.
  *
  * configure() refuses WindowFlags the architecture's TLB entry cannot carry, and any ordering other than
  * RELAXED where the entry has no ordering field. Without an explicit ordering it maps STRICT where the
@@ -102,6 +105,11 @@ private:
 
     void validate(uint64_t offset, size_t size) const;
     uint64_t get_total_offset(uint64_t offset) const;
+
+    // Validates [offset, offset + size) and calls access(mapping_offset, piece_start, piece_size) for each piece
+    // of it that lies in one TLB-size aligned range, with the entry mapping that range (see the class comment).
+    template <typename Access>
+    void access_mapped(uint64_t offset, size_t size, size_t unit_size, const Access& access);
 
     // Rebuilds io_timeout_callback_ (an OpTimeoutGuard is_false_alarm callback) for the window's currently
     // configured NOC: true means "healthy, false positive" so the overrun is ignored, false confirms it.

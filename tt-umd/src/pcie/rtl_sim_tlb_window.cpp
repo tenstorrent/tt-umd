@@ -154,7 +154,7 @@ TargetIoWindowConfig RtlSimTlbWindow::get_target_config() const {
 
 IoOrdering RtlSimTlbWindow::get_io_ordering() const { return ordering_; }
 
-size_t RtlSimTlbWindow::get_size() const { return tlb_handle_->get_size() - offset_from_aligned_addr_; }
+size_t RtlSimTlbWindow::get_size() const { return tlb_handle_->get_size(); }
 
 HostMemoryCaching RtlSimTlbWindow::get_memory_caching_type() const {
     return get_tlb_memory_caching(tlb_handle_->get_tlb_mapping());

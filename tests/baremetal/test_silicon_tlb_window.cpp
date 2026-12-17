@@ -2,15 +2,19 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-// SiliconTlbWindow's configuration contract (window flags, ordering, size), verified over a fake
-// TlbHandle so it needs no card and no simulation build. No test here performs a device access.
+// SiliconTlbWindow's contract (window flags, ordering, size, accesses past the mapping), verified over a
+// fake TlbHandle so it needs no card and no simulation build. Accesses land in host memory standing in for
+// the device.
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <stdexcept>
 #include <tuple>
+#include <vector>
 
 #include "tt-umd/pcie/silicon_tlb_window.hpp"
 #include "tt-umd/pcie/tlb_handle.hpp"
@@ -27,16 +31,23 @@ namespace silicon_tlb_window_test {
 
 constexpr size_t FAKE_TLB_SIZE = 2 * 1024 * 1024;
 
-// Software-only handle: stores whatever configure() is handed and maps nothing (the base stays null).
+// Software-only handle that stores whatever configure() is handed. Given device_memory, it maps the
+// configured aligned range of it the way a TLB maps device memory; otherwise the base stays null.
 class FakeTlbHandle : public TlbHandle {
 public:
-    explicit FakeTlbHandle(tt::ARCH arch) : arch_(arch) {
+    explicit FakeTlbHandle(tt::ARCH arch, std::vector<uint8_t>* device_memory = nullptr) :
+        arch_(arch), device_memory_(device_memory) {
         tlb_id_ = 0;
         tlb_size_ = FAKE_TLB_SIZE;
         tlb_mapping_ = TlbMapping::WC;
     }
 
-    void configure(const tlb_data& new_config) override { tlb_config_ = new_config; }
+    void configure(const tlb_data& new_config) override {
+        tlb_config_ = new_config;
+        if (device_memory_ != nullptr) {
+            tlb_base_ = device_memory_->data() + new_config.local_offset;
+        }
+    }
 
     tt::ARCH get_arch() const override { return arch_; }
 
@@ -44,6 +55,7 @@ private:
     void free_tlb() noexcept override {}
 
     tt::ARCH arch_;
+    std::vector<uint8_t>* device_memory_;
 };
 
 SiliconTlbWindow make_window(tt::ARCH arch) { return SiliconTlbWindow(std::make_unique<FakeTlbHandle>(arch)); }
@@ -173,17 +185,16 @@ TEST(SiliconTlbWindowOrdering, FlagsAreKeptAlongsideRelaxedOrderingOnQuasar) {
     EXPECT_EQ(window.get_io_ordering(), IoOrdering::RELAXED);
 }
 
-// An unaligned target places the window base partway into the 2 MiB mapping, and the window
-// reaches only from there to the end of the mapping.
+// An unaligned target places the window base partway into the 2 MiB mapping, yet the window still
+// spans the full TLB size from there.
 struct UnalignedTarget {
     uint64_t addr;
     uint64_t expected_base_address;
-    size_t expected_size;
 };
 
 class SiliconTlbWindowSize : public ::testing::TestWithParam<UnalignedTarget> {};
 
-TEST_P(SiliconTlbWindowSize, SizeShrinksByTheOffsetIntoTheMapping) {
+TEST_P(SiliconTlbWindowSize, SizeIsTheTlbSizeFromAnyBase) {
     SiliconTlbWindow window = make_window(tt::ARCH::BLACKHOLE);
 
     tlb_data config;
@@ -193,16 +204,95 @@ TEST_P(SiliconTlbWindowSize, SizeShrinksByTheOffsetIntoTheMapping) {
     window.configure(config);
 
     EXPECT_EQ(window.get_base_address(), GetParam().expected_base_address);
-    EXPECT_EQ(window.get_size(), GetParam().expected_size);
+    EXPECT_EQ(window.get_size(), 0x200000u);
 }
 
 INSTANTIATE_TEST_SUITE_P(
     SiliconTlbWindow,
     SiliconTlbWindowSize,
     ::testing::Values(
-        UnalignedTarget{0x0, 0x0, 0x200000},
-        UnalignedTarget{0x1000, 0x1000, 0x1FF000},
-        UnalignedTarget{0x1FFFFC, 0x1FFFFC, 0x4},
-        UnalignedTarget{0x200010, 0x200010, 0x1FFFF0}));
+        UnalignedTarget{0x0, 0x0},
+        UnalignedTarget{0x1000, 0x1000},
+        UnalignedTarget{0x1FFFFC, 0x1FFFFC},
+        UnalignedTarget{0x200010, 0x200010}));
+
+// A window based 0x100 bytes short of the 2 MiB boundary, over host memory covering the first two 2 MiB
+// ranges of the device. Accesses from offset 0x100 on lie past the window's own mapping.
+class SiliconTlbWindowPastMapping : public ::testing::Test {
+protected:
+    static constexpr uint64_t BASE_ADDR = 0x1FFF00;
+
+    SiliconTlbWindowPastMapping() :
+        device_memory_(2 * FAKE_TLB_SIZE, 0),
+        window_(std::make_unique<FakeTlbHandle>(tt::ARCH::BLACKHOLE, &device_memory_)) {
+        tlb_data config;
+        config.local_offset = BASE_ADDR;
+        window_.configure(config);
+    }
+
+    std::vector<uint8_t> device_bytes(uint64_t addr, size_t size) const {
+        return std::vector<uint8_t>(device_memory_.begin() + addr, device_memory_.begin() + addr + size);
+    }
+
+    std::vector<uint8_t> device_memory_;
+    SiliconTlbWindow window_;
+};
+
+const std::vector<uint8_t> PATTERN = {0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88};
+
+TEST_F(SiliconTlbWindowPastMapping, WriteBlockAcrossTheBoundaryLandsContiguously) {
+    window_.write_block(0xFC, PATTERN.data(), PATTERN.size());
+
+    EXPECT_EQ(device_bytes(0x1FFFFC, 8), PATTERN);
+}
+
+TEST_F(SiliconTlbWindowPastMapping, ReadBlockAcrossTheBoundaryReadsContiguously) {
+    std::copy(PATTERN.begin(), PATTERN.end(), device_memory_.begin() + 0x1FFFFC);
+    std::vector<uint8_t> readback(8, 0);
+
+    window_.read_block(0xFC, readback.data(), readback.size());
+
+    EXPECT_EQ(readback, PATTERN);
+}
+
+TEST_F(SiliconTlbWindowPastMapping, WriteAlignedAcrossTheBoundaryLandsContiguously) {
+    window_.write_aligned(0xFC, PATTERN.data(), PATTERN.size());
+
+    EXPECT_EQ(device_bytes(0x1FFFFC, 8), PATTERN);
+}
+
+TEST_F(SiliconTlbWindowPastMapping, ReadAlignedAcrossTheBoundaryReadsContiguously) {
+    std::copy(PATTERN.begin(), PATTERN.end(), device_memory_.begin() + 0x1FFFFC);
+    std::vector<uint8_t> readback(8, 0);
+
+    window_.read_aligned(0xFC, readback.data(), readback.size());
+
+    EXPECT_EQ(readback, PATTERN);
+}
+
+// The last bytes of the window lie in the next 2 MiB range, where the window's base is not mapped.
+TEST_F(SiliconTlbWindowPastMapping, Write32AtTheEndOfTheWindowRoundTrips) {
+    window_.write32(0x1FFFFC, 0xA5A5F00D);
+
+    EXPECT_EQ(window_.read32(0x1FFFFC), 0xA5A5F00Du);
+    EXPECT_EQ(device_bytes(0x3FFEFC, 4), (std::vector<uint8_t>{0x0D, 0xF0, 0xA5, 0xA5}));
+}
+
+// One 32-bit access cannot be split across two mappings.
+TEST_F(SiliconTlbWindowPastMapping, Write32StraddlingTheBoundaryThrows) { EXPECT_ANY_THROW(window_.write32(0xFE, 0)); }
+
+TEST_F(SiliconTlbWindowPastMapping, AccessPastTheMappingKeepsTheConfiguredTarget) {
+    window_.write_block(0xFC, PATTERN.data(), PATTERN.size());
+
+    EXPECT_EQ(window_.get_base_address(), 0x1FFF00u);
+    EXPECT_EQ(window_.get_target_config().addr, 0x1FFF00u);
+    EXPECT_EQ(window_.handle_ref().get_config().local_offset, 0x0u);
+}
+
+TEST_F(SiliconTlbWindowPastMapping, AccessPastTheWindowSizeThrows) {
+    uint8_t byte = 0;
+
+    EXPECT_THROW(window_.read_block(0x200000, &byte, 1), std::out_of_range);
+}
 
 }  // namespace silicon_tlb_window_test

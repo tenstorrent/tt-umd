@@ -547,7 +547,8 @@ TEST_F(TestTlb, TestTlbAccessOutofBounds) {
         EXPECT_ANY_THROW(read_aligned->read_block(0, readback_out_of_bounds.data(), readback_out_of_bounds.size()))
             << "Reading out of bounds from TLB window should throw an exception";
 
-        std::vector<uint8_t> readback_out_of_bounds_unaligned(one_mb + 1, 0);
+        // The unaligned window spans the full TLB size too, running past its mapping into the next range.
+        std::vector<uint8_t> readback_out_of_bounds_unaligned(two_mb + 1, 0);
         EXPECT_ANY_THROW(read_unaligned->read_block(
             0, readback_out_of_bounds_unaligned.data(), readback_out_of_bounds_unaligned.size()))
             << "Reading out of bounds from TLB window should throw an exception";
@@ -583,7 +584,8 @@ TEST_F(TestTlb, IoWindowInterface) {
 
     // Host-side properties come from the allocation, not from the target.
     EXPECT_EQ(window.get_memory_caching_type(), HostMemoryCaching::WC);
-    EXPECT_EQ(window.get_size(), window_size - l1_addr);
+    // The whole TLB is reachable from the unaligned base, not only what is left of its mapping.
+    EXPECT_EQ(window.get_size(), window_size);
 
     const TargetIoWindowConfig readback_target = window.get_target_config();
     EXPECT_EQ(readback_target.core_start, target.core_start);

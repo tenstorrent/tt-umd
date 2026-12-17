@@ -20,9 +20,9 @@ SWEmuleTTDeviceModel::SWEmuleTTDeviceModel(
     memory_(soc_descriptor, chip_uid),
     protocol_(memory_),
     device_firmware_(soc_descriptor),
-    architecture_impl_(ArchitectureImplementation::create(soc_descriptor.arch)),
-    soc_arch_descriptor_(std::make_shared<SocArchDescriptor>(soc_descriptor.arch)),
-    sysmem_manager_(std::make_unique<SimulationSysmemManager>(num_host_mem_channels, soc_descriptor.arch)) {
+    architecture_impl_(ArchitectureImplementation::create(soc_descriptor.get_arch())),
+    soc_arch_descriptor_(std::make_shared<SocArchDescriptor>(soc_descriptor.get_arch())),
+    sysmem_manager_(std::make_unique<SimulationSysmemManager>(num_host_mem_channels, soc_descriptor.get_arch())) {
     // An on-chip DRAM offset never exceeds its bank, so it can never reach the host-memory window, where an emulated
     // core's NOC address resolves to host memory instead.
     assert(memory_.dram_bank_size() < sysmem_manager_->get_noc_base() || sysmem_manager_->get_noc_base() == 0);

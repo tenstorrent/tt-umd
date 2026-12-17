@@ -1,0 +1,74 @@
+// SPDX-FileCopyrightText: © 2026 Tenstorrent Inc.
+//
+// SPDX-License-Identifier: Apache-2.0
+
+#include <gmock/gmock.h>
+#include <gtest/gtest.h>
+
+#include <memory>
+
+#include "tests/test_utils/protocol_mocks.hpp"
+#include "tt-umd/arch/architecture_implementation.hpp"
+#include "tt-umd/tt_device/tt_device.hpp"
+#include "tt-umd/tt_device_model/tt_device_model.hpp"
+#include "tt-umd/types/arch.hpp"
+#include "tt-umd/types/noc_id.hpp"
+#include "tt_device/firmware/wormhole_device_firmware.hpp"
+
+using namespace tt::umd;
+using namespace tt::umd::test_utils;
+using ::testing::_;
+using ::testing::AtLeast;
+using ::testing::NiceMock;
+
+namespace {
+
+// Supplies only the firmware component, which is all the firmware-backed TTDevice calls reach. The
+// firmware is opened over JTAG so that its ARC register reads land on the protocol's register path.
+class FirmwareOnlyModel : public TTDeviceModel {
+public:
+    FirmwareOnlyModel() :
+        architecture_impl_(ArchitectureImplementation::create(tt::ARCH::WORMHOLE_B0)),
+        firmware_(&protocol_, nullptr, &jtag_, nullptr, architecture_impl_.get(), /*kmd_lock_available=*/false) {}
+
+    DeviceProtocol *get_device_protocol() override { return &protocol_; }
+
+    DeviceFirmware *get_device_firmware() override { return &firmware_; }
+
+    ArchitectureImplementation *get_architecture_impl() override { return architecture_impl_.get(); }
+
+    SocArchDescriptor *get_soc_arch_descriptor() override { return nullptr; }
+
+    SystemMemoryAllocator *get_system_memory_allocator() override { return nullptr; }
+
+    RiscReset *get_risc_reset() override { return nullptr; }
+
+    std::unique_ptr<IoWindow> create_io_window(TargetIoWindowConfig, HostIoWindowConfig, IoOrdering) override {
+        return nullptr;
+    }
+
+    std::shared_ptr<SocArchDescriptor> get_shared_soc_arch_descriptor() override { return nullptr; }
+
+    NiceMock<MockDeviceProtocol> protocol_;
+
+private:
+    NiceMock<MockJtagInterface> jtag_;
+    std::unique_ptr<ArchitectureImplementation> architecture_impl_;
+    WormholeDeviceFirmware firmware_;
+};
+
+// The NOC passed to a TTDevice call is the one its firmware traffic goes out on, whichever NOC the
+// calling thread has selected.
+TEST(TTDeviceNoc, FirmwareCallRoutesOnThePassedNoc) {
+    auto model = std::make_unique<FirmwareOnlyModel>();
+    NiceMock<MockDeviceProtocol> &protocol = model->protocol_;
+    TTDevice tt_device(std::move(model));
+    NocIdSwitcher thread_noc(NocId::NOC0);
+
+    EXPECT_CALL(protocol, read_ctrl(_, _, _, _, NocId::NOC0, _)).Times(0);
+    EXPECT_CALL(protocol, read_ctrl(_, _, _, _, NocId::NOC1, _)).Times(AtLeast(1));
+
+    tt_device.get_refclk_counter(NocId::NOC1);
+}
+
+}  // namespace

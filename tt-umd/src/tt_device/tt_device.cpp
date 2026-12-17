@@ -77,14 +77,14 @@ void TTDevice::init_device(const std::chrono::milliseconds timeout_ms, NocId noc
         UMD_THROW(error::NocHangError, *this, hang_check_noc);
     }
     init_firmware(timeout_ms, noc);
-    construct_soc_descriptor(model_->get_shared_soc_arch_descriptor(), get_selected_noc_id());
+    construct_soc_descriptor(model_->get_shared_soc_arch_descriptor(), noc);
 }
 
-void TTDevice::init_firmware(const std::chrono::milliseconds timeout_ms, [[maybe_unused]] NocId noc) {
+void TTDevice::init_firmware(const std::chrono::milliseconds timeout_ms, NocId noc) {
     ZoneScopedC(tracy::Color::DarkGreen);
     // Waits for the firmware and builds the components that read what it publishes; the model's
     // firmware owns them, and the accessors lend them onward.
-    get_device_firmware()->init_firmware(timeout_ms, get_selected_noc_id());
+    get_device_firmware()->init_firmware(timeout_ms, noc);
 }
 
 DeviceCommandResult TTDevice::send_device_command(
@@ -126,16 +126,10 @@ RemoteCommunication *TTDevice::get_remote_communication() {
 
 void TTDevice::set_power_state(PowerState state, NocId noc) { get_device_firmware()->set_power_state(state, noc); }
 
-void TTDevice::set_clock_state(ClockState state, NocId /*noc*/) {
-    // The per-arch overrides this replaces ignored the parameter and let ArcMessenger route on the
-    // thread-selected NOC; keep that until the parameter is honored end-to-end.
-    get_device_firmware()->set_clock_state(state, get_selected_noc_id());
-}
+void TTDevice::set_clock_state(ClockState state, NocId noc) { get_device_firmware()->set_clock_state(state, noc); }
 
 bool TTDevice::get_noc_translation_enabled(NocId noc) const {
-    // The overrides this replaces routed their device reads per the thread-selected NOC (via the
-    // TTDevice accessors); keep that.
-    return get_device_firmware()->get_noc_translation_enabled(get_selected_noc_id());
+    return get_device_firmware()->get_noc_translation_enabled(noc);
 }
 
 DeviceProtocol *TTDevice::get_device_protocol() { return model_->get_device_protocol(); }
@@ -257,13 +251,12 @@ void TTDevice::write_ctrl(
 bool TTDevice::wait_dram_channel_training(
     const uint32_t dram_channel, const std::chrono::milliseconds timeout_ms, NocId noc) {
     ZoneScopedC(tracy::Color::DarkGreen);
-    return get_device_firmware()->wait_dram_channel_training(dram_channel, timeout_ms, get_selected_noc_id());
+    return get_device_firmware()->wait_dram_channel_training(dram_channel, timeout_ms, noc);
 }
 
 bool TTDevice::wait_eth_core_training(CoreCoord eth_core, const std::chrono::milliseconds timeout_ms, NocId noc) {
     ZoneScopedC(tracy::Color::DarkGreen);
-    const NocId tls_noc = get_selected_noc_id();
-    return get_device_firmware()->wait_eth_core_training(resolve_coordinate(eth_core, tls_noc), timeout_ms, tls_noc);
+    return get_device_firmware()->wait_eth_core_training(resolve_coordinate(eth_core, noc), timeout_ms, noc);
 }
 
 FirmwareTelemetryReader *TTDevice::get_firmware_telemetry_reader() const {
@@ -292,7 +285,7 @@ void TTDevice::wait_for_non_mmio_flush(NocId noc) {
     if (model_->get_remote_interface() == nullptr) {
         return;
     }
-    get_remote_interface()->get_remote_communication()->wait_for_non_mmio_flush(get_selected_noc_id());
+    get_remote_interface()->get_remote_communication()->wait_for_non_mmio_flush(noc);
 }
 
 bool TTDevice::is_remote() const { return model_->get_remote_interface() != nullptr; }
@@ -328,30 +321,24 @@ int TTDevice::get_numa_node() const {
 
 BoardType TTDevice::get_board_type() const { return get_board_type_from_board_id(get_board_id()); }
 
-uint64_t TTDevice::get_refclk_counter(NocId noc) const {
-    return get_device_firmware()->get_refclk_counter(get_selected_noc_id());
-}
+uint64_t TTDevice::get_refclk_counter(NocId noc) const { return get_device_firmware()->get_refclk_counter(noc); }
 
 uint64_t TTDevice::get_board_id() const { return get_firmware_info_provider()->get_board_id().value_or(0); }
 
 double TTDevice::get_asic_temperature(NocId noc) const {
-    return get_firmware_info_provider()->get_asic_temperature().value_or(0.0);
+    return get_firmware_info_provider()->get_asic_temperature(noc).value_or(0.0);
 }
 
 uint8_t TTDevice::get_asic_location() const { return get_firmware_info_provider()->get_asic_location().value_or(0); }
 
-ChipInfo TTDevice::get_chip_info(NocId noc) {
-    // The overrides this replaces read harvesting through ArcMessenger, which routed on the
-    // thread-selected NOC; keep that.
-    return get_device_firmware()->get_chip_info(get_selected_noc_id());
-}
+ChipInfo TTDevice::get_chip_info(NocId noc) { return get_device_firmware()->get_chip_info(noc); }
 
 uint32_t TTDevice::get_max_clock_freq(NocId noc) const {
-    return get_firmware_info_provider()->get_max_clock_freq().value_or(0);
+    return get_firmware_info_provider()->get_max_clock_freq(noc).value_or(0);
 }
 
 uint32_t TTDevice::get_clock_freq(NocId noc) const {
-    const std::optional<uint32_t> aiclk = get_firmware_info_provider()->get_clock_freq(get_selected_noc_id());
+    const std::optional<uint32_t> aiclk = get_firmware_info_provider()->get_clock_freq(noc);
     if (!aiclk.has_value()) {
         UMD_THROW(error::RuntimeError, "AICLK telemetry not available for this device.");
     }
@@ -412,7 +399,7 @@ void TTDevice::write_to_core_range(
 
     // We need to flush the writes in case of remote communication.
     if (multicast_success && is_remote()) {
-        get_remote_communication()->wait_for_non_mmio_flush(get_selected_noc_id());
+        get_remote_communication()->wait_for_non_mmio_flush(noc);
     }
 
     if (multicast_success) {
@@ -421,7 +408,7 @@ void TTDevice::write_to_core_range(
 
     multicast_write_via_unicast(src, size, core_start, core_end, addr, noc);
     if (is_remote()) {
-        get_remote_communication()->wait_for_non_mmio_flush(get_selected_noc_id());
+        get_remote_communication()->wait_for_non_mmio_flush(noc);
     }
 }
 

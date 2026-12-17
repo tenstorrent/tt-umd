@@ -206,7 +206,7 @@ std::unique_ptr<LocalChip> LocalChip::create(std::unique_ptr<TTDevice> tt_device
 
 LocalChip::LocalChip(
     std::unique_ptr<TTDevice> tt_device, uint32_t num_host_mem_channels, bool host_mem_in_single_buffer) :
-    Chip(tt_device->get_chip_info(), tt_device->get_arch()),
+    Chip(tt_device->get_chip_info(get_selected_noc_id()), tt_device->get_arch()),
     system_memory_allocator_(tt_device->get_system_memory_allocator()),
     host_mem_channels_(num_host_mem_channels),
     host_mem_in_single_buffer_(host_mem_in_single_buffer),
@@ -671,7 +671,7 @@ void LocalChip::deassert_risc_resets() {
     }
 }
 
-int LocalChip::get_clock() { return tt_device_->get_clock_freq(); }
+int LocalChip::get_clock() { return tt_device_->get_clock_freq(get_selected_noc_id()); }
 
 int LocalChip::get_numa_node() { return tt_device_->get_numa_node(); }
 

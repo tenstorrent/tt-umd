@@ -31,8 +31,10 @@
 #include "tt-umd/tt_device/protocol/tt_sim_protocol.hpp"
 #include "tt-umd/types/arch.hpp"
 #include "tt-umd/types/core_coordinates.hpp"
+#include "tt-umd/types/noc_id.hpp"
 #include "tt-umd/types/tlb.hpp"
 #include "tt-umd/utils/error.hpp"
+#include "tt-umd/utils/timeouts.hpp"
 #include "tt_device/reset/tt_sim_risc_reset.hpp"
 #include "tt_device_model/simulation_tt_device_model.hpp"
 
@@ -77,7 +79,7 @@ std::unique_ptr<TTSimTTDevice> TTSimTTDevice::create_for_chip(
         chip_id,
         num_chips,
         pci_bdf));
-    device->init_device();
+    device->init_device(timeout::FIRMWARE_STARTUP_TIMEOUT, get_selected_noc_id());
     return device;
 }
 

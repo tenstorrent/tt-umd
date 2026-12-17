@@ -228,9 +228,9 @@ jobs:
           # TODO: build the Keraunos module from tt-kmd main once its keraunos branch merges there, and
           # drop --kmd-module (and the image's second module) once a tt-kmd release supports Keraunos.
           #
-          # BAR4 is 32G, not the 512G the model gives Quasar: tt-kmd serves an mmap of BAR4 UC from
-          # 4<<36 for the BAR's whole length, so a BAR4 over 64G overlaps BAR4 WC at 5<<36 (and over
-          # 128G the TLB windows at 6<<36). Nothing here maps BAR4, so 32G costs this row nothing.
+          # BAR4 is 32G, not the 512G the model gives Quasar: a BAR4 over 64G breaks tt-kmd's mmap
+          # decode, so TLB window and partial BAR4 WC mmaps map the wrong memory (tt-kmd#364). 32G
+          # also fits the runner's 64G PCI hole. Nothing here maps BAR4, so 32G costs this row nothing.
           # Silicon's 512 GiB BAR4 hits the same limit: it is tt-kmd's fixed mmap offset layout.
           #
           # The patterns pick up new Grendel and Quasar suites without an edit here. *QuasarIoWindow*

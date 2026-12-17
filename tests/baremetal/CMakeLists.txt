@@ -25,6 +25,7 @@ set(BAREMETAL_TESTS_SRCS
     test_wormhole_arc_window.cpp
     test_refclk_counter.cpp
     test_extended_board_id.cpp
+    test_firmware_capabilities_bh.cpp
     test_blackhole_arc_message_queue.cpp
     test_register_access.cpp
     test_device_protocol.cpp

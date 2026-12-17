@@ -9,6 +9,7 @@
 #include <optional>
 #include <vector>
 
+#include "tt-umd/arch/wormhole_implementation.hpp"
 #include "tt-umd/topology/ip_block_layout.hpp"
 #include "tt-umd/tt_device/tt_device.hpp"
 #include "tt-umd/tt_device_model/tt_device_model.hpp"
@@ -64,7 +65,13 @@ public:
         return 0x4000'0000;
     }
 
+    // TTDevice errors name the device's architecture, so a query that fails must find one.
+    ArchitectureImplementation *get_architecture_impl() override { return &architecture_impl_; }
+
     mutable std::optional<FlatAddressQuery> last_query;
+
+private:
+    WormholeImplementation architecture_impl_;
 };
 
 }  // namespace

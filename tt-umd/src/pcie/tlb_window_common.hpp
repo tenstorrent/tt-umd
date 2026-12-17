@@ -34,8 +34,9 @@ void validate_tlb_split(uint64_t mapping_offset, size_t unit_size);
 // handle mapping that range. piece_start counts bytes from the start of the access. config is the window's own
 // descriptor, as configured; mapped_addr is the TLB-size aligned device address handle maps now. handle is
 // reprogrammed with config, moved to a piece's aligned range, only for a piece outside the range it maps, so a
-// handle left elsewhere by an earlier access is corrected rather than trusted. Afterwards handle maps the aligned
-// range of the window base again. unit_size is the device access width the pieces must not split (see
+// handle left elsewhere by an earlier access is corrected rather than trusted. handle is left on the range of the
+// last piece rather than moved back, since the next access past the base's range, such as the next chunk of a
+// bulk transfer, needs it there. unit_size is the device access width the pieces must not split (see
 // validate_tlb_split()).
 template <typename Access>
 void access_tlb_mapping(
@@ -47,8 +48,7 @@ void access_tlb_mapping(
     size_t unit_size,
     const Access& access) {
     const uint64_t tlb_size = handle.get_size();
-    const uint64_t configured_addr = config.local_offset & ~(tlb_size - 1);
-    const uint64_t mapping_offset = config.local_offset - configured_addr + offset;
+    const uint64_t mapping_offset = (config.local_offset & (tlb_size - 1)) + offset;
     if (mapping_offset + size > tlb_size) {
         validate_tlb_split(mapping_offset, unit_size);
     }
@@ -65,10 +65,6 @@ void access_tlb_mapping(
         }
         access(piece_addr - piece_aligned_addr, piece_start, piece_size);
         piece_start += piece_size;
-    }
-    if (mapped_addr != configured_addr) {
-        piece_config.local_offset = configured_addr;
-        handle.configure(piece_config);
     }
 }
 

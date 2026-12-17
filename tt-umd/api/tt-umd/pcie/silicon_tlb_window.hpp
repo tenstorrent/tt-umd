@@ -37,8 +37,10 @@ enum class IoSafety : bool {
  * get_size() is the TLB size, whatever address the window is configured to. The TLB entry maps a TLB-size
  * aligned device address, so a target address that is not aligned places the window base partway into the
  * mapping. An access running past the end of the mapping is split there: the entry is moved to the next aligned
- * range for the rest of the access and moved back afterwards. A single 16/32/64-bit access, or a register word,
- * that a TLB-size boundary would split is refused.
+ * range for the rest of the access and stays there until an access needs another range; get_target_config()
+ * keeps reporting the configured target throughout, and handle_ref() shows whichever range the entry maps now.
+ * configure() programs the entry to the aligned range of the new base. A single 16/32/64-bit access, or a register
+ * word, that a TLB-size boundary would split is refused.
  *
  * configure() refuses WindowFlags the architecture's TLB entry cannot carry, and any ordering other than
  * RELAXED where the entry has no ordering field. Without an explicit ordering it maps STRICT where the

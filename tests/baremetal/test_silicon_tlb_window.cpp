@@ -31,8 +31,8 @@ namespace silicon_tlb_window_test {
 
 constexpr size_t FAKE_TLB_SIZE = 2 * 1024 * 1024;
 
-// Software-only handle that stores whatever configure() is handed. Given device_memory, it maps the
-// configured aligned range of it the way a TLB maps device memory; otherwise the base stays null.
+// Software-only handle that stores whatever configure() is handed and counts the calls. Given device_memory, it
+// maps the configured aligned range of it the way a TLB maps device memory; otherwise the base stays null.
 class FakeTlbHandle : public TlbHandle {
 public:
     explicit FakeTlbHandle(tt::ARCH arch, std::vector<uint8_t>* device_memory = nullptr) :
@@ -43,6 +43,7 @@ public:
     }
 
     void configure(const tlb_data& new_config) override {
+        configure_calls++;
         tlb_config_ = new_config;
         if (device_memory_ != nullptr) {
             tlb_base_ = device_memory_->data() + new_config.local_offset;
@@ -50,6 +51,8 @@ public:
     }
 
     tt::ARCH get_arch() const override { return arch_; }
+
+    int configure_calls = 0;
 
 private:
     void free_tlb() noexcept override {}
@@ -286,7 +289,18 @@ TEST_F(SiliconTlbWindowPastMapping, AccessPastTheMappingKeepsTheConfiguredTarget
 
     EXPECT_EQ(window_.get_base_address(), 0x1FFF00u);
     EXPECT_EQ(window_.get_target_config().addr, 0x1FFF00u);
-    EXPECT_EQ(window_.handle_ref().get_config().local_offset, 0x0u);
+    EXPECT_EQ(window_.read32(0xFC), 0x44332211u);
+}
+
+// The entry is moved only when an access needs another range, and is not moved back after a split.
+TEST_F(SiliconTlbWindowPastMapping, EntryIsReprogrammedOnlyOnARangeChange) {
+    auto& handle = dynamic_cast<FakeTlbHandle&>(window_.handle_ref());
+    handle.configure_calls = 0;
+
+    window_.write_block(0xFC, PATTERN.data(), PATTERN.size());
+    window_.write32(0x100, 0);
+
+    EXPECT_EQ(handle.configure_calls, 1);
 }
 
 // An access that fails past the mapping (SIGBUS, timeout) can leave the entry on the next range. The window

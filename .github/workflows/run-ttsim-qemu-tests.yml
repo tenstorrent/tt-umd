@@ -31,7 +31,10 @@ jobs:
             bar4-size: 32M
             binary: api/api_tests
             # The sysmem, host memory channel and TestDeviceIOFixture.SysmemReadWrite exclusions need a hugepage the
-            # guest does not have.
+            # guest does not have. ttsim rejects a TLB window's noc_sel, so a test that transacts over NOC 1 would
+            # end QEMU: the *NOC1 patterns, VerifyNocTranslationHostSide's ARC, PCIE and ROUTER_ONLY NOC0 cases (they
+            # read NODE_ID through both NOCs) and ApiNocCleanupWriteTest.WritesWhenDestroyed (its NOC 1 pass goes
+            # through tt-kmd's TLB).
             tests: "*:*TestDeviceIOFixture.DynamicTLB_RW/*-*ClusterWarmResetScratch*:\
               TestFirmwareInfoProvider.ClockFrequencies:\
               TestFirmwareInfoProvider.EthFirmwareVersion:\
@@ -44,6 +47,7 @@ jobs:
               *VerifyNocTranslationHostSide/*_NOC1_Normal:\
               *VerifyNocTranslationHostSide/TENSIX_NOC1_Harvested:\
               *VerifyTranslatedRegisterMatchesCoordinate/*_NOC1:\
+              ApiNocCleanupWriteTest.WritesWhenDestroyed:\
               *VerifyNocIdTranslatedCoordinatesMatch/DRAM_*:\
               *VerifyNocIdTranslatedCoordinatesMatch/PCIE_*:\
               *VerifyNocIdTranslatedCoordinatesMatch/ARC_*:\

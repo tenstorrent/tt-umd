@@ -517,21 +517,20 @@ class TestTTDevice(unittest.TestCase):
             dev.set_power_state(tt_umd.TTDevice.PowerState.LOW)
 
     def test_use_noc1(self):
-        """Test use_noc1 static method."""
+        """Test device access routed on NOC1 through the noc_id argument."""
         pci_ids = tt_umd.PCIDevice.enumerate_devices()
         if len(pci_ids) == 0:
             print("No PCI devices found. Skipping test.")
             return
 
-        # Test setting use_noc1 to True
-        tt_umd.set_thread_noc_id(tt_umd.NocId.NOC1)
-        print("Set thread NocId to NOC1")
+        # The thread stays on NOC0, so only the noc_id argument puts these calls on NOC1.
+        noc_id = tt_umd.NocId.NOC1
 
-        # Perform basic read/write operations to verify use_noc1 works
+        # Perform basic read/write operations to verify NOC1 works
         for pci_id in pci_ids:
             dev = tt_umd.TTDevice.create(pci_id)
-            dev.set_power_state(tt_umd.TTDevice.PowerState.HIGH)
-            dev.init_tt_device()
+            dev.set_power_state(tt_umd.TTDevice.PowerState.HIGH, noc_id=noc_id)
+            dev.init_tt_device(noc_id=noc_id)
             print(
                 f"TTDevice id {pci_id} has arch {dev.get_arch()} and board id {dev.get_board_id()}"
             )
@@ -546,20 +545,23 @@ class TestTTDevice(unittest.TestCase):
             )[0]
 
             # Test noc_read and noc_write
-            original_data = dev.noc_read(tensix_core.x, tensix_core.y, 0x200, 16)
+            original_data = dev.noc_read(
+                tensix_core.x, tensix_core.y, 0x200, 16, noc_id=noc_id
+            )
             # Modify original data by XORing with a pattern to ensure it's different
             test_data = bytes([(b ^ 0x55) for b in original_data])
-            dev.noc_write(tensix_core.x, tensix_core.y, 0x200, test_data)
-            read_data = dev.noc_read(tensix_core.x, tensix_core.y, 0x200, 16)
+            dev.noc_write(tensix_core.x, tensix_core.y, 0x200, test_data, noc_id=noc_id)
+            read_data = dev.noc_read(
+                tensix_core.x, tensix_core.y, 0x200, 16, noc_id=noc_id
+            )
             print(f"noc_write/read: wrote {test_data.hex()}, read {read_data.hex()}")
             self.assertEqual(
                 read_data, test_data, "Read data should match written data"
             )
-            dev.noc_write(tensix_core.x, tensix_core.y, 0x200, original_data)  # Restore
-            dev.set_power_state(tt_umd.TTDevice.PowerState.LOW)
-
-        tt_umd.set_thread_noc_id(tt_umd.NocId.NOC0)
-        print("Set thread NocId back to NOC0")
+            dev.noc_write(
+                tensix_core.x, tensix_core.y, 0x200, original_data, noc_id=noc_id
+            )  # Restore
+            dev.set_power_state(tt_umd.TTDevice.PowerState.LOW, noc_id=noc_id)
 
     def test_sigbus_exception_type_binding(self):
         """

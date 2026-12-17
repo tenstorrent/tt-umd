@@ -149,8 +149,8 @@ public:
     std::pair<int, int> get_dram_channel_for_core(
         const CoreCoord& core_coord, const CoordSystem coord_system = CoordSystem::NOC0) const;
 
-    // Copied from the SocArchDescriptor at construction time. Public only until clients move to the getters
-    // above; read them through those.
+private:
+    // Copied from the SocArchDescriptor at construction time.
     tt::ARCH arch;
     tt_xy_pair grid_size;
     std::vector<std::size_t> trisc_sizes;  // Most of software stack assumes same trisc size for whole chip.
@@ -177,7 +177,6 @@ public:
     //     mean that the second core in NOC0 chain is harvested.
     HarvestingMasks harvesting_masks;
 
-private:
     void init_from_arch_descriptor(const ChipInfo& chip_info);
     void create_coordinate_manager(const BoardType board_type, const uint8_t asic_location);
 

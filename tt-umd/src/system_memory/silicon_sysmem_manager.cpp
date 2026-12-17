@@ -417,15 +417,11 @@ std::unique_ptr<SysmemBuffer> SiliconSysmemManager::allocate_channel_buffer(uint
 
 std::unique_ptr<SysmemBuffer> SiliconSysmemManager::map_user_buffer(
     void *user_ptr, size_t size, bool bind_to_noc, DeviceBufferAccess device_access) {
-    // Without an IOMMU the device sees physical addresses, and only memory within one page is sure to be
-    // physically contiguous. Refuse anything larger here, since the pin alone accepts any contiguous memory.
-    static const size_t page_size = sysconf(_SC_PAGESIZE);
-    const size_t offset_in_page = reinterpret_cast<uintptr_t>(user_ptr) % page_size;
+    // Refuse here: without an IOMMU the pin alone still accepts physically contiguous memory.
     UMD_ASSERT(
-        is_user_buffer_mapping_supported() || size <= page_size - offset_in_page,
+        is_user_buffer_mapping_supported(),
         error::RuntimeError,
-        "This allocator can only map a user buffer that lies within one page; check "
-        "is_user_buffer_mapping_supported() first.");
+        "This allocator cannot map user buffers; check is_user_buffer_mapping_supported() first.");
     log_debug(LogUMD, "Mapping sysmem buffer to NOC: {:#x}", size);
     // The caller owns this memory, so the buffer only unpins it.
     return pin_and_wrap(user_ptr, size, bind_to_noc, device_access, {});

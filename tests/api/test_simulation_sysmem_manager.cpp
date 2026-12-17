@@ -191,7 +191,10 @@ TEST(ApiSimulationSysmemManager, BufferDeleterRunsOnceAtDestruction) {
             128,
             /*device_io_addr=*/0x1040,
             /*communication_id=*/7,
-            deleter.AsStdFunction());
+            deleter.AsStdFunction(),
+            std::nullopt,
+            DeviceBufferAccess::READ_WRITE,
+            SysmemBuffer::NocBinder{});
         buffer_still_alive.Call();
     }
 }
@@ -207,7 +210,10 @@ TEST(ApiSimulationSysmemManager, UnalignedBufferReportsIovaOfItsOwnStart) {
         128,
         /*device_io_addr=*/0x1040,
         /*communication_id=*/7,
-        SysmemBuffer::Deleter{});
+        SysmemBuffer::Deleter{},
+        std::nullopt,
+        DeviceBufferAccess::READ_WRITE,
+        SysmemBuffer::NocBinder{});
 
     EXPECT_EQ(buffer->get_va(), user_va);
     EXPECT_EQ(buffer->get_size(), 128u);
@@ -226,7 +232,9 @@ TEST(ApiSimulationSysmemManager, BindNocAddressIsNoOpWhenAlreadyBound) {
         /*device_io_addr=*/0x1000,
         /*communication_id=*/2,
         SysmemBuffer::Deleter{},
-        std::optional<uint64_t>(0x1234));
+        std::optional<uint64_t>(0x1234),
+        DeviceBufferAccess::READ_WRITE,
+        SysmemBuffer::NocBinder{});
 
     EXPECT_NO_THROW(buffer->bind_noc_address());
     EXPECT_EQ(buffer->get_noc_address().value(), 0x1234u);
@@ -298,7 +306,10 @@ TEST(ApiSimulationSysmemManager, BindNocAddressThrowsWhenUnbound) {
         backing.size(),
         /*device_io_addr=*/0x1000,
         /*communication_id=*/2,
-        SysmemBuffer::Deleter{});
+        SysmemBuffer::Deleter{},
+        std::nullopt,
+        DeviceBufferAccess::READ_WRITE,
+        SysmemBuffer::NocBinder{});
 
     EXPECT_FALSE(buffer->get_noc_address().has_value());
     EXPECT_THROW(buffer->bind_noc_address(), std::exception);
@@ -315,7 +326,10 @@ TEST(ApiSimulationSysmemManager, BufferWithoutDeleterDestructsCleanly) {
             backing.size(),
             /*device_io_addr=*/0x2000,
             /*communication_id=*/1,
-            SysmemBuffer::Deleter{});
+            SysmemBuffer::Deleter{},
+            std::nullopt,
+            DeviceBufferAccess::READ_WRITE,
+            SysmemBuffer::NocBinder{});
     });
 }
 
@@ -329,7 +343,10 @@ TEST(ApiSimulationSysmemManager, ThrowingBufferDeleterDoesNotEscapeDestruction) 
             backing.size(),
             /*device_io_addr=*/0x3000,
             /*communication_id=*/1,
-            SysmemBuffer::Deleter{[](void*) { throw std::runtime_error("deleter failed"); }});
+            SysmemBuffer::Deleter{[](void*) { throw std::runtime_error("deleter failed"); }},
+            std::nullopt,
+            DeviceBufferAccess::READ_WRITE,
+            SysmemBuffer::NocBinder{});
     });
 }
 

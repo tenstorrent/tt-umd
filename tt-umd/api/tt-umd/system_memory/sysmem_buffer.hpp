@@ -154,9 +154,9 @@ private:
         uint64_t device_io_addr,
         int communication_id,
         Deleter deleter,
-        std::optional<uint64_t> noc_addr = std::nullopt,
-        DeviceBufferAccess device_access = DeviceBufferAccess::READ_WRITE,
-        NocBinder noc_binder = {});
+        std::optional<uint64_t> noc_addr,
+        DeviceBufferAccess device_access,
+        NocBinder noc_binder);
 
     /**
      * Validates that the [offset, offset + size) range is within the bounds of the buffer.

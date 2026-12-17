@@ -19,6 +19,7 @@
 
 #include "tt-umd-utils/internal/tracy.hpp"
 #include "tt-umd/pcie/pci_device.hpp"
+#include "tt-umd/system_memory/system_memory_allocator.hpp"
 #include "tt-umd/utils/error.hpp"
 
 namespace tt::umd {
@@ -64,6 +65,19 @@ SysmemBuffer::SysmemBuffer(
     communication_id_(communication_id) {
     system_memory_ptr_ = std::unique_ptr<void, Deleter>(buffer_va_, make_non_throwing(std::move(deleter)));
     TracyAllocN(buffer_va_, buffer_size_, "SysmemBuffer");
+}
+
+std::unique_ptr<SysmemBuffer> SystemMemoryAllocator::create_buffer(
+    void* host_ptr,
+    size_t size,
+    uint64_t iova,
+    int communication_id,
+    SysmemBuffer::Deleter deleter,
+    std::optional<uint64_t> noc_address,
+    DeviceBufferAccess device_access,
+    SysmemBuffer::NocBinder noc_binder) {
+    return std::unique_ptr<SysmemBuffer>(new SysmemBuffer(
+        host_ptr, size, iova, communication_id, std::move(deleter), noc_address, device_access, std::move(noc_binder)));
 }
 
 SysmemBuffer::~SysmemBuffer() {

@@ -27,6 +27,13 @@ class RtlSimChannel;
  * them all. With launch_simulator false, it only serves its sockets and another process launches
  * run.sh (the run then spans several host processes). RtlSimCommunicator speaks the device protocol
  * over one of these sockets; a device is handed its socket as an RtlSimSocket.
+ *
+ * Once started, if the process receives SIGINT, SIGTERM or SIGHUP, the remote on every socket is told
+ * to exit, as on teardown, and then the signal takes the action it had when the first session started.
+ * A handler the process installs for these signals afterwards takes over unless it chains to the one
+ * it replaced. Each remote is told at most once, by teardown or by a signal. A signal the process
+ * ignores stays ignored. Once its remote is told to exit, a socket stops talking to it: messages to it
+ * are dropped, and a request waiting for its response fails.
  */
 class RtlSimSession {
 public:

@@ -41,6 +41,8 @@ public:
      * up and a communicator is attached, so whichever of start() and the first attach() comes second
      * starts it: an ip_layout build's devices attach first and their session starts the socket once
      * the last of them exists, while a single device attaches to a socket that is already up.
+     * From then on, until the remote is told to exit or the channel goes, an interrupt of the process
+     * reaches the channel (see rtl_sim_interrupt).
      */
     void start();
 
@@ -49,9 +51,15 @@ public:
 
     /**
      * A communicator stops using the channel. The last one stops the receive thread and, with
-     * @p send_exit and the socket up, tells the remote to exit.
+     * @p send_exit and the socket up, tells the remote to exit unless an interrupt already did.
      */
     void detach(bool send_exit);
+
+    /**
+     * The process was interrupted: tell the remote to exit, unless it was told already, without waiting
+     * long on a remote that is gone or not reading. Safe to call from any thread.
+     */
+    void interrupt();
 
     /**
      * Held for a whole request: from its send to its response, and across the read and write of a
@@ -59,10 +67,13 @@ public:
      */
     std::mutex &request_mutex() { return request_mutex_; }
 
-    /** Send one message to the remote. */
+    /** Send one message to the remote; dropped once the remote was told to exit. */
     void send(const flatbuffers::FlatBufferBuilder &message);
 
-    /** The next response the receive thread queued; empty once the thread has stopped. */
+    /**
+     * The next response the receive thread queued; empty once the thread has stopped, or once the
+     * remote was told to exit and nothing is queued.
+     */
     RtlSimCommunicator::ReceivedMessage wait_for_response();
 
     /**
@@ -97,6 +108,9 @@ private:
     std::mutex users_mutex_;
     size_t users_ = 0;
     bool started_ = false;
+    // Set by whichever of teardown and an interrupt tells the remote to exit. The remote stops serving
+    // then, so the channel stops talking to it: a request after that would wait forever.
+    std::atomic<bool> told_to_exit_{false};
 
     std::thread receive_thread_;
     std::atomic<bool> receiving_{false};

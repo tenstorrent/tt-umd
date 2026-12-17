@@ -32,6 +32,11 @@ public:
     void init(const std::string &suffix = "");
     void start_host();
     void send_to_device(uint8_t *buf, size_t buf_size);
+    /**
+     * Send, waiting up to @p timeout_ms for the socket to take the message. If a remote that is gone or
+     * not reading has not taken it by then, the message is dropped and the failure logged.
+     */
+    void send_to_device(uint8_t *buf, size_t buf_size, int timeout_ms);
     size_t recv_from_device(void **data_ptr);
     size_t recv_from_device(void **data_ptr, int timeout_ms);
 

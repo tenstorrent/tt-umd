@@ -54,3 +54,4 @@ sequenceDiagram
   else RTL
     COM->>SIM: last device detaches: DEVICE_COMMAND_EXIT
   end
+  Note over COM,SIM: RTL: on SIGINT, SIGTERM or SIGHUP while a socket is up, DEVICE_COMMAND_EXIT<br/>is sent first, then the signal's previous action runs; each remote gets EXIT once

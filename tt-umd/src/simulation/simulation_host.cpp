@@ -133,17 +133,38 @@ void SimulationHost::start_host() {
 }
 
 void SimulationHost::send_to_device(uint8_t *buf, size_t buf_size) {
-    int rv;
+    send_to_device(buf, buf_size, NNG_DURATION_INFINITE);
+}
+
+void SimulationHost::send_to_device(uint8_t *buf, size_t buf_size, int timeout_ms) {
     log_debug(tt::LogEmulationDriver, "Sending messsage to remote..");
 
-    void *msg = nng_alloc(buf_size);
-    std::memcpy(msg, buf, buf_size);
+    // nng_send() bounds a send only by the socket-wide send timeout; an aio bounds this one send.
+    nng_msg *msg = nullptr;
+    int rv = nng_msg_alloc(&msg, buf_size);
+    nng_aio *aio = nullptr;
+    if (rv == 0) {
+        std::memcpy(nng_msg_body(msg), buf, buf_size);
+        rv = nng_aio_alloc(&aio, nullptr, nullptr);
+    }
+    if (rv == 0) {
+        nng_aio_set_msg(aio, msg);
+        nng_aio_set_timeout(aio, timeout_ms);
+        nng_send_aio(*host_socket, aio);
+        nng_aio_wait(aio);
+        rv = nng_aio_result(aio);
+        nng_aio_free(aio);
+    }
+    // The socket owns the message only once it is sent.
+    if (rv != 0 && msg != nullptr) {
+        nng_msg_free(msg);
+    }
 
-    rv = nng_send(*host_socket, msg, buf_size, NNG_FLAG_ALLOC);
-    log_debug(tt::LogEmulationDriver, "Message sent.");
     if (rv != 0) {
         log_info(tt::LogEmulationDriver, "Failed to send message to remote: {}", nng_strerror(rv));
+        return;
     }
+    log_debug(tt::LogEmulationDriver, "Message sent.");
 }
 
 size_t SimulationHost::recv_from_device(void **data_ptr) { return recv_from_device(data_ptr, NNG_DURATION_INFINITE); }

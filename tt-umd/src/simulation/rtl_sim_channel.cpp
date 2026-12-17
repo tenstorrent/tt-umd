@@ -14,6 +14,7 @@
 #include <utility>
 #include <vector>
 
+#include "simulation/rtl_sim_interrupt.hpp"
 #include "simulation_device_generated.h"
 #include "tt-umd/utils/error.hpp"
 
@@ -37,11 +38,18 @@ flatbuffers::FlatBufferBuilder create_message(
     return builder;
 }
 
+flatbuffers::FlatBufferBuilder create_exit_message() { return create_message(DEVICE_COMMAND_EXIT, {0}, 0, 0, 0); }
+
+// Bounds an interrupt's send of the exit message, so a remote that is gone or not reading never holds
+// up the interrupted process.
+constexpr int kInterruptSendTimeoutMs = 100;
+
 }  // namespace
 
 RtlSimChannel::RtlSimChannel(SimulationHost &host) : host_(host) {}
 
 RtlSimChannel::~RtlSimChannel() {
+    rtl_sim_interrupt::remove(*this);
     stop_receiving();
     std::lock_guard<std::mutex> lock(responses_mutex_);
     while (!responses_.empty()) {
@@ -54,12 +62,15 @@ RtlSimChannel::~RtlSimChannel() {
 }
 
 void RtlSimChannel::start() {
-    std::lock_guard<std::mutex> lock(users_mutex_);
-    UMD_ASSERT(!started_, error::RuntimeError, "RtlSimChannel::start() called twice.");
-    started_ = true;
-    if (users_ > 0) {
-        start_receiving();
+    {
+        std::lock_guard<std::mutex> lock(users_mutex_);
+        UMD_ASSERT(!started_, error::RuntimeError, "RtlSimChannel::start() called twice.");
+        started_ = true;
+        if (users_ > 0) {
+            start_receiving();
+        }
     }
+    rtl_sim_interrupt::add(*this);
 }
 
 void RtlSimChannel::attach() {
@@ -83,10 +94,29 @@ void RtlSimChannel::detach(bool send_exit) {
     }
     log_info(tt::LogEmulationDriver, "Stopping notification handler thread.");
     stop_receiving();
-    if (send_exit && started_) {
-        log_info(tt::LogEmulationDriver, "Sending exit signal to remote...");
-        send(create_message(DEVICE_COMMAND_EXIT, {0}, 0, 0, 0));
+    if (!send_exit || !started_) {
+        return;
     }
+    if (!told_to_exit_.exchange(true)) {
+        log_info(tt::LogEmulationDriver, "Sending exit signal to remote...");
+        const auto exit_message = create_exit_message();
+        std::lock_guard<std::mutex> send_lock(send_mutex_);
+        host_.send_to_device(exit_message.GetBufferPointer(), exit_message.GetSize());
+    }
+    rtl_sim_interrupt::remove(*this);
+}
+
+void RtlSimChannel::interrupt() {
+    if (told_to_exit_.exchange(true)) {
+        return;
+    }
+    // Not under send_mutex_: the interrupted thread may hold it, and the socket takes concurrent sends.
+    const auto exit_message = create_exit_message();
+    host_.send_to_device(exit_message.GetBufferPointer(), exit_message.GetSize(), kInterruptSendTimeoutMs);
+    // Wake a request waiting for a response the remote will no longer send. Taking the mutex orders
+    // this wake after a waiter's check of told_to_exit_.
+    { std::lock_guard<std::mutex> lock(responses_mutex_); }
+    responses_cv_.notify_all();
 }
 
 void RtlSimChannel::stop_receiving() {
@@ -99,13 +129,17 @@ void RtlSimChannel::stop_receiving() {
 }
 
 void RtlSimChannel::send(const flatbuffers::FlatBufferBuilder &message) {
+    if (told_to_exit_.load()) {
+        log_debug(tt::LogEmulationDriver, "The remote was told to exit; dropping a message to it.");
+        return;
+    }
     std::lock_guard<std::mutex> lock(send_mutex_);
     host_.send_to_device(message.GetBufferPointer(), message.GetSize());
 }
 
 RtlSimCommunicator::ReceivedMessage RtlSimChannel::wait_for_response() {
     std::unique_lock<std::mutex> lock(responses_mutex_);
-    responses_cv_.wait(lock, [this] { return !responses_.empty() || !receiving_.load(); });
+    responses_cv_.wait(lock, [this] { return !responses_.empty() || !receiving_.load() || told_to_exit_.load(); });
     if (responses_.empty()) {
         return {nullptr, 0};
     }

@@ -16,10 +16,13 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <csignal>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <sstream>
@@ -117,10 +120,11 @@ public:
         nng_free(buf, size);
     }
 
-    std::string receive() {
+    // Takes one message as is, waiting up to @p timeout_ms; empty if none came.
+    std::string receive(int timeout_ms = 5000) {
         void* buf = nullptr;
         size_t size = 0;
-        nng_socket_set_ms(socket_, NNG_OPT_RECVTIMEO, 5000);
+        nng_socket_set_ms(socket_, NNG_OPT_RECVTIMEO, timeout_ms);
         if (nng_recv(socket_, &buf, &size, NNG_FLAG_ALLOC) != 0) {
             return "";
         }
@@ -587,5 +591,297 @@ INSTANTIATE_TEST_SUITE_P(
     MissingOrWrong,
     RtlSimSessionFlatAddressTest,
     ::testing::Values(std::nullopt, std::optional<uint64_t>(0x10'4000'0000)));
+
+// The action the process had for a signal before any session started: counts the signals it gets.
+volatile sig_atomic_t previous_action_calls = 0;
+
+void previous_action(int) { previous_action_calls = previous_action_calls + 1; }
+
+// A handler installed on top of the session's, like Python's: counts, then chains to what it replaced.
+volatile sig_atomic_t on_top_action_calls = 0;
+
+struct sigaction replaced_by_on_top {};
+
+void on_top_action(int signal) {
+    on_top_action_calls = on_top_action_calls + 1;
+    if ((replaced_by_on_top.sa_flags & SA_SIGINFO) != 0) {
+        siginfo_t info{};
+        info.si_signo = signal;
+        replaced_by_on_top.sa_sigaction(signal, &info, nullptr);
+    } else {
+        replaced_by_on_top.sa_handler(signal);
+    }
+}
+
+// The session takes over the signals at most once per process and keeps them, chaining to the actions
+// they had then. So each scenario runs in a process of its own, which sets the actions it needs before
+// its first session; the scenario passes if the process ends with no failed expectation.
+class RtlSimSessionInterruptTest : public RtlSimSessionTest {
+protected:
+    void in_own_process(const std::function<void()>& scenario) {
+        GTEST_FLAG_SET(death_test_style, "threadsafe");
+        EXPECT_EXIT(
+            {
+                scenario();
+                std::filesystem::remove_all(dir_);
+                print_failures();
+                std::_Exit(::testing::Test::HasFailure() ? 1 : 0);
+            },
+            ::testing::ExitedWithCode(0),
+            "");
+    }
+
+    // The child's failed expectations reach the death-test report only through its stderr.
+    static void print_failures() {
+        const ::testing::TestResult* result = ::testing::UnitTest::GetInstance()->current_test_info()->result();
+        for (int i = 0; i < result->total_part_count(); i++) {
+            const ::testing::TestPartResult& part = result->GetTestPartResult(i);
+            if (part.failed()) {
+                std::fprintf(
+                    stderr,
+                    "%s:%d: Failure\n%s\n",
+                    part.file_name() != nullptr ? part.file_name() : "unknown",
+                    part.line_number(),
+                    part.summary());
+            }
+        }
+        std::fflush(stderr);
+    }
+
+    static void set_action(int signal, void (*handler)(int)) {
+        struct sigaction action {};
+
+        action.sa_handler = handler;
+        sigemptyset(&action.sa_mask);
+        sigaction(signal, &action, nullptr);
+    }
+
+    // Starts @p session with a remote dialing each of @p addresses, in the session's socket order.
+    static std::vector<std::unique_ptr<MockRemote>> start(
+        RtlSimSession& session, const std::vector<std::string>& addresses) {
+        std::vector<std::unique_ptr<MockRemote>> remotes(addresses.size());
+        std::thread dialer([&] {
+            for (size_t i = 0; i < addresses.size(); i++) {
+                remotes[i] = std::make_unique<MockRemote>(addresses[i], DEVICE_COMMAND_EXIT);
+            }
+        });
+        session.start(std::chrono::milliseconds(10'000));
+        dialer.join();
+        return remotes;
+    }
+};
+
+class RtlSimSessionInterruptSignalTest : public RtlSimSessionInterruptTest,
+                                         public ::testing::WithParamInterface<int> {};
+
+// An interrupted run tells the remote on every socket to exit, then the signal does what it did before.
+TEST_P(RtlSimSessionInterruptSignalTest, TellsEveryRemoteToExitThenTakesThePreviousAction) {
+    in_own_process([&] {
+        const std::string address_a = add_socket("ut_a");
+        const std::string address_b = add_socket("ut_b");
+        set_action(GetParam(), previous_action);
+        RtlSimSession session(dir_, {"ut_a", "ut_b"}, /*launch_simulator=*/false);
+        const auto remotes = start(session, {address_a, address_b});
+
+        std::raise(GetParam());
+
+        EXPECT_EQ(previous_action_calls, 1);
+        std::atomic<int> exits_a{0};
+        std::atomic<int> exits_b{0};
+        remotes[0]->answer_one(5000, exits_a);
+        remotes[1]->answer_one(5000, exits_b);
+        EXPECT_EQ(exits_a.load(), 1);
+        EXPECT_EQ(exits_b.load(), 1);
+    });
+}
+
+INSTANTIATE_TEST_SUITE_P(EachSignal, RtlSimSessionInterruptSignalTest, ::testing::Values(SIGINT, SIGTERM, SIGHUP));
+
+TEST_F(RtlSimSessionInterruptTest, SecondSignalDoesNotTellTheRemoteAgain) {
+    in_own_process([&] {
+        const std::string address = add_socket("ut_a");
+        set_action(SIGINT, previous_action);
+        RtlSimSession session(dir_, {"ut_a"}, /*launch_simulator=*/false);
+        const auto remotes = start(session, {address});
+
+        std::raise(SIGINT);
+        std::raise(SIGINT);
+
+        EXPECT_EQ(previous_action_calls, 2);
+        std::atomic<int> exits{0};
+        remotes[0]->answer_one(5000, exits);
+        remotes[0]->answer_one(500, exits);
+        EXPECT_EQ(exits.load(), 1);
+    });
+}
+
+// A device torn down after the interrupt does not tell the remote again.
+TEST_F(RtlSimSessionInterruptTest, TeardownAfterASignalDoesNotTellTheRemoteAgain) {
+    in_own_process([&] {
+        const std::string address = add_socket("ut_a");
+        set_action(SIGINT, previous_action);
+        auto session =
+            std::make_shared<RtlSimSession>(dir_, std::vector<std::string>{"ut_a"}, /*launch_simulator=*/false);
+        const auto remotes = start(*session, {address});
+        std::atomic<bool> serving{true};
+        std::atomic<int> exits{0};
+        std::thread server([&] {
+            while (serving.load()) {
+                remotes[0]->answer_one(50, exits);
+            }
+        });
+        auto communicator = std::make_unique<RtlSimCommunicator>(RtlSimSocket(session, 0));
+        communicator->initialize();
+
+        std::raise(SIGINT);
+        communicator.reset();
+        session.reset();
+
+        std::this_thread::sleep_for(std::chrono::milliseconds(500));
+        serving.store(false);
+        server.join();
+        EXPECT_EQ(previous_action_calls, 1);
+        EXPECT_EQ(exits.load(), 1);
+    });
+}
+
+// A process that survives the signal does not hang on its next request: the socket no longer talks to
+// the remote it told to exit.
+TEST_F(RtlSimSessionInterruptTest, RequestAfterASignalFails) {
+    in_own_process([&] {
+        const std::string address = add_socket("ut_a");
+        set_action(SIGINT, previous_action);
+        auto session =
+            std::make_shared<RtlSimSession>(dir_, std::vector<std::string>{"ut_a"}, /*launch_simulator=*/false);
+        const auto remotes = start(*session, {address});
+        RtlSimCommunicator communicator(RtlSimSocket(session, 0));
+        communicator.initialize();
+
+        std::raise(SIGINT);
+
+        std::array<uint32_t, 4> data{};
+        EXPECT_THROW(communicator.tile_read_bytes(1, 2, 0x1000, data.data(), sizeof(data)), std::exception);
+        std::atomic<int> exits{0};
+        remotes[0]->answer_one(5000, exits);
+        EXPECT_EQ(exits.load(), 1);
+        EXPECT_EQ(remotes[0]->receive(500), "") << "the socket talked to the remote after telling it to exit";
+    });
+}
+
+TEST_F(RtlSimSessionInterruptTest, RequestWaitingWhenSignalledFails) {
+    in_own_process([&] {
+        const std::string address = add_socket("ut_a");
+        set_action(SIGINT, previous_action);
+        auto session =
+            std::make_shared<RtlSimSession>(dir_, std::vector<std::string>{"ut_a"}, /*launch_simulator=*/false);
+        const auto remotes = start(*session, {address});
+        RtlSimCommunicator communicator(RtlSimSocket(session, 0));
+        communicator.initialize();
+
+        std::thread reader([&] {
+            std::array<uint32_t, 4> data{};
+            EXPECT_THROW(communicator.tile_read_bytes(1, 2, 0x1000, data.data(), sizeof(data)), std::exception);
+        });
+        // The remote takes the request and never answers it.
+        EXPECT_NE(remotes[0]->receive(), "");
+
+        std::raise(SIGINT);
+
+        reader.join();
+        EXPECT_EQ(previous_action_calls, 1);
+    });
+}
+
+// A remote that is already gone does not keep the signal from taking its previous action.
+TEST_F(RtlSimSessionInterruptTest, GoneRemoteDoesNotHoldUpTheSignal) {
+    in_own_process([&] {
+        const std::string address = add_socket("ut_a");
+        set_action(SIGINT, previous_action);
+        RtlSimSession session(dir_, {"ut_a"}, /*launch_simulator=*/false);
+        auto remotes = start(session, {address});
+        remotes[0].reset();
+
+        std::raise(SIGINT);
+
+        EXPECT_EQ(previous_action_calls, 1);
+    });
+}
+
+TEST_F(RtlSimSessionInterruptTest, IgnoredSignalTellsNoRemote) {
+    in_own_process([&] {
+        const std::string address = add_socket("ut_a");
+        set_action(SIGINT, SIG_IGN);
+        RtlSimSession session(dir_, {"ut_a"}, /*launch_simulator=*/false);
+        const auto remotes = start(session, {address});
+
+        std::raise(SIGINT);
+
+        std::atomic<int> exits{0};
+        remotes[0]->answer_one(500, exits);
+        EXPECT_EQ(exits.load(), 0);
+    });
+}
+
+// Once its session is gone, a signal still takes its previous action, once.
+TEST_F(RtlSimSessionInterruptTest, TornDownSessionStillTakesThePreviousAction) {
+    in_own_process([&] {
+        const std::string address = add_socket("ut_a");
+        set_action(SIGINT, previous_action);
+        std::vector<std::unique_ptr<MockRemote>> remotes;
+        {
+            RtlSimSession session(dir_, {"ut_a"}, /*launch_simulator=*/false);
+            remotes = start(session, {address});
+        }
+
+        std::raise(SIGINT);
+
+        EXPECT_EQ(previous_action_calls, 1);
+    });
+}
+
+// A handler installed on top of the session's and chaining back to it, as Python does, does not make
+// a later session loop between the two: the signal tells the new remote once and reaches each handler once.
+TEST_F(RtlSimSessionInterruptTest, HandlerInstalledOnTopDoesNotLoopInALaterSession) {
+    in_own_process([&] {
+        const std::string address_a = add_socket("ut_a");
+        const std::string address_b = add_socket("ut_b");
+        set_action(SIGINT, previous_action);
+        {
+            RtlSimSession first(dir_, {"ut_a"}, /*launch_simulator=*/false);
+            const auto remotes = start(first, {address_a});
+            struct sigaction on_top {};
+
+            on_top.sa_handler = on_top_action;
+            sigemptyset(&on_top.sa_mask);
+            sigaction(SIGINT, &on_top, &replaced_by_on_top);
+        }
+        RtlSimSession second(dir_, {"ut_b"}, /*launch_simulator=*/false);
+        const auto remotes = start(second, {address_b});
+
+        std::raise(SIGINT);
+
+        EXPECT_EQ(on_top_action_calls, 1);
+        EXPECT_EQ(previous_action_calls, 1);
+        std::atomic<int> exits{0};
+        remotes[0]->answer_one(5000, exits);
+        EXPECT_EQ(exits.load(), 1);
+    });
+}
+
+// With the default action, the signal still ends the process with that signal.
+TEST_F(RtlSimSessionInterruptTest, DefaultActionStillEndsTheProcess) {
+    GTEST_FLAG_SET(death_test_style, "threadsafe");
+    const std::string address = add_socket("ut_a");
+
+    EXPECT_EXIT(
+        {
+            set_action(SIGTERM, SIG_DFL);
+            RtlSimSession session(dir_, {"ut_a"}, /*launch_simulator=*/false);
+            const auto remotes = start(session, {address});
+            std::raise(SIGTERM);
+        },
+        ::testing::KilledBySignal(SIGTERM),
+        "");
+}
 
 }  // namespace

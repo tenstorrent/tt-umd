@@ -107,7 +107,11 @@ jobs:
             lib: libttsim_bh.so
             bar4-size: 32G
             binary: api/api_tests
-            # As on the N150, the sysmem and host memory channel exclusions need a hugepage the guest does not have.
+            # As on the N150, the sysmem and host memory channel exclusions need a hugepage the guest does not have,
+            # and a test that transacts over NOC 1 would end QEMU (ttsim rejects a TLB window's noc_sel): the NOC1 and
+            # Noc1 patterns, VerifyNocTranslationHostSide's ARC, PCIE and SECURITY NOC0 cases (they read NODE_ID
+            # through both NOCs) and ApiNocCleanupWriteTest's WritesWhenDestroyed and
+            # DramCoreWriteLandsWhenTheDeviceIsIdle (their NOC 1 passes go through tt-kmd's TLB).
             tests: "*:*TestDeviceIOFixture.DynamicTLB_RW/*-WarmResetTest.ClusterWarmReset:\
               *ClusterWarmResetScratch*:\
               TestFirmwareInfoProvider.BoardPowerLimit:\
@@ -124,6 +128,8 @@ jobs:
               *VerifyNocTranslationHostSide/TENSIX_NOC1_Harvested:\
               *VerifyNocTranslationHostSide/ETH_NOC1_Harvested:\
               TestNoc.BlackholeRouterOnlyNoc1*:\
+              ApiNocCleanupWriteTest.WritesWhenDestroyed:\
+              ApiNocCleanupWriteTest.DramCoreWriteLandsWhenTheDeviceIsIdle:\
               *VerifyNocIdTranslatedCoordinatesMatch/ARC_*:\
               *VerifyNocTranslationHostSide/ARC_NOC0_Normal:\
               *VerifyNocTranslationHostSide/DRAM_NOC0_Normal:\

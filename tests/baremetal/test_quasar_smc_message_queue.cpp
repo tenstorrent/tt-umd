@@ -5,6 +5,7 @@
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -16,6 +17,7 @@
 #include <optional>
 #include <string>
 #include <thread>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -44,18 +46,16 @@ constexpr int UNUSED_DEVICE_ID = 250;
 constexpr uint64_t K_SMC_BASE = 0x1202000000;
 constexpr uint64_t COLD_SCRATCH_3 = 0x120200280C;
 constexpr uint64_t DOORBELL = 0x1202018000;
-constexpr uint64_t DOORBELL_HIGH = 0x1202018004;
 
 // The registers the host uses on one SMC, by system physical address.
 struct Smc {
     uint64_t base;
     uint64_t cold_scratch_3;
     uint64_t doorbell;
-    uint64_t doorbell_high;
 };
 
-constexpr Smc K_SMC = {K_SMC_BASE, COLD_SCRATCH_3, DOORBELL, DOORBELL_HIGH};
-constexpr Smc M0_SMC = {0x1300000000, 0x130000280C, 0x1300018000, 0x1300018004};
+constexpr Smc K_SMC = {K_SMC_BASE, COLD_SCRATCH_3, DOORBELL};
+constexpr Smc M0_SMC = {0x1300000000, 0x130000280C, 0x1300018000};
 
 // Where the firmware publishes its queue, as SMC-local pointers and as the SPAs they resolve to.
 struct PublishedQueue {
@@ -92,10 +92,27 @@ struct Access {
     tt_xy_pair core;
     NocId noc;
     RegisterAccessWidth width;
+    // The first (up to) 8 bytes written, little-endian; 0 for reads.
+    uint64_t value;
 };
 
+// A host write to the SMC's outbound mailbox, as {address, size, width, value}.
+using DoorbellWrite = std::tuple<uint64_t, size_t, RegisterAccessWidth, uint64_t>;
+
+// Every host write that touches the 8-byte mailbox entry at `doorbell`, in order.
+std::vector<DoorbellWrite> doorbell_writes(const std::vector<Access>& accesses, uint64_t doorbell) {
+    std::vector<DoorbellWrite> writes;
+    for (const Access& access : accesses) {
+        if (access.is_write && access.address < doorbell + 8 && access.address + access.size > doorbell) {
+            writes.emplace_back(access.address, access.size, access.width, access.value);
+        }
+    }
+    return writes;
+}
+
 // Stands in for the SMC firmware behind a DeviceProtocol: plain 32-bit word memory addressed by
-// SPA, plus a firmware that serves the request ring each time the host rings the doorbell.
+// SPA, plus a firmware that serves the request ring each time the host rings the doorbell. The
+// mailbox pops one 64-bit entry per interrupt, so only a single 8-byte write to it rings the doorbell.
 class FakeSmcFirmware {
 public:
     explicit FakeSmcFirmware(const Smc& smc = K_SMC) : smc_(smc) {
@@ -103,7 +120,7 @@ public:
         ON_CALL(protocol, read_ctrl(_, _, _, _, _, _))
             .WillByDefault(Invoke(
                 [this](void* dst, tt_xy_pair core, uint64_t addr, size_t size, NocId noc, RegisterAccessWidth width) {
-                    accesses.push_back({false, addr, size, core, noc, width});
+                    accesses.push_back({false, addr, size, core, noc, width, 0});
                     accessed = true;
                     for (size_t i = 0; i < size / sizeof(uint32_t); i++) {
                         const uint32_t word = read_word(addr + i * sizeof(uint32_t));
@@ -118,17 +135,18 @@ public:
                                       size_t size,
                                       NocId noc,
                                       RegisterAccessWidth width) {
-                accesses.push_back({true, addr, size, core, noc, width});
+                uint64_t value = 0;
+                std::memcpy(&value, src, std::min(size, sizeof(value)));
+                accesses.push_back({true, addr, size, core, noc, width, value});
                 accessed = true;
-                bool doorbell_rung = false;
                 for (size_t i = 0; i < size / sizeof(uint32_t); i++) {
                     uint32_t word;
                     std::memcpy(&word, static_cast<const uint8_t*>(src) + i * sizeof(uint32_t), sizeof(word));
                     const uint64_t word_addr = addr + i * sizeof(uint32_t);
                     word_writes.push_back({word_addr, word});
                     memory[word_addr] = word;
-                    doorbell_rung |= word_addr == smc_.doorbell;
                 }
+                const bool doorbell_rung = addr == smc_.doorbell && size == sizeof(uint64_t);
                 if (doorbell_rung && !ignores_doorbell) {
                     serve_requests();
                 }
@@ -187,7 +205,7 @@ private:
             }
         }
         // The mailbox reads back as all ones on the emulator.
-        if (addr == smc_.doorbell || addr == smc_.doorbell_high) {
+        if (addr >= smc_.doorbell && addr < smc_.doorbell + 8) {
             return 0xFFFFFFFF;
         }
         return memory[addr];
@@ -262,37 +280,44 @@ TEST_F(QuasarSmcMessageQueueTest, SendsSevenArgs) {
 TEST_F(QuasarSmcMessageQueueTest, RejectsMoreThanSevenArgs) {
     firmware_.publish_queue();
 
-    EXPECT_THROW(queue_.send_message(HEADER, {1, 2, 3, 4, 5, 6, 7, 8}, SEND_TIMEOUT), error::RuntimeError);
+    EXPECT_THROW(
+        queue_.send_message(HEADER, {1, 2, 3, 4, 5, 6, 7, 8}, SEND_TIMEOUT), error::UmdException<error::RuntimeError>);
 }
 
-TEST_F(QuasarSmcMessageQueueTest, RingsTheDoorbellWithTwoZeroWordsAfterAdvancingTheRequestPointer) {
+TEST_F(QuasarSmcMessageQueueTest, RingsTheDoorbellWithOne64BitZeroWrite) {
     firmware_.publish_queue();
 
     queue_.send_message(HEADER, {}, SEND_TIMEOUT);
 
-    std::vector<std::pair<uint64_t, uint32_t>> doorbell_writes;
-    std::optional<size_t> request_wptr_write;
-    std::optional<size_t> first_doorbell_write;
-    for (size_t i = 0; i < firmware_.word_writes.size(); i++) {
-        const auto& [addr, value] = firmware_.word_writes[i];
-        if (addr == REQUEST_WPTR && value == 1) {
-            request_wptr_write = i;
-        }
-        if (addr == DOORBELL || addr == DOORBELL_HIGH) {
-            doorbell_writes.push_back({addr, value});
-            first_doorbell_write = first_doorbell_write.value_or(i);
-        }
-    }
     EXPECT_THAT(
-        doorbell_writes,
-        ElementsAre(std::pair<uint64_t, uint32_t>{DOORBELL, 0}, std::pair<uint64_t, uint32_t>{DOORBELL_HIGH, 0}));
-    ASSERT_TRUE(request_wptr_write.has_value());
-    ASSERT_TRUE(first_doorbell_write.has_value());
-    EXPECT_LT(*request_wptr_write, *first_doorbell_write);
+        doorbell_writes(firmware_.accesses, DOORBELL),
+        ElementsAre(DoorbellWrite{0x1202018000, 8, RegisterAccessWidth::BITS64, 0}));
 }
 
-// The host reaches the SMC by system physical address alone.
-TEST_F(QuasarSmcMessageQueueTest, Issues32BitControlAccessesOverNoc0Only) {
+// The firmware may take the request as soon as the doorbell rings.
+TEST_F(QuasarSmcMessageQueueTest, AdvancesTheRequestPointerBeforeRingingTheDoorbell) {
+    firmware_.publish_queue();
+
+    queue_.send_message(HEADER, {}, SEND_TIMEOUT);
+
+    std::optional<size_t> request_wptr_write;
+    std::optional<size_t> doorbell_write;
+    for (size_t i = 0; i < firmware_.accesses.size(); i++) {
+        const Access& access = firmware_.accesses[i];
+        if (access.is_write && access.address == REQUEST_WPTR && access.value == 1) {
+            request_wptr_write = i;
+        }
+        if (access.is_write && access.address == DOORBELL) {
+            doorbell_write = doorbell_write.value_or(i);
+        }
+    }
+    ASSERT_TRUE(request_wptr_write.has_value());
+    ASSERT_TRUE(doorbell_write.has_value());
+    EXPECT_LT(*request_wptr_write, *doorbell_write);
+}
+
+// The host reaches the SMC by system physical address alone. Only the doorbell is 64 bits wide.
+TEST_F(QuasarSmcMessageQueueTest, IssuesControlAccessesOverNoc0Only) {
     firmware_.publish_queue();
     EXPECT_CALL(firmware_.protocol, read_data(_, _, _, _, _, _)).Times(0);
     EXPECT_CALL(firmware_.protocol, write_data(_, _, _, _, _, _)).Times(0);
@@ -303,7 +328,9 @@ TEST_F(QuasarSmcMessageQueueTest, Issues32BitControlAccessesOverNoc0Only) {
     for (const Access& access : firmware_.accesses) {
         EXPECT_EQ(access.core, tt_xy_pair(0, 0)) << std::hex << access.address;
         EXPECT_EQ(access.noc, NocId::NOC0) << std::hex << access.address;
-        EXPECT_EQ(access.width, RegisterAccessWidth::BITS32) << std::hex << access.address;
+        if (access.address != DOORBELL) {
+            EXPECT_EQ(access.width, RegisterAccessWidth::BITS32) << std::hex << access.address;
+        }
     }
 }
 
@@ -387,7 +414,7 @@ TEST_P(QuasarSmcMessageQueueUnpublishedTest, ThrowsWithoutWriting) {
     firmware_.memory[COLD_SCRATCH_3] = GetParam().cold_scratch_3;
     firmware_.memory[QUEUE_INFO] = GetParam().queue_info_word_0;
 
-    EXPECT_THROW(queue_.send_message(HEADER, {}, SEND_TIMEOUT), error::RuntimeError);
+    EXPECT_THROW(queue_.send_message(HEADER, {}, SEND_TIMEOUT), error::UmdException<error::RuntimeError>);
     EXPECT_TRUE(firmware_.word_writes.empty());
 }
 
@@ -401,9 +428,8 @@ TEST(QuasarSmcMessageQueueOtherSmcTest, TalksToTheSmcAtTheGivenBase) {
     EXPECT_EQ(firmware.memory[0x1300002020], 0x5EAD0090);
     EXPECT_EQ(firmware.memory[0x1300002024], 0x12345678);
     EXPECT_THAT(
-        firmware.word_writes,
-        ::testing::IsSupersetOf(
-            {std::pair<uint64_t, uint32_t>{0x1300018000, 0}, std::pair<uint64_t, uint32_t>{0x1300018004, 0}}));
+        doorbell_writes(firmware.accesses, 0x1300018000),
+        ElementsAre(DoorbellWrite{0x1300018000, 8, RegisterAccessWidth::BITS64, 0}));
 }
 
 TEST_F(QuasarSmcMessageQueueTest, FollowsAQueueThatMoved) {
@@ -422,7 +448,7 @@ TEST_F(QuasarSmcMessageQueueTest, TimesOutWhenTheFirmwareNeverAnswers) {
     firmware_.publish_queue();
     firmware_.respond = [](const Message&) { return std::nullopt; };
 
-    EXPECT_THROW(queue_.send_message(HEADER, {}, SHORT_TIMEOUT), error::RuntimeError);
+    EXPECT_THROW(queue_.send_message(HEADER, {}, SHORT_TIMEOUT), error::UmdException<error::RuntimeError>);
 }
 
 struct FullRing {
@@ -452,7 +478,7 @@ TEST_P(QuasarSmcMessageQueueFullRingTest, TimesOutWithoutOverwritingAPendingRequ
     firmware_.memory[REQUEST_RPTR] = GetParam().request_rptr;
     firmware_.put_words(GetParam().pending_slot, PENDING_REQUEST);
 
-    EXPECT_THROW(queue_.send_message(HEADER, {}, SHORT_TIMEOUT), error::RuntimeError);
+    EXPECT_THROW(queue_.send_message(HEADER, {}, SHORT_TIMEOUT), error::UmdException<error::RuntimeError>);
     EXPECT_EQ(firmware_.words_at(GetParam().pending_slot), PENDING_REQUEST);
     EXPECT_EQ(firmware_.memory[REQUEST_WPTR], GetParam().request_wptr);
 }
@@ -501,7 +527,9 @@ TEST_P(GrendelDeviceFirmwareTest, SendDeviceCommandSendsMsgCodeAndArgs) {
 }
 
 TEST_P(GrendelDeviceFirmwareTest, SendDeviceCommandThrowsWhenTheQueueIsNotPublished) {
-    EXPECT_THROW(device_firmware_.send_device_command(HEADER, {}, SEND_TIMEOUT, GetParam()), error::RuntimeError);
+    EXPECT_THROW(
+        device_firmware_.send_device_command(HEADER, {}, SEND_TIMEOUT, GetParam()),
+        error::UmdException<error::RuntimeError>);
 }
 
 // Nothing on the device or in the KMD serializes host users of the queue, so the lock is all that keeps

@@ -120,7 +120,8 @@ std::array<uint32_t, QuasarSmcMessageQueue::MESSAGE_WORDS> QuasarSmcMessageQueue
     request_wptr = (request_wptr + 1) % POINTER_MODULUS;
     write_word(device_protocol_, queue + REQUEST_WPTR_OFFSET, request_wptr);
 
-    // The doorbell takes a 64-bit zero, issued as two 32-bit writes, low word first.
+    // One 64-bit write: the mailbox queues an entry per write and the firmware takes one entry per
+    // interrupt, so splitting the doorbell would leave a stale entry in the mailbox.
     const uint64_t doorbell_value = 0;
     device_protocol_->write_ctrl(
         &doorbell_value,
@@ -128,7 +129,7 @@ std::array<uint32_t, QuasarSmcMessageQueue::MESSAGE_WORDS> QuasarSmcMessageQueue
         smc_base_ + DOORBELL_OFFSET,
         sizeof(doorbell_value),
         NocId::NOC0,
-        RegisterAccessWidth::BITS32);
+        RegisterAccessWidth::BITS64);
 
     while (read_word(device_protocol_, queue + RESPONSE_WPTR_OFFSET) == response_rptr) {
         utils::check_timeout(

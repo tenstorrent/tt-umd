@@ -38,7 +38,8 @@ public:
      *        it exactly like the device's own host accesses, so a window never sends a raw
      *        (x, y, addr) the simulator would interpret in another coordinate frame. Null for a
      *        device that sends coordinates.
-     * @param soc_descriptor The device's descriptor, used with @p resolver.
+     * @param soc_descriptor The device's descriptor, used with @p resolver, and to carry a window configured
+     *        for NOC1 over NOC0 to the same tile (the simulator injects on NOC0 only).
      */
     RtlSimTlbWindow(
         std::unique_ptr<TlbHandle> handle,

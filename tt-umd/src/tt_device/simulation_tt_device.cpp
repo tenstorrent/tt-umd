@@ -24,6 +24,7 @@
 #include "tt-umd/types/arch.hpp"
 #include "tt-umd/types/core_coordinates.hpp"
 #include "tt-umd/types/io_window_config.hpp"
+#include "tt-umd/types/noc_id.hpp"
 #include "tt-umd/types/tlb.hpp"
 #include "tt-umd/utils/error.hpp"
 #include "tt_device/protocol/io_window_factory.hpp"
@@ -270,15 +271,16 @@ void SimulationTTDevice::client_write(CoreCoord core, uint64_t addr, const void*
     // Serialized against the host's own access and other clients sharing the one socket.
     std::lock_guard<std::recursive_mutex> lock(device_lock);
     // Translation is client-side and stateless (same SoC descriptor the host used); the host
-    // receives an already-translated coordinate and passes it through verbatim.
+    // receives an already-translated coordinate and passes it through verbatim. The request carries
+    // no NOC and the host serves it over NOC0, so the coordinate is resolved for NOC0 whatever NOC is
+    // selected here (tenstorrent/tt-umd#3780): the access then reaches the same tile it would over NOC1.
     // The wire protocol carries size as uint32; reject a transfer that would truncate rather than
     // silently corrupt it. (Device transfers are far below this bound in practice.)
     UMD_ASSERT(
         size <= std::numeric_limits<uint32_t>::max(),
         error::RuntimeError,
         fmt::format("Remote write size {} exceeds the protocol maximum of {} bytes", size, UINT32_MAX));
-    const xy_pair translated_core =
-        get_soc_descriptor().translate_chip_coord_to_translated(core, get_selected_noc_id());
+    const xy_pair translated_core = get_soc_descriptor().translate_chip_coord_to_translated(core, NocId::NOC0);
     SimulationServerRequest request;
     request.command = SimulationServerCommand::WRITE;
     request.x = static_cast<uint32_t>(translated_core.x);
@@ -303,8 +305,8 @@ void SimulationTTDevice::client_read(CoreCoord core, uint64_t addr, void* mem_pt
         size <= std::numeric_limits<uint32_t>::max(),
         error::RuntimeError,
         fmt::format("Remote read size {} exceeds the protocol maximum of {} bytes", size, UINT32_MAX));
-    const xy_pair translated_core =
-        get_soc_descriptor().translate_chip_coord_to_translated(core, get_selected_noc_id());
+    // The coordinate is resolved for NOC0, the NOC the host serves on (see client_write).
+    const xy_pair translated_core = get_soc_descriptor().translate_chip_coord_to_translated(core, NocId::NOC0);
     SimulationServerRequest request;
     request.command = SimulationServerCommand::READ;
     request.x = static_cast<uint32_t>(translated_core.x);

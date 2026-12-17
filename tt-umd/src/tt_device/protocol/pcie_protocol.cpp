@@ -472,8 +472,10 @@ bool PcieProtocol::dma_transfer(void* buffer, size_t size, uint64_t addr, tlb_da
         config.local_offset = addr;
         tlb_window->configure(config);
 
-        const auto tlb_window_addr = tlb_window_addr_base + (addr & (tlb_handle_size - 1));
-        const size_t transfer_size = std::min({size, tlb_window->get_size(), dmabuf_size});
+        // The DMA engine addresses the TLB's BAR range directly, so a chunk must end where the mapping does.
+        const uint64_t mapping_offset = addr & (tlb_handle_size - 1);
+        const auto tlb_window_addr = tlb_window_addr_base + mapping_offset;
+        const size_t transfer_size = std::min({size, tlb_handle_size - mapping_offset, dmabuf_size});
 
         if (direction == DmaDirection::H2D) {
             std::memcpy(dma_buffer.buffer, buf, transfer_size);
@@ -514,8 +516,10 @@ bool PcieProtocol::dma_transfer_zero_copy(
         config.local_offset = addr;
         tlb_window->configure(config);
 
-        const auto tlb_window_addr = tlb_window_addr_base + (addr & (tlb_handle_size - 1));
-        const size_t transfer_size = std::min(size, tlb_window->get_size());
+        // The DMA engine addresses the TLB's BAR range directly, so a chunk must end where the mapping does.
+        const uint64_t mapping_offset = addr & (tlb_handle_size - 1);
+        const auto tlb_window_addr = tlb_window_addr_base + mapping_offset;
+        const size_t transfer_size = std::min(size, tlb_handle_size - mapping_offset);
 
         run_dma_transfer(direction, iova, static_cast<uint32_t>(tlb_window_addr), transfer_size);
 

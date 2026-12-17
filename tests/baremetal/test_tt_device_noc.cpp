@@ -6,7 +6,9 @@
 #include <gtest/gtest.h>
 
 #include <chrono>
+#include <functional>
 #include <memory>
+#include <string>
 
 #include "tests/test_utils/protocol_mocks.hpp"
 #include "tt-umd/arch/architecture_implementation.hpp"
@@ -80,9 +82,17 @@ private:
     Noc1HungDetector hang_detector_;
 };
 
+// A firmware-backed TTDevice call, named so a failure reports which call ignored its NOC.
+struct FirmwareCall {
+    const char *name;
+    std::function<void(TTDevice &, NocId)> invoke;
+};
+
+class TTDeviceFirmwareCallNoc : public ::testing::TestWithParam<FirmwareCall> {};
+
 // The NOC passed to a TTDevice call is the one its firmware traffic goes out on, whichever NOC the
 // calling thread has selected.
-TEST(TTDeviceNoc, FirmwareCallRoutesOnThePassedNoc) {
+TEST_P(TTDeviceFirmwareCallNoc, RoutesOnThePassedNoc) {
     auto model = std::make_unique<FirmwareOnlyModel>();
     NiceMock<MockDeviceProtocol> &protocol = model->protocol_;
     TTDevice tt_device(std::move(model));
@@ -91,8 +101,17 @@ TEST(TTDeviceNoc, FirmwareCallRoutesOnThePassedNoc) {
     EXPECT_CALL(protocol, read_ctrl(_, _, _, _, NocId::NOC0, _)).Times(0);
     EXPECT_CALL(protocol, read_ctrl(_, _, _, _, NocId::NOC1, _)).Times(AtLeast(1));
 
-    tt_device.get_refclk_counter(NocId::NOC1);
+    GetParam().invoke(tt_device, NocId::NOC1);
 }
+
+INSTANTIATE_TEST_SUITE_P(
+    FirmwareCalls,
+    TTDeviceFirmwareCallNoc,
+    ::testing::Values(
+        FirmwareCall{"GetRefclkCounter", [](TTDevice &device, NocId noc) { device.get_refclk_counter(noc); }},
+        FirmwareCall{
+            "GetNocTranslationEnabled", [](TTDevice &device, NocId noc) { device.get_noc_translation_enabled(noc); }}),
+    [](const ::testing::TestParamInfo<FirmwareCall> &info) { return std::string(info.param.name); });
 
 // init_device() probes the NOC it is given for a hang, not the one the calling thread has selected.
 TEST(TTDeviceNoc, InitDeviceChecksThePassedNocForHang) {

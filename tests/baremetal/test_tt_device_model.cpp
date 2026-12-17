@@ -100,3 +100,18 @@ TEST(TTDeviceModelAccessPoints, DeviceAnswersFlatAddressFromTheModel) {
     EXPECT_EQ(model_ref.last_query->ordering, IoOrdering::STRICT);
     EXPECT_EQ(model_ref.last_query->offset, 0x100);
 }
+
+TEST(TTDeviceModelAccessPoints, DeviceResolvesTheCoreBeforeAskingTheModel) {
+    auto model = std::make_unique<TwoAccessPointModel>();
+    const TwoAccessPointModel &model_ref = *model;
+    const TTDevice device(std::move(model));
+
+    // A logical core needs the device's SocDescriptor to resolve. This device has none yet, so the query fails
+    // instead of reaching the model with the untranslated coordinate.
+    EXPECT_ANY_THROW(device.get_flat_address(
+        AccessPointId{3},
+        CoreCoord(1, 2, tt::CoreType::TENSIX, tt::CoordSystem::LOGICAL),
+        WindowFlags::UnicastRead,
+        IoOrdering::STRICT));
+    EXPECT_FALSE(model_ref.last_query.has_value());
+}

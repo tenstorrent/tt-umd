@@ -14,6 +14,7 @@
 namespace tt::umd {
 
 class RiscReset;
+class RtlSimProtocol;
 class SimulationProtocol;
 class SocDescriptor;
 class TTSimProtocol;
@@ -43,11 +44,13 @@ public:
         std::unique_ptr<SimulationSysmemManager> sysmem_manager,
         const std::shared_ptr<SocArchDescriptor> &soc_arch_descriptor);
 
-    // For RTL simulation, whose device installs its protocol and RiscReset once it exists.
+    // An RTL simulation chip over protocol, which this brings up. The architecture descriptor comes from the
+    // simulator's own SoC descriptor YAML when it exists, and from the architecture's constants otherwise.
+    // sysmem_manager is null for a client-mode device: its host memory lives in the remote host's process.
     SimulationTTDeviceModel(
+        std::unique_ptr<RtlSimProtocol> protocol,
         const SocDescriptor &soc_descriptor,
-        std::unique_ptr<SimulationSysmemManager> sysmem_manager,
-        const std::shared_ptr<SocArchDescriptor> &soc_arch_descriptor = nullptr);
+        std::unique_ptr<SimulationSysmemManager> sysmem_manager);
 
     ~SimulationTTDeviceModel() override;
 
@@ -58,9 +61,6 @@ public:
     // A simulator's clock is driven from the host, so polling the device has to advance it.
     void advance_device_execution() override;
 
-    // Installed by the RTL backend device, which serves the protocol's backend hooks itself.
-    void set_device_protocol(std::unique_ptr<SimulationProtocol> protocol);
-
     DeviceProtocol *get_device_protocol() override;
 
     // Serving a PcieInterface obliges this: TTDevice runs its bus-hang check during startup
@@ -70,10 +70,6 @@ public:
     DeviceFirmware *get_device_firmware() override;
 
     RiscReset *get_risc_reset() override;
-
-    // Installed by the RTL backend device: reset drives state only the backend owns, so the device
-    // builds the component and hands it over.
-    void set_risc_reset(std::unique_ptr<RiscReset> risc_reset);
 
     // Lent onward from the firmware, exactly as the silicon models do.
     FirmwareTelemetryReader *get_firmware_telemetry_reader() override;
@@ -88,6 +84,16 @@ public:
 
     // Typed, so the backend can wire the simulator's host-memory callbacks to the same manager.
     SimulationSysmemManager *get_system_memory_allocator() override;
+
+    // The protocol's: access points are where the simulator's sockets enter the chip's NOC.
+    std::vector<AccessPointId> get_access_points() const override;
+
+    std::optional<uint64_t> get_flat_address(
+        AccessPointId access_point,
+        tt_xy_pair core,
+        WindowFlags flags,
+        IoOrdering ordering,
+        uint64_t offset) const override;
 
 private:
     // Its precondition -- a protocol with a working transport -- is one only the protocol itself

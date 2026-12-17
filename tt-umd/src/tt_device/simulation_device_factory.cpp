@@ -21,8 +21,9 @@
 #include "tt-umd/soc_arch_descriptor.hpp"
 #include "tt-umd/soc_arch_descriptor_factory.hpp"
 #include "tt-umd/soc_descriptor.hpp"
-#include "tt-umd/tt_device/rtl_simulation_tt_device.hpp"
+#include "tt-umd/tt_device/tt_device.hpp"
 #include "tt-umd/utils/error.hpp"
+#include "tt_device/protocol/rtl_sim_protocol.hpp"
 #include "tt_device/protocol/tt_sim_protocol.hpp"
 #include "tt_device/simulation_device_factory_internal.hpp"
 #include "tt_device/tt_device_factory_internal.hpp"
@@ -43,6 +44,15 @@ std::unique_ptr<SimulationSysmemManager> make_sysmem_manager(int num_host_mem_ch
 std::unique_ptr<TTDevice> with_soc_descriptor_on_protocol(std::unique_ptr<TTDevice> device) {
     get_tt_sim_protocol(*device)->set_soc_descriptor(&device->get_soc_descriptor());
     return device;
+}
+
+std::unique_ptr<TTDevice> create_rtl_sim_tt_device(
+    std::unique_ptr<RtlSimProtocol> protocol,
+    const SocDescriptor &soc_descriptor,
+    std::unique_ptr<SimulationSysmemManager> sysmem_manager) {
+    return create_tt_device_with_soc_descriptor(
+        std::make_unique<SimulationTTDeviceModel>(std::move(protocol), soc_descriptor, std::move(sysmem_manager)),
+        soc_descriptor);
 }
 
 }  // namespace
@@ -92,12 +102,63 @@ TTSimProtocol *get_tt_sim_protocol(TTDevice &device) {
     return dynamic_cast<TTSimProtocol *>(device.get_device_protocol());
 }
 
+std::unique_ptr<TTDevice> create_rtl_sim_tt_device(
+    const std::filesystem::path &simulator_directory,
+    const SocDescriptor &soc_descriptor,
+    ChipId chip_id,
+    int num_host_mem_channels) {
+    log_info(tt::LogEmulationDriver, "Instantiating RTL simulation TTDevice");
+    return create_rtl_sim_tt_device(
+        std::make_unique<RtlSimProtocol>(simulator_directory, soc_descriptor),
+        soc_descriptor,
+        make_sysmem_manager(num_host_mem_channels, soc_descriptor.get_arch(), chip_id));
+}
+
+std::unique_ptr<TTDevice> create_rtl_sim_tt_device(
+    const std::shared_ptr<RtlSimSession> &session,
+    const RtlSimDeviceAccess &layout_device,
+    const std::filesystem::path &simulator_directory,
+    const SocDescriptor &soc_descriptor,
+    ChipId chip_id,
+    int num_host_mem_channels) {
+    log_info(tt::LogEmulationDriver, "Instantiating RTL simulation TTDevice");
+    return create_rtl_sim_tt_device(
+        std::make_unique<RtlSimProtocol>(session, layout_device, simulator_directory, soc_descriptor),
+        soc_descriptor,
+        make_sysmem_manager(num_host_mem_channels, soc_descriptor.get_arch(), chip_id));
+}
+
+std::unique_ptr<TTDevice> create_rtl_sim_client_tt_device(
+    ChipId chip_id, std::unique_ptr<SimulationClient> client, const SimulationServerDeviceInfo &device_info) {
+    UMD_ASSERT(
+        client != nullptr,
+        error::RuntimeError,
+        "Client-mode RTL simulation device requires a non-null SimulationClient.");
+    UMD_ASSERT(
+        device_info.status == 0,
+        error::RuntimeError,
+        fmt::format("Cannot build a client device from failed device info (status {}).", device_info.status));
+    // The connector already fetched the device identity over the socket (it needed the backend type
+    // to pick this device); build the SoC descriptor from it -- a client does not read a local build.
+    const SocDescriptor soc_descriptor = build_soc_descriptor(device_info);
+    return create_rtl_sim_tt_device(
+        std::make_unique<RtlSimProtocol>(soc_descriptor, std::move(client)),
+        soc_descriptor,
+        /*sysmem_manager=*/nullptr);
+}
+
+RtlSimProtocol *get_rtl_sim_protocol(TTDevice &device) {
+    return dynamic_cast<RtlSimProtocol *>(device.get_device_protocol());
+}
+
 std::unique_ptr<TTDevice> create_simulation_tt_device(
     const std::filesystem::path &simulator_path, int num_host_mem_channels) {
     if (simulator_path.extension() == ".so") {
         return create_tt_sim_tt_device(simulator_path, /*chip_id=*/0, num_host_mem_channels);
     }
-    return RtlSimulationTTDevice::create(simulator_path, num_host_mem_channels);
+    const SocDescriptor soc_descriptor(
+        std::make_shared<SocArchDescriptor>(get_simulator_soc_descriptor_path(simulator_path)));
+    return create_rtl_sim_tt_device(simulator_path, soc_descriptor, /*chip_id=*/0, num_host_mem_channels);
 }
 
 std::unique_ptr<TTDevice> create_simulation_tt_device(
@@ -114,8 +175,7 @@ std::unique_ptr<TTDevice> create_simulation_tt_device(
                 make_sysmem_manager(num_host_mem_channels, soc_descriptor.get_arch(), chip_id)),
             soc_descriptor));
     }
-    log_info(tt::LogEmulationDriver, "Instantiating RTL simulation device");
-    return std::make_unique<RtlSimulationTTDevice>(simulator_directory, soc_descriptor, chip_id, num_host_mem_channels);
+    return create_rtl_sim_tt_device(simulator_directory, soc_descriptor, chip_id, num_host_mem_channels);
 }
 
 std::map<ChipId, std::unique_ptr<TTDevice>> create_local_simulation_tt_devices(
@@ -159,7 +219,7 @@ std::map<ChipId, std::unique_ptr<TTDevice>> create_rtl_sim_ip_layout_tt_devices(
     // exists.
     auto session = std::make_shared<RtlSimSession>(simulator_directory, std::vector<std::string>{}, launch_simulator);
     const std::map<IpDeviceId, std::vector<AccessPointId>> layout_devices = layout.get_devices();
-    std::map<ChipId, std::unique_ptr<RtlSimulationTTDevice>> rtl_devices;
+    std::map<ChipId, std::unique_ptr<TTDevice>> devices;
     for (const auto &[chip_id, ip_device_id] : ip_devices) {
         RtlSimDeviceAccess layout_device{ip_device_id, {}};
         for (const AccessPointId access_point : layout_devices.at(ip_device_id)) {
@@ -168,7 +228,7 @@ std::map<ChipId, std::unique_ptr<TTDevice>> create_rtl_sim_ip_layout_tt_devices(
         }
         const SocDescriptor soc_descriptor(
             std::make_shared<SocArchDescriptor>(layout.get_soc_descriptor(ip_device_id).string()));
-        rtl_devices[chip_id] = std::make_unique<RtlSimulationTTDevice>(
+        devices[chip_id] = create_rtl_sim_tt_device(
             session, layout_device, simulator_directory, soc_descriptor, chip_id, num_host_mem_channels);
     }
     session->start();
@@ -176,13 +236,12 @@ std::map<ChipId, std::unique_ptr<TTDevice>> create_rtl_sim_ip_layout_tt_devices(
     // The build's ATT programming, if it ships one, goes in before any core runs.
     const std::optional<RtlSimAttProgram> att_program = RtlSimAttProgram::load(simulator_directory);
 
-    std::map<ChipId, std::unique_ptr<TTDevice>> devices;
     for (const auto &[chip_id, ip_device_id] : ip_devices) {
+        RtlSimProtocol *protocol = get_rtl_sim_protocol(*devices.at(chip_id));
         if (att_program.has_value()) {
-            att_program->apply(ip_device_id, *rtl_devices.at(chip_id)->get_communicator());
+            att_program->apply(ip_device_id, *protocol->get_communicator());
         }
-        rtl_devices.at(chip_id)->check_att_matches_map();
-        devices[chip_id] = std::move(rtl_devices.at(chip_id));
+        protocol->check_att_matches_map();
     }
     return devices;
 }

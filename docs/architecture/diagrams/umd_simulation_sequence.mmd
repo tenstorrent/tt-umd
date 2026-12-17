@@ -16,7 +16,7 @@ sequenceDiagram
     SD->>COM: TTSimCommunicator
     COM->>SIM: dlopen libttsim (shared), dlsym
     SD->>SIM: libttsim_init, configure iATU + sysmem
-  else any other directory: host, RtlSimulationTTDevice
+  else any other directory: host, TTDevice over RtlSimProtocol
     CL->>SD: simulation device factory
     SD->>COM: RtlSimCommunicator in RtlSimSession
     COM->>COM: NNG listen, export NNG_SOCKET_ADDR

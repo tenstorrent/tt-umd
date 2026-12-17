@@ -68,9 +68,11 @@ public:
      *
      * A no-op on architectures or KMD versions without power state management.
      *
+     * @deprecated Use set_power_state(uint16_t flags, uint16_t valid_flags). Removed in 2.0.0.
      * @param state The requested power state.
      */
-    virtual void set_power_state(PowerState state) = 0;
+    [[deprecated("Use set_power_state(uint16_t flags, uint16_t valid_flags)")]] virtual void set_power_state(
+        PowerState state) = 0;
 
     /**
      * @brief Returns whether the kernel driver accepts power state requests for this device.

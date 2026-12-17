@@ -176,7 +176,7 @@ void BlackholeDeviceFirmware::set_power_state(PowerState state, NocId noc_id) {
     if (pcie_interface_ == nullptr) {
         return;
     }
-    pcie_interface_->set_power_state(state);
+    pcie_interface_->set_power_state(state == PowerState::HIGH ? BUSY_POWER_FLAGS : 0, BUSY_POWER_FLAGS);
 }
 
 void BlackholeDeviceFirmware::set_clock_state(ClockState state, NocId noc_id) {

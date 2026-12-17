@@ -25,4 +25,8 @@ std::unique_ptr<ArchitectureImplementation> create_architecture_implementation(t
     }
 }
 
+std::unique_ptr<ArchitectureImplementation> ArchitectureImplementation::create(tt::ARCH architecture) {
+    return create_architecture_implementation(architecture);
+}
+
 }  // namespace tt::umd

@@ -15,6 +15,7 @@
 #include <cstring>
 #include <memory>
 #include <tt-logger/tt-logger.hpp>
+#include <utility>
 #include <vector>
 
 #include "hugepage.hpp"
@@ -81,12 +82,6 @@ void SimulationSysmemManager::init_sysmem(uint32_t num_host_mem_channels) {
     UMD_ASSERT(system_memory_ != MAP_FAILED, error::RuntimeError, "system_memory mmap() failed");
     madvise(system_memory_, total_size, MADV_HUGEPAGE);
     system_memory_size_ = total_size;
-
-    // The mapped-buffer arena starts immediately after the hugepage region so
-    // that device IO addresses assigned to mapped buffers (pcie_base_ + arena
-    // offset) never alias a hugepage channel address (pcie_base_ + channel *
-    // 1 GB, for channel in [0, num_channels)).
-    registry_->next_arena_offset = total_size;
 
     host_mem_channels_ = HostMemChannels(num_host_mem_channels);
     for (uint32_t i = 0; i < num_host_mem_channels; i++) {
@@ -217,7 +212,8 @@ std::unique_ptr<SysmemBuffer> SimulationSysmemManager::allocate_buffer(size_t si
     // Hold the arena lock through allocation and registration so an exhaustion failure cannot
     // allocate/populate host memory first, or race another allocation after the capacity check.
     std::lock_guard<std::mutex> lock(registry_->mutex);
-    check_arena_capacity(extent);
+    // Only the exhaustion check: register_and_wrap picks the offset once the mapping exists.
+    find_arena_offset(extent);
     void* mapping = mmap(nullptr, size, PROT_READ | PROT_WRITE, MAP_ANONYMOUS | MAP_PRIVATE | MAP_POPULATE, -1, 0);
     UMD_ASSERT(mapping != MAP_FAILED, error::RuntimeError, "Simulation sysmem buffer mmap() failed");
     // This mapping belongs to the buffer, so it is released along with the registry entry. The buffer
@@ -254,12 +250,27 @@ std::unique_ptr<SysmemBuffer> SimulationSysmemManager::map_user_buffer(
     return register_and_wrap(user_ptr, size, bind_to_noc, device_access, {});
 }
 
-void SimulationSysmemManager::check_arena_capacity(uint64_t extent) const {
+uint64_t SimulationSysmemManager::find_arena_offset(uint64_t extent) const {
+    // The arena starts right after the hugepage region, so a mapped buffer's device IO address (pcie_base_ + arena
+    // offset) never aliases a hugepage channel address (pcie_base_ + channel * 1 GB).
+    std::vector<std::pair<uint64_t, uint64_t>> held;
+    held.reserve(registry_->buffers.size());
+    for (const auto& b : registry_->buffers) {
+        held.emplace_back(b.arena_offset, b.extent);
+    }
+    std::sort(held.begin(), held.end());
+    uint64_t offset = system_memory_size_;
+    for (const auto& [start, length] : held) {
+        if (start >= offset && start - offset >= extent) {
+            break;
+        }
+        offset = std::max(offset, start + length);
+    }
     UMD_ASSERT(
-        registry_->next_arena_offset <= DEVICE_IO_WINDOW_SIZE &&
-            extent <= DEVICE_IO_WINDOW_SIZE - registry_->next_arena_offset,
+        offset <= DEVICE_IO_WINDOW_SIZE && extent <= DEVICE_IO_WINDOW_SIZE - offset,
         error::RuntimeError,
         "Simulation mapped-buffer arena exhausted.");
+    return offset;
 }
 
 std::unique_ptr<SysmemBuffer> SimulationSysmemManager::register_and_wrap(
@@ -270,15 +281,15 @@ std::unique_ptr<SysmemBuffer> SimulationSysmemManager::register_and_wrap(
     SysmemBuffer::Deleter release_backing_memory) {
     UMD_ASSERT(buffer != nullptr, error::RuntimeError, "Cannot map a null simulation buffer.");
     const uint64_t extent = mapped_extent(buffer, size);
-    check_arena_capacity(extent);
+    const uint64_t arena_offset = find_arena_offset(extent);
 
     // The arena hands out whole pages, so the buffer's address keeps its offset into the first one.
     static const auto page_size = sysconf(_SC_PAGESIZE);
     const uint64_t host_offset = reinterpret_cast<uintptr_t>(buffer) & (page_size - 1);
-    const uint64_t device_io_addr = pcie_base_ + registry_->next_arena_offset + host_offset;
+    const uint64_t device_io_addr = pcie_base_ + arena_offset + host_offset;
     const std::optional<uint64_t> noc_addr = bind_to_noc ? std::optional<uint64_t>(device_io_addr) : std::nullopt;
 
-    registry_->buffers.push_back({device_io_addr, buffer, size});
+    registry_->buffers.push_back({device_io_addr, buffer, size, arena_offset, extent});
     // The registry covers only the requested bytes, not the padding on either side of the mapping.
     std::weak_ptr<MappedBufferRegistry> weak_reg = registry_;
     try {
@@ -303,7 +314,6 @@ std::unique_ptr<SysmemBuffer> SimulationSysmemManager::register_and_wrap(
             };
         auto result =
             create_buffer(buffer, size, device_io_addr, communication_id_, std::move(deleter), noc_addr, device_access);
-        registry_->next_arena_offset += extent;
         return result;
     } catch (...) {
         registry_->buffers.pop_back();

@@ -120,14 +120,17 @@ public:
 private:
     void init_sysmem(uint32_t num_host_mem_channels);
 
-    // Caller holds registry_->mutex for capacity checks and registration.
-    void check_arena_capacity(uint64_t extent) const;
+    // Caller holds registry_->mutex. The lowest arena offset with extent bytes not held by a live buffer.
+    uint64_t find_arena_offset(uint64_t extent) const;
 
     struct MappedBuffer {
         // Device IO address (pcie_base_ + arena offset) of the first byte.
         uint64_t device_io_addr = 0;
         void* buffer = nullptr;
         size_t size = 0;
+        // Arena pages this buffer holds, from its arena offset; they return to the arena when it is freed.
+        uint64_t arena_offset = 0;
+        uint64_t extent = 0;
     };
 
     // Shared registry of active mapped-buffer entries.  Held by shared_ptr so
@@ -136,8 +139,6 @@ private:
     struct MappedBufferRegistry {
         std::mutex mutex;
         std::vector<MappedBuffer> buffers;
-        // Bump allocator: next arena offset (relative to pcie_base_) to assign.
-        uint64_t next_arena_offset = 0;
     };
 
     // Releases the hugepage-channel mapping without touching the registry, so grow_host_mem_channels

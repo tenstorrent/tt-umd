@@ -70,8 +70,7 @@ struct ScopedJumpGuard {
 
 SiliconTlbWindow::SiliconTlbWindow(std::unique_ptr<TlbHandle> handle, const tlb_data config, IoSafety io_safety) :
     tlb_handle_(std::move(handle)), io_safety_(io_safety) {
-    offset_from_aligned_addr_ = configure_tlb_aligned(*tlb_handle_, config);
-    update_io_timeout_callback();
+    configure_impl(config);
 }
 
 void SiliconTlbWindow::set_io_timeout_hang_check(const std::function<bool(NocId)> &hang_check) {
@@ -89,10 +88,10 @@ void SiliconTlbWindow::update_io_timeout_callback() {
         io_timeout_callback_ = []() -> bool { return true; };
         return;
     }
-    // The live TLB config's noc_sel is whatever the last (re)configure selected, so it identifies the
-    // in-flight op's NOC. is_false_alarm semantics (OpTimeoutGuard): healthy NOC => true (ignore the
-    // overrun), hung NOC => false (confirm it and abort with DeviceTimeoutError).
-    const NocId noc = static_cast<NocId>(handle_ref().get_config().noc_sel);
+    // An access only ever moves the entry's address, so the configured NOC is the in-flight op's NOC.
+    // is_false_alarm semantics (OpTimeoutGuard): healthy NOC => true (ignore the overrun), hung NOC =>
+    // false (confirm it and abort with DeviceTimeoutError).
+    const NocId noc = static_cast<NocId>(config_.noc_sel);
     auto hang_check = hang_check_;
     io_timeout_callback_ = [hang_check, noc]() -> bool { return !hang_check(noc); };
 }
@@ -100,8 +99,7 @@ void SiliconTlbWindow::update_io_timeout_callback() {
 template <typename Access>
 void SiliconTlbWindow::access_mapped(uint64_t offset, size_t size, size_t unit_size, const Access &access) {
     validate(offset, size);
-    access_tlb_mapping(
-        *tlb_handle_, tlb_handle_->get_config().local_offset, get_total_offset(offset), size, unit_size, access);
+    access_tlb_mapping(*tlb_handle_, config_, tlb_handle_->get_config().local_offset, offset, size, unit_size, access);
 }
 
 void SiliconTlbWindow::write16_impl(uint64_t offset, uint16_t value) {
@@ -189,7 +187,8 @@ void SiliconTlbWindow::read_block_impl(uint64_t offset, void *data, size_t size)
 // A fault here updates nothing (the handle assigns tlb_config_ only after the write lands), and every
 // transfer reconfigures first, so a half-written window is always fully rewritten before it is used.
 void SiliconTlbWindow::configure_impl(const tlb_data &new_config) {
-    offset_from_aligned_addr_ = configure_tlb_aligned(*tlb_handle_, new_config);
+    configure_tlb_aligned(*tlb_handle_, new_config);
+    config_ = new_config;
     update_io_timeout_callback();
 }
 
@@ -424,10 +423,10 @@ void SiliconTlbWindow::configure(const TargetIoWindowConfig &config, IoOrdering 
 }
 
 TargetIoWindowConfig SiliconTlbWindow::get_target_config() const {
-    return make_target_config(tlb_handle_->get_config(), get_base_address(), window_flags_);
+    return make_target_config(config_, get_base_address(), window_flags_);
 }
 
-IoOrdering SiliconTlbWindow::get_io_ordering() const { return get_tlb_ordering(tlb_handle_->get_config()); }
+IoOrdering SiliconTlbWindow::get_io_ordering() const { return get_tlb_ordering(config_); }
 
 size_t SiliconTlbWindow::get_size() const { return tlb_handle_->get_size(); }
 
@@ -437,15 +436,11 @@ HostMemoryCaching SiliconTlbWindow::get_memory_caching_type() const {
 
 TlbHandle &SiliconTlbWindow::handle_ref() const { return *tlb_handle_; }
 
-uint64_t SiliconTlbWindow::get_base_address() const {
-    return tlb_handle_->get_config().local_offset + offset_from_aligned_addr_;
-}
+uint64_t SiliconTlbWindow::get_base_address() const { return config_.local_offset; }
 
 void SiliconTlbWindow::validate(uint64_t offset, size_t size) const {
     validate_tlb_window_range(offset, size, get_size());
 }
-
-uint64_t SiliconTlbWindow::get_total_offset(uint64_t offset) const { return offset + offset_from_aligned_addr_; }
 
 WindowFlags SiliconTlbWindow::supported_window_flags() const {
     // Snoop is not among the AXI transaction attributes the entries carry, so it is never advertised.

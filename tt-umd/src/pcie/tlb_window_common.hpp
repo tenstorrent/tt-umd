@@ -29,45 +29,45 @@ void validate_tlb_window_range(uint64_t offset, size_t size, size_t window_size)
 // access falls between two of its unit_size device accesses rather than through one.
 void validate_tlb_split(uint64_t mapping_offset, size_t unit_size);
 
-// Performs an access of size bytes that starts mapping_offset bytes past mapped_addr, the TLB-size aligned device
-// address handle maps, by calling access(piece_mapping_offset, piece_start, piece_size) for each piece of it.
-// piece_start counts bytes from the start of the access. An access inside the mapping is one piece and leaves the
-// mapping untouched. One that runs past it is split at the TLB-size boundary, handle is remapped to the aligned
-// range of each piece in turn, and is mapped back to mapped_addr afterwards, so the window reports and accesses
-// the target it was configured to. unit_size is the device access width the pieces must not split (see
-// validate_tlb_split()). If a piece fails, handle may be left mapping that piece's range until the window is
-// next configured.
+// Performs an access of size bytes at offset past the window base config.local_offset, by calling
+// access(mapping_offset, piece_start, piece_size) for each piece of it that lies in one TLB-size aligned range, with
+// handle mapping that range. piece_start counts bytes from the start of the access. config is the window's own
+// descriptor, as configured; mapped_addr is the TLB-size aligned device address handle maps now. handle is
+// reprogrammed with config, moved to a piece's aligned range, only for a piece outside the range it maps, so a
+// handle left elsewhere by an earlier access is corrected rather than trusted. Afterwards handle maps the aligned
+// range of the window base again. unit_size is the device access width the pieces must not split (see
+// validate_tlb_split()).
 template <typename Access>
 void access_tlb_mapping(
     TlbHandle& handle,
+    const tlb_data& config,
     uint64_t mapped_addr,
-    uint64_t mapping_offset,
+    uint64_t offset,
     size_t size,
     size_t unit_size,
     const Access& access) {
     const uint64_t tlb_size = handle.get_size();
-    if (mapping_offset + size <= tlb_size) {
-        access(mapping_offset, 0, size);
-        return;
+    const uint64_t configured_addr = config.local_offset & ~(tlb_size - 1);
+    const uint64_t mapping_offset = config.local_offset - configured_addr + offset;
+    if (mapping_offset + size > tlb_size) {
+        validate_tlb_split(mapping_offset, unit_size);
     }
-    validate_tlb_split(mapping_offset, unit_size);
 
-    tlb_data piece_config = handle.get_config();
-    uint64_t current_addr = mapped_addr;
+    tlb_data piece_config = config;
     for (size_t piece_start = 0; piece_start < size;) {
-        const uint64_t piece_addr = mapped_addr + mapping_offset + piece_start;
+        const uint64_t piece_addr = config.local_offset + offset + piece_start;
         const uint64_t piece_aligned_addr = piece_addr & ~(tlb_size - 1);
         const size_t piece_size = std::min<uint64_t>(size - piece_start, piece_aligned_addr + tlb_size - piece_addr);
-        if (piece_aligned_addr != current_addr) {
+        if (piece_aligned_addr != mapped_addr) {
             piece_config.local_offset = piece_aligned_addr;
             handle.configure(piece_config);
-            current_addr = piece_aligned_addr;
+            mapped_addr = piece_aligned_addr;
         }
         access(piece_addr - piece_aligned_addr, piece_start, piece_size);
         piece_start += piece_size;
     }
-    if (current_addr != mapped_addr) {
-        piece_config.local_offset = mapped_addr;
+    if (mapped_addr != configured_addr) {
+        piece_config.local_offset = configured_addr;
         handle.configure(piece_config);
     }
 }

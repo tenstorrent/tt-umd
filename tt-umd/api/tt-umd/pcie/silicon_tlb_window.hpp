@@ -88,7 +88,7 @@ public:
     // The TLB handle backing this window. The window owns it.
     TlbHandle& handle_ref() const;
 
-    // Device address the window base maps to: the TLB entry's aligned address plus the offset into the mapping.
+    // Device address the window base maps to, as last configured.
     uint64_t get_base_address() const;
 
     // Installs (true) or removes (false) the process-wide SIGBUS handler that IoSafety::Enabled relies on.
@@ -104,7 +104,6 @@ private:
     bool carries_ordering() const;
 
     void validate(uint64_t offset, size_t size) const;
-    uint64_t get_total_offset(uint64_t offset) const;
 
     // Validates [offset, offset + size) and calls access(mapping_offset, piece_start, piece_size) for each piece
     // of it that lies in one TLB-size aligned range, with the entry mapping that range (see the class comment).
@@ -113,7 +112,7 @@ private:
 
     // Rebuilds io_timeout_callback_ (an OpTimeoutGuard is_false_alarm callback) for the window's currently
     // configured NOC: true means "healthy, false positive" so the overrun is ignored, false confirms it.
-    // The NOC is read from the live TLB config, so this must be called whenever the config or hang check
+    // The NOC is read from the window's configuration, so this must be called whenever the config or hang check
     // changes (construction, configure(), set_io_timeout_hang_check()). When no hang check is wired it
     // installs a callback that always reports a false alarm, so a bare per-op timeout never aborts on
     // time alone (avoids false-positive NOC hangs; see #2981).
@@ -153,8 +152,9 @@ private:
     void configure_impl(const tlb_data& new_config);
 
     std::unique_ptr<TlbHandle> tlb_handle_;
-    // Distance from the TLB-size aligned address the entry maps to the window base.
-    uint64_t offset_from_aligned_addr_ = 0;
+    // The descriptor last configured, base address unaligned. The entry maps it moved to some TLB-size aligned
+    // range, which an access past the base's own range changes; the window's target always comes from here.
+    tlb_data config_;
     const IoSafety io_safety_;
     // Non-direction WindowFlags of the last configure(TargetIoWindowConfig), reported by get_target_config().
     WindowFlags window_flags_ = WindowFlags::None;

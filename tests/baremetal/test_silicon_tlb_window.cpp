@@ -289,6 +289,20 @@ TEST_F(SiliconTlbWindowPastMapping, AccessPastTheMappingKeepsTheConfiguredTarget
     EXPECT_EQ(window_.handle_ref().get_config().local_offset, 0x0u);
 }
 
+// An access that fails past the mapping (SIGBUS, timeout) can leave the entry on the next range. The window
+// still reports, and accesses, the base it was configured to.
+TEST_F(SiliconTlbWindowPastMapping, EntryLeftOnTheNextRangeKeepsTheConfiguredTarget) {
+    tlb_data next_range;
+    next_range.local_offset = 0x200000;
+    window_.handle_ref().configure(next_range);
+
+    window_.write32(0, 0xA5A5F00D);
+
+    EXPECT_EQ(window_.get_base_address(), 0x1FFF00u);
+    EXPECT_EQ(window_.get_target_config().addr, 0x1FFF00u);
+    EXPECT_EQ(device_bytes(0x1FFF00, 4), (std::vector<uint8_t>{0x0D, 0xF0, 0xA5, 0xA5}));
+}
+
 TEST_F(SiliconTlbWindowPastMapping, AccessPastTheWindowSizeThrows) {
     uint8_t byte = 0;
 

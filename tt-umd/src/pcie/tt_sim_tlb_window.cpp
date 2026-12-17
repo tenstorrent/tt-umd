@@ -23,7 +23,7 @@ namespace tt::umd {
 
 TTSimTlbWindow::TTSimTlbWindow(std::unique_ptr<TlbHandle> handle, TTSimCommunicator* communicator) :
     tlb_handle_(std::move(handle)), sim_communicator_(communicator) {
-    offset_from_aligned_addr_ = configure_tlb_aligned(*tlb_handle_, tlb_data{});
+    configure_tlb_aligned(*tlb_handle_, config_);
 }
 
 void TTSimTlbWindow::write16(uint64_t offset, uint16_t value) { write_block(offset, &value, sizeof(value)); }
@@ -66,8 +66,9 @@ void TTSimTlbWindow::write_block(uint64_t offset, const void* data, size_t size)
     validate_tlb_window_range(offset, size, get_size());
     access_tlb_mapping(
         *tlb_handle_,
+        config_,
         simulated_tlb_device_address(*tlb_handle_, 0),
-        offset_from_aligned_addr_ + offset,
+        offset,
         size,
         1,
         [&](uint64_t mapping_offset, size_t piece_start, size_t piece_size) {
@@ -79,8 +80,9 @@ void TTSimTlbWindow::read_block(uint64_t offset, void* data, size_t size) {
     validate_tlb_window_range(offset, size, get_size());
     access_tlb_mapping(
         *tlb_handle_,
+        config_,
         simulated_tlb_device_address(*tlb_handle_, 0),
-        offset_from_aligned_addr_ + offset,
+        offset,
         size,
         1,
         [&](uint64_t mapping_offset, size_t piece_start, size_t piece_size) {
@@ -127,18 +129,16 @@ void TTSimTlbWindow::configure(const TargetIoWindowConfig& config) {
 }
 
 void TTSimTlbWindow::configure(const TargetIoWindowConfig& config, IoOrdering ordering) {
-    offset_from_aligned_addr_ = configure_tlb_aligned(
-        *tlb_handle_,
-        make_tlb_config(tlb_handle_->get_arch(), config, ordering, WindowFlags::None, /*carries_ordering=*/true));
+    const tlb_data tlb_config =
+        make_tlb_config(tlb_handle_->get_arch(), config, ordering, WindowFlags::None, /*carries_ordering=*/true);
+    configure_tlb_aligned(*tlb_handle_, tlb_config);
+    config_ = tlb_config;
     ordering_ = ordering;
 }
 
 // configure() accepts no non-direction flag, so there are none to report.
 TargetIoWindowConfig TTSimTlbWindow::get_target_config() const {
-    return make_target_config(
-        tlb_handle_->get_config(),
-        simulated_tlb_device_address(*tlb_handle_, offset_from_aligned_addr_),
-        WindowFlags::None);
+    return make_target_config(config_, config_.local_offset, WindowFlags::None);
 }
 
 IoOrdering TTSimTlbWindow::get_io_ordering() const { return ordering_; }

@@ -11,6 +11,7 @@
 #include "tt-umd/io_window/io_window.hpp"
 #include "tt-umd/pcie/tlb_handle.hpp"
 #include "tt-umd/types/io_window_config.hpp"
+#include "tt-umd/types/tlb.hpp"
 
 namespace tt::umd {
 
@@ -56,8 +57,9 @@ private:
     uint64_t get_physical_address(uint64_t mapping_offset) const;
 
     std::unique_ptr<TlbHandle> tlb_handle_;
-    // Distance from the TLB-size aligned address the entry maps to the window base.
-    uint64_t offset_from_aligned_addr_ = 0;
+    // The descriptor last configured, base address unaligned. The entry maps it moved to some TLB-size aligned
+    // range, which an access past the base's own range changes; the window's target always comes from here.
+    tlb_data config_;
     // The simulated handle keeps no ordering, and the simulator serves every access synchronously, so any
     // ordering is honored; the window reports the one it was configured with.
     IoOrdering ordering_ = IoOrdering::STRICT;

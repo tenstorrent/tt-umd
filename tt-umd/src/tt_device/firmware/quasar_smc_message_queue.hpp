@@ -19,7 +19,8 @@ class DeviceProtocol;
  *
  * A ring of four request and four response slots, found through the pointer the firmware leaves in
  * the SMC's cold SCRATCH[3] register. The host reaches the SMC by flat system physical address
- * alone, so every access is a single 32-bit control access over NOC0 with no core coordinate.
+ * alone, so every access is a single control access over NOC0 with no core coordinate: 32-bit for
+ * the queue, 64-bit for the mailbox doorbell.
  *
  * Nothing on the device arbitrates between host users of the queue, so the caller serializes every
  * sender to the same SMC, across threads and processes.

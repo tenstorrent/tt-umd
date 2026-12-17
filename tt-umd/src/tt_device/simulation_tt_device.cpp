@@ -50,7 +50,7 @@ public:
         TargetIoWindowConfig target, HostIoWindowConfig host, IoOrdering ordering) override {
         const TlbMapping mapping = host.mapping == HostMemoryCaching::WC ? TlbMapping::WC : TlbMapping::UC;
         std::unique_ptr<IoWindow> window =
-            device_.allocate_tlb_window(fit_tlb_window_size(device_.get_arch(), target.addr, host.size), mapping);
+            device_.allocate_tlb_window(fit_tlb_window_size(device_.get_arch(), host.size), mapping);
         window->configure(target, ordering);
         return window;
     }

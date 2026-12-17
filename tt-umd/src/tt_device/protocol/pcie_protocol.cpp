@@ -220,7 +220,7 @@ std::unique_ptr<IoWindow> PcieProtocol::create_io_window(
     TargetIoWindowConfig target, HostIoWindowConfig host, IoOrdering ordering) {
     const TlbMapping mapping = host.mapping == HostMemoryCaching::WC ? TlbMapping::WC : TlbMapping::UC;
     std::unique_ptr<SiliconTlbWindow> window =
-        allocate_tlb_window(fit_tlb_window_size(pci_device_->get_arch(), target.addr, host.size), mapping);
+        allocate_tlb_window(fit_tlb_window_size(pci_device_->get_arch(), host.size), mapping);
     window->set_io_timeout_hang_check(io_timeout_hang_check_);
     window->configure(target, ordering);
     return window;

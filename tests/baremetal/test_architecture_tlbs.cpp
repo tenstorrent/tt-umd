@@ -4,10 +4,13 @@
 
 #include <gtest/gtest.h>
 
+#include <cstddef>
 #include <cstdint>
 #include <exception>
 #include <string>
+#include <utility>
 
+#include "arch/tlb_window_size.hpp"
 #include "tt-umd/arch/architecture_tlbs.hpp"
 #include "tt-umd/arch/blackhole_implementation.hpp"
 #include "tt-umd/arch/grendel_implementation.hpp"
@@ -137,4 +140,26 @@ TEST(ArchitectureTlbs, AxiAttributesAreCarriedOnlyWhereTheEntryHasRoomForThem) {
 
     // Quasar's entry carries the non-cacheable bit.
     EXPECT_TRUE(get_architecture_tlbs(tt::ARCH::QUASAR).carries_axi_attributes);
+}
+
+// Blackhole has 2MB and 4GB windows. Each pair is a requested size and the window size picked for it.
+class FitTlbWindowSizeTest : public ::testing::TestWithParam<std::pair<size_t, size_t>> {};
+
+INSTANTIATE_TEST_SUITE_P(
+    Blackhole,
+    FitTlbWindowSizeTest,
+    testing::Values(
+        // Zero leaves the choice to the allocator.
+        std::pair<size_t, size_t>{0, 0},
+        std::pair<size_t, size_t>{1, 0x200000},
+        std::pair<size_t, size_t>{0x200000, 0x200000},
+        std::pair<size_t, size_t>{0x200001, 0x100000000},
+        std::pair<size_t, size_t>{0x100000000, 0x100000000}));
+
+TEST_P(FitTlbWindowSizeTest, PicksSmallestWindowHoldingTheSize) {
+    EXPECT_EQ(fit_tlb_window_size(tt::ARCH::BLACKHOLE, GetParam().first), GetParam().second);
+}
+
+TEST(FitTlbWindowSize, ThrowsForSizeLargerThanEveryWindow) {
+    EXPECT_THROW(fit_tlb_window_size(tt::ARCH::BLACKHOLE, 0x100000001), std::exception);
 }

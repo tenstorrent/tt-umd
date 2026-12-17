@@ -6,11 +6,10 @@
 #include <gtest/gtest.h>
 
 #include <cstdint>
-#include <map>
 #include <optional>
 #include <string>
-#include <utility>
 
+#include "tests/test_utils/fake_telemetry_reader.hpp"
 #include "tests/test_utils/protocol_mocks.hpp"
 #include "tt-umd/firmware/firmware_info_provider_implementation.hpp"
 #include "tt-umd/firmware_telemetry/firmware_telemetry_reader.hpp"
@@ -22,21 +21,6 @@ using namespace tt::umd;
 using namespace tt::umd::test_utils;
 using ::testing::NiceMock;
 
-namespace {
-
-// Serves a fixed set of telemetry entries.
-class FakeTelemetryReader : public FirmwareTelemetryReader {
-public:
-    explicit FakeTelemetryReader(std::map<uint8_t, uint32_t> entries) : entries_(std::move(entries)) {}
-
-    uint32_t read_entry(uint8_t tag, NocId /*noc_id*/) override { return entries_.at(tag); }
-
-    bool is_entry_available(uint8_t tag, NocId /*noc_id*/) override { return entries_.count(tag) != 0; }
-
-private:
-    std::map<uint8_t, uint32_t> entries_;
-};
-
 struct DeviceEventsCapabilityCase {
     std::string name;
     uint32_t capabilities_word;
@@ -46,8 +30,6 @@ struct DeviceEventsCapabilityCase {
 };
 
 class DeviceEventsCapabilityTest : public ::testing::TestWithParam<DeviceEventsCapabilityCase> {};
-
-}  // namespace
 
 // Blackhole 19.18 firmware reports device events in bit 4 of tags 78 and 79; the neighbouring bits belong to other
 // features.

@@ -189,7 +189,7 @@ TEST(ApiSimulationSysmemManager, BufferDeleterRunsOnceAtDestruction) {
         auto buffer = TestBufferFactory::create_buffer(
             buffer_va,
             128,
-            /*device_io_addr=*/0x1040,
+            /*iova=*/0x1040,
             /*communication_id=*/7,
             deleter.AsStdFunction(),
             std::nullopt,
@@ -208,7 +208,7 @@ TEST(ApiSimulationSysmemManager, UnalignedBufferReportsIovaOfItsOwnStart) {
     auto buffer = TestBufferFactory::create_buffer(
         user_va,
         128,
-        /*device_io_addr=*/0x1040,
+        /*iova=*/0x1040,
         /*communication_id=*/7,
         SysmemBuffer::Deleter{},
         std::nullopt,
@@ -229,7 +229,7 @@ TEST(ApiSimulationSysmemManager, BindNocAddressIsNoOpWhenAlreadyBound) {
     auto buffer = TestBufferFactory::create_buffer(
         backing.data(),
         backing.size(),
-        /*device_io_addr=*/0x1000,
+        /*iova=*/0x1000,
         /*communication_id=*/2,
         SysmemBuffer::Deleter{},
         std::optional<uint64_t>(0x1234),
@@ -257,7 +257,7 @@ TEST(ApiSimulationSysmemManager, BindNocAddressRunsInjectedBinderOnce) {
     auto buffer = TestBufferFactory::create_buffer(
         backing.data(),
         backing.size(),
-        /*device_io_addr=*/0x1000,
+        /*iova=*/0x1000,
         /*communication_id=*/2,
         SysmemBuffer::Deleter{},
         std::nullopt,
@@ -286,7 +286,7 @@ TEST(ApiSimulationSysmemManager, BindNocAddressSkipsBinderWhenAlreadyBound) {
     auto buffer = TestBufferFactory::create_buffer(
         backing.data(),
         backing.size(),
-        /*device_io_addr=*/0x1000,
+        /*iova=*/0x1000,
         /*communication_id=*/2,
         SysmemBuffer::Deleter{},
         std::optional<uint64_t>(0x1234),
@@ -304,7 +304,7 @@ TEST(ApiSimulationSysmemManager, BindNocAddressThrowsWhenUnbound) {
     auto buffer = TestBufferFactory::create_buffer(
         backing.data(),
         backing.size(),
-        /*device_io_addr=*/0x1000,
+        /*iova=*/0x1000,
         /*communication_id=*/2,
         SysmemBuffer::Deleter{},
         std::nullopt,
@@ -324,7 +324,7 @@ TEST(ApiSimulationSysmemManager, BufferWithoutDeleterDestructsCleanly) {
         auto buffer = TestBufferFactory::create_buffer(
             backing.data(),
             backing.size(),
-            /*device_io_addr=*/0x2000,
+            /*iova=*/0x2000,
             /*communication_id=*/1,
             SysmemBuffer::Deleter{},
             std::nullopt,
@@ -341,7 +341,7 @@ TEST(ApiSimulationSysmemManager, ThrowingBufferDeleterDoesNotEscapeDestruction) 
         auto buffer = TestBufferFactory::create_buffer(
             backing.data(),
             backing.size(),
-            /*device_io_addr=*/0x3000,
+            /*iova=*/0x3000,
             /*communication_id=*/1,
             SysmemBuffer::Deleter{[](void*) { throw std::runtime_error("deleter failed"); }},
             std::nullopt,

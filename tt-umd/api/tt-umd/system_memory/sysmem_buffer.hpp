@@ -187,10 +187,10 @@ private:
     // from the device and, for buffers the allocator allocated, frees them.
     std::unique_ptr<void, Deleter> system_memory_ptr_;
 
-    DeviceBufferAccess device_access_ = DeviceBufferAccess::READ_WRITE;
+    DeviceBufferAccess device_access_;
 
-    // Device this buffer's IOVA is valid for. -1 when unknown.
-    int communication_id_ = -1;
+    // Device this buffer's IOVA is valid for.
+    int communication_id_;
 };
 
 }  // namespace tt::umd

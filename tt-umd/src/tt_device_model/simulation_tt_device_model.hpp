@@ -13,8 +13,8 @@
 
 namespace tt::umd {
 
-class IoWindowFactory;
 class RiscReset;
+class SimulationProtocol;
 class SocDescriptor;
 class TTSimProtocol;
 
@@ -25,31 +25,41 @@ class TTSimProtocol;
 // actually differ between them.
 class SimulationTTDeviceModel : public TTDeviceModel {
 public:
-    // The architecture descriptor is resolved from, in order: one supplied by the caller, the
-    // simulator's own SoC descriptor YAML, then the architecture's constants. Resolving it here is
-    // what stops construct_soc_descriptor() rebuilding it from architecture defaults instead.
+    // A TTSim chip over protocol, which this brings up. The architecture descriptor is resolved from, in order: one
+    // supplied by the caller, the simulator's own SoC descriptor YAML, then the architecture's constants. Resolving it
+    // here is what stops construct_soc_descriptor() rebuilding it from architecture defaults instead.
     // sysmem_manager is null for a client-mode device: its host memory lives in the remote host's process.
+    SimulationTTDeviceModel(
+        std::unique_ptr<TTSimProtocol> protocol,
+        const SocDescriptor &soc_descriptor,
+        std::unique_ptr<SimulationSysmemManager> sysmem_manager);
+
+    // For a TTSim chip whose SoC descriptor is built only once it can be read, so there is none to take
+    // the architecture from yet. The architecture descriptor is the caller's, or the architecture's
+    // constants when null.
+    SimulationTTDeviceModel(
+        std::unique_ptr<TTSimProtocol> protocol,
+        tt::ARCH arch,
+        std::unique_ptr<SimulationSysmemManager> sysmem_manager,
+        const std::shared_ptr<SocArchDescriptor> &soc_arch_descriptor);
+
+    // For RTL simulation, whose device installs its protocol and RiscReset once it exists.
     SimulationTTDeviceModel(
         const SocDescriptor &soc_descriptor,
         std::unique_ptr<SimulationSysmemManager> sysmem_manager,
         const std::shared_ptr<SocArchDescriptor> &soc_arch_descriptor = nullptr);
 
-    // For a device whose SoC descriptor is built only once it can be read, so there is none to take
-    // the architecture from yet. The architecture descriptor is the caller's, or the architecture's
-    // constants when null.
-    SimulationTTDeviceModel(
-        tt::ARCH arch,
-        std::unique_ptr<SimulationSysmemManager> sysmem_manager,
-        const std::shared_ptr<SocArchDescriptor> &soc_arch_descriptor);
-
     ~SimulationTTDeviceModel() override;
 
+    // Windows sit over the simulator's TLBs, which the protocol allocates and drives.
     std::unique_ptr<IoWindow> create_io_window(
         TargetIoWindowConfig target, HostIoWindowConfig host, IoOrdering ordering) override;
 
-    // Installed by the backend device: windows sit over the simulator's TLBs, which only the backend
-    // can allocate and drive.
-    void set_io_window_factory(std::unique_ptr<IoWindowFactory> io_window_factory);
+    // A simulator's clock is driven from the host, so polling the device has to advance it.
+    void advance_device_execution() override;
+
+    // Installed by the RTL backend device, which serves the protocol's backend hooks itself.
+    void set_device_protocol(std::unique_ptr<SimulationProtocol> protocol);
 
     DeviceProtocol *get_device_protocol() override;
 
@@ -61,7 +71,7 @@ public:
 
     RiscReset *get_risc_reset() override;
 
-    // Installed by the backend device: reset drives state only the backend owns, so the device
+    // Installed by the RTL backend device: reset drives state only the backend owns, so the device
     // builds the component and hands it over.
     void set_risc_reset(std::unique_ptr<RiscReset> risc_reset);
 
@@ -76,30 +86,38 @@ public:
 
     std::shared_ptr<SocArchDescriptor> get_shared_soc_arch_descriptor() override;
 
-    // Typed, so the device can wire the simulator's host-memory callbacks to the same manager.
+    // Typed, so the backend can wire the simulator's host-memory callbacks to the same manager.
     SimulationSysmemManager *get_system_memory_allocator() override;
 
 private:
     // Its precondition -- a protocol with a working transport -- is one only the protocol itself
-    // can know it has met, so attach() is the single caller rather than this being public with a
+    // can know it has met, so TTSimProtocol is the single caller rather than this being public with a
     // condition no one outside can check.
     friend class TTSimProtocol;
 
+    // The components every simulated device has, whichever backend serves it.
+    SimulationTTDeviceModel(
+        tt::ARCH arch,
+        std::unique_ptr<SimulationSysmemManager> sysmem_manager,
+        const std::shared_ptr<SocArchDescriptor> &soc_arch_descriptor);
+
     // Replace the firmware that reports nothing with the architecture's own, which reads what the
-    // simulator publishes. Called only once a usable protocol is attached: an architecture firmware
-    // reads the device in its constructor. A no-op for architectures that publish no firmware state.
-    void use_arch_device_firmware();
+    // simulator publishes through protocol. Called only once the protocol's transport works: an
+    // architecture firmware reads the device in its constructor. A no-op for architectures that
+    // publish no firmware state.
+    void use_arch_device_firmware(TTSimProtocol &protocol);
 
     // Which architecture's firmware use_arch_device_firmware() installs.
     tt::ARCH arch_;
     std::shared_ptr<SocArchDescriptor> soc_arch_descriptor_;
     std::unique_ptr<ArchitectureImplementation> architecture_impl_;
-    std::unique_ptr<TTSimProtocol> tt_sim_protocol_;
+    // Declared before the protocol: the simulator writes host memory through it until the protocol shuts it down.
+    std::unique_ptr<SimulationSysmemManager> sysmem_manager_;
+    std::unique_ptr<SimulationProtocol> protocol_;
     std::unique_ptr<HangDetector> hang_detector_;
+    // Declared after the protocol, which they borrow, so they are destroyed first.
     std::unique_ptr<DeviceFirmware> device_firmware_;
     std::unique_ptr<RiscReset> risc_reset_;
-    std::unique_ptr<IoWindowFactory> io_window_factory_;
-    std::unique_ptr<SimulationSysmemManager> sysmem_manager_;
     // The telemetry reader and info provider belong to the concrete architecture firmwares rather
     // than to the DeviceFirmware interface, and exist only once init_firmware has run, so they are
     // captured as lookups read at call time. Empty while the firmware reports nothing.

@@ -10,20 +10,19 @@
 
 namespace tt::umd {
 class ArchitectureImplementation;
-class TTDevice;
+class DeviceProtocol;
 
 /**
  * @brief RiscReset for a TTSim device: a read-modify-write of the soft-reset register, inverted and
  * widened to 64 bits on Quasar, whose DM cores hold the opposite reset polarity.
  *
- * The accesses go through the device rather than its protocol because only the device dispatches
- * between a simulator in this process and one reached over a socket. The device and the
- * architecture implementation are owned by the backend and must outlive this object.
+ * The protocol and the architecture implementation are owned by the model and must outlive this
+ * object.
  */
 class TTSimRiscReset : public RiscReset {
 public:
     TTSimRiscReset(
-        TTDevice* device,
+        DeviceProtocol* protocol,
         ArchitectureImplementation* architecture_impl,
         bool inverted_reset_polarity,
         std::recursive_mutex& device_lock);
@@ -37,9 +36,9 @@ public:
 
 private:
     // Applies the selected bits to the register, either setting or clearing them.
-    void update_reset_register(tt_xy_pair core, RiscType selected_riscs, bool set_bits);
+    void update_reset_register(tt_xy_pair core, RiscType selected_riscs, bool set_bits, NocId noc_id);
 
-    TTDevice* device_ = nullptr;
+    DeviceProtocol* protocol_ = nullptr;
     ArchitectureImplementation* architecture_impl_ = nullptr;
     bool inverted_reset_polarity_ = false;
     std::recursive_mutex& device_lock_;

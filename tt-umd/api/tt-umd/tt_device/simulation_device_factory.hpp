@@ -19,7 +19,7 @@ class TTDevice;
 
 /**
  * Creates a simulation TTDevice from a simulator path.
- * If the path ends with ".so", creates a TTSimTTDevice (functional simulator).
+ * If the path ends with ".so", creates a TTDevice over the TTSim functional simulator.
  * Otherwise, creates an RtlSimulationTTDevice (RTL simulator).
  *
  * @param simulator_path Path to the simulator binary (.so) or RTL simulator directory

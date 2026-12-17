@@ -21,7 +21,6 @@ classDiagram
     init_device()
   }
   TTDevice <|-- SimulationTTDevice
-  SimulationTTDevice <|-- TTSimTTDevice
   SimulationTTDevice <|-- RtlSimulationTTDevice
   TTDevice *-- TTDeviceModel : owns model_
   class TTDeviceModel {
@@ -39,14 +38,16 @@ classDiagram
   DeviceProtocol <|-- PcieProtocol
   DeviceProtocol <|-- KmdProtocol
   DeviceProtocol <|-- RemoteProtocol
-  DeviceProtocol <|-- TTSimProtocol
+  DeviceProtocol <|-- SimulationProtocol
+  SimulationProtocol <|-- TTSimProtocol
   DeviceProtocol <|-- SimulationNocProtocol
   DeviceProtocol <|-- SWEmuleProtocol
   WormholeTTDeviceModel *-- PcieProtocol : local
   WormholeTTDeviceModel *-- RemoteProtocol : remote
   BlackholeTTDeviceModel *-- PcieProtocol
   GrendelTTDeviceModel *-- KmdProtocol
-  SimulationTTDeviceModel *-- TTSimProtocol
+  SimulationTTDeviceModel *-- SimulationProtocol : TTSimProtocol, or RTL's
+  SimulationTTDevice ..> SimulationProtocol : installs RTL's, serving its hooks
   RtlSimulationTTDevice *-- SimulationNocProtocol : for RISC reset
   SWEmuleTTDeviceModel *-- SWEmuleProtocol
   SWEmuleTTDeviceModel *-- SWEmuleDeviceMemory : owns the emulated cores

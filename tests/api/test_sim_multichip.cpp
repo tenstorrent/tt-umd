@@ -558,7 +558,8 @@ TEST_F(TTSimDiscoveryTest, HarvestingComesFromTheDevice) {
         }
         EXPECT_EQ(cluster_desc->get_harvesting_masks(chip).eth_harvesting_mask, expected_eth_harvesting_mask)
             << "chip " << chip << " ETH harvesting did not come from telemetry";
-        EXPECT_EQ(cluster.get_soc_descriptor(chip).harvesting_masks.eth_harvesting_mask, expected_eth_harvesting_mask)
+        EXPECT_EQ(
+            cluster.get_soc_descriptor(chip).get_harvesting_masks().eth_harvesting_mask, expected_eth_harvesting_mask)
             << "chip " << chip << " SoC descriptor ETH harvesting did not come from telemetry";
 
         // Whatever the image harvests, the descriptor and the SoC descriptor built from it have to

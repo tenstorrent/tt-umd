@@ -34,7 +34,8 @@ public:
 
     /**
      * Create a simulation TlbHandle for TTSimTlbWindow.
-     * This bypasses the hardware constructor and sets up simulation state.
+     * This bypasses the hardware constructor and sets up simulation state. With a bypassed allocator, the
+     * handle has no BAR window: it ignores quasar_inbound_route and is never mapped through the BAR.
      */
     static std::unique_ptr<TTSimTlbHandle> create(
         std::shared_ptr<SimulationTlbAllocator> allocator,

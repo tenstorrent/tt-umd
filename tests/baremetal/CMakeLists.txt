@@ -62,6 +62,7 @@ if(TT_UMD_BUILD_SIMULATION)
             test_rtl_sim_ip_block_layout.cpp
             test_rtl_sim_session.cpp
             test_rtl_sim_tlb_window.cpp
+            test_tt_sim_tlb_handle.cpp
             test_word_access.cpp
     )
 endif()

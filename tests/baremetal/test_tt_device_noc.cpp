@@ -18,6 +18,7 @@
 #include "tt-umd/tt_device_model/tt_device_model.hpp"
 #include "tt-umd/types/arch.hpp"
 #include "tt-umd/types/noc_id.hpp"
+#include "tt-umd/utils/error.hpp"
 #include "tt_device/firmware/wormhole_device_firmware.hpp"
 
 using namespace tt::umd;
@@ -118,7 +119,8 @@ TEST(TTDeviceNoc, InitDeviceChecksThePassedNocForHang) {
     TTDevice tt_device(std::make_unique<Noc1HungModel>());
     NocIdSwitcher thread_noc(NocId::NOC0);
 
-    EXPECT_THROW(tt_device.init_device(std::chrono::milliseconds(0), NocId::NOC1), error::NocHangError);
+    EXPECT_THROW(
+        tt_device.init_device(std::chrono::milliseconds(0), NocId::NOC1), error::UmdException<error::NocHangError>);
 }
 
 }  // namespace

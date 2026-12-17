@@ -5,11 +5,14 @@
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 
+#include <chrono>
 #include <memory>
 
 #include "tests/test_utils/protocol_mocks.hpp"
 #include "tt-umd/arch/architecture_implementation.hpp"
+#include "tt-umd/tt_device/hang_detection/hang_detector.hpp"
 #include "tt-umd/tt_device/tt_device.hpp"
+#include "tt-umd/tt_device/tt_device_error.hpp"
 #include "tt-umd/tt_device_model/tt_device_model.hpp"
 #include "tt-umd/types/arch.hpp"
 #include "tt-umd/types/noc_id.hpp"
@@ -57,6 +60,26 @@ private:
     WormholeDeviceFirmware firmware_;
 };
 
+// Reports NOC1 as hung and NOC0 as healthy, so a hang error names the NOC that was probed.
+class Noc1HungDetector : public HangDetector {
+protected:
+    uint32_t read_hang_check_reg_via_bus() override { return 0; }
+
+    uint32_t read_hang_check_reg_via_noc(NocId noc) override { return noc == NocId::NOC1 ? HANG_READ_VALUE : 0; }
+
+    bool is_bus_available() const override { return true; }
+
+    bool is_noc_available() const override { return true; }
+};
+
+class Noc1HungModel : public FirmwareOnlyModel {
+public:
+    HangDetector *get_hang_detector() override { return &hang_detector_; }
+
+private:
+    Noc1HungDetector hang_detector_;
+};
+
 // The NOC passed to a TTDevice call is the one its firmware traffic goes out on, whichever NOC the
 // calling thread has selected.
 TEST(TTDeviceNoc, FirmwareCallRoutesOnThePassedNoc) {
@@ -69,6 +92,14 @@ TEST(TTDeviceNoc, FirmwareCallRoutesOnThePassedNoc) {
     EXPECT_CALL(protocol, read_ctrl(_, _, _, _, NocId::NOC1, _)).Times(AtLeast(1));
 
     tt_device.get_refclk_counter(NocId::NOC1);
+}
+
+// init_device() probes the NOC it is given for a hang, not the one the calling thread has selected.
+TEST(TTDeviceNoc, InitDeviceChecksThePassedNocForHang) {
+    TTDevice tt_device(std::make_unique<Noc1HungModel>());
+    NocIdSwitcher thread_noc(NocId::NOC0);
+
+    EXPECT_THROW(tt_device.init_device(std::chrono::milliseconds(0), NocId::NOC1), error::NocHangError);
 }
 
 }  // namespace

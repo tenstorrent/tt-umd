@@ -73,7 +73,7 @@ void TTDevice::init_device(const std::chrono::milliseconds timeout_ms, NocId noc
     }
     // Going through is_noc_hung() rather than the detector directly skips the check for a model without a hang
     // detector, and picks up its warning for a protocol that cannot run the check at all.
-    const NocId hang_check_noc = is_selected_noc1() ? NocId::NOC1 : NocId::NOC0;
+    const NocId hang_check_noc = noc == NocId::NOC1 ? NocId::NOC1 : NocId::NOC0;
     if (is_noc_hung(hang_check_noc, HangAction::RETURN)) {
         UMD_THROW(error::NocHangError, *this, hang_check_noc);
     }

@@ -119,11 +119,6 @@ tt_xy_pair SocArchDescriptor::get_grid_size_from_path(const std::string& soc_des
 }
 
 void SocArchDescriptor::build_derived_data() {
-    // Clear derived data in case this is called more than once.
-    cores_.clear();
-    dram_core_channel_map_.clear();
-    ethernet_core_channel_map_.clear();
-
     // Build core descriptor map.
     for (const auto& firmware_core : firmware_cores_) {
         CoreDescriptor core_descriptor;

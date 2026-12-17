@@ -39,8 +39,6 @@ struct CoreDescriptor {
 // per-chip runtime state like harvesting masks or NOC translation settings.
 class SocArchDescriptor {
 public:
-    virtual ~SocArchDescriptor() = default;
-
     // Create from architecture enum (uses hardcoded constants).
     SocArchDescriptor(tt::ARCH arch);
 

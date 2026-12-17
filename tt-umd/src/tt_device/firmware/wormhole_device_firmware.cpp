@@ -469,8 +469,17 @@ void WormholeDeviceFirmware::wait_for_clock_state(ClockState state, NocId noc_id
     if (firmware_info_provider_ == nullptr) {
         UMD_THROW(error::UninitializedDeviceError, get_io_device_type(), device_id_, tt::ARCH::WORMHOLE_B0);
     }
-    const uint32_t target_aiclk = state == ClockState::BUSY ? firmware_info_provider_->get_max_clock_freq().value_or(0)
-                                                            : wormhole::AICLK_IDLE_VAL;
+    uint32_t target_aiclk = 0;
+    switch (state) {
+        case ClockState::BUSY:
+            target_aiclk = firmware_info_provider_->get_max_clock_freq().value_or(0);
+            break;
+        case ClockState::IDLE:
+            target_aiclk = wormhole::AICLK_IDLE_VAL;
+            break;
+        default:
+            UMD_THROW(error::RuntimeError, "Unrecognized clock state.");
+    }
     wait_for_aiclk_value(target_aiclk, noc_id);
 }
 

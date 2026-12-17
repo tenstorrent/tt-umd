@@ -48,14 +48,16 @@ void access_tlb_mapping(
     size_t unit_size,
     const Access& access) {
     const uint64_t tlb_size = handle.get_size();
-    const uint64_t mapping_offset = (config.local_offset & (tlb_size - 1)) + offset;
+    const uint64_t addr = config.local_offset + offset;
+    // Offset into the aligned range the access starts in, so only an access spanning two ranges is checked.
+    const uint64_t mapping_offset = addr & (tlb_size - 1);
     if (mapping_offset + size > tlb_size) {
         validate_tlb_split(mapping_offset, unit_size);
     }
 
     tlb_data piece_config = config;
     for (size_t piece_start = 0; piece_start < size;) {
-        const uint64_t piece_addr = config.local_offset + offset + piece_start;
+        const uint64_t piece_addr = addr + piece_start;
         const uint64_t piece_aligned_addr = piece_addr & ~(tlb_size - 1);
         const size_t piece_size = std::min<uint64_t>(size - piece_start, piece_aligned_addr + tlb_size - piece_addr);
         if (piece_aligned_addr != mapped_addr) {

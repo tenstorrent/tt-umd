@@ -284,6 +284,13 @@ TEST_F(SiliconTlbWindowPastMapping, Write32AtTheEndOfTheWindowRoundTrips) {
 // One 32-bit access cannot be split across two mappings.
 TEST_F(SiliconTlbWindowPastMapping, Write32StraddlingTheBoundaryThrows) { EXPECT_ANY_THROW(window_.write32(0xFE, 0)); }
 
+// An unaligned access wholly inside the next range crosses no boundary, so it is not refused.
+TEST_F(SiliconTlbWindowPastMapping, UnalignedWrite32InsideTheNextRangeLands) {
+    window_.write32(0x102, 0xA5A5F00D);
+
+    EXPECT_EQ(device_bytes(0x200002, 4), (std::vector<uint8_t>{0x0D, 0xF0, 0xA5, 0xA5}));
+}
+
 TEST_F(SiliconTlbWindowPastMapping, AccessPastTheMappingKeepsTheConfiguredTarget) {
     window_.write_block(0xFC, PATTERN.data(), PATTERN.size());
 

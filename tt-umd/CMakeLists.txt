@@ -118,6 +118,7 @@ target_sources(
         src/firmware_telemetry/wormhole_arc_telemetry_reader.cpp
         src/firmware_telemetry/blackhole_arc_telemetry_reader.cpp
         src/firmware_telemetry/smbus_arc_telemetry_reader.cpp
+        src/device_events/blackhole_event_source.cpp
         src/device_events/kmd_device_event_listener.cpp
         src/device_events/kmd_device_event_reader.cpp
         src/noc_access.cpp
@@ -209,6 +210,7 @@ if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.23)
                 api/tt-umd/firmware_telemetry/arc_telemetry_reader.hpp
                 api/tt-umd/firmware_telemetry/firmware_telemetry_reader.hpp
                 api/tt-umd/firmware_telemetry/smbus_arc_telemetry_reader.hpp
+                api/tt-umd/device_events/blackhole_event_source.hpp
                 api/tt-umd/device_events/device_event_listener.hpp
                 api/tt-umd/device_events/device_event_reader.hpp
                 api/tt-umd/coordinates/att/att_map.hpp

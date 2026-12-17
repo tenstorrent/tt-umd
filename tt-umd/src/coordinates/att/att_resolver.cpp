@@ -6,6 +6,8 @@
 
 #include <fmt/format.h>
 
+#include <string>
+
 #include "tt-umd/soc_descriptor.hpp"
 #include "tt-umd/utils/error.hpp"
 
@@ -46,6 +48,10 @@ WindowClass window_class_for(CoreType core_type) {
             UMD_THROW(
                 error::RuntimeError, fmt::format("Core type {} has no ATT window in this map.", to_str(core_type)));
     }
+}
+
+bool is_eth(CoreType core_type) {
+    return core_type == CoreType::ETH || core_type == CoreType::ACTIVE_ETH || core_type == CoreType::IDLE_ETH;
 }
 
 }  // namespace
@@ -97,6 +103,30 @@ uint64_t EndpointResolver::resolve(tt_xy_pair core, CoreType core_type, uint64_t
         window_class = WindowClass::FULL_TILE;
     }
 
+    // A DRAM or eth core reaches more than one view (GDDR and its CCE's SRAM and control registers;
+    // a CCE's SRAM and control registers). Which view an offset selects is map data, not a rule here:
+    // a CCE role applies only when the map populates it, and a range-selected one only inside the
+    // range the map declares for it. Maps without those roles resolve as before.
+    uint64_t window_offset = offset;
+    const auto select_by_range = [&](WindowClass role) {
+        const auto index = static_cast<size_t>(role);
+        if (map_.endpoint_words[index].empty() || !map_.local_range[index].contains(offset)) {
+            return false;
+        }
+        window_class = role;
+        window_offset = offset - map_.local_range[index].base;
+        return true;
+    };
+    if (core_type == CoreType::DRAM) {
+        if (!select_by_range(WindowClass::DRAM_CCE_CTRL)) {
+            select_by_range(WindowClass::DRAM_CCE_L1);
+        }
+    } else if (
+        is_eth(core_type) && !select_by_range(WindowClass::ETH_CCE_CTRL) &&
+        !map_.endpoint_words[static_cast<size_t>(WindowClass::ETH_CCE_L1)].empty()) {
+        window_class = WindowClass::ETH_CCE_L1;
+    }
+
     const uint32_t package_x = x + map_.package_offset_x;
     const uint32_t package_y = y + map_.package_offset_y;
 
@@ -125,18 +155,19 @@ uint64_t EndpointResolver::resolve(tt_xy_pair core, CoreType core_type, uint64_t
 
     const Window& window = map_.windows[static_cast<size_t>(window_class)];
     UMD_ASSERT(
-        window.transfer_supported(offset, size),
+        window.transfer_supported(window_offset, size),
         error::RuntimeError,
         fmt::format(
-            "A {} byte transfer at offset 0x{:x} runs past the 0x{:x} byte slot of core ({}, {}), so it would "
+            "A {} byte transfer at offset 0x{:x}{} runs past the 0x{:x} byte slot of core ({}, {}), so it would "
             "reach a different core.",
             size,
             offset,
+            window_offset == offset ? std::string() : fmt::format(" (0x{:x} within the window)", window_offset),
             window.local_address_limit(),
             x,
             y));
 
-    return window.make_address(entry->second, offset);
+    return window.make_address(entry->second, window_offset);
 }
 
 uint64_t resolve_core(

@@ -1,0 +1,27 @@
+// SPDX-FileCopyrightText: © 2026 Tenstorrent Inc.
+//
+// SPDX-License-Identifier: Apache-2.0
+
+#pragma once
+
+#include <cstdint>
+
+/**
+ * Register offsets inside one CCE's control view: the DRAM_CCE_CTRL or ETH_CCE_CTRL role of a
+ * chiplet address table, which selects the CCE by its core. Every register is 64 bits wide.
+ */
+namespace tt::umd::cce {
+
+inline constexpr uint32_t NUM_HARTS = 8;
+
+/** Reset vector of hart @p hart, 0..NUM_HARTS - 1. */
+constexpr uint64_t reset_vector_offset(uint32_t hart) { return 8 * static_cast<uint64_t>(hart); }
+
+/** Bit 0 is the uncore, bit 1 + n hart n; 1 = released. */
+inline constexpr uint64_t PF_CTRL_RESET_OFFSET = 0x20'0000;
+inline constexpr uint64_t PF_CTRL_RESET_UNCORE_BIT = uint64_t{1} << 0;
+
+/** Bit of hart @p hart in PF_CTRL_RESET. */
+constexpr uint64_t pf_ctrl_reset_hart_bit(uint32_t hart) { return uint64_t{1} << (1 + hart); }
+
+}  // namespace tt::umd::cce

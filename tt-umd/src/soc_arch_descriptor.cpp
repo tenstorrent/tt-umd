@@ -48,6 +48,7 @@ void SocArchDescriptor::init() {
         YAML::Node device_descriptor_yaml = YAML::LoadFile(device_descriptor_file_path_);
         load_from_yaml(device_descriptor_yaml);
         build_derived_data();
+        package_layout_ = derive_package_layout(*this);
         return;
     }
 
@@ -274,8 +275,18 @@ void SocArchDescriptor::load_from_yaml(YAML::Node& device_descriptor_yaml) {
     pcie_cores_ =
         SocArchDescriptor::convert_to_tt_xy_pair(device_descriptor_yaml["pcie"].as<std::vector<std::string>>());
     eth_cores_ = SocArchDescriptor::convert_to_tt_xy_pair(device_descriptor_yaml["eth"].as<std::vector<std::string>>());
-    firmware_cores_ =
-        SocArchDescriptor::convert_to_tt_xy_pair(device_descriptor_yaml["arc"].as<std::vector<std::string>>());
+    const bool has_arc = device_descriptor_yaml["arc"].IsDefined();
+    const bool has_smc = device_descriptor_yaml["smc"].IsDefined();
+    if (has_arc && has_smc) {
+        UMD_THROW(
+            error::RuntimeError,
+            "SoC descriptor has both 'arc' and 'smc' keys; they name the same core list, so give only one.");
+    }
+    if (!has_arc && !has_smc) {
+        UMD_THROW(error::RuntimeError, "SoC descriptor has neither an 'arc' nor an 'smc' key; give exactly one.");
+    }
+    firmware_cores_ = SocArchDescriptor::convert_to_tt_xy_pair(
+        device_descriptor_yaml[has_arc ? "arc" : "smc"].as<std::vector<std::string>>());
     router_cores_ =
         SocArchDescriptor::convert_to_tt_xy_pair(device_descriptor_yaml["router_only"].as<std::vector<std::string>>());
 
@@ -307,6 +318,11 @@ void SocArchDescriptor::load_from_yaml(YAML::Node& device_descriptor_yaml) {
             UMD_THROW(error::RuntimeError, fmt::format("Unknown ip_variant: {}", ip_variant));
         }
         ip_variant_ = it->second;
+    }
+
+    package_name_.reset();
+    if (device_descriptor_yaml["package"].IsDefined()) {
+        package_name_ = device_descriptor_yaml["package"].as<std::string>();
     }
 
     if (device_descriptor_yaml["noc0_x_to_noc1_x"].IsDefined()) {

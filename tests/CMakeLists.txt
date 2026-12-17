@@ -38,6 +38,11 @@ add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/pcie)
 if(TT_UMD_BUILD_RDMA)
     add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/rdma)
 endif()
+# Needs the chippy-backed transports to build and a live emulator AXI command server to run, so it is
+# left out of the umd_tests aggregate target as well.
+if(TT_UMD_BUILD_GRENDEL_JTAG)
+    add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/emu)
+endif()
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/unified)
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/wormhole)
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/test_utils)

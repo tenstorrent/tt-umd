@@ -123,7 +123,11 @@ TEST(GrendelAttMap, MatchesTheTablesTheFirmwareProgrammes) {
         EXPECT_EQ(window->translate_address, entry["translate_addr"].as<int>() == 1);
     }
 
-    EXPECT_EQ(matched_windows, att::WINDOW_CLASS_COUNT)
+    size_t populated_windows = 0;
+    for (const att::Table<uint16_t>& words : att::GRENDEL_QSR1_MAP.endpoint_words) {
+        populated_windows += words.empty() ? 0 : 1;
+    }
+    EXPECT_EQ(matched_windows, populated_windows)
         << "the snapshot no longer carries a mask entry for every window the map declares";
 
     // Every programmed row must be reachable through the window whose table holds it, and every row

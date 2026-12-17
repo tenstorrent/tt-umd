@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -272,14 +273,58 @@ void CoordinateManager::translate_eth_coords() {
 }
 
 void CoordinateManager::translate_arc_coords() {
-    for (size_t x = 0; x < arc_grid_size.x; x++) {
-        for (size_t y = 0; y < arc_grid_size.y; y++) {
-            const tt_xy_pair arc_core = arc_cores[x * arc_grid_size.y + y];
-
-            CoreCoord logical_coord = CoreCoord(x, y, CoreType::ARC, CoordSystem::LOGICAL);
-
-            add_core_translation(logical_coord, arc_core);
+    // Several ARC (SMC) cores must form a full grid: every pair of one of their distinct x values and one of
+    // their distinct y values is a core, listed once. A core's logical coordinate is the index of its x and of
+    // its y in those sorted values, so it does not depend on the order of the list, and the logical grid has
+    // no hole that would map to no core.
+    std::vector<size_t> xs;
+    std::vector<size_t> ys;
+    for (const tt_xy_pair& core : arc_cores) {
+        xs.push_back(core.x);
+        ys.push_back(core.y);
+    }
+    std::sort(xs.begin(), xs.end());
+    xs.erase(std::unique(xs.begin(), xs.end()), xs.end());
+    std::sort(ys.begin(), ys.end());
+    ys.erase(std::unique(ys.begin(), ys.end()), ys.end());
+    const std::set<tt_xy_pair> distinct_cores(arc_cores.begin(), arc_cores.end());
+    if (distinct_cores.size() != arc_cores.size() || arc_cores.size() != xs.size() * ys.size() ||
+        arc_grid_size != tt_xy_pair(xs.size(), ys.size())) {
+        const auto append = [](std::string& list, const tt_xy_pair& core) {
+            list += fmt::format("{}({}, {})", list.empty() ? "" : ", ", core.x, core.y);
+        };
+        std::string listed;
+        std::string duplicated;
+        std::set<tt_xy_pair> seen;
+        std::set<tt_xy_pair> reported;
+        for (const tt_xy_pair& core : arc_cores) {
+            append(listed, core);
+            if (!seen.insert(core).second && reported.insert(core).second) {
+                append(duplicated, core);
+            }
         }
+        std::string missing;
+        for (const size_t x : xs) {
+            for (const size_t y : ys) {
+                if (distinct_cores.count(tt_xy_pair(x, y)) == 0) {
+                    append(missing, tt_xy_pair(x, y));
+                }
+            }
+        }
+        UMD_THROW(
+            error::RuntimeError,
+            fmt::format(
+                "ARC/SMC cores must form a full grid of their distinct x and y values, each core listed once. "
+                "Cores: [{}]; missing grid positions: [{}]; duplicated cores: [{}].",
+                listed,
+                missing,
+                duplicated));
+    }
+
+    for (const tt_xy_pair& arc_core : arc_cores) {
+        const size_t x = std::lower_bound(xs.begin(), xs.end(), arc_core.x) - xs.begin();
+        const size_t y = std::lower_bound(ys.begin(), ys.end(), arc_core.y) - ys.begin();
+        add_core_translation(CoreCoord(x, y, CoreType::ARC, CoordSystem::LOGICAL), arc_core);
     }
 
     if (noc_translation_enabled) {

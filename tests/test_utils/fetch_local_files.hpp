@@ -76,6 +76,9 @@ inline std::vector<std::string> get_all_soc_descs() {
              "quasar_simulation_1x3.yaml",
              "quasar_simulation_2x3.yaml",
              "quasar_simulation_9x4.yaml",
+             "mimir_1x1.yaml",
+             "mimir_2x_package.yaml",
+             "mmk.yaml",
          }) {
         soc_desc_names.push_back(get_soc_desc_path(soc_desc_name));
     }

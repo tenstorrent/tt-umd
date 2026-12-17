@@ -12,6 +12,7 @@
 #include "tt-umd-utils/internal/tracy.hpp"
 #include "tt-umd/pcie/pci_device.hpp"
 #include "tt-umd/soc_descriptor.hpp"
+#include "tt-umd/topology/topology_discovery_options.hpp"
 #include "tt-umd/tt_device/remote_communication.hpp"
 #include "tt-umd/tt_device/tt_device.hpp"
 #include "tt-umd/types/arch.hpp"
@@ -57,6 +58,22 @@ std::unique_ptr<TTDevice> create_tt_device(
                 error::RuntimeError,
                 fmt::format("Creating TTDevice is not supported for {} architecture.", arch_to_str(arch)));
     }
+}
+
+std::unique_ptr<TTDevice> create_tt_device(
+    [[maybe_unused]] IODeviceType transport,
+    [[maybe_unused]] const EndpointDiscoveryOptions &endpoint,
+    [[maybe_unused]] const std::shared_ptr<SocArchDescriptor> &soc_arch_descriptor) {
+    ZoneScopedC(tracy::Color::DarkGreen);
+#ifdef TT_UMD_BUILD_GRENDEL_JTAG
+    return std::make_unique<TTDevice>(std::make_unique<GrendelTTDeviceModel>(transport, endpoint, soc_arch_descriptor));
+#else
+    UMD_THROW(
+        error::RuntimeError,
+        fmt::format(
+            "A {} endpoint device needs a tt-umd build with TT_UMD_BUILD_GRENDEL_JTAG, and this build is without it.",
+            DeviceTypeToString.at(transport)));
+#endif
 }
 
 std::unique_ptr<TTDevice> create_tt_device(

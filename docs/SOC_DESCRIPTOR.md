@@ -24,7 +24,7 @@ can be found in [soc_descs folder](../descriptors/soc_descs/).
 
 The following is a guide on how write up a custom SoC descriptor:
 1. Set the proper grid size with X/Y coordinates (including all components that are placed on a Tensix NOC ,e.g. NoC2AXI,Tensix,Router_only,etc... coordinates).
-2. Leave pcie/eth/arc/harvested_workers/routers_only empty, as these are SoC specific resources configured in a very specific way in our silicon devices.
+2. Leave pcie/eth/arc/harvested_workers/routers_only empty, as these are SoC specific resources configured in a very specific way in our silicon devices. The `smc` key may be given in place of `arc` (it names the same core list); a descriptor gives exactly one of the two.
 3. Define the coordinates of Tensix Cores in the functional_workers section.
 4. In the DRAM section, configure the coordinates for your NoC2AXI components in a two-dimensional structure. The first dimension, channel, corresponds to a DRAM
 bank, and the second dimension, subchannel, lists NoC grid coordinates that can communicate with the DRAM bank. Different subchannels within the same channel are

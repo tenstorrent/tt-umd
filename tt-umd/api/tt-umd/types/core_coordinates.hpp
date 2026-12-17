@@ -22,6 +22,9 @@ namespace tt {
 // TODO: change to uint8_t and uplift to tt-metal.
 enum class CoreType {
     ARC,
+    // Same role as ARC; Blackhole firmware already calls it the SMC. Keep it directly after ARC with its
+    // initializer: anywhere else, the enumerator after it takes an existing value.
+    SMC = ARC,
     DRAM,
     ACTIVE_ETH,
     IDLE_ETH,
@@ -41,6 +44,12 @@ enum class CoreType {
     COUNT,
     UNSPECIFIED,
 };
+
+// An alias placed anywhere else, or an enumerator inserted before these, gives DRAM, HARVESTED or COUNT a
+// different or an already-used value. tt-metal switches on these enumerators and sizes per-type arrays by COUNT.
+static_assert(static_cast<int>(CoreType::DRAM) == 1);
+static_assert(static_cast<int>(CoreType::HARVESTED) == 10);
+static_assert(static_cast<int>(CoreType::COUNT) == 14);
 
 /*
  * CoordSystem is an enum class that represents all types of coordinate

@@ -9,7 +9,6 @@ type: object
 
 required:
   - grid
-  - arc
   - pcie
   - dram
   - eth
@@ -19,7 +18,20 @@ required:
   - dram_bank_size
   - eth_l1_size
   - arch_name
-  - features
+
+# 'arc' and 'smc' name the same core list; exactly one of them is given.
+oneOf:
+  - required: [arc]
+  - required: [smc]
+
+# 'features' describes the Tensix compute unit, so only a descriptor with functional workers needs it.
+if:
+  properties:
+    functional_workers:
+      minItems: 1
+  required: [functional_workers]
+then:
+  required: [features]
 
 properties:
   grid:
@@ -41,11 +53,35 @@ properties:
 
   arc:
     type: array
-    description: List of ARC core coordinates. Usually only one ARC core is present.
+    description: >-
+      List of ARC core coordinates. Several cores are allowed; they must form a full grid of their distinct
+      x and y values, each core listed once. Give either this key or 'smc', not both.
     items:
       type: string
       pattern: ^[0-9]+-[0-9]+$
       description: Coordinate in format "x-y"
+
+  smc:
+    type: array
+    description: >-
+      List of SMC (System Management Complex) core coordinates; the same list as 'arc' under the other name.
+      Several cores are allowed; they must form a full grid of their distinct x and y values, each core listed
+      once. Give either this key or 'arc', not both.
+    items:
+      type: string
+      pattern: ^[0-9]+-[0-9]+$
+      description: Coordinate in format "x-y"
+
+  package:
+    type: string
+    enum:
+      - mimir_1x1
+      - mimir_2x
+      - mmk
+    description: >-
+      Experimental, until tenstorrent/tt-umd#3576 settles how a package is described. Names the Grendel
+      chiplet package this descriptor describes; its smc, dram and eth lists must classify as that package.
+      Absent for every other descriptor.
 
   pcie:
     type: array

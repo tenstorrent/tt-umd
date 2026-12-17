@@ -40,12 +40,20 @@ struct Table {
  * the L1 a worker exposes through WORKER. A NEO tile appears in both, reached through whichever
  * window matches the address.
  *
+ * DRAM_CCE_L1, DRAM_CCE_CTRL and ETH_CCE_CTRL are selected on a DRAM or eth core by an offset in
+ * their MapData::local_range. ETH_CCE_L1 is an eth core's default role where the map populates it.
+ * See EndpointResolver::resolve. A role whose endpoint table is empty is absent from the map.
+ *
  * COUNT doubles as the window array extent.
  */
 enum class WindowClass : uint8_t {
     WORKER = 0,
     DRAM,
     FULL_TILE,
+    DRAM_CCE_L1,    // SRAM of the CCE behind a DRAM core
+    DRAM_CCE_CTRL,  // that CCE's control registers
+    ETH_CCE_L1,     // SRAM of the CCE that an eth core is
+    ETH_CCE_CTRL,   // that CCE's control registers
 
     COUNT,
 };
@@ -55,9 +63,19 @@ inline constexpr size_t WINDOW_CLASS_COUNT = static_cast<size_t>(WindowClass::CO
 /** Marks an endpoint table row the map leaves unprogrammed. No core can carry this coordinate. */
 inline constexpr uint16_t ENDPOINT_UNPOPULATED = 0xffff;
 
+/** A range of core-local offsets that selects a role. */
+struct LocalRange {
+    uint64_t base = 0;
+    /** 0: the role is not reached through a core-local range. */
+    uint64_t size = 0;
+
+    constexpr bool contains(uint64_t offset) const { return size != 0 && offset >= base && offset - base < size; }
+};
+
 /**
- * One product's ATT map, as pure data. Every field is transcribed from the generated map the
- * firmware programs; the resolver is the only code that interprets it, so supporting another
+ * One product's ATT map, as pure data: either a transcription of the generated map the firmware
+ * programs into the device, or, for a product with no such table, host-side fixed address offsets
+ * in the same form. The resolver is the only code that interprets it, so supporting another
  * product is adding data rather than adding a branch.
  */
 struct MapData {
@@ -81,6 +99,12 @@ struct MapData {
      * has none.
      */
     uint64_t worker_atomic_compare = 0;
+
+    /**
+     * Per role, the core-local offsets of a DRAM or eth core that select it. The range base is
+     * subtracted before the offset reaches the window. A role with no range is not selected this way.
+     */
+    std::array<LocalRange, WINDOW_CLASS_COUNT> local_range = {};
 };
 
 }  // namespace tt::umd::att

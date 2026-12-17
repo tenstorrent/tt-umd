@@ -405,6 +405,9 @@ std::string SocDescriptor::serialize() const {
     out << YAML::Key << "dram_bank_size" << YAML::Value << dram_bank_size;
     out << YAML::Key << "eth_l1_size" << YAML::Value << eth_l1_size;
     out << YAML::Key << "arch_name" << YAML::Value << tt::arch_to_str(arch);
+    if (arch_desc_->get_package_name().has_value()) {
+        out << YAML::Key << "package" << YAML::Value << *arch_desc_->get_package_name();
+    }
 
     out << YAML::Key << "features" << YAML::Value << YAML::BeginMap;
 

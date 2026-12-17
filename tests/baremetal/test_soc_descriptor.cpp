@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <memory>
 #include <optional>
@@ -26,6 +27,7 @@
 #include "tt-umd/types/core_coordinates.hpp"
 #include "tt-umd/types/xy_pair.hpp"
 #include "tt-umd/utils/common.hpp"
+#include "tt-umd/utils/error.hpp"
 
 using namespace tt;
 using namespace tt::umd;
@@ -869,3 +871,102 @@ INSTANTIATE_TEST_SUITE_P(
         BoundingRectangleCase{"Column0RowsZeroOneElevenHarvested", 1 << 0},
         BoundingRectangleCase{"Column9RowsZeroOneElevenHarvested", 1 << 4}),
     [](const ::testing::TestParamInfo<BoundingRectangleCase>& info) { return info.param.name; });
+
+// A QUASAR descriptor with no functional workers whose firmware cores are listed under `smc:`.
+static std::filesystem::path write_smc_descriptor(const std::string& name, const std::string& smc_cores) {
+    const std::filesystem::path path = std::filesystem::temp_directory_path() / (name + ".yaml");
+    std::ofstream(path) << "grid:\n  x_size: 4\n  y_size: 4\n"
+                        << "smc: [" << smc_cores << "]\n"
+                        << "pcie: []\n"
+                           "dram: [[0-0, 1-0], [2-0, 3-0]]\n"
+                           "eth: []\n"
+                           "functional_workers: []\n"
+                           "router_only: []\n"
+                           "worker_l1_size: 0\n"
+                           "dram_bank_size: 8589934592\n"
+                           "eth_l1_size: 0\n"
+                           "arch_name: QUASAR\n";
+    return path;
+}
+
+TEST(SocDescriptor, SeveralSmcCoresAreArcCores) {
+    const std::filesystem::path path = write_smc_descriptor("smc_cores_two", "0-1, 1-1");
+    const SocDescriptor soc_desc(
+        std::make_shared<SocArchDescriptor>(path.string()), {.noc_translation_enabled = false});
+    std::filesystem::remove(path);
+
+    const std::vector<CoreCoord> smc_cores = soc_desc.get_cores(CoreType::SMC);
+    EXPECT_EQ(smc_cores, soc_desc.get_cores(CoreType::ARC));
+    ASSERT_EQ(smc_cores.size(), 2);
+    EXPECT_EQ(smc_cores[0], CoreCoord(0, 1, CoreType::ARC, CoordSystem::NOC0));
+    EXPECT_EQ(smc_cores[1], CoreCoord(1, 1, CoreType::ARC, CoordSystem::NOC0));
+    EXPECT_EQ(soc_desc.get_grid_size(CoreType::SMC), tt_xy_pair(2, 1));
+
+    for (size_t i = 0; i < smc_cores.size(); i++) {
+        const CoreCoord logical = soc_desc.translate_coord_to(smc_cores[i], CoordSystem::LOGICAL);
+        EXPECT_EQ(logical, CoreCoord(i, 0, CoreType::ARC, CoordSystem::LOGICAL));
+    }
+}
+
+TEST(SocDescriptor, SmcCoresSerializeUnderTheArcKey) {
+    const std::filesystem::path path = write_smc_descriptor("smc_cores_serialize", "0-1, 1-1");
+    const SocDescriptor soc_desc(
+        std::make_shared<SocArchDescriptor>(path.string()), {.noc_translation_enabled = false});
+    std::filesystem::remove(path);
+
+    const std::string serialized = soc_desc.serialize();
+    EXPECT_NE(serialized.find("\narc:"), std::string::npos) << serialized;
+    EXPECT_EQ(serialized.find("smc:"), std::string::npos) << serialized;
+
+    const std::filesystem::path file_path = soc_desc.serialize_to_file();
+    const SocDescriptor reloaded(
+        std::make_shared<SocArchDescriptor>(file_path.string()), {.noc_translation_enabled = false});
+    EXPECT_EQ(reloaded.get_cores(CoreType::SMC), soc_desc.get_cores(CoreType::SMC));
+}
+
+// Expects building a SocDescriptor from `path` to throw the grid error with every part in its message.
+static void expect_smc_grid_error(const std::filesystem::path& path, const std::vector<std::string>& parts) {
+    try {
+        (void)SocDescriptor(std::make_shared<SocArchDescriptor>(path.string()), {.noc_translation_enabled = false});
+        ADD_FAILURE() << "Expected a RuntimeError for " << path;
+    } catch (const error::UmdException<error::RuntimeError>& e) {
+        const std::string message = e.what();
+        for (const std::string& part : parts) {
+            EXPECT_NE(message.find(part), std::string::npos) << "'" << part << "' not in: " << message;
+        }
+    }
+    std::filesystem::remove(path);
+}
+
+TEST(SocDescriptor, SmcCoresThatDoNotFillTheirGridThrow) {
+    expect_smc_grid_error(
+        write_smc_descriptor("smc_cores_partial_grid", "0-1, 1-1, 2-2"),
+        {"full grid",
+         "Cores: [(0, 1), (1, 1), (2, 2)]",
+         "missing grid positions: [(0, 2), (1, 2), (2, 1)]",
+         "duplicated cores: []"});
+}
+
+TEST(SocDescriptor, SmcCoresListedOutOfOrderGetGridLogicalCoordinates) {
+    const std::filesystem::path path = write_smc_descriptor("smc_cores_out_of_order", "1-2, 0-1, 1-1, 0-2");
+    const SocDescriptor soc_desc(
+        std::make_shared<SocArchDescriptor>(path.string()), {.noc_translation_enabled = false});
+    std::filesystem::remove(path);
+
+    EXPECT_EQ(soc_desc.get_grid_size(CoreType::SMC), tt_xy_pair(2, 2));
+    const std::vector<std::pair<tt_xy_pair, tt_xy_pair>> noc0_to_logical = {
+        {{0, 1}, {0, 0}}, {{0, 2}, {0, 1}}, {{1, 1}, {1, 0}}, {{1, 2}, {1, 1}}};
+    for (const auto& [noc0, logical] : noc0_to_logical) {
+        const CoreCoord noc0_coord(noc0.x, noc0.y, CoreType::ARC, CoordSystem::NOC0);
+        const CoreCoord logical_coord(logical.x, logical.y, CoreType::ARC, CoordSystem::LOGICAL);
+        EXPECT_EQ(soc_desc.translate_coord_to(noc0_coord, CoordSystem::LOGICAL), logical_coord);
+        EXPECT_EQ(soc_desc.translate_coord_to(logical_coord, CoordSystem::NOC0), noc0_coord);
+    }
+}
+
+TEST(SocDescriptor, RepeatedSmcCoreThrows) {
+    // Four entries on a 2x2 grid of distinct values, but (0, 1) twice and (0, 2) missing.
+    expect_smc_grid_error(
+        write_smc_descriptor("smc_cores_repeated", "0-1, 0-1, 1-1, 1-2"),
+        {"Cores: [(0, 1), (0, 1), (1, 1), (1, 2)]", "missing grid positions: [(0, 2)]", "duplicated cores: [(0, 1)]"});
+}

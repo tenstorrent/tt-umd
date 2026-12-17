@@ -198,6 +198,14 @@ class TestSocDescriptor(unittest.TestCase):
     def test_ip_variant_is_none_without_soc_descriptor_file(self):
         self.assertIsNone(tt_umd.SocArchDescriptor(tt_umd.ARCH.QUASAR).ip_variant)
 
+    def test_smc_is_an_alias_of_arc(self):
+        self.assertIs(tt_umd.CoreType.SMC, tt_umd.CoreType.ARC)
+        self.assertIs(tt_umd.CoreType["SMC"], tt_umd.CoreType.ARC)
+        self.assertNotIn("SMC", [core_type.name for core_type in tt_umd.CoreType])
+        self.assertIs(tt_umd.CoreType(tt_umd.CoreType.SMC.value), tt_umd.CoreType.ARC)
+        self.assertIs(tt_umd.CoreType.__members__["SMC"], tt_umd.CoreType.ARC)
+        self.assertEqual(len(tt_umd.CoreType), 14)
+
 
 if __name__ == "__main__":
     unittest.main()

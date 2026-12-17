@@ -42,7 +42,11 @@ public:
      * @param core Target core, in the frame the soc descriptor uses.
      * @param core_type Selects the window. Inferring it from the coordinate instead is ambiguous:
      *                  the D2D ingress rows overlap coordinates that legitimately belong to
-     *                  another window.
+     *                  another window. Where the map populates a CCE role and declares its
+     *                  MapData::local_range, the offset also chooses: on a DRAM core, an offset in
+     *                  the DRAM_CCE_CTRL or DRAM_CCE_L1 range selects that role, else DRAM; on an eth
+     *                  core, an offset in the ETH_CCE_CTRL range selects it, else ETH_CCE_L1 when the
+     *                  map populates it, else FULL_TILE. The range base is subtracted.
      * @throws error::RuntimeError if the core has no window in this map, or the transfer would
      *         run past the target's slot.
      */

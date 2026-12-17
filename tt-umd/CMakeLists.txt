@@ -69,6 +69,7 @@ target_sources(
         src/tt_device_model/wormhole_tt_device_model.cpp
         src/tt_device_model/blackhole_tt_device_model.cpp
         src/tt_device_model/grendel_tt_device_model.cpp
+        src/tt_device_model/grendel_table_selection.cpp
         src/tt_device/ethernet_broadcast.cpp
         src/coordinates/coordinate_manager.cpp
         src/coordinates/coordinate_manager_arch_factory.cpp
@@ -86,8 +87,11 @@ target_sources(
         src/tt_device/tt_device.cpp
         src/tt_device/tt_device_factory.cpp
         src/tt_device/tt_device_error.cpp
+        src/tt_device/endpoint_options.cpp
         src/tt_device/reset/classic_tile_risc_reset.cpp
         src/tt_device/reset/tsc_risc_reset.cpp
+        src/tt_device/reset/cce_risc_reset.cpp
+        src/tt_device/reset/package_risc_reset.cpp
         src/tt_device/hang_detection/hang_detector.cpp
         src/tt_device/hang_detection/hang_detector_implementation.cpp
         src/tt_device/hang_detection/wormhole_hang_detector.cpp
@@ -100,12 +104,16 @@ target_sources(
         src/tt_device/protocol/pcie_protocol.cpp
         src/tt_device/protocol/pcie_peer_window.cpp
         src/tt_device/protocol/kmd_protocol.cpp
+        src/tt_device/protocol/chiplet_router.cpp
+        src/tt_device/protocol/chiplet_bus_protocol.cpp
+        src/tt_device/protocol/emu_axi_reply.cpp
         src/tt_device/protocol/remote_protocol.cpp
         src/tt_device/protocol/pcie_dma/wormhole_dma_transfer.cpp
         src/tt_device/protocol/pcie_dma/blackhole_dma_transfer.cpp
         src/firmware/firmware_info_provider_implementation.cpp
         src/firmware/firmware_utils.cpp
         src/types/risc_type.cpp
+        src/package_layout.cpp
         src/soc_arch_descriptor.cpp
         src/soc_arch_descriptor_factory.cpp
         src/soc_descriptor.cpp
@@ -113,6 +121,7 @@ target_sources(
         src/coordinates/blackhole_coordinate_manager.cpp
         src/coordinates/quasar_coordinate_manager.cpp
         src/coordinates/att/att_resolver.cpp
+        src/coordinates/att/grendel_packages.cpp
         src/firmware_telemetry/arc_telemetry_reader.cpp
         src/firmware_telemetry/wormhole_arc_telemetry_reader.cpp
         src/firmware_telemetry/blackhole_arc_telemetry_reader.cpp
@@ -128,6 +137,8 @@ target_sources(
         src/utils/noc_cleanup_write.cpp
         src/topology/topology_discovery.cpp
         src/topology/topology_discovery_blackhole.cpp
+        src/topology/topology_discovery_options_validation.cpp
+        src/topology/topology_discovery_quasar.cpp
         src/topology/topology_discovery_wormhole.cpp
         src/topology/topology_discovery_error.cpp
         src/topology/ip_block_layout.cpp
@@ -212,6 +223,7 @@ if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.23)
                 api/tt-umd/coordinates/att/att_map.hpp
                 api/tt-umd/coordinates/att/att_window.hpp
                 api/tt-umd/coordinates/att/att_resolver.hpp
+                api/tt-umd/coordinates/att/configs/grendel_chiplet_att_map.hpp
                 api/tt-umd/coordinates/att/configs/grendel_qsr1_att_map.hpp
                 api/tt-umd/coordinates/att/configs/horizon_2x3_att_map.hpp
                 api/tt-umd/coordinates/att/configs/horizon_x2_att_map.hpp
@@ -280,6 +292,7 @@ if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.23)
                 api/tt-umd/simulation/simulation_device_identity.hpp
                 api/tt-umd/simulation/simulation_server_protocol.hpp
                 api/tt-umd/simulation/tt_sim_communicator.hpp
+                api/tt-umd/package_layout.hpp
                 api/tt-umd/soc_arch_descriptor.hpp
                 api/tt-umd/soc_arch_descriptor_factory.hpp
                 api/tt-umd/soc_descriptor.hpp
@@ -339,6 +352,51 @@ target_link_libraries(
 target_link_libraries(tt-umd-base PRIVATE umd_asio_lib)
 
 target_link_libraries(tt-umd-base PRIVATE tt-kmd-lib::tt-kmd-lib)
+
+if(TT_UMD_BUILD_GRENDEL_JTAG)
+    include(${PROJECT_SOURCE_DIR}/cmake/grendel_jtag.cmake)
+    target_link_libraries(tt-umd-base PRIVATE umd_grendel_jtag)
+    target_compile_definitions(tt-umd-base PUBLIC TT_UMD_BUILD_GRENDEL_JTAG)
+    target_sources(
+        tt-umd-base
+        PRIVATE
+            src/tt_device/protocol/chippy_bus_transports.cpp
+            src/tt_device/protocol/emu_axi_bus_transport.cpp
+            src/tt_device/protocol/jtag2axi_bus_transport.cpp
+    )
+
+    # The sources that include chippy headers. Only they are compiled as C++20, so the standard of
+    # the rest of tt-umd and of its public headers does not move.
+    set(GRENDEL_CHIPPY_SRCS
+        src/tt_device/protocol/emu_axi_bus_transport.cpp
+        src/tt_device/protocol/jtag2axi_bus_transport.cpp
+    )
+    set(GRENDEL_CHIPPY_COMPILE_OPTIONS "-std=c++20")
+    if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_LESS 13)
+        message(
+            FATAL_ERROR
+            "TT_UMD_BUILD_GRENDEL_JTAG requires GCC 13 or newer: chippy is C++20 and needs libstdc++ 13. Found GCC ${CMAKE_CXX_COMPILER_VERSION}."
+        )
+    endif()
+    # chippy needs libstdc++ 13 or newer, and Clang may pick an older GCC installation even when
+    # version 13 is installed.
+    if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+        set(GRENDEL_GCC13_ROOT "/usr/lib/gcc/${CMAKE_LIBRARY_ARCHITECTURE}/13")
+        if(NOT EXISTS "${GRENDEL_GCC13_ROOT}")
+            message(FATAL_ERROR "TT_UMD_BUILD_GRENDEL_JTAG with Clang requires libstdc++ 13 at ${GRENDEL_GCC13_ROOT}")
+        endif()
+        list(APPEND GRENDEL_CHIPPY_COMPILE_OPTIONS "--gcc-install-dir=${GRENDEL_GCC13_ROOT}")
+        target_link_directories(tt-umd-base BEFORE PRIVATE "${GRENDEL_GCC13_ROOT}")
+    endif()
+    set_source_files_properties(
+        ${GRENDEL_CHIPPY_SRCS}
+        PROPERTIES
+            COMPILE_OPTIONS
+                "${GRENDEL_CHIPPY_COMPILE_OPTIONS}"
+            SKIP_UNITY_BUILD_INCLUSION
+                ON
+    )
+endif()
 
 # tt-umd-utils ships inside tt-umd rather than as its own package, but tt-umd public headers include its headers.
 target_link_libraries(

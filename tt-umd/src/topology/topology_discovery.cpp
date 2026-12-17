@@ -26,6 +26,8 @@
 #include "simulation/simulator_paths.hpp"
 #include "topology/topology_discovery_base.hpp"
 #include "topology/topology_discovery_blackhole.hpp"
+#include "topology/topology_discovery_options_validation.hpp"
+#include "topology/topology_discovery_quasar.hpp"
 #include "topology/topology_discovery_wormhole.hpp"
 #include "tt-umd-utils/internal/polling.hpp"
 #include "tt-umd-utils/internal/tracy.hpp"
@@ -55,6 +57,7 @@
 #include "tt-umd/utils/error.hpp"
 #include "tt-umd/utils/semver.hpp"
 #include "tt-umd/utils/timeouts.hpp"
+#include "tt_device_model/grendel_table_selection.hpp"
 #include "utils.hpp"
 
 #ifdef TT_UMD_BUILD_SIMULATION
@@ -113,6 +116,35 @@ tt::ARCH probe_bus_architecture(IODeviceType io_device_type) {
 
 std::unique_ptr<TopologyDiscoveryBase> TopologyDiscoveryBase::create_topology_discovery(
     const TopologyDiscoveryOptions& options) {
+    validate_discovery_options(options);
+
+    // An endpoint has no bus to probe, so the descriptor names the architecture.
+    if (options.endpoint.has_value()) {
+        auto soc_arch_descriptor = std::make_shared<SocArchDescriptor>(options.soc_descriptor_path);
+        if (soc_arch_descriptor->get_arch() != tt::ARCH::QUASAR) {
+            UMD_THROW(
+                error::RuntimeError,
+                fmt::format(
+                    "Endpoint topology discovery supports QUASAR only, but the SocArchDescriptor file on path {} "
+                    "has architecture {}.",
+                    options.soc_descriptor_path,
+                    arch_to_str(soc_arch_descriptor->get_arch())));
+        }
+        log_info(LogUMD, "Creating TopologyDiscovery for architecture: {}", arch_to_str(tt::ARCH::QUASAR));
+        return std::make_unique<TopologyDiscoveryQuasar>(std::move(soc_arch_descriptor), options);
+    }
+
+    // Without an endpoint or a simulator the devices are reached through the kernel driver, which
+    // does not reach a chiplet package. The descriptor is read before the bus is probed so the refusal
+    // does not depend on what is installed, and it is the device model's refusal, word for word.
+    std::shared_ptr<SocArchDescriptor> soc_arch_descriptor = nullptr;
+    if (!options.simulation.has_value() && !options.soc_descriptor_path.empty()) {
+        soc_arch_descriptor = std::make_shared<SocArchDescriptor>(options.soc_descriptor_path);
+        if (const std::optional<std::string> package = soc_arch_descriptor->get_package_name()) {
+            UMD_THROW(error::RuntimeError, chiplet_package_over_kernel_driver_refusal(*package));
+        }
+    }
+
     // A simulator's architecture is read from the image itself rather than from the supplied
     // descriptor, which is what gives the cross-check below two things to compare -- a supplied
     // descriptor that disagrees with the image selects no topology at all instead of the subclass
@@ -132,11 +164,12 @@ std::unique_ptr<TopologyDiscoveryBase> TopologyDiscoveryBase::create_topology_di
         return nullptr;
     }
 
-    std::shared_ptr<SocArchDescriptor> soc_arch_descriptor = nullptr;
     if (options.soc_descriptor_path.empty()) {
         soc_arch_descriptor = create_soc_arch_descriptor(current_arch);
     } else {
-        soc_arch_descriptor = std::make_shared<SocArchDescriptor>(options.soc_descriptor_path);
+        if (soc_arch_descriptor == nullptr) {
+            soc_arch_descriptor = std::make_shared<SocArchDescriptor>(options.soc_descriptor_path);
+        }
         if (soc_arch_descriptor->get_arch() != current_arch) {
             UMD_THROW(
                 error::RuntimeError,
@@ -272,6 +305,19 @@ void TopologyDiscoveryBase::add_local_device(std::unique_ptr<TTDevice> tt_device
 void TopologyDiscoveryBase::get_connected_devices() {
     ZoneScopedC(tracy::Color::DarkGreen);
 
+    // An endpoint is one package, and nothing enumerates it. No power state is requested: bring-up
+    // owns the model behind an endpoint.
+    if (options.endpoint.has_value()) {
+        std::unique_ptr<TTDevice> tt_device = create_endpoint_device(options.io_device_type, *options.endpoint);
+        UMD_ASSERT(
+            tt_device != nullptr,
+            error::RuntimeError,
+            fmt::format("Endpoint topology discovery for {} created no device.", arch_to_str(get_topology_arch())));
+        add_local_device(std::move(tt_device), 0);
+        log_debug(LogUMD, "Discovered {} endpoint device(s).", devices_to_discover.size());
+        return;
+    }
+
     // Checked before the io_device_type switch below, and deliberately so: a simulator reports PCIe
     // as its transport, but create_tt_device(device_id, ...) would try to open /dev/tenstorrent for
     // it. A simulator image enumerates its own endpoints instead.
@@ -316,6 +362,13 @@ void TopologyDiscoveryBase::get_connected_devices() {
         add_local_device(std::move(tt_device), device_id);
     }
     log_debug(LogUMD, "Discovered {} locally connected device(s).", devices_to_discover.size());
+}
+
+std::unique_ptr<TTDevice> TopologyDiscoveryBase::create_endpoint_device(
+    [[maybe_unused]] IODeviceType transport, [[maybe_unused]] const EndpointDiscoveryOptions& endpoint) {
+    UMD_THROW(
+        error::RuntimeError,
+        fmt::format("Endpoint topology discovery is not supported for {}.", arch_to_str(get_topology_arch())));
 }
 
 void TopologyDiscoveryBase::discover_remote_devices() {

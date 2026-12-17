@@ -63,6 +63,10 @@ option(
     "Enables build of all tt-umd components (tests, simulation, python, microbenchmarks, tools, examples)"
     OFF
 )
+# The Grendel endpoint transports speak to the emulator AXI command server and to JTAG2AXI through
+# chippy, which is not publicly available and needs C++20 with libstdc++ 13 or newer. Everything else
+# about Grendel chiplet packages builds without it. See cmake/grendel_jtag.cmake.
+option(TT_UMD_BUILD_GRENDEL_JTAG "Enables the chippy-backed Grendel endpoint transports (emulator AXI, JTAG)" OFF)
 option(TT_UMD_BUILD_STATIC "Enables build of tt-umd as a static library" OFF)
 option(TT_UMD_ENABLE_TRACY "Enable Tracy profiling support" OFF)
 option(TT_UMD_BUILD_EMULE "Enable software emulation chip (SWEmuleChip)" OFF)
@@ -241,6 +245,7 @@ set(_umd_summary_vars
     TT_UMD_BUILD_ALL
     TT_UMD_BUILD_EMULE
     TT_UMD_BUILD_EXAMPLES
+    TT_UMD_BUILD_GRENDEL_JTAG
     TT_UMD_BUILD_PIP
     TT_UMD_BUILD_PYTHON
     TT_UMD_BUILD_SIMULATION

@@ -13,6 +13,7 @@
 
 namespace tt::umd {
 
+struct EndpointDiscoveryOptions;
 class RemoteCommunication;
 class SocArchDescriptor;
 class SocDescriptor;
@@ -56,6 +57,27 @@ std::unique_ptr<TTDevice> create_tt_device(
     IODeviceType device_type = IODeviceType::PCIe,
     bool use_safe_api = false,
     const std::shared_ptr<SocArchDescriptor>& soc_arch_descriptor = nullptr);
+
+/**
+ * @brief Creates a TTDevice for one Grendel chiplet package reached through a register endpoint.
+ *
+ * Attaches to the endpoint; the model behind it is not brought up, reset or shut down, unless the
+ * options ask the emulator AXI command server for INIT.
+ *
+ * @param transport IODeviceType::AXI (the emulator AXI command server) or IODeviceType::JTAG (an
+ * OpenOCD JTAG2AXI endpoint).
+ * @param endpoint Where the endpoint is and how to attach to it.
+ * @param soc_arch_descriptor The package's descriptor: architecture QUASAR, with a `package`. Required,
+ * since an endpoint has no bus to probe an architecture from.
+ * @throws error::RuntimeError naming TT_UMD_BUILD_GRENDEL_JTAG in a build without that option, before
+ * anything else is checked; otherwise for a transport other than AXI or JTAG, a null descriptor, a
+ * descriptor of another architecture or without `package`, options that do not fit the transport and
+ * the package, and an endpoint that cannot be opened.
+ */
+std::unique_ptr<TTDevice> create_tt_device(
+    IODeviceType transport,
+    const EndpointDiscoveryOptions& endpoint,
+    const std::shared_ptr<SocArchDescriptor>& soc_arch_descriptor);
 
 /**
  * @brief PCIe identity and placement of a locally attached device, read without opening it.

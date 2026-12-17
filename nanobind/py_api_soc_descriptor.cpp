@@ -31,8 +31,8 @@ using namespace tt::umd;
 
 void bind_soc_descriptor(nb::module_ &m) {
     // Bind CoreType enum.
-    nb::enum_<CoreType>(m, "CoreType")
-        .value("ARC", CoreType::ARC)
+    auto core_type = nb::enum_<CoreType>(m, "CoreType");
+    core_type.value("ARC", CoreType::ARC)
         .value("DRAM", CoreType::DRAM)
         .value("ACTIVE_ETH", CoreType::ACTIVE_ETH)
         .value("IDLE_ETH", CoreType::IDLE_ETH)
@@ -50,6 +50,10 @@ void bind_soc_descriptor(nb::module_ &m) {
             "__str__", [](CoreType ct) { return to_str(ct); }, release_gil())
         .def(
             "__repr__", [](CoreType ct) { return "CoreType." + to_str(ct); }, release_gil());
+    // nanobind's value() would make SMC a second member object with ARC's value. Register it the way
+    // Python's Enum registers an alias instead, so that CoreType.SMC is CoreType.ARC.
+    nb::setattr(core_type, "SMC", core_type.attr("ARC"));
+    core_type.attr("_member_map_")["SMC"] = core_type.attr("ARC");
 
     // Bind CoordSystem enum.
     nb::enum_<CoordSystem>(m, "CoordSystem")

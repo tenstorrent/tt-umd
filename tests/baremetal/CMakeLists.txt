@@ -7,6 +7,8 @@ set(BAREMETAL_TESTS_SRCS
     test_att_window.cpp
     test_att_resolver.cpp
     test_grendel_att_map.cpp
+    test_grendel_chiplet_att_map.cpp
+    test_grendel_packages.cpp
     test_horizon_x2_att_map.cpp
     test_ip_block_layout.cpp
     test_cluster_descriptor_offline.cpp
@@ -14,6 +16,7 @@ set(BAREMETAL_TESTS_SRCS
     test_core_coord_translation_wh.cpp
     test_core_coord_translation_bh.cpp
     test_core_coord_translation_quasar.cpp
+    test_endpoint_options.cpp
     test_soc_arch_descriptor.cpp
     test_soc_descriptor.cpp
     test_long_jump.cpp

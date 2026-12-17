@@ -37,7 +37,7 @@ public:
 
 private:
     // Applies the selected bits to the register, either setting or clearing them.
-    void update_reset_register(tt_xy_pair core, RiscType selected_riscs, bool set_bits);
+    void update_reset_register(tt_xy_pair core, RiscType selected_riscs, bool set_bits, NocId noc_id);
 
     TTDevice* device_ = nullptr;
     ArchitectureImplementation* architecture_impl_ = nullptr;

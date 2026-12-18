@@ -143,9 +143,9 @@ private:
     // that do answer have always put it.
     uint64_t get_legacy_telemetry_noc_addr(NocId noc_id);
 
-    // Full diagnostics for an unsettled AICLK, matching what TTDevice::log_aiclk_timeout_warning
-    // reported: observed vs expected, ASIC temperature, the max-arbiter clamp, and a staleness hint
-    // when the timeout is within the telemetry update interval.
+    // Full diagnostics for an unsettled AICLK: observed vs expected, ASIC temperature, the
+    // max-arbiter clamp, and a staleness hint when the timeout is within the telemetry update
+    // interval.
     void log_aiclk_timeout_warning(
         uint32_t target_aiclk, uint32_t observed_aiclk, std::chrono::milliseconds timeout_ms);
 

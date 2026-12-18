@@ -64,7 +64,7 @@ WormholeDeviceFirmware::WormholeDeviceFirmware(
         "present is how it picks the route for an access.");
 
     // Read after the checks above, not in the member initialiser list: that runs first, so a null
-    // protocol faulted there before the assert could report it.
+    // protocol would fault there before the assert could report it.
     device_id_ = device_protocol_->get_mmio_id();
 
     // Wormhole serializes all ARC traffic on one system-wide mutex rather than a per-device one. The case that would
@@ -164,8 +164,7 @@ std::optional<uint32_t> WormholeDeviceFirmware::get_runtime_telemetry_buffer_siz
 
 void WormholeDeviceFirmware::wait_firmware_ready(std::chrono::milliseconds timeout_ms, NocId noc_id) {
     // One throwaway read before the poll, so a dead ARC APB path faults on an access that is
-    // clearly a probe rather than partway into the boot-status loop. This was
-    // TTDevice::probe_arc(), moved here with its only caller.
+    // clearly a probe rather than partway into the boot-status loop.
     uint32_t dummy;
     read_from_arc_apb(&dummy, wormhole::ARC_RESET_SCRATCH_OFFSET, sizeof(dummy), noc_id);
 
@@ -426,8 +425,7 @@ void WormholeDeviceFirmware::set_power_state(PowerState state, NocId noc_id) {
 }
 
 void WormholeDeviceFirmware::set_clock_state(ClockState state, NocId noc_id) {
-    // The BUSY branch reads the info provider before send_device_command can run its own pre-init
-    // check, so refuse here with the same error the deleted TTDevice path produced.
+    // The BUSY branch reads the info provider, which exists only once init_firmware() has run.
     if (firmware_info_provider_ == nullptr) {
         UMD_THROW(error::UninitializedDeviceError, get_io_device_type(), device_id_, tt::ARCH::WORMHOLE_B0);
     }

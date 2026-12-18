@@ -27,8 +27,7 @@ class RemoteInterface;
  * PCIe BAR. Callers pass the ARC core coordinate and the NOC to route over, so this holds no NOC
  * state of its own.
  *
- * The interfaces are non-owning and must outlive this object. This is the only copy of the APB
- * routing; the firmware component reaches it directly.
+ * The interfaces are non-owning and must outlive this object.
  */
 class WormholeArcWindow {
 public:
@@ -75,9 +74,6 @@ public:
      *
      * Same transport rule as arc_apb(). CSM holds memory rather than registers, so a remote access
      * takes the data path.
-     *
-     * Blackhole has no counterpart: BlackholeTTDevice's CSM accessors only ever threw, so there
-     * was nothing to extract there.
      */
     static WormholeArcWindow arc_csm(
         DeviceProtocol* device_protocol, PcieInterface* pcie_interface, RemoteInterface* remote_interface);

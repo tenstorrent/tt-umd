@@ -52,7 +52,7 @@ BlackholeDeviceFirmware::BlackholeDeviceFirmware(
     // which the NOC translation read and the power and clock state calls rely on.
 
     // Read after the checks above, not in the member initialiser list: that runs first, so a null
-    // protocol faulted there before the assert could report it.
+    // protocol would fault there before the assert could report it.
     device_id_ = device_protocol_->get_mmio_id();
 
     // acquire_mutex() throws unless the mutex was initialized first, so claim it up front.
@@ -156,8 +156,7 @@ void BlackholeDeviceFirmware::set_power_state(PowerState state, NocId noc_id) {
 }
 
 void BlackholeDeviceFirmware::set_clock_state(ClockState state, NocId noc_id) {
-    // The BUSY branch reads the info provider before send_device_command can run its own pre-init
-    // check, so refuse here with the same error the deleted TTDevice path produced.
+    // The BUSY branch reads the info provider, which exists only once init_firmware() has run.
     if (firmware_info_provider_ == nullptr) {
         UMD_THROW(error::UninitializedDeviceError, get_io_device_type(), device_id_, tt::ARCH::BLACKHOLE);
     }
@@ -229,8 +228,8 @@ void BlackholeDeviceFirmware::log_aiclk_timeout_warning(
 void BlackholeDeviceFirmware::wait_for_aiclk_value(uint32_t target_aiclk, std::chrono::milliseconds timeout_ms) {
     constexpr double AICLK_TOLERANCE_PERCENT = 5.0;
 
-    // read_entry() throws a bare error on a missing entry; check availability up front and fail
-    // with the message the deleted get_clock() path used.
+    // read_entry() throws a bare error on a missing entry; check availability up front to fail with
+    // a message that names the missing telemetry.
     if (!firmware_telemetry_reader_->is_entry_available(TelemetryTag::AICLK)) {
         UMD_THROW(error::RuntimeError, "AICLK telemetry not available for Blackhole device.");
     }
@@ -320,12 +319,8 @@ ChipInfo BlackholeDeviceFirmware::get_chip_info(NocId noc_id) {
 }
 
 void BlackholeDeviceFirmware::wait_firmware_ready(std::chrono::milliseconds timeout_ms, NocId noc_id) {
-    // Deliberate difference from the deleted TTDevice wait: its non-AXI PCIe branch paired the
-    // selected NOC's coordinate with the default NOC's routing. Every read here uses noc_id consistently,
-    // coordinate and routing both; with the default NOC0 the two are bit-identical.
     // One throwaway read before the poll, so a dead ARC APB path faults on an access that is
-    // clearly a probe rather than partway into the boot-status loop. This was
-    // TTDevice::probe_arc(), moved here with its only caller.
+    // clearly a probe rather than partway into the boot-status loop.
     uint32_t dummy;
     read_from_arc_apb(&dummy, blackhole::ARC_RESET_SCRATCH_OFFSET, sizeof(dummy), noc_id);
 
@@ -387,7 +382,7 @@ bool BlackholeDeviceFirmware::wait_eth_core_training(
         fmt::format("ETH training for core {}, {} on device {}", eth_core.x, eth_core.y, device_id_));
     if (!trained) {
         // TODO: This should throw. ETH connections are very flaky on Blackhole right now, so
-        // the timeout is only logged, matching the BlackholeTTDevice override this replaces.
+        // the timeout is only logged.
         log_error(LogUMD, "ETH training timed out after {} ms", timeout_ms.count());
     }
     return trained;

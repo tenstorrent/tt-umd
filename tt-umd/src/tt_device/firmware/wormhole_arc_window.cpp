@@ -16,11 +16,11 @@
 
 namespace tt::umd {
 
-// How this class picks a route, mirroring WormholeTTDevice::read_from_arc_apb: a non-null
-// RemoteInterface means the device is reached over ethernet through a gateway, and otherwise it is
-// reached over PCIe. Inferring the route from which optional interface is present is sound because a
-// TTDevice is built for exactly one communication protocol. The constructor enforces that exactly one
-// of them is given, so the route the null check picks always has an interface behind it.
+// How this class picks a route: a non-null RemoteInterface means the device is reached over
+// ethernet through a gateway, and otherwise it is reached over PCIe. Inferring the route from which
+// optional interface is present is sound because a TTDevice is built for exactly one communication
+// protocol. The constructor enforces that exactly one of them is given, so the route the null check
+// picks always has an interface behind it.
 
 /* static */ WormholeArcWindow WormholeArcWindow::arc_apb(
     DeviceProtocol* device_protocol, PcieInterface* pcie_interface, RemoteInterface* remote_interface) {
@@ -74,17 +74,15 @@ void WormholeArcWindow::check_access(uint64_t arc_addr_offset, size_t size) cons
     UMD_ASSERT(size != 0, error::RuntimeError, fmt::format("Zero-length {} access.", config_.name));
 
     // The BAR route moves exactly one word whatever size the caller asked for, so anything else is a
-    // caller error: a smaller size overruns mem_ptr, a larger one leaves it short. Both were silent in
-    // WormholeTTDevice, where the accessors were private and every caller passed a word.
+    // caller error: a smaller size overruns mem_ptr, a larger one leaves it short.
     UMD_ASSERT(
         remote_interface_ != nullptr || size == sizeof(uint32_t),
         error::RuntimeError,
         fmt::format("{} access over the PCIe BAR must be {} bytes, got {}.", config_.name, sizeof(uint32_t), size));
 
     // size_bytes is the size of the window, not its last valid offset, so the whole transfer has to
-    // fit: the last access that fits starts size bytes before the end. Checking only the first byte,
-    // as WormholeTTDevice did, let a word access at the very end run past the window. The bound is a
-    // subtraction rather than an addition so it cannot wrap.
+    // fit: the last access that fits starts size bytes before the end. The bound is a subtraction
+    // rather than an addition so it cannot wrap.
     UMD_ASSERT(
         size <= config_.size_bytes && arc_addr_offset <= config_.size_bytes - size,
         error::RuntimeError,

@@ -132,6 +132,8 @@ public:
     // Channel and subchannel of a memory core, whose type is taken from core_coord.
     std::pair<int, int> get_memory_channel_for_core(
         const CoreCoord& core_coord, const CoordSystem coord_system = CoordSystem::NOC0) const;
+    // Size of a single bank, in bytes; 0 for L3 when the SoC descriptor declares none.
+    uint64_t get_memory_bank_size(CoreType type) const;
 
     uint32_t get_num_eth_channels() const;
     uint32_t get_num_harvested_eth_channels() const;

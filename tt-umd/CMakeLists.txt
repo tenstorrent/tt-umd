@@ -52,6 +52,7 @@ target_sources(
         src/arch/architecture_implementation_factory.cpp
         src/arch/architecture_registers.cpp
         src/arch/architecture_tlbs.cpp
+        src/arch/tensix_soft_reset_layout.cpp
         src/arch/tlb_window_size.cpp
         src/system_memory/host_mem_channels.cpp
         src/system_memory/simulation_sysmem_manager.cpp

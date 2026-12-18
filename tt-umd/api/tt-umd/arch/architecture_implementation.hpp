@@ -28,10 +28,6 @@ class ArchitectureImplementation {
 public:
     virtual ~ArchitectureImplementation() = default;
 
-    // Kept so downstream callers can move over before it is removed.
-    [[deprecated("Use create_architecture_implementation()")]] static std::unique_ptr<ArchitectureImplementation>
-    create(tt::ARCH architecture);
-
     virtual tt::ARCH get_architecture() const = 0;
     virtual uint32_t get_firmware_message_go_busy() const = 0;
     virtual uint32_t get_firmware_message_go_idle() const = 0;
@@ -56,6 +52,10 @@ public:
      * @return The DeviceDramAddressParams for this architecture.
      */
     virtual DeviceDramAddressParams get_dram_address_params() const { return {}; }
+
+    // Kept so downstream callers can move over before it is removed.
+    [[deprecated("Use create_architecture_implementation()")]] static std::unique_ptr<ArchitectureImplementation>
+    create(tt::ARCH architecture);
 };
 
 }  // namespace tt::umd

@@ -489,7 +489,11 @@ TEST(ApiEmuleClusterTest, TTDeviceReachesTheEmulatedCoreMemory) {
 }
 
 // A device without NOC translation has no multicast, so a write to a range of cores reaches each of them in turn.
-TEST(ApiEmuleClusterTest, CoreRangeWriteWithoutNocTranslationReachesEveryCore) {
+// NOC1 addresses the cores by mirrored coordinates, so it is the case that differs.
+class CoreRangeWriteWithoutNocTranslationTest : public ::testing::TestWithParam<NocId> {};
+
+TEST_P(CoreRangeWriteWithoutNocTranslationTest, ReachesEveryCore) {
+    const NocId noc = GetParam();
     const SocDescriptor soc(
         std::make_shared<SocArchDescriptor>(test_utils::get_soc_desc_path("quasar_32_arch.yaml")),
         ChipInfo{.noc_translation_enabled = false});
@@ -497,10 +501,16 @@ TEST(ApiEmuleClusterTest, CoreRangeWriteWithoutNocTranslationReachesEveryCore) {
     TTDevice& device = *chip.get_tt_device();
 
     const uint32_t word = 0xC0FFEE00;
-    device.write_to_core_range(&word, sizeof(word), 0x500, NocId::NOC0);
+    device.write_to_core_range(&word, sizeof(word), 0x500, noc);
     for (const CoreCoord& core : soc.get_cores(CoreType::TENSIX)) {
         uint32_t seen = 0;
-        device.read_data(&seen, core, 0x500, sizeof(seen), NocId::NOC0);
+        device.read_data(&seen, core, 0x500, sizeof(seen), noc);
         EXPECT_EQ(seen, word) << core.str();
     }
 }
+
+INSTANTIATE_TEST_SUITE_P(
+    ApiEmuleClusterTest,
+    CoreRangeWriteWithoutNocTranslationTest,
+    ::testing::Values(NocId::NOC0, NocId::NOC1),
+    [](const ::testing::TestParamInfo<NocId>& info) { return info.param == NocId::NOC0 ? "NOC0" : "NOC1"; });

@@ -578,6 +578,7 @@ public:
      * @param core Target core, in this device's soc descriptor frame.
      * @return nullopt when the device has no flat addresses, or its map has no window for @p flags
      *         and @p ordering.
+     * @throws error::UnresolvableCoordinateError if @p core is not LITERAL and the device has no SocDescriptor yet.
      */
     virtual std::optional<uint64_t> get_flat_address(
         AccessPointId access_point, CoreCoord core, WindowFlags flags, IoOrdering ordering, uint64_t offset = 0) const;

@@ -12,6 +12,7 @@
 #include "tt-umd/arch/wormhole_implementation.hpp"
 #include "tt-umd/topology/ip_block_layout.hpp"
 #include "tt-umd/tt_device/tt_device.hpp"
+#include "tt-umd/tt_device/tt_device_error.hpp"
 #include "tt-umd/tt_device_model/tt_device_model.hpp"
 #include "tt-umd/types/core_coordinates.hpp"
 #include "tt-umd/types/io_window_config.hpp"
@@ -115,10 +116,12 @@ TEST(TTDeviceModelAccessPoints, DeviceResolvesTheCoreBeforeAskingTheModel) {
 
     // A logical core needs the device's SocDescriptor to resolve. This device has none yet, so the query fails
     // instead of reaching the model with the untranslated coordinate.
-    EXPECT_ANY_THROW(device.get_flat_address(
-        AccessPointId{3},
-        CoreCoord(1, 2, tt::CoreType::TENSIX, tt::CoordSystem::LOGICAL),
-        WindowFlags::UnicastRead,
-        IoOrdering::STRICT));
+    EXPECT_THROW(
+        device.get_flat_address(
+            AccessPointId{3},
+            CoreCoord(1, 2, tt::CoreType::TENSIX, tt::CoordSystem::LOGICAL),
+            WindowFlags::UnicastRead,
+            IoOrdering::STRICT),
+        error::UmdException<error::UnresolvableCoordinateError>);
     EXPECT_FALSE(model_ref.last_query.has_value());
 }

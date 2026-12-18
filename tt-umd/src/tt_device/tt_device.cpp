@@ -150,21 +150,9 @@ DmaInterface *TTDevice::get_dma_interface() const {
     return dma_interface;
 }
 
-JtagInterface *TTDevice::get_jtag_interface() {
-    JtagInterface *jtag_interface = model_->get_jtag_interface();
-    if (!jtag_interface) {
-        UMD_THROW(error::RuntimeError, "JTAG interface is not available for this device.");
-    }
-    return jtag_interface;
-}
+JtagInterface *TTDevice::get_jtag_interface() { return model_->get_jtag_interface(); }
 
-RemoteInterface *TTDevice::get_remote_interface() {
-    RemoteInterface *remote_interface = model_->get_remote_interface();
-    if (!remote_interface) {
-        UMD_THROW(error::RuntimeError, "Remote interface is not available for this device.");
-    }
-    return remote_interface;
-}
+RemoteInterface *TTDevice::get_remote_interface() { return model_->get_remote_interface(); }
 
 tt::ARCH TTDevice::get_arch() const { return model_->get_architecture_impl()->get_architecture(); }
 
@@ -267,25 +255,16 @@ bool TTDevice::wait_eth_core_training(CoreCoord eth_core, const std::chrono::mil
 }
 
 FirmwareTelemetryReader *TTDevice::get_firmware_telemetry_reader() const {
-    FirmwareTelemetryReader *telemetry_reader = model_->get_firmware_telemetry_reader();
-    if (telemetry_reader == nullptr) {
-        UMD_THROW(error::UninitializedDeviceError, *this);
-    }
-    return telemetry_reader;
+    return model_->get_firmware_telemetry_reader();
 }
 
-FirmwareInfoProvider *TTDevice::get_firmware_info_provider() const {
-    FirmwareInfoProvider *info_provider = model_->get_firmware_info_provider();
-    if (info_provider == nullptr) {
-        UMD_THROW(error::UninitializedDeviceError, *this);
-    }
-    return info_provider;
-}
+FirmwareInfoProvider *TTDevice::get_firmware_info_provider() const { return model_->get_firmware_info_provider(); }
 
 std::unique_ptr<DeviceEventReader> TTDevice::create_event_reader() { return model_->create_event_reader(); }
 
 FirmwareBundleVersion TTDevice::get_firmware_version(NocId noc) {
-    return get_firmware_info_provider()->get_firmware_version(noc);
+    FirmwareInfoProvider *info_provider = get_firmware_info_provider();
+    return info_provider != nullptr ? info_provider->get_firmware_version(noc) : FirmwareBundleVersion{};
 }
 
 void TTDevice::wait_for_non_mmio_flush(NocId noc) {
@@ -332,13 +311,20 @@ uint64_t TTDevice::get_refclk_counter(NocId noc) const {
     return get_device_firmware()->get_refclk_counter(get_selected_noc_id());
 }
 
-uint64_t TTDevice::get_board_id() const { return get_firmware_info_provider()->get_board_id().value_or(0); }
-
-double TTDevice::get_asic_temperature(NocId noc) const {
-    return get_firmware_info_provider()->get_asic_temperature().value_or(0.0);
+uint64_t TTDevice::get_board_id() const {
+    FirmwareInfoProvider *info_provider = get_firmware_info_provider();
+    return info_provider != nullptr ? info_provider->get_board_id().value_or(0) : 0;
 }
 
-uint8_t TTDevice::get_asic_location() const { return get_firmware_info_provider()->get_asic_location().value_or(0); }
+double TTDevice::get_asic_temperature(NocId noc) const {
+    FirmwareInfoProvider *info_provider = get_firmware_info_provider();
+    return info_provider != nullptr ? info_provider->get_asic_temperature().value_or(0.0) : 0.0;
+}
+
+uint8_t TTDevice::get_asic_location() const {
+    FirmwareInfoProvider *info_provider = get_firmware_info_provider();
+    return info_provider != nullptr ? info_provider->get_asic_location().value_or(0) : 0;
+}
 
 ChipInfo TTDevice::get_chip_info(NocId noc) {
     // The overrides this replaces read harvesting through ArcMessenger, which routed on the
@@ -347,15 +333,13 @@ ChipInfo TTDevice::get_chip_info(NocId noc) {
 }
 
 uint32_t TTDevice::get_max_clock_freq(NocId noc) const {
-    return get_firmware_info_provider()->get_max_clock_freq().value_or(0);
+    FirmwareInfoProvider *info_provider = get_firmware_info_provider();
+    return info_provider != nullptr ? info_provider->get_max_clock_freq().value_or(0) : 0;
 }
 
 uint32_t TTDevice::get_clock_freq(NocId noc) const {
-    const std::optional<uint32_t> aiclk = get_firmware_info_provider()->get_clock_freq(get_selected_noc_id());
-    if (!aiclk.has_value()) {
-        UMD_THROW(error::RuntimeError, "AICLK telemetry not available for this device.");
-    }
-    return *aiclk;
+    FirmwareInfoProvider *info_provider = get_firmware_info_provider();
+    return info_provider != nullptr ? info_provider->get_clock_freq(get_selected_noc_id()).value_or(0) : 0;
 }
 
 uint32_t TTDevice::get_min_clock_freq(NocId noc) const { return model_->get_architecture_impl()->get_min_clock_freq(); }

@@ -47,6 +47,7 @@ public:
         return get_simulator_cluster_descriptor_path(simulator_path);
     }
 
+    // Opens chip_id on the simulator. Throws error::RuntimeError in a UMD built without simulation support.
     static std::unique_ptr<SimulationChip> create(
         const std::filesystem::path& simulator_directory,
         const SocDescriptor& soc_descriptor,

@@ -46,16 +46,18 @@ constexpr std::string_view CLEAN_END = "clean\n";
 // end only this process holds, so the kernel closes it however this process ends. If it closes without
 // the clean end message, nothing will tell the simulator to exit, so the supervisor stops run.sh's whole
 // process group: SIGTERM, then SIGKILL once run.sh has ended or $2 seconds later.
+// run.sh runs in the foreground, since a non-interactive shell starts a background job with SIGINT and
+// SIGQUIT ignored. The shell catches SIGTERM, rather than ignoring it, to outlive the group's SIGTERM
+// and keep waiting for run.sh, which still starts with SIGTERM at its default.
 constexpr const char *SUPERVISOR_SCRIPT = R"(
-"$1" 3<&- &
-launcher=$!
+trap : TERM
 (
     read -r end <&3
     [ "$end" = clean ] && exit 0
     trap '' TERM
     kill -s TERM -- -$$
     waited=0
-    while [ "$waited" -lt "$2" ] && kill -0 "$launcher" 2>/dev/null; do
+    while [ "$waited" -lt "$2" ] && kill -0 $$ 2>/dev/null; do
         sleep 1
         waited=$((waited + 1))
     done
@@ -63,7 +65,7 @@ launcher=$!
 ) &
 watcher=$!
 exec 3<&-
-wait "$launcher"
+"$1" 3<&-
 status=$?
 kill "$watcher" 2>/dev/null
 exit "$status"

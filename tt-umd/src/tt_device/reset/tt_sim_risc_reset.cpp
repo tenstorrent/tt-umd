@@ -6,31 +6,25 @@
 
 #include <tt-logger/tt-logger.hpp>
 
-#include "tt-umd/arch/architecture_implementation.hpp"
+#include "arch/tensix_soft_reset_layout.hpp"
 #include "tt-umd/tt_device/tt_device.hpp"
 #include "tt-umd/utils/error.hpp"
 
 namespace tt::umd {
 
 TTSimRiscReset::TTSimRiscReset(
-    TTDevice* device,
-    ArchitectureImplementation* architecture_impl,
-    bool inverted_reset_polarity,
-    std::recursive_mutex& device_lock) :
+    TTDevice* device, tt::ARCH arch, bool inverted_reset_polarity, std::recursive_mutex& device_lock) :
     device_(device),
-    architecture_impl_(architecture_impl),
+    soft_reset_layout_(get_tensix_soft_reset_layout(arch)),
     inverted_reset_polarity_(inverted_reset_polarity),
     device_lock_(device_lock) {
-    UMD_ASSERT(
-        device_ != nullptr && architecture_impl_ != nullptr,
-        error::RuntimeError,
-        "TTSimRiscReset requires a device and an ArchitectureImplementation.");
+    UMD_ASSERT(device_ != nullptr, error::RuntimeError, "TTSimRiscReset requires a device.");
 }
 
 void TTSimRiscReset::update_reset_register(tt_xy_pair core, RiscType selected_riscs, bool set_bits) {
     std::lock_guard<std::recursive_mutex> lock(device_lock_);
-    const uint64_t soft_reset_addr = architecture_impl_->get_tensix_soft_reset_addr();
-    const uint32_t soft_reset_update = architecture_impl_->get_soft_reset_reg_value(selected_riscs);
+    const uint64_t soft_reset_addr = soft_reset_layout_.address;
+    const uint32_t soft_reset_update = soft_reset_layout_.to_register_bits(selected_riscs);
     // The coordinate arrives translated, so it is handed on as LITERAL.
     const CoreCoord translated_core{core.x, core.y};
 
@@ -65,19 +59,19 @@ void TTSimRiscReset::deassert_risc_reset(
 
 std::optional<RiscType> TTSimRiscReset::get_risc_reset_state(tt_xy_pair core, [[maybe_unused]] NocId noc_id) {
     std::lock_guard<std::recursive_mutex> lock(device_lock_);
-    const uint64_t soft_reset_addr = architecture_impl_->get_tensix_soft_reset_addr();
+    const uint64_t soft_reset_addr = soft_reset_layout_.address;
     const CoreCoord translated_core{core.x, core.y};
 
     // With inverted polarity a cleared bit means held in reset, so flip the bits before decoding.
     if (inverted_reset_polarity_) {
         uint64_t reset_value = 0;
         device_->read_data(&reset_value, translated_core, soft_reset_addr, sizeof(reset_value));
-        return architecture_impl_->get_soft_reset_risc_type(static_cast<uint32_t>(~reset_value));
+        return soft_reset_layout_.to_risc_type(static_cast<uint32_t>(~reset_value));
     }
 
     uint32_t reset_value = 0;
     device_->read_data(&reset_value, translated_core, soft_reset_addr, sizeof(reset_value));
-    return architecture_impl_->get_soft_reset_risc_type(reset_value);
+    return soft_reset_layout_.to_risc_type(reset_value);
 }
 
 }  // namespace tt::umd

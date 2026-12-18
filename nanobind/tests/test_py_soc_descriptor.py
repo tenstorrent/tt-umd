@@ -195,26 +195,6 @@ class TestSocDescriptor(unittest.TestCase):
             len(soc_descriptor.get_harvested_cores(tt_umd.CoreType.TENSIX)), 8
         )
 
-    def test_translate_chip_coord_without_noc_id_ignores_thread_noc(self):
-        # Without translation the NOC0 and NOC1 coordinates of a Tensix core differ, so the result shows
-        # that omitting noc_id means NOC0 even when the thread selected NOC1.
-        chip_info = tt_umd.ChipInfo()
-        chip_info.noc_translation_enabled = False
-        soc_descriptor = tt_umd.SocDescriptor(
-            tt_umd.SocArchDescriptor(tt_umd.ARCH.WORMHOLE_B0), chip_info
-        )
-        logical_tensix = tt_umd.CoreCoord(
-            0, 0, tt_umd.CoreType.TENSIX, tt_umd.CoordSystem.LOGICAL
-        )
-        tt_umd.set_thread_noc_id(tt_umd.NocId.NOC1)
-        self.addCleanup(tt_umd.set_thread_noc_id, tt_umd.NocId.NOC0)
-
-        pair = soc_descriptor.translate_chip_coord_to_translated(logical_tensix)
-        coord = soc_descriptor.translate_chip_coord_to_translated_coord(logical_tensix)
-
-        self.assertEqual((pair.x, pair.y), (1, 1))
-        self.assertEqual((coord.x, coord.y), (1, 1))
-
     def test_ip_variant_is_none_without_soc_descriptor_file(self):
         self.assertIsNone(tt_umd.SocArchDescriptor(tt_umd.ARCH.QUASAR).ip_variant)
 

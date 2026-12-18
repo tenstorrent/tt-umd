@@ -10,6 +10,8 @@
 #include <nanobind/stl/unordered_set.h>
 #include <nanobind/stl/vector.h>
 
+#include <optional>
+
 #include "tt-umd/soc_arch_descriptor.hpp"
 #include "tt-umd/soc_descriptor.hpp"
 #include "tt-umd/tt_device/tt_device.hpp"
@@ -218,20 +220,24 @@ void bind_soc_descriptor(nb::module_ &m) {
             "Translate a tt_xy_pair from one coordinate system to another")
         .def(
             "translate_chip_coord_to_translated",
-            &SocDescriptor::translate_chip_coord_to_translated,
+            // noc_id defaults to the NocId selected for the calling thread, so omitting it preserves the
+            // behaviour of set_thread_noc_id().
+            [](const SocDescriptor &self, const CoreCoord core, std::optional<NocId> noc_id) {
+                return self.translate_chip_coord_to_translated(core, noc_id.value_or(get_selected_noc_id()));
+            },
             nb::arg("core"),
-            nb::arg("noc_id") = NocId::DEFAULT_NOC,
+            nb::arg("noc_id") = nb::none(),
             release_gil(),
-            "Translate a chip coordinate to the coordinates for device access over noc_id, as a tt_xy_pair. "
-            "noc_id defaults to NocId.DEFAULT_NOC, not the NOC selected by set_thread_noc_id().")
+            "Translate a chip coordinate to translated coordinate system in tt_xy_pair")
         .def(
             "translate_chip_coord_to_translated_coord",
-            &SocDescriptor::translate_chip_coord_to_translated_coord,
+            [](const SocDescriptor &self, const CoreCoord core, std::optional<NocId> noc_id) {
+                return self.translate_chip_coord_to_translated_coord(core, noc_id.value_or(get_selected_noc_id()));
+            },
             nb::arg("core"),
-            nb::arg("noc_id") = NocId::DEFAULT_NOC,
+            nb::arg("noc_id") = nb::none(),
             release_gil(),
-            "Translate a chip coordinate to the coordinates for device access over noc_id, as a CoreCoord. "
-            "noc_id defaults to NocId.DEFAULT_NOC, not the NOC selected by set_thread_noc_id().")
+            "Translate a chip coordinate to the correct pre-translation coordinates for device access")
         .def(
             "get_coord_at",
             &SocDescriptor::get_coord_at,

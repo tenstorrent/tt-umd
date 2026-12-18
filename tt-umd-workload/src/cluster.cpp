@@ -53,6 +53,7 @@
 #include "tt-umd/cluster_descriptor.hpp"
 #include "tt-umd/io_window/io_window.hpp"
 #include "tt-umd/simulation/simulation_connector.hpp"
+#include "tt-umd/soc_arch_descriptor.hpp"
 #include "tt-umd/soc_arch_descriptor_factory.hpp"
 #include "tt-umd/soc_descriptor.hpp"
 #include "tt-umd/system_memory/host_mem_channels.hpp"
@@ -512,8 +513,8 @@ Cluster::Cluster(ClusterOptions options) {
                         layout_devices.push_back(device);
                     }
                     const IpDeviceId first_device = layout.get_devices().begin()->first;
-                    const tt::ARCH arch = SocDescriptor::get_arch_from_soc_descriptor_path(
-                        layout.get_soc_descriptor(first_device).string());
+                    const tt::ARCH arch =
+                        SocArchDescriptor::get_arch_from_path(layout.get_soc_descriptor(first_device).string());
 
                     // The descriptor picks the devices this process opens (target_devices, else
                     // TT_VISIBLE_DEVICES) and renumbers them from 0. A mock chip's unique id is its
@@ -612,7 +613,7 @@ Cluster::Cluster(ClusterOptions options) {
                 if (options.chip_type == ChipType::SIMULATION) {
                     arch = options.topology_discovery_options.soc_descriptor_path.empty()
                                ? get_simulator_arch(options.simulator_directory)
-                               : SocDescriptor::get_arch_from_soc_descriptor_path(
+                               : SocArchDescriptor::get_arch_from_path(
                                      options.topology_discovery_options.soc_descriptor_path);
                 }
 #endif

@@ -47,12 +47,12 @@ docker run --rm -v "$PWD:$PWD" -w "$PWD" ghcr.io/tenstorrent/tt-umd/tt-umd-ci-tt
 Use `libttsim_bh.so` with `--bar4-size 32G` for a P150.
 
 CI runs `api_tests`, `unit_tests`, `unified_tests` and `test_pcie_device` on an N150 and a P150,
-filtered to the tests that pass in the VM; a test that reaches something ttsim does not model ends
-QEMU rather than failing, so it has to be filtered out. ttsim does not model a TLB window's `noc_sel`,
-so on both cards the NOC 1 tests are left out, among them the `ApiNocCleanupWriteTest` cases that
-loop over NOC 1 (that pass goes through tt-kmd's TLB). The guest has no hugepages, so a test that
-needs host memory through one, such as `UnalignedTLB_RW` or most sysmem tests, fails there and is
-filtered out too.
+filtered to the tests that pass in the VM; the workflow gives each excluded group its reason. A test
+that reaches something ttsim does not model ends QEMU rather than failing, so it has to be filtered
+out. ttsim does not model a TLB window's `noc_sel`, so on both cards the NOC 1 tests are left out,
+among them the `ApiNocCleanupWriteTest` cases that loop over NOC 1 (that pass goes through tt-kmd's
+TLB). The guest has no hugepages, so a test that needs host memory through one, such as
+`UnalignedTLB_RW` or most sysmem tests, fails there and is filtered out too.
 
 ## Grendel
 

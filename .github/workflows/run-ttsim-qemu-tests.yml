@@ -107,11 +107,27 @@ jobs:
             lib: libttsim_bh.so
             bar4-size: 32G
             binary: api/api_tests
-            # As on the N150, the sysmem and host memory channel exclusions need a hugepage the guest does not have,
-            # and a test that transacts over NOC 1 would end QEMU (ttsim rejects a TLB window's noc_sel): the NOC1 and
-            # Noc1 patterns, VerifyNocTranslationHostSide's ARC, PCIE and SECURITY NOC0 cases (they read NODE_ID
-            # through both NOCs) and ApiNocCleanupWriteTest's WritesWhenDestroyed and
-            # DramCoreWriteLandsWhenTheDeviceIsIdle (their NOC 1 passes go through tt-kmd's TLB).
+            # Why each group is left out:
+            # - WarmResetTest.ClusterWarmReset and ClusterWarmResetScratch: warm reset, silicon only.
+            # - Firmware info, Ethernet firmware, AICLK, power modes and (last in the filter) Heartbeat: ttsim's ARC is
+            #   a mock that writes a few telemetry tags at fixed values (AICLK 1000, a constant heartbeat) and none for
+            #   board power, VDD limits, thermal trips or L2CPU clocks, and the Ethernet firmware version reads back
+            #   empty. These fail.
+            # - NOC 1: ttsim rejects a TLB window's noc_sel, so a test that transacts over NOC 1 ends QEMU: the NOC1
+            #   and Noc1 patterns, VerifyNocTranslationHostSide's ARC, PCIE and SECURITY NOC0 cases (they read NODE_ID
+            #   through both NOCs) and ApiNocCleanupWriteTest's WritesWhenDestroyed and
+            #   DramCoreWriteLandsWhenTheDeviceIsIdle (their NOC 1 passes go through tt-kmd's TLB).
+            # - VerifyNocIdTranslatedCoordinatesMatch's ARC cases over NOC 0 read an ARC tile address ttsim does not
+            #   model, which ends QEMU.
+            # - Multicast: the SingleCore TestMulticastWrite cases multicast to a lone non-Tensix core, a rectangle
+            #   ttsim refuses, which ends QEMU.
+            # - DMA: the transfer reads back a TLB config register (BAR0 0x1FC00024), which ttsim keeps write-only, so
+            #   it ends QEMU.
+            # - TTDeviceRegIO and UninitializedError reach RISC-V debug and ARC reset unit registers ttsim does not
+            #   model, which ends QEMU.
+            # - Sysmem, host memory channels and TestDeviceIOFixture.SysmemReadWrite need a hugepage the guest does
+            #   not have.
+            # - TestRiscProgram.DeassertResetBrisc fails, cause not yet known.
             tests: "*:*TestDeviceIOFixture.DynamicTLB_RW/*-WarmResetTest.ClusterWarmReset:\
               *ClusterWarmResetScratch*:\
               TestFirmwareInfoProvider.BoardPowerLimit:\
@@ -132,7 +148,6 @@ jobs:
               ApiNocCleanupWriteTest.DramCoreWriteLandsWhenTheDeviceIsIdle:\
               *VerifyNocIdTranslatedCoordinatesMatch/ARC_*:\
               *VerifyNocTranslationHostSide/ARC_NOC0_Normal:\
-              *VerifyNocTranslationHostSide/DRAM_NOC0_Normal:\
               *VerifyNocTranslationHostSide/PCIE_NOC0_Normal:\
               *VerifyNocTranslationHostSide/SECURITY_NOC0_Normal:\
               *TestMulticastWrite/*_SingleCore_*:\
@@ -161,7 +176,13 @@ jobs:
             lib: libttsim_bh.so
             bar4-size: 32G
             binary: blackhole/unit_tests
-            # As on the N150, UnalignedTLB_RW needs a hugepage for its host memory writes.
+            # In filter order: HigherAIClock: ttsim's ARC takes AICLK_GO_BUSY and GO_LONG_IDLE as no-ops and reports
+            # a fixed AICLK of 1000, so the clock never drops to idle. L2CPUCores: telemetry reports no L2CPU enabled,
+            # so all four read as harvested. ArgPassing: TEST is a no-op, so the argument does not come back
+            # incremented. These three fail. ReturnValues: READ_TS is not a message ttsim handles, which ends QEMU.
+            # WriteCountMatchesPostedWrites reads a NIU posted write counter ttsim does not model, which ends QEMU.
+            # UnalignedTLB_RW writes host memory too, which needs a hugepage the guest does not have.
+            # MultiThreadedMemBar fails, cause not yet known.
             tests: "*:ClusterBH.DynamicTLB_RW-BlackholeArcMessages.BlackholeArcMessageHigherAIClock:\
               ClusterBH.L2CPUCores:\
               BlackholeArcMessages.BlackholeArcMessageArgPassing:\
@@ -173,6 +194,7 @@ jobs:
             lib: libttsim_bh.so
             bar4-size: 32G
             binary: unified/unified_tests
+            # DMAWriteReadRaceCondition: DMA, as in the api row; it ends QEMU.
             tests: "*:TestTlb.*:*TestTlbRegisterReconfigure.*-Multiprocess.DMAWriteReadRaceCondition"
           - card: p150
             lib: libttsim_bh.so

@@ -144,7 +144,8 @@ target_sources(
         src/simulation/simulation_server_transport.cpp
         # The public simulator queries answer in every build; they reach the simulator through the backend seam.
         src/simulation/simulator_info.cpp
-        # A SimulationConnector::Server is destroyed in every build (Cluster holds one); serving is simulation-only.
+        # SimulationConnector answers in every build; what needs a simulator goes through the backend seam.
+        src/simulation/simulation_connector.cpp
         src/simulation/simulation_connector_server.cpp
 )
 
@@ -152,7 +153,6 @@ if(TT_UMD_BUILD_SIMULATION)
     target_sources(
         tt-umd-base
         PRIVATE
-            src/simulation/simulation_connector.cpp
             src/simulation/simulation_server_protocol.cpp
             src/simulation/simulation_device_identity.cpp
             src/simulation/simulation_backend.cpp

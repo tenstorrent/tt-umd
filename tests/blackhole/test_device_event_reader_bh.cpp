@@ -24,6 +24,7 @@ using test_utils::CANCELLED_READ_BOUND;
 using test_utils::CANCELLED_READ_TIMEOUT;
 using test_utils::EVENT_READ_TIMEOUT;
 using test_utils::EVENT_TYPE_TEST;
+using test_utils::test_event_record_args;
 using test_utils::TEST_EVENT_RECORD_MSG;
 
 // The tests publish TEST records through firmware.
@@ -63,10 +64,9 @@ protected:
     }
 
     void publish_test_event(uint16_t source, uint32_t cause, uint32_t data0, uint32_t data1, uint32_t data2) {
-        constexpr uint32_t repeat = 1;
         DeviceCommandResult result = tt_device->get_device_firmware()->send_device_command(
             TEST_EVENT_RECORD_MSG,
-            {static_cast<uint32_t>(source) | repeat << 16, cause, data0, data1, data2},
+            test_event_record_args({.source = source, .cause = cause, .data0 = data0, .data1 = data1, .data2 = data2}),
             timeout::FIRMWARE_MESSAGE_TIMEOUT);
         ASSERT_EQ(result.exit_code, 0u);
     }

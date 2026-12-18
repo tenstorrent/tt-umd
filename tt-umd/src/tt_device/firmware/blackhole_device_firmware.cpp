@@ -159,7 +159,7 @@ DeviceCommandResult BlackholeDeviceFirmware::send_device_command(
     auto lock = LockManager::acquire_mutex(MutexType::ARC_MSG, device_id_, get_io_device_type());
 
     std::vector<uint32_t> return_values;
-    uint32_t exit_code = arc_msg_queue_->send_message((ArcMessageType)msg_code, return_values, args, timeout, noc_id);
+    uint32_t exit_code = arc_msg_queue_->send_message(msg_code, return_values, args, timeout, noc_id);
 
     log_debug(
         LogUMD,
@@ -177,7 +177,7 @@ void BlackholeDeviceFirmware::set_power_state(PowerState state, NocId noc_id) {
     if (pcie_interface_ == nullptr) {
         return;
     }
-    pcie_interface_->set_power_state(state);
+    pcie_interface_->set_power_state(state == PowerState::HIGH ? BUSY_POWER_FLAGS : 0, BUSY_POWER_FLAGS);
 }
 
 void BlackholeDeviceFirmware::set_clock_state(ClockState state, NocId noc_id) {

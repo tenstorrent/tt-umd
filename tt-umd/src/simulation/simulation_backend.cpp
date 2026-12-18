@@ -9,8 +9,9 @@
 #include <cstdint>
 #include <tt-logger/tt-logger.hpp>
 
-#include "simulation/simulator_paths.hpp"
 #include "tt-umd/pcie/pci_device.hpp"
+#include "tt-umd/simulation/simulator_info.hpp"
+#include "tt-umd/simulation/simulator_paths.hpp"
 #include "tt-umd/simulation/tt_sim_communicator.hpp"
 #include "tt-umd/soc_arch_descriptor.hpp"
 #include "tt-umd/tt_device/simulation_device_factory.hpp"

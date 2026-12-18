@@ -24,6 +24,8 @@
 
 #include "tests/test_utils/fetch_local_files.hpp"
 #include "tt-umd/coordinates/coordinate_manager.hpp"
+#include "tt-umd/simulation/simulator_info.hpp"
+#include "tt-umd/simulation/simulator_paths.hpp"
 #include "tt-umd/soc_arch_descriptor.hpp"
 #include "tt-umd/soc_descriptor.hpp"
 #include "tt-umd/types/arch.hpp"
@@ -38,7 +40,6 @@
 #include <exception>
 #include <functional>
 
-#include "simulation/simulator_paths.hpp"
 #include "tt-umd-workload/chip/chip.hpp"
 #include "tt-umd-workload/chip/remote_chip.hpp"
 #include "tt-umd-workload/cluster.hpp"

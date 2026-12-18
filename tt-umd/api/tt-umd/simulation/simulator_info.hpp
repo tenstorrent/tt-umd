@@ -23,8 +23,9 @@ class TTDevice;
  * call for such an image before any simulator is brought up in this process; the answer is kept for later calls.
  *
  * @throws error::RuntimeError if UMD was built without simulation support, if an RTL simulator ships no
- * soc_descriptor.yaml, if the image cannot be loaded or probed, or if the image reports a device that has no built-in
- * SoC descriptor.
+ * soc_descriptor.yaml, if the image cannot be loaded or probed, if the first call for an image without a
+ * soc_descriptor.yaml comes after a simulator is already running in this process, or if the image reports a device
+ * that has no built-in SoC descriptor.
  */
 tt::ARCH get_simulator_arch(const std::filesystem::path& simulator_path);
 

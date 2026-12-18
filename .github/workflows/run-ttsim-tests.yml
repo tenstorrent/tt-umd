@@ -266,11 +266,11 @@ jobs:
           export TT_UMD_SIM_EXPECTED_ARCH=blackhole
           tt-metal/tt_metal/third_party/umd/build/test/umd/api/api_tests --gtest_filter="SimulatorInfo*"
 
-      # Python mirror of the C++ SimulationConnector coverage above: nanobind/tests only runs in the
-      # pytest lane (no simulator) elsewhere, so its host/client test against a real simulator has
-      # never run anywhere. Only the simulator-gated test file runs here -- the rest of nanobind/tests
-      # talks to real silicon and has no chip to find in this container.
-      - name: Run UMD Python bindings SimulationConnector tests on tt-sim blackhole
+      # Python mirror of the C++ SimulationConnector and SimulatorInfo coverage above: nanobind/tests
+      # only runs in the pytest lane (no simulator) elsewhere, so its simulator tests never run there.
+      # Only the simulator-gated test files run here -- the rest of nanobind/tests talks to real
+      # silicon and has no chip to find in this container.
+      - name: Run UMD Python bindings simulator tests on tt-sim blackhole
         timeout-minutes: 2
         run: |
           export TT_UMD_SIMULATOR=$(pwd)/sim_bh/libttsim.so

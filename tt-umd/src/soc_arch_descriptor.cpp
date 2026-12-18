@@ -297,6 +297,9 @@ void SocArchDescriptor::load_from_yaml(YAML::Node& device_descriptor_yaml) {
     worker_l1_size_ = device_descriptor_yaml["worker_l1_size"].as<uint32_t>();
     eth_l1_size_ = device_descriptor_yaml["eth_l1_size"].as<uint32_t>();
     dram_bank_size_ = device_descriptor_yaml["dram_bank_size"].as<uint64_t>();
+    if (device_descriptor_yaml["l3_bank_size"].IsDefined()) {
+        l3_bank_size_ = device_descriptor_yaml["l3_bank_size"].as<uint64_t>();
+    }
 
     if (device_descriptor_yaml["features"].IsDefined()) {
         auto features = device_descriptor_yaml["features"];

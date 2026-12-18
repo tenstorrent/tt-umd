@@ -47,12 +47,14 @@ docker run --rm -v "$PWD:$PWD" -w "$PWD" ghcr.io/tenstorrent/tt-umd/tt-umd-ci-tt
 Use `libttsim_bh.so` with `--bar4-size 32G` for a P150.
 
 CI runs `api_tests`, `unit_tests`, `unified_tests` and `test_pcie_device` on an N150, filtered to
-the tests that pass in the VM; a test that reaches something ttsim does not model ends QEMU rather
-than failing, so it has to be filtered out. ttsim does not model a TLB window's `noc_sel`, so the
-NOC 1 tests, `ApiNocCleanupWriteTest.WritesWhenDestroyed` among them (its NOC 1 pass goes through
-tt-kmd's TLB), are left out. On a P150 it opens the chip and runs the TLB window suites
-(`TestTlb`, `TestTlbRegisterReconfigure` and the `DynamicTLB_RW` tests). The guest has no
-hugepages, so a test that needs host memory through one, such as `UnalignedTLB_RW`, fails there.
+the tests that pass in the VM; the workflow gives each excluded group its reason. Some fail, for
+example because ttsim's ARC runs no firmware, and some end QEMU rather than failing, because they
+reach something ttsim does not model and take the whole run down with them. ttsim does not model a
+TLB window's `noc_sel`, so the NOC 1 tests, `ApiNocCleanupWriteTest.WritesWhenDestroyed` among them
+(its NOC 1 pass goes through tt-kmd's TLB), are left out. On a P150 it opens the chip and runs the
+TLB window suites (`TestTlb`, `TestTlbRegisterReconfigure` and the `DynamicTLB_RW` tests). The guest
+has no hugepages, so a test that needs host memory through one, such as `UnalignedTLB_RW`, fails
+there.
 
 ## Grendel
 
@@ -90,9 +92,10 @@ every card. The property landed upstream in ttsim-qemu `aa112ebe16`, which is wh
 `TTSIM_QEMU_COMMIT` pins; it gives BAR0 the treatment BAR4 already has, so BAR0 stays 512 MiB unless
 a caller asks for more and the Wormhole and Blackhole rows are unaffected.
 
-A DMA loopback test has to stay out of that row until the model routes the host window. It drives an
-address in the host window, for which the model has no outbound translation, and an unmodelled access
-is `_Exit(1)` inside libttsim -- which takes QEMU and the guest with it rather than failing the one case.
+A test that drives the host window, such as a DMA loopback, needs a negative pattern in that row until
+the model routes the window. It drives an address in the host window, for which the model has no
+outbound translation, and an unmodelled access is `_Exit(1)` inside libttsim -- which takes QEMU and
+the guest with it rather than failing the one case.
 
 Binaries run inside an Ubuntu 22.04 guest, so build them on Ubuntu 22.04, for example in the
 `tt-umd-ci-ubuntu-22.04` image. The guest's console, including the command's output, goes to stdout.

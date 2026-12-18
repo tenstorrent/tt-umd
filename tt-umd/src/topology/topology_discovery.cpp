@@ -260,7 +260,7 @@ tt::ARCH get_simulated_chip_arch(const TopologyDiscoveryOptions& options, Simula
                                               !options.soc_descriptor_path.empty() &&
                                               find_simulator_soc_descriptor_path(simulator_path).empty();
     return arch_from_callers_descriptor
-               ? SocDescriptor::get_arch_from_soc_descriptor_path(resolve_soc_descriptor_path(options))
+               ? SocArchDescriptor::get_arch_from_path(resolve_soc_descriptor_path(options))
                : simulation_backend().get_simulator_arch(simulator_path);
 }
 
@@ -444,7 +444,7 @@ DiscoveredTopology discover_ip_layout_simulation_topology(
     // The layout's chip ids are the devices' positions in it. RTL simulation runs without NOC translation.
     const std::unique_ptr<ClusterDescriptor> layout_topology = create_counted_simulation_topology(
         layout_soc_descriptor_paths.size(),
-        SocDescriptor::get_arch_from_soc_descriptor_path(layout_soc_descriptor_paths.front()),
+        SocArchDescriptor::get_arch_from_path(layout_soc_descriptor_paths.front()),
         /*noc_translation_enabled=*/false,
         options);
     std::unique_ptr<ClusterDescriptor> cluster_desc = select_simulated_chips(*layout_topology, simulation);

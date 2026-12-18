@@ -406,6 +406,9 @@ TEST(ApiTTDeviceTest, RemoteDeviceCannotCreateIoWindow) {
 
 TEST(ApiTTDeviceTest, MulticastIO) {
     std::vector<int> pci_device_ids = PCIDevice::enumerate_devices();
+    if (pci_device_ids.empty()) {
+        GTEST_SKIP() << "No PCI device found.";
+    }
 
     const tt::ARCH arch = get_tt_device_arch(pci_device_ids[0]);
 

@@ -741,8 +741,6 @@ void bind_tt_device(nb::module_ &m) {
             "Read data into the provided buffer from a core at the specified address. noc_id must be 0 for now. buffer "
             "must be a writable buffer-protocol object (bytearray, writable memoryview, ...).");
 
-#ifdef TT_UMD_BUILD_SIMULATION
-    // Add simulation TTDevice factory binding - must be inside TT_UMD_BUILD_SIMULATION guard.
     m.def(
         "create_simulation_tt_device",
         static_cast<std::unique_ptr<TTDevice> (*)(const std::filesystem::path &, int)>(&create_simulation_tt_device),
@@ -752,8 +750,8 @@ void bind_tt_device(nb::module_ &m) {
         release_gil(),
         "Creates a simulation TTDevice from a simulator path. "
         "If the path ends with '.so', creates a TTDevice over the TTSim functional simulator. "
-        "Otherwise, creates a TTDevice over the RTL simulator build in that directory.");
-#endif
+        "Otherwise, creates a TTDevice over the RTL simulator build in that directory. Raises "
+        "error.UmdBaseException when UMD was built without simulation support.");
 
     m.def(
         "create_remote_tt_device",

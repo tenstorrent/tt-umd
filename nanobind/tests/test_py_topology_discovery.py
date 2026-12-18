@@ -11,9 +11,6 @@ from pathlib import Path
 import tt_umd
 from test_py_simulator_info import find_soc_descriptor
 
-# The simulator only runs when UMD is built with TT_UMD_BUILD_SIMULATION.
-SIMULATION_BUILT = hasattr(tt_umd, "SimulationConnector")
-
 
 def leave_stale_socket(path):
     """Leave a socket file nothing is serving -- what a crashed host leaves on disk.
@@ -95,7 +92,6 @@ class TestSimulationDiscoveryOptions(unittest.TestCase):
         self.assertEqual(options.target_devices, {0, 1})
 
 
-@unittest.skipUnless(SIMULATION_BUILT, "UMD was built without simulation support")
 class TestSimulationDiscovery(unittest.TestCase):
     """Discovery of the Wormhole or Blackhole TTSim image TT_UMD_SIMULATOR names."""
 
@@ -157,7 +153,6 @@ class TestSimulationDiscovery(unittest.TestCase):
             tt_umd.TopologyDiscovery.discover(self.discovery_options(library))
 
 
-@unittest.skipUnless(SIMULATION_BUILT, "UMD was built without simulation support")
 class TestSimulationServerDiscovery(unittest.TestCase):
     """Discovery attaching to a simulation server that serves the TTSim image TT_UMD_SIMULATOR names."""
 

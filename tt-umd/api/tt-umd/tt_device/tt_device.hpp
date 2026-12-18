@@ -66,7 +66,7 @@ enum class NocId : uint8_t;
 enum class RiscType : std::uint64_t;
 struct CoreCoord;
 
-class TTDevice {
+class TTDevice final {
 public:
     /**
      * @brief Deprecated aliases of the creation functions in tt_device_factory.hpp, kept until
@@ -98,7 +98,7 @@ public:
     // concrete model - lives in tt_device_factory.hpp, not here.
     explicit TTDevice(std::unique_ptr<TTDeviceModel> model);
 
-    virtual ~TTDevice() = default;
+    ~TTDevice();
 
     ArchitectureImplementation *get_architecture_implementation();
     RemoteCommunication *get_remote_communication();

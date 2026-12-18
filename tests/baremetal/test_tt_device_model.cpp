@@ -77,10 +77,15 @@ private:
 
 }  // namespace
 
-TEST(TTDeviceModelAccessPoints, ModelWithoutAccessPointsReportsNone) {
+TEST(TTDeviceModelAccessPoints, ModelWithoutAccessPointsReportsNoAccessPoints) {
     const TTDevice device(std::make_unique<EmptyModel>());
 
     EXPECT_TRUE(device.get_access_points().empty());
+}
+
+TEST(TTDeviceModelAccessPoints, ModelWithoutAccessPointsReportsNoFlatAddress) {
+    const TTDevice device(std::make_unique<EmptyModel>());
+
     EXPECT_EQ(
         device.get_flat_address(AccessPointId{0}, CoreCoord(1, 2), WindowFlags::UnicastWrite, IoOrdering::POSTED),
         std::nullopt);

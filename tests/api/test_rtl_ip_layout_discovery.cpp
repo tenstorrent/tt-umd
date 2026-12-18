@@ -30,6 +30,7 @@
 #include "tests/test_utils/simulator_layout.hpp"
 #include "tt-umd-workload/cluster.hpp"
 #include "tt-umd/cluster_descriptor.hpp"
+#include "tt-umd/firmware/firmware_info_provider.hpp"
 #include "tt-umd/simulation/simulation_connector.hpp"
 #include "tt-umd/simulation/simulator_info.hpp"
 #include "tt-umd/soc_descriptor.hpp"
@@ -364,4 +365,15 @@ TEST_F(RtlOneChipDiscovery, ClusterOpensChipZero) {
     Cluster cluster(options);
 
     EXPECT_EQ(cluster.get_target_device_ids(), (std::set<tt::ChipId>{0}));
+}
+
+// An RTL simulator publishes no firmware telemetry, so its devices report no clock rather than failing to.
+TEST_F(RtlIpLayoutDiscovery, DiscoveredDeviceReportsNoClock) {
+    simulate_device(0);
+    simulate_device(1);
+
+    const auto [cluster_desc, devices] = TopologyDiscovery::discover(served_by_another_process());
+
+    EXPECT_EQ(devices.at(0)->get_clock_freq(), 0u);
+    EXPECT_EQ(devices.at(0)->get_firmware_info_provider()->get_clock_freq(), std::nullopt);
 }

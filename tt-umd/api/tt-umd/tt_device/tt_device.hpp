@@ -466,9 +466,10 @@ public:
     /**
      * @brief Retrieves the current AICLK frequency, read from the telemetry the firmware publishes.
      *
-     * @return uint32_t Current AICLK frequency in MHz.
-     * @throws error::UninitializedDeviceError before init_device() has run.
-     * @throws error::RuntimeError if the firmware publishes no AICLK telemetry.
+     * @return uint32_t Current AICLK frequency in MHz, or 0 when the device reports no AICLK (e.g. a
+     * simulator that models no firmware telemetry).
+     * @throws error::UninitializedDeviceError before init_device() has run, on a device whose firmware
+     * publishes telemetry.
      */
     uint32_t get_clock_freq([[maybe_unused]] NocId noc = NocId::DEFAULT_NOC) const;
 

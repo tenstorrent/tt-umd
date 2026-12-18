@@ -56,7 +56,7 @@ public:
     // never applied.
     bool get_noc_translation_enabled([[maybe_unused]] NocId noc_id = NocId::DEFAULT_NOC) override { return false; }
 
-    // There is no FirmwareInfoProvider on a simulator, so this reports defaults. A Blackhole
+    // A simulator publishes no chip info, so this reports defaults. A Blackhole
     // SocDescriptor needs exactly 2 or 14 ETH channels harvested, so a value has to be assumed; this
     // one serves simulators that can't report their own harvesting (RTL simulation). TTSim reads its
     // harvesting through the architecture's firmware once its backend is up.

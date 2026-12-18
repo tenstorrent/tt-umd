@@ -358,11 +358,7 @@ uint32_t TTDevice::get_max_clock_freq(NocId noc) const {
 }
 
 uint32_t TTDevice::get_clock_freq(NocId noc) const {
-    const std::optional<uint32_t> aiclk = get_firmware_info_provider()->get_clock_freq(get_selected_noc_id());
-    if (!aiclk.has_value()) {
-        UMD_THROW(error::RuntimeError, "AICLK telemetry not available for this device.");
-    }
-    return *aiclk;
+    return get_firmware_info_provider()->get_clock_freq(get_selected_noc_id()).value_or(0);
 }
 
 uint32_t TTDevice::get_min_clock_freq(NocId noc) const { return model_->get_architecture_impl()->get_min_clock_freq(); }

@@ -260,9 +260,8 @@ tt::ARCH get_simulated_chip_arch(const TopologyDiscoveryOptions& options, Simula
     const bool arch_from_callers_descriptor = backend == SimulationBackendType::RTL &&
                                               !options.soc_descriptor_path.empty() &&
                                               find_simulator_soc_descriptor_path(simulator_path).empty();
-    return arch_from_callers_descriptor
-               ? SocArchDescriptor::get_arch_from_path(resolve_soc_descriptor_path(options))
-               : simulation_backend().get_simulator_arch(simulator_path);
+    return arch_from_callers_descriptor ? SocArchDescriptor::get_arch_from_path(resolve_soc_descriptor_path(options))
+                                        : simulation_backend().get_simulator_arch(simulator_path);
 }
 
 // A declared topology needs nothing walked: the descriptor is the declared one, with a device for each of its chips

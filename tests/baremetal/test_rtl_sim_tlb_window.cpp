@@ -6,6 +6,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <stdexcept>
 
 #include "pcie/rtl_sim_tlb_handle.hpp"
 #include "pcie/rtl_sim_tlb_window.hpp"
@@ -108,6 +109,42 @@ TEST_P(RtlSimTlbWindowFlags, FlatAddressWindowRejectsSnoop) {
     TargetIoWindowConfig target = make_target();
     target.flags = WindowFlags::Snoop;
     EXPECT_ANY_THROW(window->configure(target));
+}
+
+// The handle keeps the mapped address in units of the window size; the window must still report the byte
+// address it was configured with. Past 4 GiB the address lies beyond the first window on every arch.
+TEST_P(RtlSimTlbWindowFlags, TargetConfigReportsTheConfiguredAddress) {
+    auto window = make_window();
+
+    TargetIoWindowConfig target = make_target();
+    target.addr = 0x100200100;
+    window->configure(target);
+
+    EXPECT_EQ(window->get_target_config().addr, 0x100200100u);
+}
+
+// The simulated handle keeps no ordering, so the window itself must report the one it was configured with.
+TEST_P(RtlSimTlbWindowFlags, ConfigureReportsTheRequestedOrdering) {
+    auto window = make_window();
+
+    window->configure(make_target(), IoOrdering::POSTED);
+
+    EXPECT_EQ(window->get_io_ordering(), IoOrdering::POSTED);
+}
+
+// An offset near the top of the address space must not wrap past the bounds check into a device access.
+TEST_P(RtlSimTlbWindowFlags, BlockAccessNearAddressSpaceEndThrows) {
+    auto window = make_window();
+    uint8_t data[8] = {};
+
+    EXPECT_THROW(window->read_block(UINT64_MAX - 3, data, sizeof(data)), std::out_of_range);
+}
+
+TEST_P(RtlSimTlbWindowFlags, AlignedAccessNearAddressSpaceEndThrows) {
+    auto window = make_window();
+    uint8_t data[8] = {};
+
+    EXPECT_THROW(window->write_aligned(UINT64_MAX - 3, data, sizeof(data)), std::out_of_range);
 }
 
 INSTANTIATE_TEST_SUITE_P(

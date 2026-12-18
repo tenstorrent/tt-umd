@@ -43,9 +43,6 @@ enum class ClockState {
  * it to boot, issuing commands, and reading the state it publishes. TTDevice forwards the
  * firmware-backed parts of its API here; the implementations are built from protocol interfaces
  * rather than a TTDevice, so they carry no dependency on the facade.
- *
- * The interface grows one capability at a time, each added together with the TTDevice code it
- * replaces, so every addition is reviewable as a move.
  */
 class DeviceFirmware {
 public:
@@ -157,21 +154,22 @@ public:
         [[maybe_unused]] NocId noc_id = NocId::DEFAULT_NOC) = 0;
 
     /**
-     * @brief Retrieves the address of the runtime telemetry buffer.
+     * @brief Reads the current training status of a DRAM channel.
+     *
+     * A device whose DRAM trains but whose status cannot be read throws rather than return a value: every
+     * DramTrainingStatus value would claim a state the firmware never reported, and IN_PROGRESS would keep a
+     * polling caller waiting. A device whose memory needs no training reports SUCCESS for any channel.
+     *
+     * @param dram_channel The DRAM channel index to query.
      * @param noc_id NOC to route through.
-     * @return std::optional<uint64_t> NOC address of the runtime telemetry buffer on the ARC core, usable
-     * directly for reads/writes to the ARC core. 0 if firmware has not published the buffer.
+     * @return DramTrainingStatus The current training state.
+     * @throws error::UninitializedDeviceError if the status comes from state the firmware publishes and
+     * init_firmware() has not run.
+     * @throws error::RuntimeError if the device trains its DRAM and dram_channel is out of range or the
+     * device or its running firmware does not report the status.
      */
-    virtual std::optional<uint64_t> get_runtime_telemetry_buffer_address(
-        [[maybe_unused]] NocId noc_id = NocId::DEFAULT_NOC) = 0;
-
-    /**
-     * @brief Retrieves the size of the runtime telemetry buffer.
-     * @param noc_id NOC to route through.
-     * @return std::optional<uint32_t> Size of the runtime telemetry buffer.
-     */
-    virtual std::optional<uint32_t> get_runtime_telemetry_buffer_size(
-        [[maybe_unused]] NocId noc_id = NocId::DEFAULT_NOC) = 0;
+    virtual DramTrainingStatus get_dram_channel_training_status(
+        uint32_t dram_channel, [[maybe_unused]] NocId noc_id = NocId::DEFAULT_NOC) = 0;
 
     /**
      * @brief Reads the free-running reference clock counter the management processor exposes.
@@ -183,6 +181,22 @@ public:
      * @return uint64_t The current reference clock tick count.
      */
     virtual uint64_t get_refclk_counter([[maybe_unused]] NocId noc_id = NocId::DEFAULT_NOC) = 0;
+
+    /**
+     * @brief Retrieves the address of the runtime telemetry buffer; nullopt where the device has none.
+     */
+    [[deprecated("Use FirmwareInfoProvider::get_runtime_telemetry_buffer_address()")]] virtual std::optional<uint64_t>
+    get_runtime_telemetry_buffer_address([[maybe_unused]] NocId noc_id = NocId::DEFAULT_NOC) {
+        return std::nullopt;
+    }
+
+    /**
+     * @brief Retrieves the size of the runtime telemetry buffer; nullopt where the device has none.
+     */
+    [[deprecated("Use FirmwareInfoProvider::get_runtime_telemetry_buffer_size()")]] virtual std::optional<uint32_t>
+    get_runtime_telemetry_buffer_size([[maybe_unused]] NocId noc_id = NocId::DEFAULT_NOC) {
+        return std::nullopt;
+    }
 };
 
 }  // namespace tt::umd

@@ -233,6 +233,7 @@ properties:
                   - ubb_blackhole_2
                   - ubb_wormhole
                   - quasar
+                  - custom_board
                 description: Type of the board
             required: [board_type]
             additionalProperties: false

@@ -129,7 +129,7 @@ TEST_P(TestDeviceIOFixture, RemoteFlush) {
             continue;
         }
 
-        if (soc_desc.arch != tt::ARCH::WORMHOLE_B0) {
+        if (soc_desc.get_arch() != tt::ARCH::WORMHOLE_B0) {
             std::cout << "Skipping remote chip " << chip_id << " because it is not a wormhole_b0 chip." << std::endl;
             continue;
         }
@@ -299,7 +299,7 @@ TEST_P(TestMulticastWriteFixture, TestMulticastWrite) {
         ClusterOptions{.num_host_mem_ch_per_mmio_device = sysmem_enabled ? 1 : 0});
 
     const ChipId first_chip = *cluster->get_target_device_ids().begin();
-    if (use_noc0 && cluster->get_soc_descriptor(first_chip).arch == tt::ARCH::BLACKHOLE) {
+    if (use_noc0 && cluster->get_soc_descriptor(first_chip).get_arch() == tt::ARCH::BLACKHOLE) {
         GTEST_SKIP() << "Blackhole does not support NOC0 multicast.";
     }
 
@@ -467,7 +467,7 @@ TEST_P(ClusterReadWriteL1Test, ReadWriteL1) {
         cluster->start_device({.init_device = true});
     }
 
-    auto test_size = cluster->get_soc_descriptor(0).worker_l1_size - SAFE_IO_L1_ADDRESS;
+    auto test_size = cluster->get_soc_descriptor(0).get_worker_l1_size() - SAFE_IO_L1_ADDRESS;
 
     std::vector<uint8_t> zero_data(test_size, 0);
     std::vector<uint8_t> data(test_size, 0);
@@ -513,7 +513,7 @@ TEST_P(ClusterReadWriteL1Test, ReadWriteL1AcrossItsRange) {
     for (auto chip_id : cluster->get_target_device_ids()) {
         const SocDescriptor& soc_desc = cluster->get_soc_descriptor(chip_id);
         const CoreCoord tensix_core = soc_desc.get_cores(CoreType::TENSIX)[0];
-        const uint64_t l1_size = static_cast<uint64_t>(soc_desc.worker_l1_size);
+        const uint64_t l1_size = static_cast<uint64_t>(soc_desc.get_worker_l1_size());
         // Room for the block at SAFE_IO_L1_ADDRESS and the one at the top without the two overlapping.
         ASSERT_GT(l1_size, SAFE_IO_L1_ADDRESS + 2 * BLOCK_SIZE);
 
@@ -535,7 +535,7 @@ TEST_P(ClusterReadWriteL1Test, ReadWriteDramAcrossItsRange) {
         const SocDescriptor& soc_desc = cluster->get_soc_descriptor(chip_id);
         const std::vector<CoreCoord>& dram_cores = soc_desc.get_cores(CoreType::DRAM);
         ASSERT_FALSE(dram_cores.empty());
-        const uint64_t bank_size = soc_desc.dram_bank_size;
+        const uint64_t bank_size = soc_desc.get_dram_bank_size();
         // Room for the block at the bottom of the bank and the one at the top without the two overlapping.
         ASSERT_GT(bank_size, 2 * BLOCK_SIZE);
 
@@ -637,7 +637,7 @@ TEST_F(TestDeviceIOFixture, SysmemReadWrite) {
 
     std::unique_ptr<Cluster> cluster =
         test_utils::make_default_test_cluster(ClusterOptions{.num_host_mem_ch_per_mmio_device = channels});
-    if (cluster->get_soc_descriptor(0).arch == tt::ARCH::QUASAR) {
+    if (cluster->get_soc_descriptor(0).get_arch() == tt::ARCH::QUASAR) {
         GTEST_SKIP() << "Skipping the test for quasar since Sysmem is not supported yet.";
     }
 
@@ -782,7 +782,7 @@ TEST_F(TestDeviceIOFixture, RegReadWrite) {
 
     const CoreCoord tensix_core = cluster->get_soc_descriptor(0).get_cores(CoreType::TENSIX)[0];
 
-    const size_t l1_size = cluster->get_soc_descriptor(0).worker_l1_size;
+    const size_t l1_size = cluster->get_soc_descriptor(0).get_worker_l1_size();
 
     std::vector<uint8_t> zeros(l1_size - SAFE_IO_L1_ADDRESS, 0);
 
@@ -827,7 +827,7 @@ TEST_F(TestDeviceIOFixture, WriteDataReadReg) {
 
     const CoreCoord tensix_core = cluster->get_soc_descriptor(0).get_cores(CoreType::TENSIX)[0];
 
-    const size_t l1_size = cluster->get_soc_descriptor(0).worker_l1_size;
+    const size_t l1_size = cluster->get_soc_descriptor(0).get_worker_l1_size();
     const size_t test_size = l1_size - SAFE_IO_L1_ADDRESS;
 
     std::vector<uint32_t> write_data_l1(test_size / 4, 0);

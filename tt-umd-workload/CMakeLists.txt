@@ -37,6 +37,7 @@ target_sources(
         src/chip/remote_chip.cpp
         src/cluster.cpp
         src/cluster_device_event_listener.cpp
+        src/device_numbering.cpp
 )
 
 target_include_directories(
@@ -72,7 +73,6 @@ endif()
 if(TT_UMD_BUILD_EMULE)
     target_sources(tt-umd PRIVATE src/chip/sw_emule_chip.cpp)
     target_compile_definitions(tt-umd PRIVATE TT_UMD_BUILD_EMULE)
-    target_link_libraries(tt-umd PRIVATE tt-emule::headers)
 endif()
 
 target_sources(
@@ -89,6 +89,7 @@ target_sources(
             api/tt-umd-workload/chip/sw_emule_chip.hpp
             api/tt-umd-workload/cluster.hpp
             api/tt-umd-workload/cluster_device_event_listener.hpp
+            api/tt-umd-workload/device_numbering.hpp
             api/tt-umd-workload/simulation/simulation_chip.hpp
 )
 

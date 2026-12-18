@@ -3,15 +3,18 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include <gtest/gtest.h>
+#include <unistd.h>
 
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "tests/test_utils/fetch_local_files.hpp"
@@ -145,6 +148,76 @@ TEST(SocDescriptor, SocDescriptorDRAMChannels) {
             core_index++;
         }
     }
+}
+
+TEST(SocDescriptor, MemoryChannelsQuasarDram) {
+    SocDescriptor soc_desc(std::make_shared<SocArchDescriptor>(tt::ARCH::QUASAR));
+
+    EXPECT_EQ(soc_desc.get_num_memory_channels(CoreType::DRAM), 8);
+    EXPECT_EQ(soc_desc.get_memory_cores(CoreType::DRAM)[1][2], CoreCoord(0, 3, CoreType::DRAM, CoordSystem::NOC0));
+    EXPECT_EQ(
+        soc_desc.get_memory_core_for_channel(CoreType::DRAM, 1, 2), CoreCoord(0, 3, CoreType::DRAM, CoordSystem::NOC0));
+    EXPECT_EQ(
+        soc_desc.get_memory_channel_for_core(CoreCoord(0, 3, CoreType::DRAM, CoordSystem::NOC0)), std::make_pair(1, 2));
+}
+
+TEST(SocDescriptor, MemoryChannelsQuasarL3NotSupported) {
+    SocDescriptor soc_desc(std::make_shared<SocArchDescriptor>(tt::ARCH::QUASAR));
+
+    EXPECT_THROW(soc_desc.get_memory_cores(CoreType::L3), std::runtime_error);
+}
+
+TEST(SocDescriptor, MemoryChannelsRejectNonMemoryCoreType) {
+    SocDescriptor soc_desc(std::make_shared<SocArchDescriptor>(tt::ARCH::QUASAR));
+
+    EXPECT_THROW(soc_desc.get_num_memory_channels(CoreType::TENSIX), std::runtime_error);
+}
+
+TEST(SocDescriptor, MemoryBankSizeQuasarDram) {
+    SocDescriptor soc_desc(std::make_shared<SocArchDescriptor>(tt::ARCH::QUASAR));
+
+    EXPECT_EQ(soc_desc.get_memory_bank_size(CoreType::DRAM), 4294967296);
+}
+
+TEST(SocDescriptor, MemoryBankSizeL3IsZeroWhenNotDeclared) {
+    SocDescriptor soc_desc(std::make_shared<SocArchDescriptor>(tt::ARCH::QUASAR));
+
+    EXPECT_EQ(soc_desc.get_memory_bank_size(CoreType::L3), 0);
+}
+
+namespace {
+
+// A Quasar descriptor that declares 256 MiB L3 banks, as an IP client's YAML would.
+SocDescriptor make_quasar_soc_descriptor_with_l3() {
+    const std::filesystem::path path =
+        std::filesystem::temp_directory_path() / ("quasar_with_l3_" + std::to_string(getpid()) + ".yaml");
+    std::filesystem::copy_file(
+        test_utils::get_soc_desc_path("quasar_32_arch.yaml"), path, std::filesystem::copy_options::overwrite_existing);
+    std::ofstream(path, std::ios::app) << "\nl3_bank_size: 268435456\n";
+
+    SocDescriptor soc_desc(std::make_shared<SocArchDescriptor>(path.string()));
+    std::filesystem::remove(path);
+    return soc_desc;
+}
+
+}  // namespace
+
+TEST(SocDescriptor, MemoryBankSizeL3FromYaml) {
+    EXPECT_EQ(make_quasar_soc_descriptor_with_l3().get_memory_bank_size(CoreType::L3), 268435456);
+}
+
+TEST(SocDescriptor, MemoryBankSizeL3SurvivesSerialization) {
+    const std::filesystem::path file_path = make_quasar_soc_descriptor_with_l3().serialize_to_file();
+
+    SocDescriptor reloaded(std::make_shared<SocArchDescriptor>(file_path.string()));
+
+    EXPECT_EQ(reloaded.get_memory_bank_size(CoreType::L3), 268435456);
+}
+
+TEST(SocDescriptor, MemoryBankSizeRejectsNonMemoryCoreType) {
+    SocDescriptor soc_desc(std::make_shared<SocArchDescriptor>(tt::ARCH::QUASAR));
+
+    EXPECT_THROW(soc_desc.get_memory_bank_size(CoreType::TENSIX), std::runtime_error);
 }
 
 // Test ETH translation from logical to noc0 coordinates.
@@ -640,7 +713,7 @@ TEST(SocDescriptor, AllSocDescriptors) {
     for (const std::string& soc_desc_yaml : test_utils::get_all_soc_descs()) {
         std::cout << "Testing " << soc_desc_yaml << std::endl;
 
-        auto arch = SocDescriptor::get_arch_from_soc_descriptor_path(soc_desc_yaml);
+        auto arch = SocArchDescriptor::get_arch_from_path(soc_desc_yaml);
         HarvestingMasks harvesting_masks = {
             .eth_harvesting_mask = (arch == tt::ARCH::BLACKHOLE) ? example_eth_harvest_mask : 0};
 
@@ -712,8 +785,8 @@ TEST(SocDescriptor, SerializeSimulatorBlackhole) {
     std::filesystem::path file_path = soc_descriptor.serialize_to_file();
     SocDescriptor soc(
         std::make_shared<SocArchDescriptor>(file_path.string()),
-        {.noc_translation_enabled = soc_descriptor.noc_translation_enabled,
-         .harvesting_masks = soc_descriptor.harvesting_masks});
+        {.noc_translation_enabled = soc_descriptor.get_noc_translation_enabled(),
+         .harvesting_masks = soc_descriptor.get_harvesting_masks()});
 }
 
 TEST(SocDescriptor, SerializeSimulatorQuasar) {
@@ -726,8 +799,8 @@ TEST(SocDescriptor, SerializeSimulatorQuasar) {
     std::filesystem::path file_path = soc_descriptor.serialize_to_file();
     SocDescriptor soc(
         std::make_shared<SocArchDescriptor>(file_path.string()),
-        {.noc_translation_enabled = soc_descriptor.noc_translation_enabled,
-         .harvesting_masks = soc_descriptor.harvesting_masks});
+        {.noc_translation_enabled = soc_descriptor.get_noc_translation_enabled(),
+         .harvesting_masks = soc_descriptor.get_harvesting_masks()});
 }
 
 TEST(SocDescriptor, SocDescriptorWormholeNoDispatchCores) {
@@ -845,3 +918,14 @@ INSTANTIATE_TEST_SUITE_P(
         BoundingRectangleCase{"Column0RowsZeroOneElevenHarvested", 1 << 0},
         BoundingRectangleCase{"Column9RowsZeroOneElevenHarvested", 1 << 4}),
     [](const ::testing::TestParamInfo<BoundingRectangleCase>& info) { return info.param.name; });
+
+// The base API spec lets callers omit the NOC when translating; a literal core passes through unchanged.
+TEST(SocDescriptor, TranslateChipCoordWithoutNocId) {
+    const SocDescriptor soc_desc(
+        std::make_shared<SocArchDescriptor>(test_utils::get_soc_desc_path("wormhole_b0_8x10.yaml")),
+        {.noc_translation_enabled = true});
+    const CoreCoord literal_core(1, 2);
+
+    EXPECT_EQ(soc_desc.translate_chip_coord_to_translated(literal_core), tt_xy_pair(1, 2));
+    EXPECT_EQ(soc_desc.translate_chip_coord_to_translated_coord(literal_core), literal_core);
+}

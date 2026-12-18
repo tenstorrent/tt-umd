@@ -6,6 +6,7 @@
 #include <flatbuffers/flatbuffer_builder.h>
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
+#include <netdb.h>
 #include <netinet/in.h>
 #include <nng/nng.h>
 #include <nng/protocol/pair1/pair.h>
@@ -48,7 +49,8 @@ int free_port() {
     const int sock = ::socket(AF_INET, SOCK_STREAM, 0);
     sockaddr_in addr{};
     addr.sin_family = AF_INET;
-    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    // Checked on every interface, since that is where a host without TT_SIMULATOR_LOCALHOST listens.
+    addr.sin_addr.s_addr = htonl(INADDR_ANY);
     addr.sin_port = 0;
     socklen_t len = sizeof(addr);
     const bool ok = ::bind(sock, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == 0 &&
@@ -149,6 +151,7 @@ protected:
             unsetenv(("NNG_SOCKET_ADDR_" + name).c_str());
         }
         unsetenv("TT_SIMULATOR_LOCALHOST");
+        unsetenv("TT_UMD_RTL_SIM_ACK_TIMEOUT_S");
         std::filesystem::remove_all(dir_);
     }
 
@@ -201,6 +204,38 @@ TEST_F(RtlSimSessionTest, TimesOutWithoutAck) {
     EXPECT_THROW(session.start(std::chrono::milliseconds(200)), std::exception);
 }
 
+TEST_F(RtlSimSessionTest, AckTimeoutDefaultsToAnHour) {
+    unsetenv("TT_UMD_RTL_SIM_ACK_TIMEOUT_S");
+
+    EXPECT_EQ(RtlSimSession::get_ack_timeout(), std::chrono::hours(1));
+}
+
+TEST_F(RtlSimSessionTest, AckTimeoutPassedInWinsOverTheVariable) {
+    setenv("TT_UMD_RTL_SIM_ACK_TIMEOUT_S", "7200", 1);
+
+    EXPECT_EQ(RtlSimSession::get_ack_timeout(std::chrono::seconds(30)), std::chrono::seconds(30));
+}
+
+TEST_F(RtlSimSessionTest, AckTimeoutComesFromTheVariable) {
+    setenv("TT_UMD_RTL_SIM_ACK_TIMEOUT_S", "7200", 1);
+
+    EXPECT_EQ(RtlSimSession::get_ack_timeout(), std::chrono::seconds(7200));
+}
+
+class RtlSimSessionAckTimeoutVariableTest : public RtlSimSessionTest,
+                                            public ::testing::WithParamInterface<std::string> {};
+
+TEST_P(RtlSimSessionAckTimeoutVariableTest, IgnoresAnInvalidValue) {
+    setenv("TT_UMD_RTL_SIM_ACK_TIMEOUT_S", GetParam().c_str(), 1);
+
+    EXPECT_EQ(RtlSimSession::get_ack_timeout(), std::chrono::hours(1));
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    NotPositiveWholeSeconds,
+    RtlSimSessionAckTimeoutVariableTest,
+    ::testing::Values("", "abc", "1.5", "2h", "0", "-30", "99999999999"));
+
 TEST_F(RtlSimSessionTest, RejectsAWrongAck) {
     const std::string address = add_socket("ut_a");
     RtlSimSession session(dir_, {"ut_a"});
@@ -252,6 +287,37 @@ TEST_F(RtlSimSessionTest, ServesWithoutLaunching) {
     dialer.join();
 
     EXPECT_FALSE(std::filesystem::exists(dir_ / "launched_with"));
+}
+
+// A remote simulator reaches the host over whichever interface routes to it, which need not be the one
+// the hostname resolves to locally (127.0.1.1 on a default Ubuntu host), so the host listens on all.
+// Dialing 127.0.0.1 shows that only where the hostname doesn't resolve to it, including where it
+// doesn't resolve at all.
+TEST_F(RtlSimSessionTest, ListensOnEveryInterface) {
+    char hostname[256];
+    ASSERT_EQ(gethostname(hostname, sizeof(hostname)), 0);
+    addrinfo hints{};
+    hints.ai_family = AF_INET;
+    addrinfo* resolved = nullptr;
+    bool hostname_is_loopback = false;
+    if (getaddrinfo(hostname, nullptr, &hints, &resolved) == 0) {
+        hostname_is_loopback =
+            ntohl(reinterpret_cast<sockaddr_in*>(resolved->ai_addr)->sin_addr.s_addr) == INADDR_LOOPBACK;
+        freeaddrinfo(resolved);
+    }
+    if (hostname_is_loopback) {
+        GTEST_SKIP() << "The hostname resolves to 127.0.0.1, so dialing it can't tell which interfaces are served.";
+    }
+
+    unsetenv("TT_SIMULATOR_LOCALHOST");
+    add_socket("ut_a");
+    const std::string loopback_address = "tcp://127.0.0.1:" + std::string(std::getenv("NNG_SOCKET_LOCAL_PORT_ut_a"));
+    RtlSimSession session(dir_, {"ut_a"}, /*launch_simulator=*/false);
+
+    std::unique_ptr<MockRemote> remote;
+    std::thread dialer([&] { remote = std::make_unique<MockRemote>(loopback_address, DEVICE_COMMAND_EXIT); });
+    EXPECT_NO_THROW(session.start(std::chrono::milliseconds(10'000)));
+    dialer.join();
 }
 
 // The flat-address functions move only what the simulator moves: whole, aligned words.

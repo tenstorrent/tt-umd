@@ -8,13 +8,14 @@
 #include <cstdint>
 #include <optional>
 
+#include "tt-umd/pcie/pcie_device_info.hpp"
 #include "tt-umd/types/noc_id.hpp"
 #include "tt-umd/types/power_state.hpp"
 
 namespace tt::umd {
 
 /**
- * @brief PCIe-specific device access: BAR register I/O and NUMA topology.
+ * @brief PCIe-specific device access: BAR register I/O and the device's PCI identity and placement.
  *
  * Exposes operations that are only meaningful for PCIe-connected devices.
  * Available from TTDevice::get_pcie_interface() when the active transport is PCIe.
@@ -36,6 +37,13 @@ public:
      * @return uint32_t The value read.
      */
     virtual uint32_t bar_read32(uint32_t addr) = 0;
+
+    /**
+     * @brief Returns this device's PCI address and its placement in the host.
+     *
+     * A live query: lane_count reflects the link as currently trained, which can change after a retrain.
+     */
+    virtual PcieDeviceInfo get_device_info() const = 0;
 
     /**
      * @brief Returns the NUMA node associated with this PCIe device.
@@ -60,9 +68,11 @@ public:
      *
      * A no-op on architectures or KMD versions without power state management.
      *
+     * @deprecated Use set_power_state(uint16_t flags, uint16_t valid_flags). Removed in 2.0.0.
      * @param state The requested power state.
      */
-    virtual void set_power_state(PowerState state) = 0;
+    [[deprecated("Use set_power_state(uint16_t flags, uint16_t valid_flags)")]] virtual void set_power_state(
+        PowerState state) = 0;
 
     /**
      * @brief Returns whether the kernel driver accepts power state requests for this device.

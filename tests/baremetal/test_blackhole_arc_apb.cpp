@@ -29,10 +29,8 @@ constexpr uint32_t PCIE_X_ARC_OVER_NOC = 2;
 constexpr uint64_t BLACKHOLE_APB_OFFSET = 0x100;
 
 // Every routing case is run against both NOCs. BlackholeArcApb does not branch on the NOC today --
-// it forwards whatever it is given -- so this is not covering a branch so much as pinning that
-// contract: WormholeTTDevice::read_from_arc_apb pinned its JTAG path to ARC_CORES_NOC0[0] and
-// DEFAULT_NOC, and reintroducing that here should fail a test rather than need to be spotted in
-// review.
+// it forwards whatever it is given -- so this is not covering a branch so much as fixing that
+// contract: an access tied to one NOC should fail a test rather than need to be spotted in review.
 class BlackholeArcApbTest : public ::testing::TestWithParam<NocId> {
 protected:
     NocId noc() const { return GetParam(); }
@@ -55,7 +53,6 @@ protected:
 
     NiceMock<MockDeviceProtocol> protocol_;
     NiceMock<MockPcieInterface> pcie_;
-    NiceMock<MockJtagInterface> jtag_;
 };
 
 INSTANTIATE_TEST_SUITE_P(
@@ -64,33 +61,11 @@ INSTANTIATE_TEST_SUITE_P(
     ::testing::Values(NocId::NOC0, NocId::NOC1),
     [](const ::testing::TestParamInfo<NocId>& info) { return noc_to_str(info.param); });
 
-// A device opened over JTAG has no PcieInterface, so the access is routed over the NOC through the
-// device protocol, one word at a time regardless of the requested size.
-TEST_P(BlackholeArcApbTest, ReadOverJtagGoesThroughDeviceProtocol) {
-    BlackholeArcApb apb(&protocol_, /*pcie_interface=*/nullptr, &jtag_);
-
-    EXPECT_CALL(
-        protocol_, read_ctrl(_, arc_core(), noc_address(), sizeof(uint32_t), noc(), RegisterAccessWidth::BITS32));
-
-    uint32_t value = 0;
-    apb.read(&value, BLACKHOLE_APB_OFFSET, sizeof(uint64_t), arc_core(), noc());
-}
-
-TEST_P(BlackholeArcApbTest, WriteOverJtagGoesThroughDeviceProtocol) {
-    BlackholeArcApb apb(&protocol_, /*pcie_interface=*/nullptr, &jtag_);
-
-    EXPECT_CALL(
-        protocol_, write_ctrl(_, arc_core(), noc_address(), sizeof(uint32_t), noc(), RegisterAccessWidth::BITS32));
-
-    uint32_t value = 0xABCD;
-    apb.write(&value, BLACKHOLE_APB_OFFSET, sizeof(uint64_t), arc_core(), noc());
-}
-
-// Over PCIe with the ARC tile unreachable over AXI, the access goes over the NOC and keeps the
+// With the ARC tile unreachable over AXI, the access goes over the NOC and keeps the
 // caller's size.
 TEST_P(BlackholeArcApbTest, ReadFallsBackToNocWhenArcNotAvailableOverAxi) {
     expect_pcie_x_coordinate(PCIE_X_ARC_OVER_NOC);
-    BlackholeArcApb apb(&protocol_, &pcie_, /*jtag_interface=*/nullptr);
+    BlackholeArcApb apb(&protocol_, &pcie_);
 
     EXPECT_CALL(
         protocol_, read_ctrl(_, arc_core(), noc_address(), sizeof(uint64_t), noc(), RegisterAccessWidth::BITS32));
@@ -101,7 +76,7 @@ TEST_P(BlackholeArcApbTest, ReadFallsBackToNocWhenArcNotAvailableOverAxi) {
 
 TEST_P(BlackholeArcApbTest, WriteFallsBackToNocWhenArcNotAvailableOverAxi) {
     expect_pcie_x_coordinate(PCIE_X_ARC_OVER_NOC);
-    BlackholeArcApb apb(&protocol_, &pcie_, /*jtag_interface=*/nullptr);
+    BlackholeArcApb apb(&protocol_, &pcie_);
 
     EXPECT_CALL(
         protocol_, write_ctrl(_, arc_core(), noc_address(), sizeof(uint64_t), noc(), RegisterAccessWidth::BITS32));
@@ -110,11 +85,11 @@ TEST_P(BlackholeArcApbTest, WriteFallsBackToNocWhenArcNotAvailableOverAxi) {
     apb.write(&value, BLACKHOLE_APB_OFFSET, sizeof(value), arc_core(), noc());
 }
 
-// Over PCIe with the ARC tile reachable over AXI, the access is a plain BAR access and never
+// With the ARC tile reachable over AXI, the access is a plain BAR access and never
 // touches the device protocol -- on either NOC, since the BAR path has no NOC to route over.
 TEST_P(BlackholeArcApbTest, ReadUsesBarWhenArcAvailableOverAxi) {
     expect_pcie_x_coordinate(PCIE_X_ARC_OVER_AXI);
-    BlackholeArcApb apb(&protocol_, &pcie_, /*jtag_interface=*/nullptr);
+    BlackholeArcApb apb(&protocol_, &pcie_);
 
     EXPECT_CALL(pcie_, bar_read32(bar_address())).WillOnce(Return(0xDEADBEEF));
     EXPECT_CALL(protocol_, read_ctrl(_, _, _, _, _, _)).Times(0);
@@ -126,7 +101,7 @@ TEST_P(BlackholeArcApbTest, ReadUsesBarWhenArcAvailableOverAxi) {
 
 TEST_P(BlackholeArcApbTest, WriteUsesBarWhenArcAvailableOverAxi) {
     expect_pcie_x_coordinate(PCIE_X_ARC_OVER_AXI);
-    BlackholeArcApb apb(&protocol_, &pcie_, /*jtag_interface=*/nullptr);
+    BlackholeArcApb apb(&protocol_, &pcie_);
 
     EXPECT_CALL(pcie_, bar_write32(bar_address(), 0xFEEDFACE));
     EXPECT_CALL(protocol_, write_ctrl(_, _, _, _, _, _)).Times(0);
@@ -136,7 +111,7 @@ TEST_P(BlackholeArcApbTest, WriteUsesBarWhenArcAvailableOverAxi) {
 }
 
 TEST_P(BlackholeArcApbTest, RejectsOffsetOutsideTheXbarRange) {
-    BlackholeArcApb apb(&protocol_, &pcie_, /*jtag_interface=*/nullptr);
+    BlackholeArcApb apb(&protocol_, &pcie_);
 
     const uint64_t out_of_range = static_cast<uint64_t>(blackhole::ARC_XBAR_ADDRESS_END) + 1;
     uint32_t value = 0;
@@ -147,7 +122,7 @@ TEST_P(BlackholeArcApbTest, RejectsOffsetOutsideTheXbarRange) {
 
 TEST_P(BlackholeArcApbTest, RejectsOffsetThatOverflowsTheBarAddress) {
     expect_pcie_x_coordinate(PCIE_X_ARC_OVER_AXI);
-    BlackholeArcApb apb(&protocol_, &pcie_, /*jtag_interface=*/nullptr);
+    BlackholeArcApb apb(&protocol_, &pcie_);
 
     // 0x1FF00000 + 0xE0100000 wraps to 0 as a uint32_t.
     const uint64_t wrapping_offset = 0xE0100000;
@@ -170,18 +145,15 @@ class BlackholeArcApbConstructionTest : public ::testing::Test {
 protected:
     NiceMock<MockDeviceProtocol> protocol_;
     NiceMock<MockPcieInterface> pcie_;
-    NiceMock<MockJtagInterface> jtag_;
 };
 
-// Which interface is present is how the route is picked, so neither zero nor two transports can be
-// routed. Rejecting them at construction is what makes the PCIe fallthrough safe to dereference.
-TEST_F(BlackholeArcApbConstructionTest, RejectsAnythingOtherThanExactlyOneTransport) {
-    EXPECT_THROW(BlackholeArcApb(&protocol_, /*pcie_interface=*/nullptr, /*jtag_interface=*/nullptr), std::exception);
-    EXPECT_THROW(BlackholeArcApb(&protocol_, &pcie_, &jtag_), std::exception);
+// Rejecting a missing PcieInterface at construction is what makes the BAR route safe to dereference.
+TEST_F(BlackholeArcApbConstructionTest, RejectsAMissingPcieInterface) {
+    EXPECT_THROW(BlackholeArcApb(&protocol_, /*pcie_interface=*/nullptr), std::exception);
 }
 
 TEST_F(BlackholeArcApbConstructionTest, RejectsAMissingDeviceProtocol) {
-    EXPECT_THROW(BlackholeArcApb(/*device_protocol=*/nullptr, &pcie_, /*jtag_interface=*/nullptr), std::exception);
+    EXPECT_THROW(BlackholeArcApb(/*device_protocol=*/nullptr, &pcie_), std::exception);
 }
 
 }  // namespace

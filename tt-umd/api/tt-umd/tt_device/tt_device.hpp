@@ -22,8 +22,8 @@
 #include "tt-umd/firmware/firmware_info_provider.hpp"
 #include "tt-umd/firmware_telemetry/arc_telemetry_reader.hpp"
 #include "tt-umd/firmware_telemetry/firmware_telemetry_reader.hpp"
+#include "tt-umd/io_window/io_window.hpp"
 #include "tt-umd/pcie/pci_device.hpp"
-#include "tt-umd/pcie/tlb_window.hpp"
 #include "tt-umd/soc_arch_descriptor.hpp"
 #include "tt-umd/soc_descriptor.hpp"
 #include "tt-umd/topology/ip_block_layout.hpp"
@@ -56,7 +56,6 @@ namespace tt::umd {
 class ArcTelemetryReader;
 class DeviceFirmware;
 class RemoteCommunication;
-class SimulationSysmemManager;
 class SystemMemoryAllocator;
 class DmaInterface;
 class JtagInterface;
@@ -87,11 +86,15 @@ public:
     static std::unique_ptr<TTDevice> create_simulation_remote(
         std::unique_ptr<RemoteCommunication> remote_communication, const SocDescriptor &soc_descriptor);
 
-    // Builds the one device that is never initialized over ARC, so it is the only caller outside the
-    // hierarchy that may assign the SoC descriptor itself.
+    // Builds a remote device that is never initialized over ARC, so it assigns the SoC descriptor itself.
     friend std::unique_ptr<TTDevice> create_simulation_remote_tt_device(
         std::unique_ptr<RemoteCommunication> remote_communication, const SocDescriptor &soc_descriptor);
 #endif  // TT_UMD_BUILD_SIMULATION
+
+    // Assigns the SoC descriptor at creation, for devices that never initialize over ARC.
+    // TODO: not in Base API spec 1.1.0; remove once simulated and emulated devices build theirs in init_device().
+    friend std::unique_ptr<TTDevice> create_tt_device_with_soc_descriptor(
+        std::unique_ptr<TTDeviceModel> model, const SocDescriptor &soc_descriptor);
 
     // Every TTDevice is built around a model, which supplies its identity and the components it
     // runs on: the protocol it talks to hardware over, its architecture implementation and its SoC
@@ -152,9 +155,8 @@ public:
      */
     bool is_noc_hung(NocId noc, HangAction action = HangAction::THROW);
 
-    // Read/write functions that always use same TLB entry. This is not supposed to be used
-    // on any code path that is performance critical. It is used to read/write the data needed
-    // to get the information to form cluster of chips, or just use base TTDevice functions.
+    // Device memory reads/writes. The host may merge and reorder the accesses (PCIe maps them
+    // write-combined), so registers must go through read_ctrl/write_ctrl instead.
     // A transport that cannot honour the requested ordering serves it as IoOrdering::STRICT.
     virtual void read_data(
         void *mem_ptr,
@@ -269,6 +271,29 @@ public:
      */
     virtual void dma_write_zero_copy(
         uint64_t src_iova, uint64_t dst_addr, size_t size, CoreCoord core, NocId noc = NocId::DEFAULT_NOC);
+
+    /**
+     * @brief Executes a zero-copy multicast Host-to-Device DMA transfer.
+     *
+     * Broadcasts data to a rectangular grid of cores directly from caller-managed pinned host memory, bypassing the
+     * internal staging buffer. Unlike dma_write_to_core_range, there is no non-DMA fallback: this throws if DMA is
+     * unavailable.
+     *
+     * @param src_iova IOVA of the source pinned host memory buffer.
+     * @param dst_addr Destination address on the target device cores.
+     * @param size Number of bytes to transfer.
+     * @param core_start Top-left core coordinate of the multicast grid.
+     * @param core_end Bottom-right core coordinate of the multicast grid.
+     * @param noc Physical network to route the transaction over. Defaults to NocId::DEFAULT_NOC.
+     * @throws error::RuntimeError if the device has no DmaInterface or its DMA is unavailable.
+     */
+    void dma_write_to_core_range_zero_copy(
+        uint64_t src_iova,
+        uint64_t dst_addr,
+        size_t size,
+        CoreCoord core_start,
+        CoreCoord core_end,
+        NocId noc = NocId::DEFAULT_NOC);
 
     /**
      * @brief Starts a zero-copy Host-to-Device DMA transfer without waiting for it.
@@ -412,10 +437,6 @@ public:
 
     FirmwareTelemetryReader *get_firmware_telemetry_reader() const;
 
-    tt_xy_pair get_arc_core() const;
-
-    tt_xy_pair get_arc_core(const NocId noc) const;
-
     FirmwareInfoProvider *get_firmware_info_provider() const;
 
     /**
@@ -471,8 +492,8 @@ public:
      */
     uint32_t get_min_clock_freq([[maybe_unused]] NocId noc = NocId::DEFAULT_NOC) const;
 
-    // Advance the device by one clock cycle. No-op by default; overridden by devices with a
-    // controllable clock (e.g. simulation). Simulator clocking must be deterministic, so the
+    // Advance the device by one clock cycle. Only a device whose model has a controllable clock
+    // (e.g. simulation) moves; a no-op otherwise. Simulator clocking must be deterministic, so the
     // clock is advanced synchronously from the calling thread rather than driven by a
     // background thread.
     virtual void advance_device_execution();
@@ -517,19 +538,11 @@ public:
     /**
      * @brief Returns which baby RISCs are currently held in soft reset.
      * @param core Target core coordinates.
+     * @param noc NOC to route through (if the feature is routed through NOC).
      * @return Bitmask of RISCs currently in reset.
-     * Marked for deletion. Do not use.
+     * @throws std::runtime_error if the device cannot report the reset state.
      */
-    uint32_t get_risc_reset_state(CoreCoord core);
-
-    /**
-     * Set the soft reset signal for the given riscs. Should be deprecated.
-     *
-     * @param core Core to set soft reset for, in translated coordinates
-     * @param risc_flags bitmask of riscs to set soft reset for
-     * Marked for deletion. Do not use.
-     */
-    void set_risc_reset_state(CoreCoord core, const uint32_t risc_flags);
+    RiscType get_risc_reset_state(CoreCoord core, NocId noc = NocId::DEFAULT_NOC);
 
     /**
      * Assert risc reset for a specific core.
@@ -552,22 +565,6 @@ public:
     void deassert_risc_reset(
         CoreCoord core, const RiscType selected_riscs, bool staggered_start = false, NocId noc = NocId::DEFAULT_NOC);
 
-    virtual SimulationSysmemManager *get_sysmem_manager() { return nullptr; }
-
-    /**
-     * Allocate a TlbWindow for use by callers.
-     *
-     * Simulation TTDevice subclasses override this to allocate from their in-process bitmap and build
-     * the appropriate sim-backend TlbWindow. Other devices build their windows in the model, so the
-     * default throws.
-     *
-     * @param config tlb_data configuration applied to the new window.
-     * @param mapping UC or WC.
-     * @param size Requested TLB size in bytes (0 means try arch-supported sizes in order).
-     */
-    virtual std::unique_ptr<TlbWindow> get_io_window(
-        tlb_data config, TlbMapping mapping = TlbMapping::WC, size_t size = 0);
-
     /**
      * @brief Creates an I/O window mapping a region of host virtual address space to device address space.
      *
@@ -586,15 +583,19 @@ public:
      * See @ref HostIoWindowConfig.
      * @param ordering Transaction ordering mode to apply to the mapping.
      * @return An exclusively owned handle to the newly created @ref IoWindow.
+     * @throws error::RuntimeError if this device cannot map I/O windows, e.g. a chip reached over a remote link.
      */
     std::unique_ptr<IoWindow> create_io_window(
         TargetIoWindowConfig target, HostIoWindowConfig host, IoOrdering ordering = IoOrdering::STRICT);
 
     /**
      * The access points this device owns: their ordinals in its IP's layout (docs/IP_LAYOUT.md).
-     * Empty for a device that is not part of one. The device's own IO goes over one of them.
+     * Empty for a device that is not part of one, or whose model does not identify them. The device's
+     * own IO goes over one of them.
      */
-    virtual std::vector<AccessPointId> get_access_points() const { return {}; }
+    // TODO: temporary - this and get_flat_address() stay virtual only until the RTL simulation backend answers them
+    // from its model.
+    virtual std::vector<AccessPointId> get_access_points() const;
 
     /**
      * The flat address of @p offset in @p core's memory through access point @p access_point, for an
@@ -605,15 +606,10 @@ public:
      * @param core Target core, in this device's soc descriptor frame.
      * @return nullopt when the device has no flat addresses, or its map has no window for @p flags
      *         and @p ordering.
+     * @throws error::UnresolvableCoordinateError if @p core is not LITERAL and the device has no SocDescriptor yet.
      */
     virtual std::optional<uint64_t> get_flat_address(
-        AccessPointId /*access_point*/,
-        CoreCoord /*core*/,
-        WindowFlags /*flags*/,
-        IoOrdering /*ordering*/,
-        uint64_t /*offset*/ = 0) const {
-        return std::nullopt;
-    }
+        AccessPointId access_point, CoreCoord core, WindowFlags flags, IoOrdering ordering, uint64_t offset = 0) const;
 
     /**
      * Export a NOC-addressable region as a dma-buf file descriptor a peer device can DMA to and from. See
@@ -646,7 +642,8 @@ public:
         uint64_t addr,
         size_t size,
         IoOrdering ordering = IoOrdering::RELAXED,
-        NocId noc = NocId::DEFAULT_NOC);
+        NocId noc = NocId::DEFAULT_NOC,
+        WindowFlags flags = WindowFlags::None);
 
     static void set_sigbus_safe_handler(bool set_safe_handler);
 

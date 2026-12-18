@@ -49,17 +49,17 @@ endif()
 target_sources(
     tt-umd-base
     PRIVATE
-        src/arch/architecture_implementation.cpp
+        src/arch/architecture_implementation_factory.cpp
         src/arch/architecture_registers.cpp
         src/arch/architecture_tlbs.cpp
+        src/arch/tensix_soft_reset_layout.cpp
         src/arch/tlb_window_size.cpp
         src/system_memory/host_mem_channels.cpp
-        src/system_memory/sysmem_manager.cpp
         src/system_memory/simulation_sysmem_manager.cpp
         src/system_memory/silicon_sysmem_manager.cpp
         src/system_memory/sysmem_buffer.cpp
-        src/pcie/tlb_window.cpp
         src/pcie/io_window_reconfigure.cpp
+        src/pcie/tlb_window_common.cpp
         src/common/noc_address_space.cpp
         src/common/register_access.cpp
         src/io_window/io_window_target.cpp
@@ -72,6 +72,7 @@ target_sources(
         src/tt_device_model/grendel_tt_device_model.cpp
         src/tt_device/ethernet_broadcast.cpp
         src/coordinates/coordinate_manager.cpp
+        src/coordinates/coordinate_manager_arch_factory.cpp
         src/cpuset_lib.cpp
         src/arch/wormhole_implementation.cpp
         src/arch/blackhole_implementation.cpp
@@ -79,6 +80,8 @@ target_sources(
         src/hugepage.cpp
         src/logging/config.cpp
         src/pcie/pci_device.cpp
+        src/pcie/sysfs.cpp
+        src/pcie/tt_kmd_device_queries.cpp
         src/types/tlb.cpp
         src/cluster_descriptor.cpp
         src/tt_device/tt_device.cpp
@@ -105,6 +108,7 @@ target_sources(
         src/firmware/firmware_utils.cpp
         src/types/risc_type.cpp
         src/soc_arch_descriptor.cpp
+        src/soc_arch_descriptor_factory.cpp
         src/soc_descriptor.cpp
         src/coordinates/wormhole_coordinate_manager.cpp
         src/coordinates/blackhole_coordinate_manager.cpp
@@ -114,6 +118,7 @@ target_sources(
         src/firmware_telemetry/wormhole_arc_telemetry_reader.cpp
         src/firmware_telemetry/blackhole_arc_telemetry_reader.cpp
         src/firmware_telemetry/smbus_arc_telemetry_reader.cpp
+        src/device_events/blackhole_event_source.cpp
         src/device_events/kmd_device_event_listener.cpp
         src/device_events/kmd_device_event_reader.cpp
         src/noc_access.cpp
@@ -176,6 +181,18 @@ if(TT_UMD_BUILD_SIMULATION)
     target_compile_definitions(tt-umd-base PUBLIC TT_UMD_BUILD_SIMULATION)
 endif()
 
+if(TT_UMD_BUILD_EMULE)
+    target_sources(
+        tt-umd-base
+        PRIVATE
+            src/io_window/sw_emule_io_window.cpp
+            src/tt_device/protocol/sw_emule_protocol.cpp
+            src/tt_device/sw_emule_device_memory.cpp
+            src/tt_device_model/sw_emule_tt_device_model.cpp
+    )
+    target_link_libraries(tt-umd-base PRIVATE tt-emule::headers)
+endif()
+
 if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.23)
     target_sources(
         tt-umd-base
@@ -185,12 +202,14 @@ if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.23)
             BASE_DIRS ${CMAKE_CURRENT_SOURCE_DIR}/api
             FILES
                 api/tt-umd/arch/architecture_implementation.hpp
+                api/tt-umd/arch/architecture_implementation_factory.hpp
                 api/tt-umd/arch/architecture_registers.hpp
                 api/tt-umd/arch/architecture_tlbs.hpp
                 api/tt-umd/arch/configs/keraunos_address_map.hpp
                 api/tt-umd/firmware_telemetry/arc_telemetry_reader.hpp
                 api/tt-umd/firmware_telemetry/firmware_telemetry_reader.hpp
                 api/tt-umd/firmware_telemetry/smbus_arc_telemetry_reader.hpp
+                api/tt-umd/device_events/blackhole_event_source.hpp
                 api/tt-umd/device_events/device_event_listener.hpp
                 api/tt-umd/device_events/device_event_reader.hpp
                 api/tt-umd/coordinates/att/att_map.hpp
@@ -202,9 +221,6 @@ if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.23)
                 api/tt-umd/coordinates/att/configs/horizon_x2_columns_att_map.hpp
                 api/tt-umd/arch/blackhole_implementation.hpp
                 api/tt-umd/system_memory/host_mem_channels.hpp
-                api/tt-umd/system_memory/sysmem_manager.hpp
-                api/tt-umd/system_memory/simulation_sysmem_manager.hpp
-                api/tt-umd/system_memory/silicon_sysmem_manager.hpp
                 api/tt-umd/system_memory/system_memory_allocator.hpp
                 api/tt-umd/system_memory/sysmem_buffer.hpp
                 api/tt-umd/coordinates/coordinate_manager.hpp
@@ -213,8 +229,8 @@ if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.23)
                 api/tt-umd/utils/kmd_versions.hpp
                 api/tt-umd/driver_atomics.hpp
                 api/tt-umd/pcie/pci_device.hpp
+                api/tt-umd/pcie/pcie_device_info.hpp
                 api/tt-umd/pcie/silicon_tlb_window.hpp
-                api/tt-umd/pcie/tlb_window.hpp
                 api/tt-umd/pcie/tlb_handle.hpp
                 api/tt-umd/pcie/silicon_tlb_handle.hpp
                 api/tt-umd/io_window/io_window.hpp
@@ -241,6 +257,7 @@ if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.23)
                 api/tt-umd/simulation/simulation_host.hpp
                 api/tt-umd/tt_device/simulation_device_factory.hpp
                 api/tt-umd/tt_device/protocol/device_protocol.hpp
+                api/tt-umd/tt_device/protocol/dma_interface.hpp
                 api/tt-umd/tt_device/protocol/pcie_interface.hpp
                 api/tt-umd/tt_device/protocol/peer_dma_interface.hpp
                 api/tt-umd/tt_device/protocol/jtag_interface.hpp
@@ -267,6 +284,7 @@ if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.23)
                 api/tt-umd/simulation/simulation_server_protocol.hpp
                 api/tt-umd/simulation/tt_sim_communicator.hpp
                 api/tt-umd/soc_arch_descriptor.hpp
+                api/tt-umd/soc_arch_descriptor_factory.hpp
                 api/tt-umd/soc_descriptor.hpp
                 api/tt-umd/topology/topology_discovery.hpp
                 api/tt-umd/topology/topology_discovery_options.hpp

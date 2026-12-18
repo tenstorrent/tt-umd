@@ -50,7 +50,8 @@ class SimulatedDeviceQueries : public ::testing::Test {
 protected:
     static void SetUpTestSuite() {
         const char* simulator_path = std::getenv("TT_UMD_SIMULATOR");
-        if (simulator_path == nullptr || !std::filesystem::exists(simulator_path)) {
+        simulator_named_ = simulator_path != nullptr && std::filesystem::exists(simulator_path);
+        if (!simulator_named_) {
             return;
         }
         devices_ = TopologyDiscovery::discover(simulation_discovery_options(simulator_path)).second;
@@ -59,9 +60,10 @@ protected:
     static void TearDownTestSuite() { devices_.clear(); }
 
     void SetUp() override {
-        if (devices_.empty()) {
+        if (!simulator_named_) {
             GTEST_SKIP() << "TT_UMD_SIMULATOR does not name a simulator.";
         }
+        ASSERT_FALSE(devices_.empty()) << "Discovery opened no device on the simulator TT_UMD_SIMULATOR names.";
     }
 
     // A device this process reaches directly, not over Ethernet.
@@ -84,6 +86,7 @@ protected:
         return nullptr;
     }
 
+    static inline bool simulator_named_ = false;
     static inline std::map<tt::ChipId, std::unique_ptr<TTDevice>> devices_;
 };
 
@@ -129,8 +132,8 @@ TEST_F(SimulatedDeviceQueries, GatewayWithoutFirmwareTelemetryHasNoClockFrequenc
     EXPECT_EQ(gateway().get_firmware_info_provider()->get_clock_freq(), std::nullopt);
 }
 
-// A device whose simulator this process drives answers an id unique to this process rather than the -1 of a device with
-// no communication context.
+// A device whose simulator this process drives has a communication id set, rather than the -1 of a device with no
+// communication context.
 TEST_F(SimulatedDeviceQueries, GatewayHasACommunicationIdOfItsOwn) {
     EXPECT_NE(gateway().get_communication_device_id(), -1);
 }
@@ -150,7 +153,8 @@ class SimulationServerClientQueries : public ::testing::Test {
 protected:
     static void SetUpTestSuite() {
         const char* simulator_path = std::getenv("TT_UMD_SIMULATOR");
-        if (simulator_path == nullptr || !std::filesystem::is_regular_file(simulator_path)) {
+        ttsim_library_named_ = simulator_path != nullptr && std::filesystem::is_regular_file(simulator_path);
+        if (!ttsim_library_named_) {
             return;
         }
         directory_ = std::make_unique<ScopedServerDirectory>(SimulationConnector::allocate_server_directory());
@@ -170,13 +174,15 @@ protected:
     }
 
     void SetUp() override {
-        if (client_devices_.empty()) {
+        if (!ttsim_library_named_) {
             GTEST_SKIP() << "TT_UMD_SIMULATOR does not name a TTSim library.";
         }
+        ASSERT_FALSE(client_devices_.empty()) << "A client attached to the served TTSim image found no device.";
     }
 
     static TTDevice& client() { return *client_devices_.begin()->second; }
 
+    static inline bool ttsim_library_named_ = false;
     static inline std::unique_ptr<ScopedServerDirectory> directory_;
     static inline std::unique_ptr<SimulationConnector::Result> host_;
     static inline std::map<tt::ChipId, std::unique_ptr<TTDevice>> client_devices_;

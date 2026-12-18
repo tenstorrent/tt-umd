@@ -9,7 +9,7 @@
 #include <memory>
 
 #include "tests/test_utils/protocol_mocks.hpp"
-#include "tt-umd/arch/architecture_implementation.hpp"
+#include "tt-umd/arch/architecture_implementation_factory.hpp"
 #include "tt-umd/types/arch.hpp"
 #include "tt_device/reset/classic_tile_risc_reset.hpp"
 
@@ -27,7 +27,7 @@ constexpr tt_xy_pair TENSIX_CORE = {1, 1};
 class RiscResetImplementationTest : public ::testing::TestWithParam<tt::ARCH> {
 protected:
     RiscResetImplementationTest() :
-        architecture_impl_(ArchitectureImplementation::create(GetParam())),
+        architecture_impl_(create_architecture_implementation(GetParam())),
         risc_reset_(&protocol_, architecture_impl_.get()) {}
 
     uint32_t bits_for(RiscType riscs) const { return architecture_impl_->get_soft_reset_reg_value(riscs); }

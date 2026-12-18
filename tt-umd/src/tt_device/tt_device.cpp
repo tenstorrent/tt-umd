@@ -225,6 +225,14 @@ std::unique_ptr<IoWindow> TTDevice::create_io_window(
     return window;
 }
 
+std::vector<AccessPointId> TTDevice::get_access_points() const { return model_->get_access_points(); }
+
+std::optional<uint64_t> TTDevice::get_flat_address(
+    AccessPointId access_point, CoreCoord core, WindowFlags flags, IoOrdering ordering, uint64_t offset) const {
+    return model_->get_flat_address(
+        access_point, resolve_coordinate(core, NocId::DEFAULT_NOC), flags, ordering, offset);
+}
+
 void TTDevice::read_data(void *mem_ptr, CoreCoord core, uint64_t addr, size_t size, NocId noc, IoOrdering ordering) {
     ZoneScopedC(tracy::Color::Orange);
     const auto [xy, target] = resolve_target(core, addr, size, noc);

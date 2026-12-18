@@ -29,11 +29,19 @@ namespace tt::umd {
 SimulationProtocol::SimulationProtocol(tt::ARCH arch, std::filesystem::path simulator_directory) :
     arch_(arch), simulator_directory_(std::move(simulator_directory)) {}
 
-SimulationProtocol::SimulationProtocol(tt::ARCH arch, std::unique_ptr<SimulationClient> client) :
-    arch_(arch), client_(std::move(client)) {}
+SimulationProtocol::SimulationProtocol(
+    tt::ARCH arch, std::filesystem::path simulator_directory, std::unique_ptr<SimulationClient> client) :
+    arch_(arch), simulator_directory_(std::move(simulator_directory)), client_(std::move(client)) {}
 
 // Out-of-line: socket_ holds a type the header only forward-declares.
 SimulationProtocol::~SimulationProtocol() = default;
+
+std::filesystem::path SimulationProtocol::socket_path() const {
+    if (client_mode()) {
+        return client_->socket_path();
+    }
+    return socket_ != nullptr ? socket_->socket_path() : std::filesystem::path{};
+}
 
 void SimulationProtocol::attach_client() { client_->attach(); }
 

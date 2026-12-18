@@ -6,11 +6,13 @@
 
 #include <fmt/format.h>
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cstdlib>
 #include <memory>
 #include <string>
+#include <tt-logger/tt-logger.hpp>
 #include <vector>
 
 #include "tt-umd-utils/internal/polling.hpp"
@@ -87,10 +89,9 @@ void BlackholeArcMessageQueue::push_request(
 }
 
 std::array<uint32_t, BlackholeArcMessageQueue::entry_len> BlackholeArcMessageQueue::pop_response(
-    const std::chrono::milliseconds timeout_ms, const NocId noc_id) {
+    const std::chrono::steady_clock::time_point start, const std::chrono::milliseconds timeout_ms, const NocId noc_id) {
     uint32_t response_queue_rptr = read_word(response_rptr_offset, noc_id);
 
-    auto start = std::chrono::steady_clock::now();
     while (true) {
         uint32_t response_queue_wptr = read_word(response_wptr_offset, noc_id);
 
@@ -132,9 +133,44 @@ uint32_t BlackholeArcMessageQueue::send_message(
         request[i + 1] = args[i];
     }
 
+    // The firmware answers every request in order, and a response does not say which request it answers. Callers
+    // hold the ARC message lock, so every response owed to a request pushed before ours belongs to an earlier caller
+    // that stopped waiting (it timed out or died) and is discarded, never taken as ours.
+    const uint64_t pointer_range = 2 * size;
+    uint32_t response_queue_rptr = read_word(response_rptr_offset, noc_id);
+    const uint64_t owed_responses =
+        (read_word(request_wptr_offset, noc_id) + pointer_range - response_queue_rptr) % pointer_range;
+    const uint64_t written_responses =
+        (read_word(response_wptr_offset, noc_id) + pointer_range - response_queue_rptr) % pointer_range;
+
+    // The owed responses already written are skipped before the push: the firmware takes a request only while the
+    // response ring has a free slot and runs the queues only on a doorbell, so with a full ring it would skip the
+    // doorbell our push rings and nothing would ring again.
+    const uint64_t skipped_responses = std::min(owed_responses, written_responses);
+    if (skipped_responses > 0) {
+        response_queue_rptr = static_cast<uint32_t>((response_queue_rptr + skipped_responses) % pointer_range);
+        write_words(&response_queue_rptr, 1, response_rptr_offset, noc_id);
+    }
+    if (owed_responses > 0) {
+        log_debug(LogUMD, "Dropping {} ARC message responses owed to earlier requests.", owed_responses);
+    }
+
     push_request(request, timeout_ms, noc_id);
 
-    std::array<uint32_t, BlackholeArcMessageQueue::entry_len> response = pop_response(timeout_ms, noc_id);
+    // The owed responses still being produced and ours share one deadline, so waiting on late responses does not
+    // stretch the wait for ours past timeout_ms.
+    const auto response_wait_start = std::chrono::steady_clock::now();
+    for (uint64_t i = skipped_responses; i < owed_responses; i++) {
+        pop_response(response_wait_start, timeout_ms, noc_id);
+    }
+    // Owed responses written after the push can fill the ring again and stop the firmware's pass before our request,
+    // with our doorbell already spent. Ringing again after freeing their slots makes the firmware reach our request;
+    // a doorbell with nothing left to process only runs an empty pass.
+    if (owed_responses > skipped_responses) {
+        trigger_fw_int(noc_id);
+    }
+    std::array<uint32_t, BlackholeArcMessageQueue::entry_len> response =
+        pop_response(response_wait_start, timeout_ms, noc_id);
 
     uint32_t status = response[0] & 0xFF;
 

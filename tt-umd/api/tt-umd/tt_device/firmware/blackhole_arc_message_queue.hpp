@@ -62,7 +62,11 @@ public:
         const bool noc_translation_enabled);
 
     /*
-     * Send ARC message. The call of send_message is blocking, timeout is to be implemented.
+     * Send ARC message and block until its response arrives. Throws if the request cannot be queued, or its
+     * response does not arrive, within timeout_ms.
+     * The response returned is always this request's own: responses still owed to earlier requests (such as ones
+     * that timed out, in this or another process) are discarded, never returned. This assumes calls on a queue are
+     * serialized across threads and processes (callers hold the ARC message lock).
      * message_word is the request's first word: the message code in its low byte and, for messages
      * that take one, the submessage ID in the byte above it.
      */
@@ -86,7 +90,11 @@ private:
         const std::chrono::milliseconds timeout_ms,
         const NocId noc_id);
 
-    std::array<uint32_t, entry_len> pop_response(const std::chrono::milliseconds timeout_ms, const NocId noc_id);
+    // Waits until timeout_ms after start, so several pops can share one deadline.
+    std::array<uint32_t, entry_len> pop_response(
+        const std::chrono::steady_clock::time_point start,
+        const std::chrono::milliseconds timeout_ms,
+        const NocId noc_id);
 
     void read_words(uint32_t* data, size_t num_words, size_t offset, const NocId noc_id);
 

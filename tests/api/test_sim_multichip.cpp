@@ -44,10 +44,12 @@
 #include "tt-umd-workload/cluster.hpp"
 #include "tt-umd-workload/simulation/simulation_chip.hpp"
 #include "tt-umd/cluster_descriptor.hpp"
+#include "tt-umd/firmware_telemetry/firmware_telemetry_reader.hpp"
 #include "tt-umd/simulation/tt_sim_communicator.hpp"
 #include "tt-umd/tt_device/protocol/tt_sim_protocol.hpp"
 #include "tt-umd/tt_device/remote_communication.hpp"
 #include "tt-umd/tt_device/tt_sim_tt_device.hpp"
+#include "tt-umd/types/telemetry.hpp"
 #include "tt-umd/utils/error.hpp"
 #endif
 
@@ -535,11 +537,28 @@ TEST_F(TTSimDiscoveryTest, HarvestingComesFromTheDevice) {
     ASSERT_FALSE(cluster_desc->get_all_chips().empty());
 
     for (const ChipId chip : cluster_desc->get_all_chips()) {
-        // TTSim models ETH tiles 12 and 13 as harvested, so its ENABLED_ETH telemetry reads 0x0FFF
-        // and the mask UMD derives from it is 0x3000. Asserting the derived value is what keeps
-        // discovery honest about reading harvesting from the device instead of assuming it.
-        EXPECT_EQ(cluster_desc->get_harvesting_masks(chip).eth_harvesting_mask, 0x3000u)
+        // The images harvest one of two ETH channel sets: 12 and 13 (ENABLED_ETH 0x0FFF), or 5 and 8
+        // as on silicon (0x3EDF). Pinning the mask each one must produce is what keeps discovery
+        // honest about reading harvesting from the device instead of assuming it.
+        FirmwareTelemetryReader* telemetry = cluster.get_chip(chip)->get_tt_device()->get_firmware_telemetry_reader();
+        ASSERT_NE(telemetry, nullptr) << "chip " << chip;
+        const uint32_t enabled_eth = telemetry->read_entry(TelemetryTag::ENABLED_ETH);
+        uint32_t expected_eth_harvesting_mask = 0;
+        switch (enabled_eth) {
+            case 0x0FFF:
+                expected_eth_harvesting_mask = 0x3000;
+                break;
+            case 0x3EDF:
+                expected_eth_harvesting_mask = 0x120;
+                break;
+            default:
+                FAIL() << "chip " << chip << " reports ENABLED_ETH " << fmt::format("0x{:04X}", enabled_eth)
+                       << ", which this test has no expected ETH harvesting mask for";
+        }
+        EXPECT_EQ(cluster_desc->get_harvesting_masks(chip).eth_harvesting_mask, expected_eth_harvesting_mask)
             << "chip " << chip << " ETH harvesting did not come from telemetry";
+        EXPECT_EQ(cluster.get_soc_descriptor(chip).harvesting_masks.eth_harvesting_mask, expected_eth_harvesting_mask)
+            << "chip " << chip << " SoC descriptor ETH harvesting did not come from telemetry";
 
         // Whatever the image harvests, the descriptor and the SoC descriptor built from it have to
         // tell the same story about how many Tensix columns survived. The mask is what discovery

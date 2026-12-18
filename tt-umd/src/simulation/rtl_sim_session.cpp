@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <csignal>
 #include <cstring>
 #include <optional>
 #include <set>
@@ -91,18 +92,36 @@ Supervisor spawn_supervised_simulator(const std::filesystem::path &simulator_dir
 
     posix_spawn_file_actions_t file_actions;
     posix_spawn_file_actions_init(&file_actions);
-    posix_spawn_file_actions_addopen(&file_actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0);
-    if (supervisor_end != 3) {
-        posix_spawn_file_actions_adddup2(&file_actions, supervisor_end, 3);
-        posix_spawn_file_actions_addclose(&file_actions, supervisor_end);
-    }
-
     posix_spawnattr_t attributes;
     posix_spawnattr_init(&attributes);
-    // A session of its own, so signals sent to UMD's process group, like a terminal's Ctrl+C, don't
-    // reach the simulator, and the supervisor's process group holds only run.sh and what it starts.
-    posix_spawnattr_setflags(&attributes, static_cast<short>(POSIX_SPAWN_SETSID));
+    sigset_t no_signals;
+    sigemptyset(&no_signals);
+    sigset_t all_signals;
+    sigfillset(&all_signals);
 
+    // Each step runs only if the ones before it succeeded, so the simulator never starts without its
+    // full setup and the cleanup below runs on every path.
+    int rv = posix_spawn_file_actions_addopen(&file_actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0);
+    if (rv == 0 && supervisor_end != 3) {
+        rv = posix_spawn_file_actions_adddup2(&file_actions, supervisor_end, 3);
+        if (rv == 0) {
+            rv = posix_spawn_file_actions_addclose(&file_actions, supervisor_end);
+        }
+    }
+    // A session of its own, so signals sent to UMD's process group, like a terminal's Ctrl+C, don't
+    // reach the simulator, and the supervisor's process group holds only run.sh and what it starts. An
+    // empty signal mask and default dispositions, so the simulator doesn't inherit signals that UMD's
+    // host application blocks or ignores, like SIGPIPE under Python.
+    if (rv == 0) {
+        rv = posix_spawnattr_setflags(
+            &attributes, static_cast<short>(POSIX_SPAWN_SETSID | POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF));
+    }
+    if (rv == 0) {
+        rv = posix_spawnattr_setsigmask(&attributes, &no_signals);
+    }
+    if (rv == 0) {
+        rv = posix_spawnattr_setsigdefault(&attributes, &all_signals);
+    }
     std::string shell = "/bin/sh";
     std::string option = "-c";
     std::string script = SUPERVISOR_SCRIPT;
@@ -112,7 +131,9 @@ Supervisor spawn_supervised_simulator(const std::filesystem::path &simulator_dir
     char *const argv[] = {
         shell.data(), option.data(), script.data(), name.data(), run_script_arg.data(), grace.data(), nullptr};
     pid_t pid = 0;
-    const int rv = posix_spawn(&pid, shell.c_str(), &file_actions, &attributes, argv, environ);
+    if (rv == 0) {
+        rv = posix_spawn(&pid, shell.c_str(), &file_actions, &attributes, argv, environ);
+    }
     posix_spawnattr_destroy(&attributes);
     posix_spawn_file_actions_destroy(&file_actions);
     close(supervisor_end);
@@ -203,10 +224,15 @@ void RtlSimSession::start(std::chrono::milliseconds ack_timeout) {
         // Wait in short steps to check on the launcher in between: a launcher that ended means the
         // simulator will never ack, so the start fails right away rather than after ack_timeout.
         const auto deadline = std::chrono::steady_clock::now() + ack_timeout;
-        while (buf_size == 0 && std::chrono::steady_clock::now() < deadline) {
-            const auto step = std::min<std::chrono::milliseconds>(
-                LAUNCHER_CHECK_INTERVAL,
-                std::chrono::duration_cast<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now()));
+        while (buf_size == 0) {
+            // Read the clock once per step, so the step can't come out negative: NNG takes -1 and -2 as
+            // no timeout.
+            const auto remaining =
+                std::chrono::duration_cast<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now());
+            if (remaining <= std::chrono::milliseconds::zero()) {
+                break;
+            }
+            const auto step = std::min(LAUNCHER_CHECK_INTERVAL, remaining);
             buf_size = hosts_[i]->recv_from_device(&buf_ptr, static_cast<int>(step.count()));
             if (buf_size == 0 && supervisor_pid_ != 0) {
                 const std::optional<std::string> ended = launcher_end(supervisor_pid_);

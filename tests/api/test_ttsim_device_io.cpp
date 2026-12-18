@@ -130,6 +130,41 @@ TEST_F(TTSimDeviceFixture, CreateIoWindowWithoutOrderingReadsAndWrites) {
     EXPECT_EQ(window->read32(0), 0xCAFEF00D);
 }
 
+// The window reports the byte address it was configured with, not one scaled to window-size units.
+// Past 4 GiB the address lies beyond the first window on every architecture.
+TEST_F(TTSimDeviceFixture, WindowReportsTheConfiguredByteAddress) {
+    const SocDescriptor& soc = tt_device->get_soc_descriptor();
+    const tt_xy_pair core =
+        soc.translate_coord_to(soc.get_cores(CoreType::TENSIX).at(0), CoordSystem::TRANSLATED).to_pair();
+
+    std::unique_ptr<IoWindow> window =
+        tt_device->create_io_window({.core_start = core, .addr = 0x100200100}, {.size = 4096});
+    ASSERT_NE(window, nullptr);
+
+    EXPECT_EQ(window->get_target_config().addr, 0x100200100u);
+}
+
+// Offset 0 of a window at an address that is neither zero nor aligned to the window size reaches
+// exactly that address.
+TEST_F(TTSimDeviceFixture, WindowAtUnalignedAddressReadsBackAtOffsetZero) {
+    const SocDescriptor& soc = tt_device->get_soc_descriptor();
+    const tt_xy_pair core =
+        soc.translate_coord_to(soc.get_cores(CoreType::TENSIX).at(0), CoordSystem::TRANSLATED).to_pair();
+
+    std::unique_ptr<IoWindow> window =
+        tt_device->create_io_window({.core_start = core, .addr = 0x1234}, {.size = 4096});
+    ASSERT_NE(window, nullptr);
+
+    // An independent window at address 0 observes the same word at offset 0x1234.
+    std::unique_ptr<IoWindow> observer = tt_device->create_io_window({.core_start = core, .addr = 0}, {.size = 0x2000});
+    ASSERT_NE(observer, nullptr);
+    observer->write32(0x1234, 0);
+    ASSERT_EQ(observer->read32(0x1234), 0u);
+
+    window->write32(0, 0x5A5AA5A5);
+    EXPECT_EQ(observer->read32(0x1234), 0x5A5AA5A5u);
+}
+
 // A write-combined window of the requested size is served on every simulated architecture.
 TEST_F(TTSimDeviceFixture, CreateWriteCombinedIoWindowReadsAndWrites) {
     const SocDescriptor& soc = tt_device->get_soc_descriptor();

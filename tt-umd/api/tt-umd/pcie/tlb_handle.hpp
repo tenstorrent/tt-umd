@@ -13,8 +13,7 @@
 namespace tt::umd {
 
 /**
- * Base class for TLB handles that provides a common interface
- * for both hardware (silicon) and simulation implementations.
+ * Base class for silicon TLB handles; SiliconTlbHandle is its only implementation.
  *
  * Deprecated: this header will be removed. Use SiliconTlbWindow's get_host_base(), get_tlb_id() and
  * get_base_address() instead.

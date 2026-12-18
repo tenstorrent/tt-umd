@@ -9,12 +9,13 @@
 #include <memory>
 
 #include "tt-umd/io_window/io_window.hpp"
-#include "tt-umd/pcie/tlb_handle.hpp"
+#include "tt-umd/types/arch.hpp"
 #include "tt-umd/types/io_window_config.hpp"
+#include "tt-umd/types/tlb.hpp"
 
 namespace tt::umd {
 
-// Forward declaration.
+class SimulationTlbAllocator;
 class TTSimCommunicator;
 
 /**
@@ -26,7 +27,19 @@ class TTSimCommunicator;
  */
 class TTSimTlbWindow : public IoWindow {
 public:
-    TTSimTlbWindow(std::unique_ptr<TlbHandle> handle, TTSimCommunicator* communicator);
+    /**
+     * @param allocator Owns the TLB index @p tlb_id, which the window releases when destroyed.
+     * @param size Size of the TLB in bytes; a power of two.
+     */
+    TTSimTlbWindow(
+        std::shared_ptr<SimulationTlbAllocator> allocator,
+        TTSimCommunicator* communicator,
+        int tlb_id,
+        size_t size,
+        TlbMapping mapping);
+    ~TTSimTlbWindow() noexcept override;
+    TTSimTlbWindow(const TTSimTlbWindow&) = delete;
+    TTSimTlbWindow& operator=(const TTSimTlbWindow&) = delete;
 
     void write16(uint64_t offset, uint16_t value) override;
     uint16_t read16(uint64_t offset) override;
@@ -52,13 +65,32 @@ private:
      */
     uint64_t get_physical_address(uint64_t offset) const;
 
-    std::unique_ptr<TlbHandle> tlb_handle_;
+    // Device address of window_offset bytes past the window base.
+    uint64_t get_device_address(uint64_t window_offset) const;
+
+    // Stores config, aligned to the TLB size, and programs the simulated TLB register with it.
+    void apply_tlb_config(const tlb_data& config);
+
+    void write_tlb_register() const;
+
+    void release_tlb() noexcept;
+
+    std::shared_ptr<SimulationTlbAllocator> allocator_;
+    TTSimCommunicator* sim_communicator_;
+    tt::ARCH arch_;
+    int tlb_id_;
+    size_t tlb_size_;
+    TlbMapping tlb_mapping_;
+    // Address of the TLB's mapping and of its configuration register; both stay 0 on Quasar, which has no TLBs.
+    uint64_t tlb_base_ = 0;
+    uint64_t tlb_reg_addr_ = 0;
+    // local_offset is the byte address the TLB maps; it is divided by the TLB size only when programming the register.
+    tlb_data tlb_config_{};
     // Distance from the TLB-size aligned address the entry maps to the window base.
     uint64_t offset_from_aligned_addr_ = 0;
-    // The simulated handle keeps no ordering, and the simulator serves every access synchronously, so any
-    // ordering is honored; the window reports the one it was configured with.
+    // The simulator serves every access synchronously, so any ordering is honored; the window reports the one it
+    // was configured with.
     IoOrdering ordering_ = IoOrdering::STRICT;
-    TTSimCommunicator* sim_communicator_;
 };
 
 }  // namespace tt::umd

@@ -8,7 +8,6 @@
 #include <memory>
 #include <stdexcept>
 
-#include "pcie/rtl_sim_tlb_handle.hpp"
 #include "pcie/rtl_sim_tlb_window.hpp"
 #include "pcie/simulation_tlb_allocator.hpp"
 #include "tt-umd/coordinates/att/att_resolver.hpp"
@@ -40,13 +39,12 @@ TargetIoWindowConfig make_target() {
     return target;
 }
 
-// RtlSimTlbHandle keeps its config in software and RtlSimTlbWindow only touches the communicator on
-// an actual read/write, so a window can be built for configure()-only tests with no card, no
-// simulator process, and a null communicator.
+// RtlSimTlbWindow keeps its config in software and only touches the communicator on an actual
+// read/write, so a window can be built for configure()-only tests with no card, no simulator
+// process, and a null communicator.
 //
-// Parameterized over arch because Quasar takes different branches on the way here: the allocator
-// keeps no pools for it and RtlSimTlbHandle skips the base-address query. Blackhole is the
-// ordinary-TLB counterpart.
+// Parameterized over arch because the allocator hands Quasar a bypass index and keeps no pools for
+// it. Blackhole is the ordinary-TLB counterpart.
 class RtlSimTlbWindowFlags : public ::testing::TestWithParam<tt::ARCH> {
 protected:
     // A non-null resolver makes the window address the device by flat address instead of coordinates.
@@ -56,7 +54,10 @@ protected:
         const int tlb_id = allocator_->allocate_tlb_index(size);
         EXPECT_NE(tlb_id, -1);
         return std::make_unique<RtlSimTlbWindow>(
-            RtlSimTlbHandle::create(allocator_, tlb_id, size, TlbMapping::WC),
+            allocator_,
+            tlb_id,
+            size,
+            TlbMapping::WC,
             /*communicator=*/nullptr,
             resolver,
             /*soc_descriptor=*/nullptr);
@@ -111,8 +112,8 @@ TEST_P(RtlSimTlbWindowFlags, FlatAddressWindowRejectsSnoop) {
     EXPECT_ANY_THROW(window->configure(target));
 }
 
-// The handle keeps the mapped address in units of the window size; the window must still report the byte
-// address it was configured with. Past 4 GiB the address lies beyond the first window on every arch.
+// The window must report the byte address it was configured with, not one scaled to window-size units. Past 4 GiB the
+// address lies beyond the first window on every arch.
 TEST_P(RtlSimTlbWindowFlags, TargetConfigReportsTheConfiguredAddress) {
     auto window = make_window();
 
@@ -123,7 +124,7 @@ TEST_P(RtlSimTlbWindowFlags, TargetConfigReportsTheConfiguredAddress) {
     EXPECT_EQ(window->get_target_config().addr, 0x100200100u);
 }
 
-// The simulated handle keeps no ordering, so the window itself must report the one it was configured with.
+// A simulated window has no hardware ordering, so it must still report the one it was configured with.
 TEST_P(RtlSimTlbWindowFlags, ConfigureReportsTheRequestedOrdering) {
     auto window = make_window();
 
@@ -145,6 +146,28 @@ TEST_P(RtlSimTlbWindowFlags, AlignedAccessNearAddressSpaceEndThrows) {
     uint8_t data[8] = {};
 
     EXPECT_THROW(window->write_aligned(UINT64_MAX - 3, data, sizeof(data)), std::out_of_range);
+}
+
+// A window gives its TLB index back to the allocator when it goes away, so the index can be reused.
+// Blackhole only: the Quasar allocator hands out dummy ids and tracks nothing.
+TEST(RtlSimTlbWindow, DestructionReleasesTlbIndex) {
+    auto allocator = std::make_shared<SimulationTlbAllocator>(TEST_BAR0_BASE, tt::ARCH::BLACKHOLE);
+    constexpr size_t size_2mb = 1 << 21;
+    const int tlb_id = allocator->allocate_tlb_index(size_2mb);
+    ASSERT_NE(tlb_id, -1);
+
+    {
+        RtlSimTlbWindow window(
+            allocator,
+            tlb_id,
+            size_2mb,
+            TlbMapping::WC,
+            /*communicator=*/nullptr,
+            /*resolver=*/nullptr,
+            /*soc_descriptor=*/nullptr);
+    }
+
+    EXPECT_EQ(allocator->allocate_tlb_index(size_2mb), tlb_id);
 }
 
 INSTANTIATE_TEST_SUITE_P(

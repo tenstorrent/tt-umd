@@ -51,6 +51,14 @@ struct ScopedJumpGuard {
     }
 };
 
+// Programs handle with config moved down to the TLB-size aligned address the entry can map, and returns the
+// offset of the window base inside the mapping.
+static uint64_t configure_tlb_aligned(TlbHandle &handle, const tlb_data &config) {
+    const AlignedTlbConfig aligned = align_tlb_config(handle.get_size(), config);
+    handle.configure(aligned.config);
+    return aligned.offset_from_aligned_addr;
+}
+
 /* static */ void SiliconTlbWindow::set_sigbus_safe_handler(bool set_safe_handler) {
     if (set_safe_handler) {
         struct sigaction sa;

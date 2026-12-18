@@ -171,9 +171,7 @@ if(TT_UMD_BUILD_SIMULATION)
             src/tt_device_model/simulation_tt_device_model.cpp
             src/tt_device/simulation_device_factory.cpp
             src/pcie/tt_sim_tlb_window.cpp
-            src/pcie/tt_sim_tlb_handle.cpp
             src/pcie/rtl_sim_tlb_window.cpp
-            src/pcie/rtl_sim_tlb_handle.cpp
             src/pcie/simulation_tlb_allocator.cpp
             ${FBS_GENERATED_HEADERS}
     )

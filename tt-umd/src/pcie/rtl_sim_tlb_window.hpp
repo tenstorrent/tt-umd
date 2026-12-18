@@ -9,12 +9,13 @@
 #include <memory>
 
 #include "tt-umd/io_window/io_window.hpp"
-#include "tt-umd/pcie/tlb_handle.hpp"
 #include "tt-umd/types/io_window_config.hpp"
+#include "tt-umd/types/tlb.hpp"
 
 namespace tt::umd {
 
 class RtlSimCommunicator;
+class SimulationTlbAllocator;
 class SocDescriptor;
 
 namespace att {
@@ -34,6 +35,8 @@ class EndpointResolver;
 class RtlSimTlbWindow : public IoWindow {
 public:
     /**
+     * @param allocator Owns the TLB index @p tlb_id, which the window releases when destroyed.
+     * @param size Size of the TLB in bytes; a power of two.
      * @param resolver When set, the device uses flat addresses: every access is resolved through
      *        it exactly like the device's own host accesses, so a window never sends a raw
      *        (x, y, addr) the simulator would interpret in another coordinate frame. Null for a
@@ -41,10 +44,16 @@ public:
      * @param soc_descriptor The device's descriptor, used with @p resolver.
      */
     RtlSimTlbWindow(
-        std::unique_ptr<TlbHandle> handle,
+        std::shared_ptr<SimulationTlbAllocator> allocator,
+        int tlb_id,
+        size_t size,
+        TlbMapping mapping,
         RtlSimCommunicator* communicator,
         const att::EndpointResolver* resolver,
         const SocDescriptor* soc_descriptor);
+    ~RtlSimTlbWindow() noexcept override;
+    RtlSimTlbWindow(const RtlSimTlbWindow&) = delete;
+    RtlSimTlbWindow& operator=(const RtlSimTlbWindow&) = delete;
 
     void write16(uint64_t offset, uint16_t value) override;
     uint16_t read16(uint64_t offset) override;
@@ -78,11 +87,21 @@ private:
      */
     void translate_and_read(uint64_t offset, void* data, size_t size);
 
-    std::unique_ptr<TlbHandle> tlb_handle_;
+    // Device address of window_offset bytes past the window base.
+    uint64_t get_device_address(uint64_t window_offset) const;
+
+    // The RTL simulation has no TLB registers: the configuration lives in software only, and every access is
+    // translated back to a tile access from it.
+    std::shared_ptr<SimulationTlbAllocator> allocator_;
+    int tlb_id_;
+    size_t tlb_size_;
+    TlbMapping tlb_mapping_;
+    // local_offset is the byte address of the TLB-size aligned mapping.
+    tlb_data tlb_config_{};
     // Distance from the TLB-size aligned address the entry maps to the window base.
     uint64_t offset_from_aligned_addr_ = 0;
-    // The simulated handle keeps no ordering, and the simulator serves every access synchronously, so any
-    // ordering is honored; the window reports the one it was configured with.
+    // The simulator serves every access synchronously, so any ordering is honored; the window reports the one it
+    // was configured with.
     IoOrdering ordering_ = IoOrdering::STRICT;
     // Non-direction WindowFlags of the current mapping; the TLB entry has no field for them.
     WindowFlags window_flags_ = WindowFlags::None;

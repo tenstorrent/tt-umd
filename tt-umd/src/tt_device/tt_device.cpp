@@ -437,11 +437,11 @@ void TTDevice::multicast_write_via_unicast(
     size_t y_min = std::min(translated_start.y, translated_end.y);
     size_t y_max = std::max(translated_start.y, translated_end.y);
 
-    // Iterate over all non-harvested tensix cores and unicast to those falling inside the rectangle.
-    // We use the TRANSLATED coord space as NOC multicast is not available without NOC translation.
-    const SocDescriptor &soc_descriptor = get_soc_descriptor();
-    for (const CoreCoord &core : soc_descriptor.get_cores(CoreType::TENSIX, CoordSystem::TRANSLATED)) {
-        if (core.x >= x_min && core.x <= x_max && core.y >= y_min && core.y <= y_max) {
+    // Unicast to every non-harvested Tensix core inside the rectangle. Each core is resolved on the same NOC as the
+    // bounds, since without NOC translation NOC1 addresses cores by mirrored coordinates.
+    for (const CoreCoord &core : get_soc_descriptor().get_cores(CoreType::TENSIX)) {
+        const xy_pair resolved = resolve_coordinate(core, noc);
+        if (resolved.x >= x_min && resolved.x <= x_max && resolved.y >= y_min && resolved.y <= y_max) {
             write_data(src, core, addr, size, noc);
         }
     }

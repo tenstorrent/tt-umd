@@ -30,7 +30,7 @@
 #include "common/utils.hpp"
 #include "tt-umd-utils/internal/disjoint_set.hpp"
 #include "tt-umd-utils/internal/string_utils.hpp"
-#include "tt-umd/arch/architecture_implementation.hpp"
+#include "tt-umd/arch/architecture_implementation_factory.hpp"
 #include "tt-umd/arch/blackhole_implementation.hpp"
 #include "tt-umd/arch/wormhole_implementation.hpp"
 #include "tt-umd/coordinates/coordinate_manager.hpp"
@@ -978,7 +978,7 @@ void fill_eth_channel_states(ClusterDescription &description) {
         const auto num_harvested_channels =
             static_cast<uint32_t>(CoordinateManager::get_num_harvested(chip.harvesting_masks.eth_harvesting_mask));
         const uint32_t num_channels =
-            ArchitectureImplementation::create(chip.arch)->get_num_eth_channels() - num_harvested_channels;
+            create_architecture_implementation(chip.arch)->get_num_eth_channels() - num_harvested_channels;
         for (uint32_t i = 0; i < num_channels; i++) {
             chip.idle_eth_channels.insert(i);
         }

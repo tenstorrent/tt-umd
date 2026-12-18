@@ -132,9 +132,9 @@ SimulationTTDeviceModel::SimulationTTDeviceModel(
         std::move(sysmem_manager),
         resolve(soc_descriptor, /*soc_arch_descriptor=*/nullptr)) {
     risc_reset_ = make_rtl_sim_risc_reset(*protocol, soc_descriptor);
-    RtlSimProtocol &rtl_sim_protocol = *protocol;
+    rtl_sim_protocol_ = protocol.get();
     protocol_ = std::move(protocol);
-    rtl_sim_protocol.start(sysmem_manager_.get());
+    rtl_sim_protocol_->start(sysmem_manager_.get());
 }
 
 SimulationTTDeviceModel::SimulationTTDeviceModel(
@@ -223,11 +223,16 @@ std::shared_ptr<SocArchDescriptor> SimulationTTDeviceModel::get_shared_soc_arch_
 
 SimulationSysmemManager *SimulationTTDeviceModel::get_system_memory_allocator() { return sysmem_manager_.get(); }
 
-std::vector<AccessPointId> SimulationTTDeviceModel::get_access_points() const { return protocol_->get_access_points(); }
+std::vector<AccessPointId> SimulationTTDeviceModel::get_access_points() const {
+    return rtl_sim_protocol_ ? rtl_sim_protocol_->get_access_points() : std::vector<AccessPointId>{};
+}
 
 std::optional<uint64_t> SimulationTTDeviceModel::get_flat_address(
     AccessPointId access_point, tt_xy_pair core, WindowFlags flags, IoOrdering ordering, uint64_t offset) const {
-    return protocol_->get_flat_address(access_point, core, flags, ordering, offset);
+    if (!rtl_sim_protocol_) {
+        return std::nullopt;
+    }
+    return rtl_sim_protocol_->get_flat_address(access_point, core, flags, ordering, offset);
 }
 
 }  // namespace tt::umd

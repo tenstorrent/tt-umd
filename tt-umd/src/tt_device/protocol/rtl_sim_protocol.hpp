@@ -78,15 +78,11 @@ public:
     RtlSimCommunicator* get_communicator() { return communicator_.get(); }
 
     // The device's access points, in its ip_layout.yaml's order; empty outside one.
-    std::vector<AccessPointId> get_access_points() const override;
+    std::vector<AccessPointId> get_access_points() const;
 
     // Answers from TT_UMD_NOC_ATT's map, without IO; nullopt without a map.
     std::optional<uint64_t> get_flat_address(
-        AccessPointId access_point,
-        tt_xy_pair core,
-        WindowFlags flags,
-        IoOrdering ordering,
-        uint64_t offset) const override;
+        AccessPointId access_point, tt_xy_pair core, WindowFlags flags, IoOrdering ordering, uint64_t offset) const;
 
     /**
      * Checks that the build's ATT reaches every Tensix and Dispatch tile, through each of the device's
@@ -169,6 +165,9 @@ private:
     bool global_address_mode_ = false;
 
     // The map interpreter, present when global_address_mode_ is set.
+    // TODO: not in Base API spec 1.1.0, where TTDevice folds flat addresses through
+    // TTDeviceModel::get_endpoint_resolver(). Move RTL there, which needs SYSTEM_NOC callers to pass LITERAL
+    // coordinates.
     std::unique_ptr<att::EndpointResolver> noc_address_resolver_ = nullptr;
 
     // Each access point's flat addresses, when the environment names an ATT map.

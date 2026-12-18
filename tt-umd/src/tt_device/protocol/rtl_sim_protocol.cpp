@@ -319,43 +319,42 @@ bool RtlSimProtocol::should_use_cached_tlb_window() {
 
 void RtlSimProtocol::initialize_backend() {
     // Register sysmem callbacks so the simulator can read/write host memory.
-    if (sysmem_manager_->get_num_host_mem_channels() > 0) {
-        auto* mgr = sysmem_manager_;
-        size_t num_channels = mgr->get_num_host_mem_channels();
+    const size_t num_channels = sysmem_manager_->get_num_host_mem_channels();
+    if (num_channels > 0) {
         communicator_->set_ram_callbacks(
             // Write callback: simulator writes data into host sysmem.
-            [mgr, num_channels](uint64_t address, const void* data, uint32_t size) {
-                uint64_t pcie_base = mgr->get_noc_base();
+            [this, num_channels](uint64_t address, const void* data, uint32_t size) {
+                uint64_t pcie_base = sysmem_manager_->get_noc_base();
                 UMD_ASSERT(address >= pcie_base, error::RuntimeError, "RAM callback address underflow.");
-                if (mgr->write_mapped_buffer(address, data, size)) {
+                if (sysmem_manager_->write_mapped_buffer(address, data, size)) {
                     return;
                 }
                 UMD_ASSERT(
-                    address < pcie_base + mgr->get_mapped_arena_offset(),
+                    address < pcie_base + sysmem_manager_->get_mapped_arena_offset(),
                     error::RuntimeError,
                     "RAM callback mapped-buffer address is not registered.");
                 uint64_t offset = address - pcie_base;
                 uint16_t channel = static_cast<uint16_t>(offset / (1ULL << 30));
                 UMD_ASSERT(channel < num_channels, error::RuntimeError, "RAM callback channel out of range.");
                 uint64_t offset_in_channel = offset % (1ULL << 30);
-                mgr->write_to_sysmem(channel, data, offset_in_channel, size);
+                sysmem_manager_->write_to_sysmem(channel, data, offset_in_channel, size);
             },
             // Read callback: simulator reads data from host sysmem.
-            [mgr, num_channels](uint64_t address, void* data_out, uint32_t size) {
-                uint64_t pcie_base = mgr->get_noc_base();
+            [this, num_channels](uint64_t address, void* data_out, uint32_t size) {
+                uint64_t pcie_base = sysmem_manager_->get_noc_base();
                 UMD_ASSERT(address >= pcie_base, error::RuntimeError, "RAM callback address underflow.");
-                if (mgr->read_mapped_buffer(address, data_out, size)) {
+                if (sysmem_manager_->read_mapped_buffer(address, data_out, size)) {
                     return;
                 }
                 UMD_ASSERT(
-                    address < pcie_base + mgr->get_mapped_arena_offset(),
+                    address < pcie_base + sysmem_manager_->get_mapped_arena_offset(),
                     error::RuntimeError,
                     "RAM callback mapped-buffer address is not registered.");
                 uint64_t offset = address - pcie_base;
                 uint16_t channel = static_cast<uint16_t>(offset / (1ULL << 30));
                 UMD_ASSERT(channel < num_channels, error::RuntimeError, "RAM callback channel out of range.");
                 uint64_t offset_in_channel = offset % (1ULL << 30);
-                mgr->read_from_sysmem(channel, data_out, offset_in_channel, size);
+                sysmem_manager_->read_from_sysmem(channel, data_out, offset_in_channel, size);
             });
     }
 

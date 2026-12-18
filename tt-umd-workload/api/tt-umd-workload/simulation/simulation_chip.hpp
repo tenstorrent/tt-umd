@@ -15,7 +15,7 @@ namespace tt::umd {
 
 // Holds the simulator path queries tt-metal still calls. A simulation Cluster's chips are LocalChip and RemoteChip,
 // and get_simulation_backend (simulator_info.hpp) tells what simulates a device.
-class [[deprecated("Use tt::umd::get_simulator_soc_descriptor_path()")]] SimulationChip {
+class SimulationChip {
 public:
     SimulationChip() = delete;
 

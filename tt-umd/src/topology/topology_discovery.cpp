@@ -252,17 +252,31 @@ DiscoveredTopology select_opened_simulated_chips(
     return topology;
 }
 
+// The architecture of the chips a simulator models. An RTL build tells its architecture only through the SoC descriptor
+// it ships, so one that ships none is taken to be of the caller's SoC descriptor's architecture; any other simulator
+// reports its own.
+tt::ARCH get_simulated_chip_arch(const TopologyDiscoveryOptions& options, SimulationBackendType backend) {
+    const std::filesystem::path& simulator_path = options.simulation->simulator_path;
+    const bool arch_from_callers_descriptor = backend == SimulationBackendType::RTL &&
+                                              !options.soc_descriptor_path.empty() &&
+                                              find_simulator_soc_descriptor_path(simulator_path).empty();
+    return arch_from_callers_descriptor
+               ? SocArchDescriptor::get_arch_from_path(resolve_soc_descriptor_path(options))
+               : simulation_backend().get_simulator_arch(simulator_path);
+}
+
 // A declared topology needs nothing walked: the descriptor is the declared one, with a device for each of its chips
 // this process discovers. The declaration is written by hand rather than read from the image, so each chip's
-// architecture is checked against the image the chip runs on. As for a walked topology, the caller's cluster id is
-// stamped, remote chips are left out when the caller asks for local ones only, and every device is initialized. The
-// walk's firmware-version and Ethernet checks are not run: the declaration, not a walk, states the links.
-// declared_in names where the declaration came from, for the log.
+// architecture is checked against the simulator's (get_simulated_chip_arch). As for a walked topology, the caller's
+// cluster id is stamped, remote chips are left out when the caller asks for local ones only, and every device is
+// initialized. The walk's firmware-version and Ethernet checks are not run: the declaration, not a walk, states the
+// links. declared_in names where the declaration came from, for the log.
 DiscoveredTopology open_declared_simulation_topology(
     const TopologyDiscoveryOptions& options, ClusterDescription description, const std::string& declared_in) {
     const std::filesystem::path simulator_path = options.simulation->simulator_path;
 
-    const tt::ARCH simulator_arch = simulation_backend().get_simulator_arch(simulator_path);
+    const tt::ARCH simulator_arch =
+        get_simulated_chip_arch(options, simulation_backend().get_backend_type(simulator_path));
     for (const auto& [chip_id, chip] : description.chips) {
         UMD_ASSERT(
             chip.arch == simulator_arch,
@@ -461,14 +475,7 @@ DiscoveredTopology discover_one_chip_simulation_topology(
     const TopologyDiscoveryOptions& options, SimulationBackendType backend) {
     const SimulationDiscoveryOptions& simulation = *options.simulation;
     const std::string soc_descriptor_path = resolve_soc_descriptor_path(options);
-    // An RTL build tells its architecture only through the SoC descriptor it ships, so one that ships none is taken to
-    // be of the caller's descriptor's architecture. Otherwise the caller's descriptor is checked against the simulator.
-    const bool arch_from_callers_descriptor = backend == SimulationBackendType::RTL &&
-                                              !options.soc_descriptor_path.empty() &&
-                                              find_simulator_soc_descriptor_path(simulation.simulator_path).empty();
-    const tt::ARCH arch = arch_from_callers_descriptor
-                              ? SocArchDescriptor::get_arch_from_path(soc_descriptor_path)
-                              : simulation_backend().get_simulator_arch(simulation.simulator_path);
+    const tt::ARCH arch = get_simulated_chip_arch(options, backend);
     const std::unique_ptr<ClusterDescriptor> one_chip_topology = create_counted_simulation_topology(
         1, arch, /*noc_translation_enabled=*/backend == SimulationBackendType::TTSIM, options);
     std::unique_ptr<ClusterDescriptor> cluster_desc = select_simulated_chips(*one_chip_topology, simulation);

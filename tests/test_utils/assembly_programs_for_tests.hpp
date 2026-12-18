@@ -57,11 +57,12 @@ inline constexpr std::array<uint32_t, 6> counter_brisc_program{
 inline constexpr uint32_t BRISC_CONFIGURATION_DONE_ADDRESS = 0x1000;
 
 /*
-godbolt link example:
-    - https://godbolt.org/z/h3snvs595
+built with:
+    clang --target=riscv32 -march=rv32i -O2 -c program.cpp && llvm-objdump -d program.o
 
 source code:
     int main() {
+        static constexpr unsigned int BRISC_CONFIGURATION_DONE_ADDRESS {0x1000};
         static constexpr unsigned int TRISC_RESET_PC_OVERRIDE_Reset_PC_Override_en {0xFFEF'0000 + 4*161};
         static constexpr unsigned int NCRISC_RESET_PC_OVERRIDE_Reset_PC_Override_en {0xFFEF'0000 + 4*163};
         unsigned int* trisc_overrride_enable_reg_addr = (unsigned int*)TRISC_RESET_PC_OVERRIDE_Reset_PC_Override_en;
@@ -109,11 +110,12 @@ inline constexpr std::array<uint32_t, 17> wh_brisc_configuration_program{
 };
 
 /*
-godbolt link example:
-    - https://godbolt.org/z/qM9nxs7ec
+built with:
+    clang --target=riscv32 -march=rv32i -O2 -c program.cpp && llvm-objdump -d program.o
 
 source code:
     int main() {
+        static constexpr unsigned int BRISC_CONFIGURATION_DONE_ADDRESS {0x1000};
         static constexpr unsigned int TRISC_RESET_PC_OVERRIDE_Reset_PC_Override_en {0xFFB1'2000 + 0x234};
         static constexpr unsigned int NCRISC_RESET_PC_OVERRIDE_Reset_PC_Override_en {0xFFB1'2000 + 0x23C};
         unsigned int* trisc_overrride_enable_reg_addr = (unsigned int*)TRISC_RESET_PC_OVERRIDE_Reset_PC_Override_en;

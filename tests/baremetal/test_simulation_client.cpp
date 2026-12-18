@@ -43,6 +43,16 @@ TEST_F(SimulationClientTest, AttachesToLiveHostThenDetaches) {
     EXPECT_NO_THROW(client.detach());  // Idempotent.
 }
 
+// The client reports the host socket it was constructed with, before and after it connects.
+TEST_F(SimulationClientTest, ReportsItsSocketPath) {
+    auto server = SimulationServerSocket::create(path_);
+
+    SimulationClient client(path_);
+    EXPECT_EQ(client.socket_path(), path_);
+    client.attach();
+    EXPECT_EQ(client.socket_path(), path_);
+}
+
 // With no host bound at the path, attach() fails loudly rather than silently producing a
 // half-connected client.
 TEST_F(SimulationClientTest, AttachThrowsWhenNoHost) {

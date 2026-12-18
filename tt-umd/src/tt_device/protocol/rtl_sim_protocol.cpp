@@ -173,8 +173,12 @@ RtlSimProtocol::RtlSimProtocol(
     teardown_ = [this] { communicator_->shutdown(); };
 }
 
-RtlSimProtocol::RtlSimProtocol(const SocDescriptor& soc_descriptor, std::unique_ptr<SimulationClient> client) :
-    SimulationProtocol(soc_descriptor.get_arch(), std::move(client)), soc_descriptor_(soc_descriptor) {
+RtlSimProtocol::RtlSimProtocol(
+    const SocDescriptor& soc_descriptor,
+    const std::filesystem::path& simulator_directory,
+    std::unique_ptr<SimulationClient> client) :
+    SimulationProtocol(soc_descriptor.get_arch(), simulator_directory, std::move(client)),
+    soc_descriptor_(soc_descriptor) {
     // Client mode: the lifecycle drives the remote host over the socket.
     setup_ = [this] { attach_client(); };
     teardown_ = [this] { detach_client(); };

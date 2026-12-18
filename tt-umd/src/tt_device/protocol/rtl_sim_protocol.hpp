@@ -66,7 +66,11 @@ public:
         const SocDescriptor& soc_descriptor);
 
     // Client mode: this process does not own a simulator; every access goes to a remote host through client.
-    RtlSimProtocol(const SocDescriptor& soc_descriptor, std::unique_ptr<SimulationClient> client);
+    // simulator_directory is the simulator the host reports it runs.
+    RtlSimProtocol(
+        const SocDescriptor& soc_descriptor,
+        const std::filesystem::path& simulator_directory,
+        std::unique_ptr<SimulationClient> client);
 
     ~RtlSimProtocol() override;
 

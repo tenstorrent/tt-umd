@@ -30,6 +30,17 @@ class SystemMemoryAllocator;
 
 class LocalChip : public Chip {
 public:
+    /**
+     * Create a LocalChip over a device this process reaches without going through another chip, on silicon and on a
+     * simulator alike.
+     *
+     * The chip uses the host memory channels the device owns, when it owns them (an in-process simulated device);
+     * otherwise it sets up its own through the device's system memory allocator, and a device without one has none.
+     *
+     * @param tt_device A non-remote TTDevice that has its SoC descriptor: initialized with init_device(), or one
+     *                  TopologyDiscovery returned.
+     * @param num_host_mem_channels Host memory channels to set up for the chip.
+     */
     static std::unique_ptr<LocalChip> create(std::unique_ptr<TTDevice> tt_device, int num_host_mem_channels = 0);
 
     ~LocalChip() override;
@@ -92,6 +103,9 @@ private:
 
     // Owned by the device model; null when the device has no host memory access.
     SystemMemoryAllocator* system_memory_allocator_ = nullptr;
+
+    // The channels the device owns, when it does; the chip then uses them in place of host_mem_channels_.
+    const HostMemChannels* device_host_mem_channels_ = nullptr;
 
     HostMemChannels host_mem_channels_;
 

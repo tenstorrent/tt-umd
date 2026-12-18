@@ -16,6 +16,7 @@
 #include <memory>
 #include <optional>
 #include <stdexcept>
+#include <vector>
 
 #include "tests/test_utils/simulation_discovery.hpp"
 #include "tests/test_utils/simulation_socket_test_utils.hpp"
@@ -145,6 +146,19 @@ TEST_F(SimulatedDeviceQueries, RemoteDeviceHasACommunicationId) {
     }
 
     EXPECT_NE(remote->get_communication_device_id(), -1);
+}
+
+// A simulated device has no DMA engine, so the DMA calls move the data with plain I/O.
+TEST_F(SimulatedDeviceQueries, GatewayDmaFallsBackToPlainIO) {
+    TTDevice& device = gateway();
+    const CoreCoord tensix = device.get_soc_descriptor().get_cores(tt::CoreType::TENSIX)[0];
+    const std::vector<uint32_t> written = {0x11223344, 0x55667788, 0x99aabbcc, 0xddeeff00};
+    std::vector<uint32_t> read(4, 0);
+
+    device.dma_write(written.data(), 0x100, 16, tensix);
+    device.dma_read(read.data(), 0x100, 16, tensix);
+
+    EXPECT_EQ(read, written);
 }
 
 // The TTSim image TT_UMD_SIMULATOR names, served over sockets by a host in this process, and the devices a client

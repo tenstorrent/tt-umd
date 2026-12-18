@@ -16,6 +16,7 @@
 #include "tt-umd/simulation/tt_sim_communicator.hpp"
 #include "tt-umd/soc_arch_descriptor.hpp"
 #include "tt-umd/tt_device/simulation_device_factory.hpp"
+#include "tt-umd/tt_device/tt_device.hpp"
 #include "tt-umd/utils/error.hpp"
 #include "tt_device/protocol/simulation_protocol.hpp"
 #include "tt_device/protocol/tt_sim_protocol.hpp"

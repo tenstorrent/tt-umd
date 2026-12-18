@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <charconv>
+#include <csignal>
 #include <cstdlib>
 #include <cstring>
 #include <limits>
@@ -37,17 +38,34 @@ void spawn_simulator(const std::filesystem::path &simulator_directory) {
 
     posix_spawn_file_actions_t file_actions;
     posix_spawn_file_actions_init(&file_actions);
-    posix_spawn_file_actions_addopen(&file_actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0);
-
     posix_spawnattr_t attributes;
     posix_spawnattr_init(&attributes);
-    // A session of its own, so signals sent to UMD's process group, like a terminal's Ctrl+C, don't
-    // reach the simulator.
-    posix_spawnattr_setflags(&attributes, static_cast<short>(POSIX_SPAWN_SETSID));
+    sigset_t no_signals;
+    sigemptyset(&no_signals);
+    sigset_t all_signals;
+    sigfillset(&all_signals);
 
+    // Each step runs only if the ones before it succeeded, so the simulator never starts without its
+    // full setup and the cleanup below runs on every path.
+    int rv = posix_spawn_file_actions_addopen(&file_actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0);
+    // A session of its own, so signals sent to UMD's process group, like a terminal's Ctrl+C, don't
+    // reach the simulator. An empty signal mask and default dispositions, so the simulator doesn't
+    // inherit signals that UMD's host application blocks or ignores, like SIGPIPE under Python.
+    if (rv == 0) {
+        rv = posix_spawnattr_setflags(
+            &attributes, static_cast<short>(POSIX_SPAWN_SETSID | POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF));
+    }
+    if (rv == 0) {
+        rv = posix_spawnattr_setsigmask(&attributes, &no_signals);
+    }
+    if (rv == 0) {
+        rv = posix_spawnattr_setsigdefault(&attributes, &all_signals);
+    }
     char *const argv[] = {run_script.data(), nullptr};
     pid_t pid = 0;
-    const int rv = posix_spawn(&pid, run_script.c_str(), &file_actions, &attributes, argv, environ);
+    if (rv == 0) {
+        rv = posix_spawn(&pid, run_script.c_str(), &file_actions, &attributes, argv, environ);
+    }
     posix_spawnattr_destroy(&attributes);
     posix_spawn_file_actions_destroy(&file_actions);
     UMD_ASSERT(rv == 0, error::RuntimeError, fmt::format("Failed to spawn simulator process: {}", std::strerror(rv)));

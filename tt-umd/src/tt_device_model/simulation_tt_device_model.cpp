@@ -11,6 +11,7 @@
 
 #include "soc_arch_descriptor_resolver.hpp"
 #include "tt-umd/arch/architecture_implementation.hpp"
+#include "tt-umd/firmware/firmware_info_provider.hpp"
 #include "tt-umd/soc_arch_descriptor.hpp"
 #include "tt-umd/soc_descriptor.hpp"
 #include "tt-umd/tt_device/hang_detection/hang_detector.hpp"
@@ -95,6 +96,88 @@ std::unique_ptr<RiscReset> make_rtl_sim_risc_reset(RtlSimProtocol &protocol, con
     return std::make_unique<TscRiscReset>(&protocol, *known->layout);
 }
 
+// What a simulated device whose simulator models no management firmware reports: every value is
+// unavailable, which the interface spells std::nullopt (or an empty list). The firmware bundle version
+// has no "unavailable" form, so it is the default 0.0.0. Getters the interface already defaults to
+// "unavailable" are left to it.
+class UnreportedFirmwareInfoProvider final : public FirmwareInfoProvider {
+public:
+    FirmwareBundleVersion get_firmware_version(NocId /*noc_id*/) const override { return FirmwareBundleVersion{}; }
+
+    std::optional<uint32_t> get_eth_fw_version(NocId /*noc_id*/) const override { return std::nullopt; }
+
+    std::optional<SemVer> get_eth_fw_version_semver(NocId /*noc_id*/) const override { return std::nullopt; }
+
+    std::optional<SemVer> get_gddr_fw_version(NocId /*noc_id*/) const override { return std::nullopt; }
+
+    std::optional<SemVer> get_cm_fw_version(NocId /*noc_id*/) const override { return std::nullopt; }
+
+    std::optional<SemVer> get_dm_app_fw_version(NocId /*noc_id*/) const override { return std::nullopt; }
+
+    std::optional<SemVer> get_dm_bl_fw_version(NocId /*noc_id*/) const override { return std::nullopt; }
+
+    std::optional<SemVer> get_tt_flash_version(NocId /*noc_id*/) const override { return std::nullopt; }
+
+    std::optional<uint64_t> get_board_id(NocId /*noc_id*/) const override { return std::nullopt; }
+
+    std::optional<uint8_t> get_asic_location(NocId /*noc_id*/) const override { return std::nullopt; }
+
+    std::optional<double> get_asic_temperature(NocId /*noc_id*/) const override { return std::nullopt; }
+
+    std::optional<double> get_board_temperature(NocId /*noc_id*/) const override { return std::nullopt; }
+
+    std::optional<double> get_thm_limit_shutdown(NocId /*noc_id*/) const override { return std::nullopt; }
+
+    std::optional<double> get_thm_limit_throttle(NocId /*noc_id*/) const override { return std::nullopt; }
+
+    std::optional<uint32_t> get_therm_trip_count(NocId /*noc_id*/) const override { return std::nullopt; }
+
+    std::optional<uint32_t> get_aiclk(NocId /*noc_id*/) const override { return std::nullopt; }
+
+    std::optional<uint32_t> get_clock_freq(NocId /*noc_id*/) const override { return std::nullopt; }
+
+    std::optional<uint32_t> get_axiclk(NocId /*noc_id*/) const override { return std::nullopt; }
+
+    std::optional<uint32_t> get_arcclk(NocId /*noc_id*/) const override { return std::nullopt; }
+
+    std::optional<uint32_t> get_max_clock_freq(NocId /*noc_id*/) const override { return std::nullopt; }
+
+    std::optional<uint32_t> get_min_clock_freq(NocId /*noc_id*/) const override { return std::nullopt; }
+
+    std::optional<uint32_t> get_tdp(NocId /*noc_id*/) const override { return std::nullopt; }
+
+    std::optional<uint32_t> get_tdc(NocId /*noc_id*/) const override { return std::nullopt; }
+
+    std::optional<uint32_t> get_vcore(NocId /*noc_id*/) const override { return std::nullopt; }
+
+    std::optional<uint32_t> get_board_power_limit(NocId /*noc_id*/) const override { return std::nullopt; }
+
+    std::optional<uint32_t> get_fan_speed(NocId /*noc_id*/) const override { return std::nullopt; }
+
+    std::optional<uint32_t> get_fan_rpm(NocId /*noc_id*/) const override { return std::nullopt; }
+
+    std::optional<std::vector<bool>> get_eth_heartbeat_status(NocId /*noc_id*/) const override { return std::nullopt; }
+
+    std::optional<std::vector<bool>> get_eth_retrain_status(NocId /*noc_id*/) const override { return std::nullopt; }
+
+    std::optional<GddrTelemetry> get_aggregated_dram_telemetry(NocId /*noc_id*/) const override { return std::nullopt; }
+
+    std::optional<uint16_t> get_dram_speed(NocId /*noc_id*/) const override { return std::nullopt; }
+
+    std::optional<double> get_current_max_dram_temperature(NocId /*noc_id*/) const override { return std::nullopt; }
+
+    std::optional<uint32_t> get_heartbeat(NocId /*noc_id*/) const override { return std::nullopt; }
+
+    std::vector<DramTrainingStatus> get_dram_training_status(
+        uint32_t /*num_dram_channels*/, NocId /*noc_id*/) const override {
+        return {};
+    }
+
+    std::optional<GddrModuleTelemetry> get_dram_telemetry(GddrModule /*gddr_module*/, NocId /*noc_id*/) const override {
+        return std::nullopt;
+    }
+};
+
 }  // namespace
 
 SimulationTTDeviceModel::SimulationTTDeviceModel(
@@ -146,7 +229,8 @@ SimulationTTDeviceModel::SimulationTTDeviceModel(
     architecture_impl_(ArchitectureImplementation::create(arch)),
     sysmem_manager_(std::move(sysmem_manager)),
     hang_detector_(std::make_unique<SimulationHangDetector>()),
-    device_firmware_(std::make_unique<SimulationDeviceFirmware>(arch)) {}
+    device_firmware_(std::make_unique<SimulationDeviceFirmware>(arch)),
+    unreported_firmware_info_(std::make_unique<UnreportedFirmwareInfoProvider>()) {}
 
 // Out-of-line: the unique_ptr members hold forward-declared types, whose deleters need a
 // complete type where the destructor is instantiated.
@@ -209,8 +293,10 @@ FirmwareTelemetryReader *SimulationTTDeviceModel::get_firmware_telemetry_reader(
     return telemetry_reader_lookup_ ? telemetry_reader_lookup_() : nullptr;
 }
 
+// An architecture firmware's provider exists only once that firmware is initialized, so until then the
+// device reports itself uninitialized, as silicon does.
 FirmwareInfoProvider *SimulationTTDeviceModel::get_firmware_info_provider() {
-    return info_provider_lookup_ ? info_provider_lookup_() : nullptr;
+    return info_provider_lookup_ ? info_provider_lookup_() : unreported_firmware_info_.get();
 }
 
 ArchitectureImplementation *SimulationTTDeviceModel::get_architecture_impl() { return architecture_impl_.get(); }

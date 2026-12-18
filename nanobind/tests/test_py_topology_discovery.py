@@ -188,9 +188,10 @@ class TestSimulationServerDiscovery(unittest.TestCase):
         self.addCleanup(delattr, self, "host_devices")
 
     def client_options(self):
+        simulation = tt_umd.SimulationDiscoveryOptions()
+        simulation.simulator_path = str(self.server_directory)
         options = tt_umd.TopologyDiscoveryOptions()
-        options.simulation = tt_umd.SimulationDiscoveryOptions()
-        options.simulation.simulator_path = str(self.server_directory)
+        options.simulation = simulation
         # A chip the host reaches over Ethernet has no socket of its own to attach to.
         options.discover_remote_devices = False
         return options

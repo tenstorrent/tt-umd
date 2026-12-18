@@ -8,8 +8,10 @@
 
 #include "tt-umd/tt_device/tt_device.hpp"
 #include "tt-umd/tt_device_model/tt_device_model.hpp"
+#include "tt-umd/types/cluster_descriptor_types.hpp"
 #include "tt-umd/types/io_window_config.hpp"
 #include "tt-umd/types/noc_id.hpp"
+#include "tt-umd/utils/semver.hpp"
 
 using namespace tt::umd;
 
@@ -50,4 +52,58 @@ TEST(TTDeviceWithoutComponents, NocHangCheckReportsNoHang) {
     TTDevice device(std::make_unique<ModelWithoutComponents>());
 
     EXPECT_FALSE(device.is_noc_hung(NocId::NOC0));
+}
+
+TEST(TTDeviceWithoutComponents, FirmwareInfoProviderIsNull) {
+    TTDevice device(std::make_unique<ModelWithoutComponents>());
+
+    EXPECT_EQ(device.get_firmware_info_provider(), nullptr);
+}
+
+TEST(TTDeviceWithoutComponents, FirmwareTelemetryReaderIsNull) {
+    TTDevice device(std::make_unique<ModelWithoutComponents>());
+
+    EXPECT_EQ(device.get_firmware_telemetry_reader(), nullptr);
+}
+
+TEST(TTDeviceWithoutComponents, FirmwareVersionIsDefault) {
+    TTDevice device(std::make_unique<ModelWithoutComponents>());
+
+    EXPECT_EQ(device.get_firmware_version(), FirmwareBundleVersion{});
+}
+
+TEST(TTDeviceWithoutComponents, BoardIdIsZero) {
+    TTDevice device(std::make_unique<ModelWithoutComponents>());
+
+    EXPECT_EQ(device.get_board_id(), 0);
+}
+
+TEST(TTDeviceWithoutComponents, BoardTypeIsCustom) {
+    TTDevice device(std::make_unique<ModelWithoutComponents>());
+
+    EXPECT_EQ(device.get_board_type(), tt::BoardType::CUSTOM_BOARD);
+}
+
+TEST(TTDeviceWithoutComponents, AsicLocationIsZero) {
+    TTDevice device(std::make_unique<ModelWithoutComponents>());
+
+    EXPECT_EQ(device.get_asic_location(), 0);
+}
+
+TEST(TTDeviceWithoutComponents, AsicTemperatureIsZero) {
+    TTDevice device(std::make_unique<ModelWithoutComponents>());
+
+    EXPECT_EQ(device.get_asic_temperature(), 0.0);
+}
+
+TEST(TTDeviceWithoutComponents, ClockFreqIsZero) {
+    TTDevice device(std::make_unique<ModelWithoutComponents>());
+
+    EXPECT_EQ(device.get_clock_freq(), 0);
+}
+
+TEST(TTDeviceWithoutComponents, MaxClockFreqIsZero) {
+    TTDevice device(std::make_unique<ModelWithoutComponents>());
+
+    EXPECT_EQ(device.get_max_clock_freq(), 0);
 }

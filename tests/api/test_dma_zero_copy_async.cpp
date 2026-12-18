@@ -126,6 +126,44 @@ TEST_F(DmaZeroCopyAsync, WriteSplitByMaxSizeLandsOnDevice) {
     EXPECT_EQ(std::memcmp(readback.data(), host_, TRANSFER_SIZE), 0);
 }
 
+// The blocking multicast lands the same bytes in L1 of every core in the rectangle. The rectangles are the Tensix
+// grids that ApiTTDeviceTest.MulticastIO writes, in translated coordinates.
+TEST_F(DmaZeroCopyAsync, WriteToCoreRangeLandsOnEveryCore) {
+    constexpr uint64_t L1_ADDR = 0x1000;
+    constexpr size_t SIZE = 4096;
+    tt_xy_pair start;
+    tt_xy_pair end;
+    switch (tt_device_->get_arch()) {
+        case tt::ARCH::WORMHOLE_B0:
+            start = {18, 18};
+            end = {21, 21};
+            break;
+        case tt::ARCH::BLACKHOLE:
+            start = {1, 2};
+            end = {4, 6};
+            break;
+        default:
+            GTEST_SKIP() << "No known Tensix rectangle for this architecture.";
+    }
+    test_utils::fill_with_random_bytes(host_, SIZE);
+
+    tt_device_->dma_write_to_core_range_zero_copy(
+        buffer_->get_iova(0),
+        L1_ADDR,
+        SIZE,
+        CoreCoord(start, CoreType::TENSIX, CoordSystem::TRANSLATED),
+        CoreCoord(end, CoreType::TENSIX, CoordSystem::TRANSLATED));
+
+    for (size_t x = start.x; x <= end.x; x++) {
+        for (size_t y = start.y; y <= end.y; y++) {
+            const CoreCoord core(x, y, CoreType::TENSIX, CoordSystem::TRANSLATED);
+            std::vector<uint8_t> readback(SIZE);
+            tt_device_->read_data(readback.data(), core, L1_ADDR, SIZE);
+            EXPECT_EQ(std::memcmp(readback.data(), host_, SIZE), 0) << core.str();
+        }
+    }
+}
+
 TEST_F(DmaZeroCopyAsync, StartWhileTransferInFlightReturnsFalse) {
     ASSERT_TRUE(tt_device_->dma_write_zero_copy_start(buffer_->get_iova(0), 0x0, TRANSFER_SIZE, dram_cores_[0]));
 

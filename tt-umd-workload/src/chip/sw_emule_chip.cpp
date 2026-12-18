@@ -16,7 +16,6 @@
 
 #include "tt-umd/soc_descriptor.hpp"
 #include "tt-umd/system_memory/host_mem_channels.hpp"
-#include "tt-umd/system_memory/simulation_sysmem_manager.hpp"
 #include "tt-umd/types/noc_id.hpp"
 #include "tt-umd/utils/error.hpp"
 #include "tt_device/sw_emule_device_memory.hpp"

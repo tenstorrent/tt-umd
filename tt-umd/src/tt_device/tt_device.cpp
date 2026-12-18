@@ -30,6 +30,7 @@
 #include "tt-umd/tt_device/firmware/device_firmware.hpp"
 #include "tt-umd/tt_device/hang_detection/hang_detector.hpp"
 #include "tt-umd/tt_device/protocol/device_protocol.hpp"
+#include "tt-umd/tt_device/protocol/dma_interface.hpp"
 #include "tt-umd/tt_device/protocol/jtag_interface.hpp"
 #include "tt-umd/tt_device/protocol/pcie_interface.hpp"
 #include "tt-umd/tt_device/protocol/peer_dma_interface.hpp"
@@ -48,7 +49,6 @@
 #include "tt-umd/utils/error.hpp"
 #include "tt-umd/utils/semver.hpp"
 #include "tt-umd/utils/timeouts.hpp"
-#include "tt_device/protocol/dma_interface.hpp"
 #include "tt_device/protocol/pcie_protocol.hpp"
 #include "tt_device/protocol/remote_protocol.hpp"
 #include "utils.hpp"
@@ -541,6 +541,20 @@ void TTDevice::dma_write_zero_copy(uint64_t src_iova, uint64_t dst_addr, size_t 
         get_dma_interface()->dma_write_zero_copy(src_iova, dst_addr, size, resolve_coordinate(core, noc), noc);
     if (!dma_success) {
         UMD_THROW(error::RuntimeError, "DMA zero-copy write failed: no DMA buffer allocated for this device.");
+    }
+}
+
+void TTDevice::dma_write_to_core_range_zero_copy(
+    uint64_t src_iova, uint64_t dst_addr, size_t size, CoreCoord core_start, CoreCoord core_end, NocId noc) {
+    ZoneScopedC(tracy::Color::MediumPurple);
+    if (is_remote()) {
+        UMD_THROW(error::RuntimeError, "DMA zero-copy write to core range not supported for remote device.");
+    }
+    bool dma_success = get_dma_interface()->dma_multicast_write_zero_copy(
+        src_iova, dst_addr, size, resolve_coordinate(core_start, noc), resolve_coordinate(core_end, noc), noc);
+    if (!dma_success) {
+        UMD_THROW(
+            error::RuntimeError, "DMA zero-copy write to core range failed: no DMA buffer allocated for this device.");
     }
 }
 

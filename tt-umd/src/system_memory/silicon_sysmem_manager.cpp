@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-#include "tt-umd/system_memory/silicon_sysmem_manager.hpp"
+#include "system_memory/silicon_sysmem_manager.hpp"
 
 #include <fmt/format.h>
 #include <linux/mman.h>  // for MAP_HUGE_1GB, MAP_HUGE_512MB, MAP_HUGE_2MB
@@ -265,8 +265,15 @@ std::unique_ptr<SystemMemoryBuffer> SiliconSysmemManager::pin_and_wrap(
     }
 
     // The KMD assigns the NOC address at pin time, so this manager supplies no binder.
-    std::unique_ptr<SystemMemoryBuffer> buffer =
-        create_buffer(buffer_va, buffer_size, iova, communication_id_, std::move(deleter), noc_addr, device_access);
+    std::unique_ptr<SystemMemoryBuffer> buffer = create_buffer(
+        buffer_va,
+        buffer_size,
+        iova,
+        communication_id_,
+        std::move(deleter),
+        noc_addr,
+        device_access,
+        SystemMemoryBuffer::NocBinder{});
 
     // The buffer owns the pin now.
     unpin_guard.disarm();

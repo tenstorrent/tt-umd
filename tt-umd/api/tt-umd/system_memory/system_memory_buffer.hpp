@@ -154,9 +154,9 @@ private:
         uint64_t device_io_addr,
         int communication_id,
         Deleter deleter,
-        std::optional<uint64_t> noc_addr = std::nullopt,
-        DeviceBufferAccess device_access = DeviceBufferAccess::READ_WRITE,
-        NocBinder noc_binder = {});
+        std::optional<uint64_t> noc_addr,
+        DeviceBufferAccess device_access,
+        NocBinder noc_binder);
 
     /**
      * Validates that the [offset, offset + size) range is within the bounds of the buffer.
@@ -187,10 +187,10 @@ private:
     // from the device and, for buffers the allocator allocated, frees them.
     std::unique_ptr<void, Deleter> system_memory_ptr_;
 
-    DeviceBufferAccess device_access_ = DeviceBufferAccess::READ_WRITE;
+    DeviceBufferAccess device_access_;
 
-    // Device this buffer's IOVA is valid for. -1 when unknown.
-    int communication_id_ = -1;
+    // Device this buffer's IOVA is valid for.
+    int communication_id_;
 };
 
 using SysmemBuffer [[deprecated("Use SystemMemoryBuffer instead.")]] = SystemMemoryBuffer;

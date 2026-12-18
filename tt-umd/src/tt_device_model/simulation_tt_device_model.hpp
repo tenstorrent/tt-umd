@@ -7,7 +7,7 @@
 #include <functional>
 #include <memory>
 
-#include "tt-umd/system_memory/simulation_sysmem_manager.hpp"
+#include "system_memory/simulation_sysmem_manager.hpp"
 #include "tt-umd/tt_device_model/tt_device_model.hpp"
 #include "tt-umd/types/arch.hpp"
 
@@ -33,6 +33,14 @@ public:
         const SocDescriptor &soc_descriptor,
         std::unique_ptr<SimulationSysmemManager> sysmem_manager,
         const std::shared_ptr<SocArchDescriptor> &soc_arch_descriptor = nullptr);
+
+    // For a device whose SoC descriptor is built only once it can be read, so there is none to take
+    // the architecture from yet. The architecture descriptor is the caller's, or the architecture's
+    // constants when null.
+    SimulationTTDeviceModel(
+        tt::ARCH arch,
+        std::unique_ptr<SimulationSysmemManager> sysmem_manager,
+        const std::shared_ptr<SocArchDescriptor> &soc_arch_descriptor);
 
     ~SimulationTTDeviceModel() override;
 

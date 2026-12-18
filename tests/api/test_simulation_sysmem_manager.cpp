@@ -18,8 +18,8 @@
 #include <thread>
 #include <vector>
 
+#include "system_memory/simulation_sysmem_manager.hpp"
 #include "tests/test_utils/process_utils.hpp"
-#include "tt-umd/system_memory/simulation_sysmem_manager.hpp"
 #include "tt-umd/system_memory/system_memory_allocator.hpp"
 #include "tt-umd/system_memory/system_memory_buffer.hpp"
 #include "tt-umd/types/arch.hpp"
@@ -189,9 +189,12 @@ TEST(ApiSimulationSysmemManager, BufferDeleterRunsOnceAtDestruction) {
         auto buffer = TestBufferFactory::create_buffer(
             buffer_va,
             128,
-            /*device_io_addr=*/0x1040,
+            /*iova=*/0x1040,
             /*communication_id=*/7,
-            deleter.AsStdFunction());
+            deleter.AsStdFunction(),
+            std::nullopt,
+            DeviceBufferAccess::READ_WRITE,
+            SystemMemoryBuffer::NocBinder{});
         buffer_still_alive.Call();
     }
 }
@@ -205,9 +208,12 @@ TEST(ApiSimulationSysmemManager, UnalignedBufferReportsIovaOfItsOwnStart) {
     auto buffer = TestBufferFactory::create_buffer(
         user_va,
         128,
-        /*device_io_addr=*/0x1040,
+        /*iova=*/0x1040,
         /*communication_id=*/7,
-        SystemMemoryBuffer::Deleter{});
+        SystemMemoryBuffer::Deleter{},
+        std::nullopt,
+        DeviceBufferAccess::READ_WRITE,
+        SystemMemoryBuffer::NocBinder{});
 
     EXPECT_EQ(buffer->get_va(), user_va);
     EXPECT_EQ(buffer->get_size(), 128u);
@@ -223,10 +229,12 @@ TEST(ApiSimulationSysmemManager, BindNocAddressIsNoOpWhenAlreadyBound) {
     auto buffer = TestBufferFactory::create_buffer(
         backing.data(),
         backing.size(),
-        /*device_io_addr=*/0x1000,
+        /*iova=*/0x1000,
         /*communication_id=*/2,
         SystemMemoryBuffer::Deleter{},
-        std::optional<uint64_t>(0x1234));
+        std::optional<uint64_t>(0x1234),
+        DeviceBufferAccess::READ_WRITE,
+        SystemMemoryBuffer::NocBinder{});
 
     EXPECT_NO_THROW(buffer->bind_noc_address());
     EXPECT_EQ(buffer->get_noc_address().value(), 0x1234u);
@@ -249,7 +257,7 @@ TEST(ApiSimulationSysmemManager, BindNocAddressRunsInjectedBinderOnce) {
     auto buffer = TestBufferFactory::create_buffer(
         backing.data(),
         backing.size(),
-        /*device_io_addr=*/0x1000,
+        /*iova=*/0x1000,
         /*communication_id=*/2,
         SystemMemoryBuffer::Deleter{},
         std::nullopt,
@@ -278,7 +286,7 @@ TEST(ApiSimulationSysmemManager, BindNocAddressSkipsBinderWhenAlreadyBound) {
     auto buffer = TestBufferFactory::create_buffer(
         backing.data(),
         backing.size(),
-        /*device_io_addr=*/0x1000,
+        /*iova=*/0x1000,
         /*communication_id=*/2,
         SystemMemoryBuffer::Deleter{},
         std::optional<uint64_t>(0x1234),
@@ -296,9 +304,12 @@ TEST(ApiSimulationSysmemManager, BindNocAddressThrowsWhenUnbound) {
     auto buffer = TestBufferFactory::create_buffer(
         backing.data(),
         backing.size(),
-        /*device_io_addr=*/0x1000,
+        /*iova=*/0x1000,
         /*communication_id=*/2,
-        SystemMemoryBuffer::Deleter{});
+        SystemMemoryBuffer::Deleter{},
+        std::nullopt,
+        DeviceBufferAccess::READ_WRITE,
+        SystemMemoryBuffer::NocBinder{});
 
     EXPECT_FALSE(buffer->get_noc_address().has_value());
     EXPECT_THROW(buffer->bind_noc_address(), std::exception);
@@ -313,9 +324,12 @@ TEST(ApiSimulationSysmemManager, BufferWithoutDeleterDestructsCleanly) {
         auto buffer = TestBufferFactory::create_buffer(
             backing.data(),
             backing.size(),
-            /*device_io_addr=*/0x2000,
+            /*iova=*/0x2000,
             /*communication_id=*/1,
-            SystemMemoryBuffer::Deleter{});
+            SystemMemoryBuffer::Deleter{},
+            std::nullopt,
+            DeviceBufferAccess::READ_WRITE,
+            SystemMemoryBuffer::NocBinder{});
     });
 }
 
@@ -327,9 +341,12 @@ TEST(ApiSimulationSysmemManager, ThrowingBufferDeleterDoesNotEscapeDestruction) 
         auto buffer = TestBufferFactory::create_buffer(
             backing.data(),
             backing.size(),
-            /*device_io_addr=*/0x3000,
+            /*iova=*/0x3000,
             /*communication_id=*/1,
-            SystemMemoryBuffer::Deleter{[](void*) { throw std::runtime_error("deleter failed"); }});
+            SystemMemoryBuffer::Deleter{[](void*) { throw std::runtime_error("deleter failed"); }},
+            std::nullopt,
+            DeviceBufferAccess::READ_WRITE,
+            SystemMemoryBuffer::NocBinder{});
     });
 }
 

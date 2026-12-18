@@ -98,15 +98,20 @@ public:
 
 protected:
     /**
-     * Creates a buffer, forwarding its arguments to the private SystemMemoryBuffer constructor.
+     * Constructs a SystemMemoryBuffer on behalf of a concrete allocator.
      *
-     * Friendship is not inherited, so a concrete allocator cannot reach that constructor itself and
-     * builds every buffer through this helper.
+     * Friendship is not inherited, so a concrete allocator cannot reach the buffer's private constructor
+     * itself and builds every buffer through this. Parameters are those of the buffer's constructor.
      */
-    template <typename... Args>
-    static std::unique_ptr<SystemMemoryBuffer> create_buffer(Args&&... args) {
-        return std::unique_ptr<SystemMemoryBuffer>(new SystemMemoryBuffer(std::forward<Args>(args)...));
-    }
+    static std::unique_ptr<SystemMemoryBuffer> create_buffer(
+        void* host_ptr,
+        size_t size,
+        uint64_t iova,
+        int communication_id,
+        SystemMemoryBuffer::Deleter deleter,
+        std::optional<uint64_t> noc_address,
+        DeviceBufferAccess device_access,
+        SystemMemoryBuffer::NocBinder noc_binder);
 };
 
 }  // namespace tt::umd

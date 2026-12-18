@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-#include "tt-umd/system_memory/simulation_sysmem_manager.hpp"
+#include "system_memory/simulation_sysmem_manager.hpp"
 
 #include <fmt/format.h>
 #include <sys/mman.h>  // for mmap, munmap
@@ -301,8 +301,15 @@ std::unique_ptr<SystemMemoryBuffer> SimulationSysmemManager::register_and_wrap(
                     release(buffer_va);
                 }
             };
-        auto result =
-            create_buffer(buffer, size, device_io_addr, communication_id_, std::move(deleter), noc_addr, device_access);
+        auto result = create_buffer(
+            buffer,
+            size,
+            device_io_addr,
+            communication_id_,
+            std::move(deleter),
+            noc_addr,
+            device_access,
+            SystemMemoryBuffer::NocBinder{});
         registry_->next_arena_offset += extent;
         return result;
     } catch (...) {

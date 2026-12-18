@@ -8,10 +8,10 @@
 #include <memory>
 
 #include "io_window/sw_emule_io_window.hpp"
+#include "system_memory/simulation_sysmem_manager.hpp"
 #include "tt-umd/arch/architecture_implementation.hpp"
 #include "tt-umd/soc_arch_descriptor.hpp"
 #include "tt-umd/soc_descriptor.hpp"
-#include "tt-umd/system_memory/simulation_sysmem_manager.hpp"
 
 namespace tt::umd {
 

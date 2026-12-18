@@ -52,12 +52,9 @@ class TestTelemetry(unittest.TestCase):
             # Only test SMBUS telemetry on wormhole devices
             if dev.get_arch() == tt_umd.ARCH.WORMHOLE_B0:
                 smbus_reader = tt_umd.SmBusArcTelemetryReader(dev)
-                if smbus_reader.is_entry_available(
-                    tt_umd.wormhole.TelemetryTag.ASIC_TEMPERATURE
-                ):
-                    temp = smbus_reader.read_entry(
-                        tt_umd.wormhole.TelemetryTag.ASIC_TEMPERATURE
-                    )
+                tag = int(tt_umd.wormhole.TelemetryTag.ASIC_TEMPERATURE)
+                if smbus_reader.is_entry_available(tag):
+                    temp = smbus_reader.read_entry(tag)
                     print(f"Device {pci_id} - SMBUS telemetry ASIC temperature: {temp}")
             dev.set_power_state(tt_umd.TTDevice.PowerState.LOW)
 

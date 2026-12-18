@@ -71,6 +71,7 @@ target_sources(
         src/tt_device_model/grendel_tt_device_model.cpp
         src/tt_device/ethernet_broadcast.cpp
         src/coordinates/coordinate_manager.cpp
+        src/coordinates/coordinate_manager_arch_factory.cpp
         src/cpuset_lib.cpp
         src/arch/wormhole_implementation.cpp
         src/arch/blackhole_implementation.cpp
@@ -116,6 +117,7 @@ target_sources(
         src/firmware_telemetry/wormhole_arc_telemetry_reader.cpp
         src/firmware_telemetry/blackhole_arc_telemetry_reader.cpp
         src/firmware_telemetry/smbus_arc_telemetry_reader.cpp
+        src/device_events/blackhole_event_source.cpp
         src/device_events/kmd_device_event_listener.cpp
         src/device_events/kmd_device_event_reader.cpp
         src/noc_access.cpp
@@ -206,6 +208,7 @@ if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.23)
                 api/tt-umd/firmware_telemetry/arc_telemetry_reader.hpp
                 api/tt-umd/firmware_telemetry/firmware_telemetry_reader.hpp
                 api/tt-umd/firmware_telemetry/smbus_arc_telemetry_reader.hpp
+                api/tt-umd/device_events/blackhole_event_source.hpp
                 api/tt-umd/device_events/device_event_listener.hpp
                 api/tt-umd/device_events/device_event_reader.hpp
                 api/tt-umd/coordinates/att/att_map.hpp
@@ -217,8 +220,6 @@ if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.23)
                 api/tt-umd/coordinates/att/configs/horizon_x2_columns_att_map.hpp
                 api/tt-umd/arch/blackhole_implementation.hpp
                 api/tt-umd/system_memory/host_mem_channels.hpp
-                api/tt-umd/system_memory/simulation_sysmem_manager.hpp
-                api/tt-umd/system_memory/silicon_sysmem_manager.hpp
                 api/tt-umd/system_memory/system_memory_allocator.hpp
                 api/tt-umd/system_memory/system_memory_buffer.hpp
                 api/tt-umd/system_memory/sysmem_buffer.hpp
@@ -230,7 +231,6 @@ if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.23)
                 api/tt-umd/pcie/pci_device.hpp
                 api/tt-umd/pcie/pcie_device_info.hpp
                 api/tt-umd/pcie/silicon_tlb_window.hpp
-                api/tt-umd/pcie/tlb_window.hpp
                 api/tt-umd/pcie/tlb_handle.hpp
                 api/tt-umd/pcie/silicon_tlb_handle.hpp
                 api/tt-umd/io_window/io_window.hpp
@@ -257,6 +257,7 @@ if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.23)
                 api/tt-umd/simulation/simulation_host.hpp
                 api/tt-umd/tt_device/simulation_device_factory.hpp
                 api/tt-umd/tt_device/protocol/device_protocol.hpp
+                api/tt-umd/tt_device/protocol/dma_interface.hpp
                 api/tt-umd/tt_device/protocol/pcie_interface.hpp
                 api/tt-umd/tt_device/protocol/peer_dma_interface.hpp
                 api/tt-umd/tt_device/protocol/jtag_interface.hpp

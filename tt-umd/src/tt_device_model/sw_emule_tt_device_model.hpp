@@ -8,7 +8,7 @@
 #include <memory>
 #include <optional>
 
-#include "tt-umd/system_memory/simulation_sysmem_manager.hpp"
+#include "system_memory/simulation_sysmem_manager.hpp"
 #include "tt-umd/tt_device_model/tt_device_model.hpp"
 #include "tt_device/firmware/sw_emule_device_firmware.hpp"
 #include "tt_device/protocol/sw_emule_protocol.hpp"

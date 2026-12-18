@@ -5,7 +5,6 @@
 #include "tt_device/protocol/tt_sim_protocol.hpp"
 
 #include <fmt/format.h>
-#include <unistd.h>
 
 #include <algorithm>
 #include <limits>
@@ -341,14 +340,6 @@ std::optional<uint32_t> TTSimProtocol::get_pci_bdf() const {
 }
 
 int TTSimProtocol::get_mmio_id() { return mmio_id_; }
-
-/* static */ int TTSimProtocol::process_local_mmio_id(int chip_id) {
-    UMD_ASSERT(
-        chip_id >= 0 && chip_id < 32,
-        error::RuntimeError,
-        fmt::format("A simulated chip id has to fit the 5-bit BDF device field; got {}.", chip_id));
-    return (static_cast<int>(getpid()) << 5) | chip_id;
-}
 
 uint64_t TTSimProtocol::bar0_base() {
     if (!bar0_base_read_) {

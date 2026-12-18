@@ -230,3 +230,15 @@ TEST_F(RtlIpLayoutDiscovery, DiscoveredDeviceReportsNoClock) {
     EXPECT_EQ(devices.at(0)->get_firmware_info_provider()->get_clock_freq(), std::nullopt);
 }
 
+// The cross-process locks of a device are named after its communication id, so each device of a build needs an id of
+// its own: neither the -1 of a device without a communication context nor the id of another device.
+TEST_F(RtlIpLayoutDiscovery, DiscoveredDevicesHaveCommunicationIdsOfTheirOwn) {
+    simulate_device(0);
+    simulate_device(1);
+
+    const auto [cluster_desc, devices] = TopologyDiscovery::discover(served_by_another_process());
+
+    EXPECT_NE(devices.at(0)->get_communication_device_id(), -1);
+    EXPECT_NE(devices.at(1)->get_communication_device_id(), -1);
+    EXPECT_NE(devices.at(0)->get_communication_device_id(), devices.at(1)->get_communication_device_id());
+}

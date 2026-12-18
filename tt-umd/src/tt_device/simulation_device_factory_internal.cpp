@@ -109,7 +109,7 @@ std::unique_ptr<TTDevice> create_rtl_sim_tt_device(
     int num_host_mem_channels) {
     log_info(tt::LogEmulationDriver, "Instantiating RTL simulation TTDevice");
     return create_rtl_sim_tt_device(
-        std::make_unique<RtlSimProtocol>(simulator_directory, soc_descriptor),
+        std::make_unique<RtlSimProtocol>(simulator_directory, soc_descriptor, chip_id),
         soc_descriptor,
         make_sysmem_manager(num_host_mem_channels, soc_descriptor.get_arch(), chip_id));
 }
@@ -123,7 +123,7 @@ std::unique_ptr<TTDevice> create_rtl_sim_tt_device(
     int num_host_mem_channels) {
     log_info(tt::LogEmulationDriver, "Instantiating RTL simulation TTDevice");
     return create_rtl_sim_tt_device(
-        std::make_unique<RtlSimProtocol>(session, layout_device, simulator_directory, soc_descriptor),
+        std::make_unique<RtlSimProtocol>(session, layout_device, simulator_directory, soc_descriptor, chip_id),
         soc_descriptor,
         make_sysmem_manager(num_host_mem_channels, soc_descriptor.get_arch(), chip_id));
 }

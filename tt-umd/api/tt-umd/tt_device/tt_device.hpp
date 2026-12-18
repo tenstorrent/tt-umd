@@ -233,7 +233,7 @@ public:
      * @param core_end Bottom-right core coordinate of the multicast grid.
      * @param noc Physical network to route the transaction over. Defaults to NocId::DEFAULT_NOC.
      */
-    virtual void dma_write_to_core_range(
+    void dma_write_to_core_range(
         const void *src,
         uint64_t dst_addr,
         size_t size,

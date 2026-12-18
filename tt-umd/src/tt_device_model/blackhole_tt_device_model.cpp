@@ -46,7 +46,7 @@ BlackholeTTDeviceModel::BlackholeTTDeviceModel(
         SiliconTlbWindow::set_sigbus_safe_handler(true);
     }
 
-    risc_reset_ = std::make_unique<ClassicTileRiscReset>(protocol_.get(), architecture_impl_.get());
+    risc_reset_ = std::make_unique<ClassicTileRiscReset>(protocol_.get(), tt::ARCH::BLACKHOLE);
     device_firmware_ = std::make_unique<BlackholeDeviceFirmware>(
         protocol_.get(), pcie_interface_, jtag_interface_, architecture_impl_.get());
     // The detector probes through a reader the protocol builds, and picks the core it probes from the NOC

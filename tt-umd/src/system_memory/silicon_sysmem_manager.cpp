@@ -265,8 +265,15 @@ std::unique_ptr<SysmemBuffer> SiliconSysmemManager::pin_and_wrap(
     }
 
     // The KMD assigns the NOC address at pin time, so this manager supplies no binder.
-    std::unique_ptr<SysmemBuffer> buffer =
-        create_buffer(buffer_va, buffer_size, iova, communication_id_, std::move(deleter), noc_addr, device_access);
+    std::unique_ptr<SysmemBuffer> buffer = create_buffer(
+        buffer_va,
+        buffer_size,
+        iova,
+        communication_id_,
+        std::move(deleter),
+        noc_addr,
+        device_access,
+        SysmemBuffer::NocBinder{});
 
     // The buffer owns the pin now.
     unpin_guard.disarm();

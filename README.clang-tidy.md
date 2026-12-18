@@ -11,7 +11,7 @@ Clang-tidy is a clang-based C++ "linter" tool that provides static analysis to f
 A new build option `TT_UMD_ENABLE_CLANG_TIDY` has been added to `CMakeLists.txt` that allows enabling clang-tidy checks during compilation:
 
 When enabled, the build system will:
-- Search for `clang-tidy` or `clang-tidy-20` executable
+- Search for `clang-tidy-20`, then `clang-tidy`, and warn at configure time if the one found is newer than 20
 - Configure CMake to run clang-tidy on each source file during compilation using the project-specific configuration file `.clang-tidy`
 - Enable real-time analysis through clangd in VSCode using the `.clang-tidy` configuration for immediate feedback during development
 

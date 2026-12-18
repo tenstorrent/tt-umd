@@ -4,10 +4,13 @@
 
 #pragma once
 
+#include <fmt/format.h>
+
 #include <optional>
 
 #include "tt-umd/tt_device/firmware/device_firmware.hpp"
 #include "tt-umd/types/arch.hpp"
+#include "tt-umd/utils/error.hpp"
 
 namespace tt::umd {
 
@@ -92,6 +95,12 @@ public:
         [[maybe_unused]] std::chrono::milliseconds timeout_ms,
         [[maybe_unused]] NocId noc_id = NocId::DEFAULT_NOC) override {
         return false;
+    }
+
+    // Same answer as silicon firmware that does not report the status, whose wait also returns false.
+    DramTrainingStatus get_dram_channel_training_status(
+        uint32_t dram_channel, [[maybe_unused]] NocId noc_id = NocId::DEFAULT_NOC) override {
+        UMD_THROW(error::RuntimeError, fmt::format("DRAM channel {} training status is not available.", dram_channel));
     }
 
     // A simulated device has no ARC reset unit to read the counter from. Throwing matches the "ARC

@@ -158,9 +158,25 @@ void Chip::advance_device_execution() {
     }
 }
 
-void Chip::set_clock_state(DevicePowerState state) {
+static ClockState to_clock_state(DevicePowerState state) {
+    return state == DevicePowerState::BUSY ? ClockState::BUSY : ClockState::IDLE;
+}
+
+void Chip::set_clock_state(DevicePowerState state, ClockWait wait) {
     if (auto* tt_device = get_tt_device()) {
-        tt_device->set_clock_state(state == DevicePowerState::BUSY ? ClockState::BUSY : ClockState::IDLE);
+        tt_device->set_clock_state(to_clock_state(state), NocId::DEFAULT_NOC, wait);
+    }
+}
+
+void Chip::wait_for_clock_state(DevicePowerState state) {
+    if (auto* tt_device = get_tt_device()) {
+        tt_device->wait_for_clock_state(to_clock_state(state));
+    }
+}
+
+void Chip::set_power_domains(const PowerDomains& domains) {
+    if (auto* tt_device = get_tt_device()) {
+        tt_device->set_power_domains(domains);
     }
 }
 

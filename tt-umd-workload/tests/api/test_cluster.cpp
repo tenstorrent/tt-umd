@@ -10,6 +10,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <iostream>
 #include <map>
@@ -18,6 +19,7 @@
 #include <set>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -120,7 +122,18 @@ TEST(TestCluster, TestClusterAICLKControl) {
 
     cluster->set_clock_state(DevicePowerState::LONG_IDLE);
 
+    // Where the clock is a KMD vote, an IDLE request returns without waiting for the clock to come down.
+    const auto all_idle = [&](const std::map<int, int>& clocks) {
+        return std::all_of(clocks.begin(), clocks.end(), [&](const auto& clock) {
+            return static_cast<uint32_t>(clock.second) == get_expected_clock_val(clock.first, false);
+        });
+    };
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(1);
     auto clocks_idle = cluster->get_clocks();
+    while (!all_idle(clocks_idle) && std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        clocks_idle = cluster->get_clocks();
+    }
     for (auto& clock : clocks_idle) {
         EXPECT_EQ(clock.second, get_expected_clock_val(clock.first, false));
     }

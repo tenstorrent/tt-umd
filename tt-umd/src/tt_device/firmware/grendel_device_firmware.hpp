@@ -41,11 +41,17 @@ public:
         return DeviceCommandResult{};
     }
 
-    void set_clock_state(
+    void request_clock_state(
+        [[maybe_unused]] ClockState state, [[maybe_unused]] NocId noc_id = NocId::DEFAULT_NOC) override {}
+
+    void wait_for_clock_state(
         [[maybe_unused]] ClockState state, [[maybe_unused]] NocId noc_id = NocId::DEFAULT_NOC) override {}
 
     void set_power_state(
         [[maybe_unused]] PowerState state, [[maybe_unused]] NocId noc_id = NocId::DEFAULT_NOC) override {}
+
+    void set_power_domains(
+        [[maybe_unused]] const PowerDomains& domains, [[maybe_unused]] NocId noc_id = NocId::DEFAULT_NOC) override {}
 
     /** No firmware programs a translation table, so coordinates arrive the way the caller wrote them. */
     bool get_noc_translation_enabled([[maybe_unused]] NocId noc_id = NocId::DEFAULT_NOC) override { return false; }

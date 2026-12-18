@@ -134,7 +134,9 @@ public:
     */
     virtual void deassert_risc_reset(const RiscType selected_riscs, bool staggered_start);
 
-    void set_clock_state(DevicePowerState state);
+    void set_clock_state(DevicePowerState state, ClockWait wait = ClockWait::SETTLE);
+    void wait_for_clock_state(DevicePowerState state);
+    void set_power_domains(const PowerDomains& domains);
     virtual int get_clock() = 0;
     virtual int get_numa_node() = 0;
 

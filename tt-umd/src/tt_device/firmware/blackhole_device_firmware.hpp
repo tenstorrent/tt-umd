@@ -59,9 +59,13 @@ public:
         std::chrono::milliseconds timeout,
         NocId noc_id = NocId::DEFAULT_NOC) override;
 
-    void set_clock_state(ClockState state, NocId noc_id = NocId::DEFAULT_NOC) override;
+    void request_clock_state(ClockState state, NocId noc_id = NocId::DEFAULT_NOC) override;
+
+    void wait_for_clock_state(ClockState state, NocId noc_id = NocId::DEFAULT_NOC) override;
 
     void set_power_state(PowerState state, NocId noc_id = NocId::DEFAULT_NOC) override;
+
+    void set_power_domains(const PowerDomains& domains, NocId noc_id = NocId::DEFAULT_NOC) override;
 
     /**
      * @brief Queries whether NOC address translation is active.
@@ -139,6 +143,10 @@ private:
 
     // Asks the firmware to retrain one DRAM channel; throws if the firmware reports a failure.
     void retrain_dram_core(uint32_t dram_channel, NocId noc_id);
+
+    // Whether the clock is requested as a per-handle vote through the KMD, rather than set with an ARC
+    // message.
+    bool clock_requested_through_driver() const;
 
     // Full diagnostics for an unsettled AICLK, matching what TTDevice::log_aiclk_timeout_warning
     // reported: observed vs expected, ASIC temperature, the max-arbiter clamp, and a staleness hint

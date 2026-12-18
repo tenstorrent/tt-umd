@@ -436,23 +436,22 @@ void WormholeDeviceFirmware::set_power_state(PowerState state, NocId noc_id) {
     // Wormhole has no power domains to control.
 }
 
-void WormholeDeviceFirmware::set_clock_state(ClockState state, NocId noc_id) {
-    // The BUSY branch reads the info provider before send_device_command can run its own pre-init
-    // check, so refuse here with the same error the deleted TTDevice path produced.
+void WormholeDeviceFirmware::set_power_domains(const PowerDomains& domains, NocId noc_id) {
+    // Wormhole has no power domains to control.
+}
+
+void WormholeDeviceFirmware::request_clock_state(ClockState state, NocId noc_id) {
     if (firmware_info_provider_ == nullptr) {
         UMD_THROW(error::UninitializedDeviceError, get_io_device_type(), device_id_, tt::ARCH::WORMHOLE_B0);
     }
 
     uint32_t msg_code = wormhole::ARC_MSG_COMMON_PREFIX;
-    uint32_t target_aiclk = 0;
     switch (state) {
         case ClockState::BUSY:
             msg_code |= architecture_impl_->get_firmware_message_go_busy();
-            target_aiclk = firmware_info_provider_->get_max_clock_freq().value_or(0);
             break;
         case ClockState::IDLE:
             msg_code |= architecture_impl_->get_firmware_message_go_idle();
-            target_aiclk = wormhole::AICLK_IDLE_VAL;
             break;
         default:
             UMD_THROW(error::RuntimeError, "Unrecognized clock state.");
@@ -463,7 +462,24 @@ void WormholeDeviceFirmware::set_clock_state(ClockState state, NocId noc_id) {
         result.exit_code == 0,
         error::RuntimeError,
         fmt::format("Failed to set clock state to {} with exit code: {}", (int)state, result.exit_code));
+}
 
+void WormholeDeviceFirmware::wait_for_clock_state(ClockState state, NocId noc_id) {
+    // The BUSY target comes from the info provider, which only exists once the firmware is initialized.
+    if (firmware_info_provider_ == nullptr) {
+        UMD_THROW(error::UninitializedDeviceError, get_io_device_type(), device_id_, tt::ARCH::WORMHOLE_B0);
+    }
+    uint32_t target_aiclk = 0;
+    switch (state) {
+        case ClockState::BUSY:
+            target_aiclk = firmware_info_provider_->get_max_clock_freq().value_or(0);
+            break;
+        case ClockState::IDLE:
+            target_aiclk = wormhole::AICLK_IDLE_VAL;
+            break;
+        default:
+            UMD_THROW(error::RuntimeError, "Unrecognized clock state.");
+    }
     wait_for_aiclk_value(target_aiclk, noc_id);
 }
 

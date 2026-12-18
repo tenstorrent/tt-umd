@@ -1,5 +1,7 @@
 flowchart TD
-  S([discover options]) --> A{"arch of first bus device<br/>or simulator image"}
+  S([discover options]) --> DY{"simulator with a<br/>cluster_descriptor.yaml beside it?"}
+  DY -- yes --> DT["declared topology: check each chip's arch,<br/>open MMIO chips on the image, remote chips<br/>over RemoteCommunication, init each"] --> DCD([declared ClusterDescriptor])
+  DY -- no --> A{"arch of first bus device<br/>or simulator image"}
   A -- none --> E([empty ClusterDescriptor])
   A -- WH --> W[TopologyDiscoveryWormhole]
   A -- BH --> B[TopologyDiscoveryBlackhole]

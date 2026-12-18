@@ -13,16 +13,16 @@
 #include <mutex>
 #include <optional>
 
+#include "simulation/simulation_host.hpp"
+#include "simulation/tt_sim_communicator.hpp"
 #include "tt-umd/io_window/io_window.hpp"
-#include "tt-umd/simulation/simulation_host.hpp"
-#include "tt-umd/simulation/tt_sim_communicator.hpp"
 #include "tt-umd/soc_descriptor.hpp"
-#include "tt-umd/tt_device/simulation_tt_device.hpp"
 #include "tt-umd/types/cluster_descriptor_types.hpp"
 #include "tt-umd/types/core_coordinates.hpp"
 #include "tt-umd/types/tlb.hpp"
 #include "tt-umd/types/xy_pair.hpp"
 #include "tt-umd/utils/timeouts.hpp"
+#include "tt_device/simulation_tt_device.hpp"
 
 namespace tt::umd {
 

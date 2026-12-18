@@ -17,8 +17,8 @@
 
 #include "device_events/kmd_device_event_reader.hpp"
 #include "tt-kmd-lib/tt_kmd_lib.h"
+#include "tt-umd/firmware/firmware_info_provider.hpp"
 #include "tt-umd/tt_device/tt_device.hpp"
-#include "tt-umd/tt_device/tt_device_error.hpp"
 #include "tt-umd/types/telemetry.hpp"
 #include "tt-umd/utils/error.hpp"
 
@@ -33,15 +33,13 @@ void warn_if_firmware_events_unattached(DeviceEventKey key, const TTDevice& devi
         return;
     }
 
-    std::optional<bool> events_enabled;
-    try {
-        events_enabled = device.get_firmware_info_provider()->is_capability_enabled(FirmwareCapability::DEVICE_EVENTS);
-    } catch (const error::UmdException<error::UninitializedDeviceError>&) {
-        // Firmware not initialized yet has nothing to compare against.
+    // A device without a firmware info provider, such as one not initialized yet, has nothing to compare against.
+    FirmwareInfoProvider* info_provider = device.get_firmware_info_provider();
+    if (info_provider == nullptr) {
         return;
     }
 
-    if (events_enabled.value_or(false)) {
+    if (info_provider->is_capability_enabled(FirmwareCapability::DEVICE_EVENTS).value_or(false)) {
         log_warning(
             tt::LogUMD,
             "Firmware publishes device events for key {}, but KMD has not attached to them, so only KMD's own "

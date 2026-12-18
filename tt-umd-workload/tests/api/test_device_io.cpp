@@ -903,8 +903,7 @@ TEST(TestDeviceIO, SmnReadWriteRoundTrip) {
     std::vector<uint8_t> write_data(data_size, 0);
     std::iota(write_data.begin(), write_data.end(), uint8_t{0});
 
-    // Selecting SYSTEM_NOC routes write_to_device/read_from_device through the SMN path.
-    NocIdSwitcher noc_switcher(NocId::SYSTEM_NOC);
+    // The thread stays on its default NOC: the SYSTEM_NOC argument alone routes these through SMN.
     tt_device->write_data(write_data.data(), core, addr, data_size, NocId::SYSTEM_NOC);
 
     std::vector<uint8_t> read_data(data_size, 0);

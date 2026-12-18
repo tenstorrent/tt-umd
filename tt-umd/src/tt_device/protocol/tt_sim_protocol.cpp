@@ -60,6 +60,9 @@ TTSimProtocol::~TTSimProtocol() {
     // teardown_ is communicator_->shutdown() (host) or client_->detach() (client). The
     // destructor is implicitly noexcept, so this is best-effort -- a throw here would call
     // std::terminate during unwinding.
+    if (!started_) {
+        return;
+    }
     try {
         teardown_();
     } catch (const std::exception& e) {
@@ -71,6 +74,7 @@ void TTSimProtocol::start(SimulationTTDeviceModel& model) {
     model_ = &model;
     sysmem_manager_ = model.get_system_memory_allocator();
     setup_();
+    started_ = true;
 }
 
 void TTSimProtocol::initialize_backend() {

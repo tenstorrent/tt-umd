@@ -118,10 +118,15 @@ void RtlSimSession::start(std::chrono::milliseconds ack_timeout) {
         // Wait in short steps to check on the launcher in between: a launcher that ended means the
         // simulator will never ack, so the start fails right away rather than after ack_timeout.
         const auto deadline = std::chrono::steady_clock::now() + ack_timeout;
-        while (buf_size == 0 && std::chrono::steady_clock::now() < deadline) {
-            const auto step = std::min<std::chrono::milliseconds>(
-                LAUNCHER_CHECK_INTERVAL,
-                std::chrono::duration_cast<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now()));
+        while (buf_size == 0) {
+            // Read the clock once per step, so the step can't come out negative: NNG takes -1 and -2 as
+            // no timeout.
+            const auto remaining =
+                std::chrono::duration_cast<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now());
+            if (remaining <= std::chrono::milliseconds::zero()) {
+                break;
+            }
+            const auto step = std::min(LAUNCHER_CHECK_INTERVAL, remaining);
             buf_size = hosts_[i]->recv_from_device(&buf_ptr, static_cast<int>(step.count()));
             if (buf_size == 0 && launcher_pid_ != 0) {
                 const std::optional<std::string> ended = launcher_end(launcher_pid_);

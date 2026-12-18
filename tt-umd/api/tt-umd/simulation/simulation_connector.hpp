@@ -131,7 +131,8 @@ public:
         std::unique_ptr<Server> server;
     };
 
-    // Throws, like role_for(), when simulator_directory is a directory the caller cannot read.
+    // Throws error::RuntimeError when UMD was built without simulation support, and, like role_for(), when
+    // simulator_directory is a directory the caller cannot read.
     static Result discover(const SimulationConnectorOptions& options);
 
     // Serves devices to other processes, one per-chip socket each in one server directory, so that
@@ -165,9 +166,10 @@ public:
     // @param server_directory An existing directory to serve in; empty claims a fresh one
     //        (allocate_server_directory).
     // @param shutdown_handler What a client's SHUTDOWN request asks the owner to do; may be empty.
-    // @throws error::RuntimeError when devices is empty or holds a null device, when a chip id is
-    //         not a chip of cluster_descriptor, or when a live server already serves one of the
-    //         chips in server_directory. Nothing is served then.
+    // @throws error::RuntimeError when UMD was built without simulation support, when devices is
+    //         empty or holds a null device, when a chip id is not a chip of cluster_descriptor, or
+    //         when a live server already serves one of the chips in server_directory. Nothing is
+    //         served then.
     static std::unique_ptr<Server> serve(
         const std::map<ChipId, TTDevice*>& devices,
         const ClusterDescriptor& cluster_descriptor,

@@ -15,6 +15,7 @@
 #include <filesystem>
 #include <memory>
 #include <set>
+#include <stdexcept>
 
 #include "tt-umd-workload/chip/chip.hpp"
 #include "tt-umd-workload/chip/local_chip.hpp"
@@ -67,7 +68,20 @@ protected:
 
     std::unique_ptr<Cluster> open_cluster() const { return std::make_unique<Cluster>(cluster_options()); }
 
-    static tt::ChipId first_mmio_chip(Cluster& cluster) { return *cluster.get_target_mmio_device_ids().begin(); }
+    // Throws rather than dereference an empty set, so a Cluster that found no chip fails the test cleanly.
+    static tt::ChipId first_mmio_chip(Cluster& cluster) {
+        const std::set<tt::ChipId> mmio_chips = cluster.get_target_mmio_device_ids();
+        if (mmio_chips.empty()) {
+            throw std::runtime_error("The simulated Cluster has no MMIO chip.");
+        }
+        return *mmio_chips.begin();
+    }
+
+    // How many chips the image models, as the job staging it declares in TT_UMD_SIM_EXPECTED_CHIPS; 0 when unknown.
+    static int expected_chips() {
+        const char* expected = std::getenv("TT_UMD_SIM_EXPECTED_CHIPS");
+        return expected == nullptr ? 0 : std::atoi(expected);
+    }
 
     // TTSim models ARC firmware for Wormhole and Blackhole only.
     static bool is_ttsim_with_arc(Cluster& cluster) {
@@ -82,6 +96,7 @@ protected:
 
 TEST_F(SimulatedClusterChips, MmioChipsAreLocalChips) {
     const std::unique_ptr<Cluster> cluster = open_cluster();
+    ASSERT_FALSE(cluster->get_target_mmio_device_ids().empty());
 
     for (const tt::ChipId chip : cluster->get_target_mmio_device_ids()) {
         EXPECT_NE(dynamic_cast<LocalChip*>(cluster->get_chip(chip)), nullptr) << "chip " << chip;
@@ -142,14 +157,16 @@ TEST_F(SimulatedClusterChips, TTSimWormholeChipReportsA1000MHzAiclkOverArc) {
     EXPECT_EQ(aiclk, 1000u);
 }
 
-// wh_x2's chip 1 is reached over Ethernet, and so is its ARC.
+// A multi-chip TTSim Wormhole image (wh_x2) reaches its chips beyond the first over Ethernet, and so their ARC.
 TEST_F(SimulatedClusterChips, TTSimWormholeRemoteChipReportsA1000MHzAiclkOverArc) {
     const std::unique_ptr<Cluster> cluster = open_cluster();
-    const std::set<tt::ChipId> remote_chips = cluster->get_target_remote_device_ids();
-    if (!is_ttsim_with_arc(*cluster) || remote_chips.empty() ||
-        cluster->get_soc_descriptor(*remote_chips.begin()).arch != tt::ARCH::WORMHOLE_B0) {
-        GTEST_SKIP() << "Only TTSim Wormhole images model a chip reached over Ethernet that answers GET_AICLK.";
+    if (!is_ttsim_with_arc(*cluster) ||
+        cluster->get_tt_device(first_mmio_chip(*cluster))->get_arch() != tt::ARCH::WORMHOLE_B0 ||
+        expected_chips() < 2) {
+        GTEST_SKIP() << "Needs a TTSim Wormhole image with TT_UMD_SIM_EXPECTED_CHIPS of 2 or more.";
     }
+    const std::set<tt::ChipId> remote_chips = cluster->get_target_remote_device_ids();
+    ASSERT_FALSE(remote_chips.empty());
     const tt::ChipId remote_chip = *remote_chips.begin();
 
     uint32_t aiclk = 0;

@@ -39,9 +39,10 @@ class SocDescriptor {
 public:
     SocDescriptor(std::shared_ptr<const SocArchDescriptor> arch_desc, const ChipInfo chip_info = {});
 
-    // Helpers for extracting info from soc descriptor file.
-    static tt::ARCH get_arch_from_soc_descriptor_path(const std::string& soc_descriptor_path);
-    static tt_xy_pair get_grid_size_from_soc_descriptor_path(const std::string& soc_descriptor_path);
+    [[deprecated("Use SocArchDescriptor::get_arch_from_path()")]] static tt::ARCH get_arch_from_soc_descriptor_path(
+        const std::string& soc_descriptor_path);
+    [[deprecated("Use SocArchDescriptor::get_grid_size_from_path()")]] static tt_xy_pair
+    get_grid_size_from_soc_descriptor_path(const std::string& soc_descriptor_path);
 
     // Access the underlying static architecture descriptor.
     const SocArchDescriptor& get_arch_descriptor() const;
@@ -131,6 +132,8 @@ public:
     // Channel and subchannel of a memory core, whose type is taken from core_coord.
     std::pair<int, int> get_memory_channel_for_core(
         const CoreCoord& core_coord, const CoordSystem coord_system = CoordSystem::NOC0) const;
+    // Size of a single bank, in bytes; 0 for L3 when the SoC descriptor declares none.
+    uint64_t get_memory_bank_size(CoreType type) const;
 
     uint32_t get_num_eth_channels() const;
     uint32_t get_num_harvested_eth_channels() const;

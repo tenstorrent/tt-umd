@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "tt-umd/soc_descriptor.hpp"
+#include "tt-umd/system_memory/system_memory_buffer.hpp"
 #include "tt-umd/tt_device/tt_device.hpp"
 #include "tt-umd/types/cluster_descriptor_types.hpp"
 #include "tt-umd/types/cluster_types.hpp"
@@ -28,12 +29,8 @@ namespace tt::umd {
 
 class HostMemChannels;
 class TTDevice;
-class SystemMemoryBuffer;
 class SystemMemoryAllocator;
 struct CoreCoord;
-
-// Clients that include only this header still compile against the old name, see #3904.
-using SysmemBuffer [[deprecated("Use SystemMemoryBuffer instead.")]] = SystemMemoryBuffer;
 
 // An abstract class that represents a chip.
 class Chip {

@@ -27,6 +27,7 @@
 #include <utility>
 #include <vector>
 
+#include "simulation/tt_sim_communicator.hpp"
 #include "tests/test_utils/fetch_local_files.hpp"
 #include "tt-umd-workload/chip/chip.hpp"
 #include "tt-umd-workload/chip/remote_chip.hpp"
@@ -37,7 +38,6 @@
 #include "tt-umd/firmware_telemetry/firmware_telemetry_reader.hpp"
 #include "tt-umd/simulation/simulator_info.hpp"
 #include "tt-umd/simulation/simulator_paths.hpp"
-#include "tt-umd/simulation/tt_sim_communicator.hpp"
 #include "tt-umd/soc_arch_descriptor.hpp"
 #include "tt-umd/soc_descriptor.hpp"
 #include "tt-umd/tt_device/remote_communication.hpp"

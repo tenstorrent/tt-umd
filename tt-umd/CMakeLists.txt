@@ -253,9 +253,6 @@ if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.23)
                 api/tt-umd/tt_device/hang_detection/hang_detector.hpp
                 api/tt-umd/tt_device_model/tt_device_model.hpp
                 api/tt-umd/types/eth_training_status.hpp
-                api/tt-umd/simulation/rtl_sim_communicator.hpp
-                api/tt-umd/simulation/rtl_sim_session.hpp
-                api/tt-umd/simulation/simulation_host.hpp
                 api/tt-umd/tt_device/simulation_device_factory.hpp
                 api/tt-umd/tt_device/protocol/device_protocol.hpp
                 api/tt-umd/tt_device/protocol/dma_interface.hpp
@@ -281,11 +278,8 @@ if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.23)
                 api/tt-umd/types/simulation_backend_type.hpp
                 api/tt-umd/simulation/simulation_connector.hpp
                 api/tt-umd/simulation/simulator_paths.hpp
-                api/tt-umd/simulation/simulation_client.hpp
-                api/tt-umd/simulation/simulation_device_identity.hpp
                 api/tt-umd/simulation/simulation_server_protocol.hpp
                 api/tt-umd/simulation/simulator_info.hpp
-                api/tt-umd/simulation/tt_sim_communicator.hpp
                 api/tt-umd/soc_arch_descriptor.hpp
                 api/tt-umd/soc_arch_descriptor_factory.hpp
                 api/tt-umd/soc_descriptor.hpp

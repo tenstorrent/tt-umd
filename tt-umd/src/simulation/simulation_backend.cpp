@@ -262,8 +262,10 @@ public:
     }
 
     std::map<ChipId, std::unique_ptr<TTDevice>> create_local_simulation_tt_devices(
-        const std::filesystem::path& simulator_path, int num_host_mem_channels) const override {
-        return open_local_simulation_tt_devices(simulator_path, num_host_mem_channels);
+        const std::filesystem::path& simulator_path,
+        int num_host_mem_channels,
+        const std::shared_ptr<SocArchDescriptor>& soc_arch_descriptor) const override {
+        return open_local_simulation_tt_devices(simulator_path, num_host_mem_channels, soc_arch_descriptor);
     }
 
     std::unique_ptr<TTDevice> create_simulation_tt_device(

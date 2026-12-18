@@ -62,11 +62,14 @@ std::unique_ptr<TTDevice> create_tt_sim_tt_device(
     ChipId chip_id,
     int num_host_mem_channels,
     size_t num_chips,
-    std::optional<uint32_t> pci_bdf) {
+    std::optional<uint32_t> pci_bdf,
+    std::shared_ptr<SocArchDescriptor> soc_arch_descriptor) {
     const tt::ARCH arch = get_simulator_arch(simulator_path);
-    const std::string soc_desc_path = find_simulator_soc_descriptor_path(simulator_path);
-    auto soc_arch_descriptor =
-        soc_desc_path.empty() ? create_soc_arch_descriptor(arch) : std::make_shared<SocArchDescriptor>(soc_desc_path);
+    if (soc_arch_descriptor == nullptr) {
+        const std::string soc_desc_path = find_simulator_soc_descriptor_path(simulator_path);
+        soc_arch_descriptor = soc_desc_path.empty() ? create_soc_arch_descriptor(arch)
+                                                    : std::make_shared<SocArchDescriptor>(soc_desc_path);
+    }
     // Harvesting is the device's to report, and the SoC descriptor cannot be built without it. So
     // bring the backend up first and build the descriptor from what the device reports, the way
     // silicon does.
@@ -179,7 +182,9 @@ std::unique_ptr<TTDevice> open_simulation_tt_device(
 }
 
 std::map<ChipId, std::unique_ptr<TTDevice>> open_local_simulation_tt_devices(
-    const std::filesystem::path &simulator_path, int num_host_mem_channels) {
+    const std::filesystem::path &simulator_path,
+    int num_host_mem_channels,
+    const std::shared_ptr<SocArchDescriptor> &soc_arch_descriptor) {
     UMD_ASSERT(
         simulator_path.extension() == ".so",
         error::RuntimeError,
@@ -203,7 +208,9 @@ std::map<ChipId, std::unique_ptr<TTDevice>> open_local_simulation_tt_devices(
         // the chip, so its communicator reaches its own endpoint however sparse the layout is.
         const auto chip_id = static_cast<ChipId>(index);
         devices.emplace(
-            chip_id, create_tt_sim_tt_device(simulator_path, chip_id, num_host_mem_channels, bdfs.size(), bdfs[index]));
+            chip_id,
+            create_tt_sim_tt_device(
+                simulator_path, chip_id, num_host_mem_channels, bdfs.size(), bdfs[index], soc_arch_descriptor));
     }
     log_debug(tt::LogEmulationDriver, "Simulator {} exposes {} endpoint(s)", simulator_path.string(), bdfs.size());
     return devices;

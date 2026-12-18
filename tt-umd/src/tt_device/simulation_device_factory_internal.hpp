@@ -19,6 +19,7 @@ namespace tt::umd {
 class RtlSimProtocol;
 class RtlSimSession;
 class SimulationClient;
+class SocArchDescriptor;
 class SocDescriptor;
 class TTDevice;
 class TTSimProtocol;
@@ -39,20 +40,24 @@ std::unique_ptr<TTDevice> open_simulation_tt_device(
     int num_host_mem_channels);
 
 std::map<ChipId, std::unique_ptr<TTDevice>> open_local_simulation_tt_devices(
-    const std::filesystem::path &simulator_path, int num_host_mem_channels);
+    const std::filesystem::path &simulator_path,
+    int num_host_mem_channels,
+    const std::shared_ptr<SocArchDescriptor> &soc_arch_descriptor);
 
 /**
  * A TTSim chip brought up in this process: chip_id's endpoint of the image at simulator_path, one of num_chips opened
  * over it. pci_bdf is the endpoint as TTSimCommunicator::enumerate_mmio_device_bdfs() reported it; unset, the
- * communicator finds it. The device comes back initialized (init_device()), with its SoC descriptor built from the
- * harvesting data the device reports, as on silicon.
+ * communicator finds it. The device comes back initialized (init_device()), with its SoC descriptor built from
+ * soc_arch_descriptor (unset: the simulator's own, the soc_descriptor.yaml beside it, else the architecture's built-in
+ * one) and the harvesting data the device reports, as on silicon.
  */
 std::unique_ptr<TTDevice> create_tt_sim_tt_device(
     const std::filesystem::path &simulator_path,
     ChipId chip_id,
     int num_host_mem_channels = 0,
     size_t num_chips = 1,
-    std::optional<uint32_t> pci_bdf = std::nullopt);
+    std::optional<uint32_t> pci_bdf = std::nullopt,
+    std::shared_ptr<SocArchDescriptor> soc_arch_descriptor = nullptr);
 
 /**
  * A TTSim chip that a host in another process runs, reached through client. Built from the device identity the

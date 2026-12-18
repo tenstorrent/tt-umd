@@ -551,9 +551,14 @@ Cluster::Cluster(ClusterOptions options) {
                 options.cluster_descriptor, options.target_devices);
 
             // Without a SoC descriptor, each chip's descriptor is built from the architecture the caller's cluster
-            // descriptor records, which nothing else checks against the simulator the chips will run on.
-            if (options.chip_type == ChipType::SIMULATION &&
-                options.topology_discovery_options.soc_descriptor_path.empty()) {
+            // descriptor records, which nothing else checks against the simulator the chips will run on. An RTL build
+            // states its architecture only through the soc_descriptor.yaml it ships, so one without it is not checked.
+            const bool check_simulator_arch =
+                options.chip_type == ChipType::SIMULATION &&
+                options.topology_discovery_options.soc_descriptor_path.empty() &&
+                (options.simulator_directory.extension() == ".so" ||
+                 !find_simulator_soc_descriptor_path(options.simulator_directory).empty());
+            if (check_simulator_arch) {
                 const tt::ARCH simulator_arch = get_simulator_arch(options.simulator_directory);
                 for (const ChipId chip_id : cluster_desc->get_all_chips()) {
                     UMD_ASSERT(

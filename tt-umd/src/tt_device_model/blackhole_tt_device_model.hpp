@@ -59,8 +59,6 @@ public:
 
     PeerDmaInterface *get_peer_dma_interface() override;
 
-    JtagInterface *get_jtag_interface() override;
-
     RemoteInterface *get_remote_interface() override;
 
     std::shared_ptr<SocArchDescriptor> get_shared_soc_arch_descriptor() override;
@@ -76,7 +74,6 @@ private:
     DmaInterface *dma_interface_ = nullptr;
     IoWindowFactory *io_window_factory_ = nullptr;
     PeerDmaInterface *peer_dma_interface_ = nullptr;
-    JtagInterface *jtag_interface_ = nullptr;
     RemoteInterface *remote_interface_ = nullptr;
     // The /dev/tenstorrent number the device was opened with; each event reader opens its own handle to it.
     int pci_device_num_ = -1;

@@ -8,7 +8,7 @@
 #include <tt-logger/tt-logger.hpp>
 
 #include "soc_arch_descriptor_resolver.hpp"
-#include "tt-umd/arch/architecture_implementation.hpp"
+#include "tt-umd/arch/architecture_implementation_factory.hpp"
 #include "tt-umd/soc_arch_descriptor.hpp"
 #include "tt-umd/soc_descriptor.hpp"
 #include "tt-umd/tt_device/hang_detection/hang_detector.hpp"
@@ -78,7 +78,7 @@ SimulationTTDeviceModel::SimulationTTDeviceModel(
     const std::shared_ptr<SocArchDescriptor> &soc_arch_descriptor) :
     arch_(arch),
     soc_arch_descriptor_(resolve_soc_arch_descriptor(arch, soc_arch_descriptor)),
-    architecture_impl_(ArchitectureImplementation::create(arch)),
+    architecture_impl_(create_architecture_implementation(arch)),
     tt_sim_protocol_(std::make_unique<TTSimProtocol>(this)),
     hang_detector_(std::make_unique<SimulationHangDetector>()),
     device_firmware_(std::make_unique<SimulationDeviceFirmware>(arch)),
@@ -120,7 +120,6 @@ void SimulationTTDeviceModel::use_arch_device_firmware() {
             install(std::make_unique<WormholeDeviceFirmware>(
                 tt_sim_protocol_.get(),
                 tt_sim_protocol_.get(),
-                /*jtag_interface=*/nullptr,
                 /*remote_interface=*/nullptr,
                 architecture_impl_.get(),
                 /*kmd_lock_available=*/false));
@@ -129,7 +128,6 @@ void SimulationTTDeviceModel::use_arch_device_firmware() {
             install(std::make_unique<BlackholeDeviceFirmware>(
                 tt_sim_protocol_.get(),
                 tt_sim_protocol_.get(),
-                /*jtag_interface=*/nullptr,
                 architecture_impl_.get(),
                 /*kmd_lock_available=*/false));
             break;

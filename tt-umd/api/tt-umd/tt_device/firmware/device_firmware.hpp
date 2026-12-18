@@ -43,9 +43,6 @@ enum class ClockState {
  * it to boot, issuing commands, and reading the state it publishes. TTDevice forwards the
  * firmware-backed parts of its API here; the implementations are built from protocol interfaces
  * rather than a TTDevice, so they carry no dependency on the facade.
- *
- * The interface grows one capability at a time, each added together with the TTDevice code it
- * replaces, so every addition is reviewable as a move.
  */
 class DeviceFirmware {
 public:

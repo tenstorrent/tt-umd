@@ -49,9 +49,10 @@ endif()
 target_sources(
     tt-umd-base
     PRIVATE
-        src/arch/architecture_implementation.cpp
+        src/arch/architecture_implementation_factory.cpp
         src/arch/architecture_registers.cpp
         src/arch/architecture_tlbs.cpp
+        src/arch/tensix_soft_reset_layout.cpp
         src/arch/tlb_window_size.cpp
         src/system_memory/host_mem_channels.cpp
         src/system_memory/simulation_sysmem_manager.cpp
@@ -187,7 +188,6 @@ if(TT_UMD_BUILD_EMULE)
             src/io_window/sw_emule_io_window.cpp
             src/tt_device/protocol/sw_emule_protocol.cpp
             src/tt_device/sw_emule_device_memory.cpp
-            src/tt_device/sw_emule_tt_device.cpp
             src/tt_device_model/sw_emule_tt_device_model.cpp
     )
     target_link_libraries(tt-umd-base PRIVATE tt-emule::headers)
@@ -202,6 +202,7 @@ if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.23)
             BASE_DIRS ${CMAKE_CURRENT_SOURCE_DIR}/api
             FILES
                 api/tt-umd/arch/architecture_implementation.hpp
+                api/tt-umd/arch/architecture_implementation_factory.hpp
                 api/tt-umd/arch/architecture_registers.hpp
                 api/tt-umd/arch/architecture_tlbs.hpp
                 api/tt-umd/arch/configs/keraunos_address_map.hpp

@@ -107,7 +107,6 @@ protected:
 
     NiceMock<MockDeviceProtocol> protocol_;
     NiceMock<MockPcieInterface> pcie_;
-    NiceMock<MockJtagInterface> jtag_;
     std::map<uint64_t, uint32_t> memory_;
 };
 
@@ -120,7 +119,7 @@ INSTANTIATE_TEST_SUITE_P(
     });
 
 TEST_P(BlackholeArcMessageQueueTest, SendMessagePushesRequestAndReturnsResponse) {
-    BlackholeArcApb apb(&protocol_, &pcie_, /*jtag_interface=*/nullptr);
+    BlackholeArcApb apb(&protocol_, &pcie_);
     auto queue = make_queue(apb);
 
     publish_response(/*status=*/0, /*payload=*/0x1234, /*return_values=*/{0xAA, 0xBB});
@@ -151,7 +150,7 @@ TEST_P(BlackholeArcMessageQueueTest, SendMessagePushesRequestAndReturnsResponse)
 // Messages with submessages carry the submessage ID in byte 1 of the first word, so the whole word
 // has to reach firmware, not only the message code.
 TEST_P(BlackholeArcMessageQueueTest, SendMessageKeepsTheSubmessageByte) {
-    BlackholeArcApb apb(&protocol_, &pcie_, /*jtag_interface=*/nullptr);
+    BlackholeArcApb apb(&protocol_, &pcie_);
     auto queue = make_queue(apb);
 
     publish_response(/*status=*/0, /*payload=*/0, /*return_values=*/{});
@@ -163,7 +162,7 @@ TEST_P(BlackholeArcMessageQueueTest, SendMessageKeepsTheSubmessageByte) {
 }
 
 TEST_P(BlackholeArcMessageQueueTest, SendMessageTriggersFirmwareInterrupt) {
-    BlackholeArcApb apb(&protocol_, &pcie_, /*jtag_interface=*/nullptr);
+    BlackholeArcApb apb(&protocol_, &pcie_);
     auto queue = make_queue(apb);
 
     publish_response(/*status=*/0, /*payload=*/0, /*return_values=*/{});
@@ -179,7 +178,7 @@ TEST_P(BlackholeArcMessageQueueTest, SendMessageTriggersFirmwareInterrupt) {
 // The queue holds no NOC state: the ARC core it targets is derived per call, and with translation
 // off the two NOCs really do resolve to different cores.
 TEST_P(BlackholeArcMessageQueueTest, TargetsTheArcCoreForTheRequestedNoc) {
-    BlackholeArcApb apb(&protocol_, &pcie_, /*jtag_interface=*/nullptr);
+    BlackholeArcApb apb(&protocol_, &pcie_);
     auto queue = make_queue(apb);
 
     publish_response(/*status=*/0, /*payload=*/0, /*return_values=*/{});
@@ -191,7 +190,7 @@ TEST_P(BlackholeArcMessageQueueTest, TargetsTheArcCoreForTheRequestedNoc) {
 }
 
 TEST_P(BlackholeArcMessageQueueTest, SendMessageRejectsMoreThanSevenArguments) {
-    BlackholeArcApb apb(&protocol_, &pcie_, /*jtag_interface=*/nullptr);
+    BlackholeArcApb apb(&protocol_, &pcie_);
     auto queue = make_queue(apb);
 
     std::vector<uint32_t> return_values;
@@ -199,7 +198,7 @@ TEST_P(BlackholeArcMessageQueueTest, SendMessageRejectsMoreThanSevenArguments) {
 }
 
 TEST_P(BlackholeArcMessageQueueTest, SendMessageThrowsOnFirmwareErrorStatus) {
-    BlackholeArcApb apb(&protocol_, &pcie_, /*jtag_interface=*/nullptr);
+    BlackholeArcApb apb(&protocol_, &pcie_);
     auto queue = make_queue(apb);
 
     // 0xFF is the "message not recognized" status.
@@ -211,7 +210,7 @@ TEST_P(BlackholeArcMessageQueueTest, SendMessageThrowsOnFirmwareErrorStatus) {
 
 // The queue descriptor is read from ARC scratch and decoded into a base address and entry count.
 TEST_P(BlackholeArcMessageQueueTest, FactoryDecodesTheQueueDescriptor) {
-    BlackholeArcApb apb(&protocol_, &pcie_, /*jtag_interface=*/nullptr);
+    BlackholeArcApb apb(&protocol_, &pcie_);
 
     constexpr uint32_t CONTROL_BLOCK_ADDR = 0x50000;
     constexpr uint32_t FIRST_QUEUE_BASE = 0x60000;
@@ -227,12 +226,7 @@ TEST_P(BlackholeArcMessageQueueTest, FactoryDecodesTheQueueDescriptor) {
     memory_[CONTROL_BLOCK_ADDR + sizeof(uint32_t)] = ENTRIES_PER_QUEUE;
 
     auto queue = BlackholeArcMessageQueue::get_blackhole_arc_message_queue(
-        &protocol_,
-        /*jtag_interface=*/nullptr,
-        &apb,
-        noc_translation_enabled(),
-        BlackholeArcMessageQueueIndex::APPLICATION,
-        noc());
+        &protocol_, &apb, noc_translation_enabled(), BlackholeArcMessageQueueIndex::APPLICATION, noc());
     ASSERT_NE(queue, nullptr);
 
     // Queue N starts after N whole queues: each is a header plus a request and a response ring.
@@ -255,27 +249,6 @@ TEST_P(BlackholeArcMessageQueueTest, FactoryDecodesTheQueueDescriptor) {
         {},
         timeout::FIRMWARE_MESSAGE_TIMEOUT,
         noc());
-}
-
-// Over JTAG the descriptor is read as two 32-bit MMIO accesses instead of one 64-bit NOC read.
-TEST_P(BlackholeArcMessageQueueTest, FactoryReadsTheDescriptorOverJtagWhenPresent) {
-    BlackholeArcApb apb(&protocol_, /*pcie_interface=*/nullptr, &jtag_);
-
-    constexpr uint32_t CONTROL_BLOCK_ADDR = 0x50000;
-    constexpr uint32_t FIRST_QUEUE_BASE = 0x60000;
-    constexpr uint32_t ENTRIES_PER_QUEUE = 2;
-
-    ON_CALL(protocol_, read_ctrl(_, _, _, _, _, _))
-        .WillByDefault(Invoke([](void* dst, tt_xy_pair, uint64_t, size_t, NocId, RegisterAccessWidth) {
-            *static_cast<uint32_t*>(dst) = CONTROL_BLOCK_ADDR;
-        }));
-    EXPECT_CALL(jtag_, mmio_read32(CONTROL_BLOCK_ADDR)).WillOnce(Return(FIRST_QUEUE_BASE));
-    EXPECT_CALL(jtag_, mmio_read32(CONTROL_BLOCK_ADDR + 4)).WillOnce(Return(ENTRIES_PER_QUEUE));
-    EXPECT_CALL(protocol_, read_data(_, _, _, _, _, _)).Times(0);
-
-    auto queue = BlackholeArcMessageQueue::get_blackhole_arc_message_queue(
-        &protocol_, &jtag_, &apb, noc_translation_enabled(), BlackholeArcMessageQueueIndex::KMD, noc());
-    EXPECT_NE(queue, nullptr);
 }
 
 }  // namespace

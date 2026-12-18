@@ -84,6 +84,9 @@ public:
 
     uint64_t get_dram_bank_size() const { return dram_bank_size_; }
 
+    // 0 when the architecture declares no L3.
+    uint64_t get_l3_bank_size() const { return l3_bank_size_; }
+
     // NOC0 to NOC1 coordinate translation tables.
     const std::vector<uint32_t>& get_noc0_x_to_noc1_x() const { return noc0_x_to_noc1_x_; }
 
@@ -152,6 +155,7 @@ private:
     uint32_t worker_l1_size_ = 0;
     uint32_t eth_l1_size_ = 0;
     uint64_t dram_bank_size_ = 0;
+    uint64_t l3_bank_size_ = 0;
     std::vector<uint32_t> noc0_x_to_noc1_x_;
     std::vector<uint32_t> noc0_y_to_noc1_y_;
     int overlay_version_ = 0;

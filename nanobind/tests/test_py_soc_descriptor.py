@@ -62,8 +62,10 @@ class TestSocDescriptor(unittest.TestCase):
                 tt_umd.CoordSystem.LOGICAL,
                 tt_umd.CoordSystem.NOC0,
                 tt_umd.CoordSystem.TRANSLATED,
-                tt_umd.CoordSystem.NOC1,
             ]
+            # Quasar has no NOC1 coordinates.
+            if dev.get_arch() != tt_umd.ARCH.QUASAR:
+                coord_systems.append(tt_umd.CoordSystem.NOC1)
 
             for coord_sys in coord_systems:
                 tensix_cores = soc_descriptor.get_cores(
@@ -126,12 +128,15 @@ class TestSocDescriptor(unittest.TestCase):
             test_core = tensix_cores[0]
             print(f"Original core (NOC0): {test_core}")
 
+            # Quasar has no NOC1 coordinates to translate to.
+            has_noc1 = dev.get_arch() != tt_umd.ARCH.QUASAR
+            noc1 = [tt_umd.CoordSystem.NOC1] if has_noc1 else []
+
             # Translate to different coordinate systems
             for target_coord_sys in [
                 tt_umd.CoordSystem.LOGICAL,
-                tt_umd.CoordSystem.NOC1,
                 tt_umd.CoordSystem.TRANSLATED,
-            ]:
+            ] + noc1:
                 translated = soc_descriptor.translate_coord_to(
                     test_core, target_coord_sys
                 )
@@ -150,10 +155,7 @@ class TestSocDescriptor(unittest.TestCase):
             print(f"Original xy_pair: {xy_pair}")
 
             # Translate from NOC0 to different coordinate systems
-            for target_coord_sys in [
-                tt_umd.CoordSystem.LOGICAL,
-                tt_umd.CoordSystem.NOC1,
-            ]:
+            for target_coord_sys in [tt_umd.CoordSystem.LOGICAL] + noc1:
                 translated = soc_descriptor.translate_coord_to(
                     xy_pair, tt_umd.CoordSystem.NOC0, target_coord_sys
                 )
@@ -197,6 +199,11 @@ class TestSocDescriptor(unittest.TestCase):
 
     def test_ip_variant_is_none_without_soc_descriptor_file(self):
         self.assertIsNone(tt_umd.SocArchDescriptor(tt_umd.ARCH.QUASAR).ip_variant)
+
+    def test_quasar_arch_descriptor_has_no_noc1_mapping(self):
+        arch_descriptor = tt_umd.SocArchDescriptor(tt_umd.ARCH.QUASAR)
+        self.assertEqual(arch_descriptor.noc0_x_to_noc1_x, [])
+        self.assertEqual(arch_descriptor.noc0_y_to_noc1_y, [])
 
 
 if __name__ == "__main__":

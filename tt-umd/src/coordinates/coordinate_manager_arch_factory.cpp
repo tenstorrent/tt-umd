@@ -69,9 +69,7 @@ std::shared_ptr<CoordinateManager> CoordinateManager::create_coordinate_manager(
                 grendel::ROUTER_CORES_NOC0,
                 grendel::SECURITY_CORES_NOC0,
                 grendel::L2CPU_CORES_NOC0,
-                grendel::DISPATCH_CORES_NOC0,
-                grendel::NOC0_X_TO_NOC1_X,
-                grendel::NOC0_Y_TO_NOC1_Y);
+                grendel::DISPATCH_CORES_NOC0);
         }
         case tt::ARCH::BLACKHOLE: {
             return create_coordinate_manager(

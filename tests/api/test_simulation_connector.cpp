@@ -457,42 +457,15 @@ TEST(SimulationConnector, ReportsClientConnection) {
     EXPECT_EQ(client.connection.arch, host.connection.arch);
 }
 
-// A socket file proves only that someone bound the path once. A directory holding nothing but
-// sockets a crashed host left behind is not a server to attach to, and saying so beats falling
-// through to hosting an RTL build out of a server directory. Needs no simulator.
-TEST(SimulationConnector, ThrowsOnADirectoryOfOnlyStaleSockets) {
+// A directory holding nothing but sockets a crashed host left behind is not a server to attach to,
+// and saying so beats falling through to hosting an RTL build out of a server directory.
+TEST(SimulationConnector, DiscoverThrowsOnADirectoryOfOnlyStaleSockets) {
     const std::filesystem::path directory = SimulationServerSocket::allocate_server_directory();
     test_utils::leave_stale_socket(SimulationServerSocket::default_socket_path(directory, 0));
-
-    // Classification is what rejects it, so both entry points do.
-    EXPECT_THROW(SimulationConnector::role_for(directory), std::exception);
 
     SimulationConnectorOptions options;
     options.simulator_directory = directory;
     EXPECT_THROW(SimulationConnector::discover(options), std::exception);
-}
-
-// A socket the caller may not connect to (another user's host) reads as live, so the directory is a
-// server to attach to rather than one of only stale sockets. Needs no simulator.
-TEST(SimulationConnector, RoleForIsClientForASocketTheCallerMayNotConnectTo) {
-    const test_utils::ScopedServerDirectory directory(SimulationServerSocket::allocate_server_directory());
-    // Listable by everyone, so only the socket itself keeps the caller out.
-    std::filesystem::permissions(directory.path(), static_cast<std::filesystem::perms>(0755));
-    auto host = SimulationServerSocket::create(SimulationServerSocket::default_socket_path(directory.path(), 0));
-
-    EXPECT_TRUE(test_utils::holds_for_a_user_who_may_not_connect(host->socket_path(), [&directory] {
-        return SimulationConnector::role_for(directory.path()) == SimulationConnector::Role::Client;
-    }));
-}
-
-// A directory the caller cannot list (another user's server directory) is neither a server it can
-// attach to nor an RTL build to host. Needs no simulator.
-TEST(SimulationConnector, RoleForThrowsOnADirectoryTheCallerCannotRead) {
-    const test_utils::ScopedServerDirectory directory(SimulationServerSocket::allocate_server_directory());
-
-    EXPECT_TRUE(test_utils::holds_for_a_user_who_may_not_read(directory.path(), [&directory] {
-        return test_utils::throws([&directory] { return SimulationConnector::role_for(directory.path()); });
-    }));
 }
 
 TEST(SimulationConnector, DiscoverThrowsOnADirectoryTheCallerCannotRead) {

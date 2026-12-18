@@ -69,11 +69,10 @@ void TTDevice::init_device(const std::chrono::milliseconds timeout_ms, NocId noc
     if (model_->get_pcie_interface() != nullptr) {
         is_bus_hung();
     }
-    // The hang detector is an optional component, so a model that provides none simply skips the check.
-    // Going through is_noc_hung() rather than the detector directly picks up its warning for a
-    // protocol that cannot run the check at all.
+    // Going through is_noc_hung() rather than the detector directly skips the check for a model without a hang
+    // detector, and picks up its warning for a protocol that cannot run the check at all.
     const NocId hang_check_noc = is_selected_noc1() ? NocId::NOC1 : NocId::NOC0;
-    if (model_->get_hang_detector() != nullptr && is_noc_hung(hang_check_noc, HangAction::RETURN)) {
+    if (is_noc_hung(hang_check_noc, HangAction::RETURN)) {
         UMD_THROW(error::NocHangError, *this, hang_check_noc);
     }
     init_firmware(timeout_ms, noc);
@@ -159,7 +158,7 @@ tt::ARCH TTDevice::get_arch() const { return model_->get_architecture_impl()->ge
 bool TTDevice::is_bus_hung(std::uint32_t data_read, TTDevice::HangAction action) {
     HangDetector *hang_detector = model_->get_hang_detector();
     if (hang_detector == nullptr) {
-        UMD_THROW(error::RuntimeError, "HangDetector is not available for this device.");
+        return false;
     }
     auto result = hang_detector->is_bus_hung(data_read);
     if (!result.has_value()) {
@@ -178,7 +177,7 @@ bool TTDevice::is_bus_hung(std::uint32_t data_read, TTDevice::HangAction action)
 bool TTDevice::is_noc_hung(NocId noc, TTDevice::HangAction action) {
     HangDetector *hang_detector = model_->get_hang_detector();
     if (hang_detector == nullptr) {
-        UMD_THROW(error::RuntimeError, "HangDetector is not available for this device.");
+        return false;
     }
     auto result = hang_detector->is_noc_hung(noc);
     if (!result.has_value()) {

@@ -17,6 +17,7 @@ set(BAREMETAL_TESTS_SRCS
     test_core_coord_translation_quasar.cpp
     test_soc_arch_descriptor.cpp
     test_soc_descriptor.cpp
+    test_tt_device_without_components.cpp
     test_long_jump.cpp
     test_notification_mechanism.cpp
     test_blackhole_arc_apb.cpp

@@ -296,12 +296,12 @@ TEST(ApiEmuleClusterTest, DeviceFirmwareMatchesTheSocDescriptor) {
     SWEmuleChip chip(soc);
     TTDevice* device = chip.get_tt_device();
     ASSERT_NE(device, nullptr);
-    EXPECT_EQ(device->get_noc_translation_enabled(), soc.noc_translation_enabled);
+    EXPECT_EQ(device->get_noc_translation_enabled(), soc.get_noc_translation_enabled());
     const ChipInfo info = device->get_chip_info();
-    EXPECT_EQ(info.noc_translation_enabled, soc.noc_translation_enabled);
-    EXPECT_EQ(info.harvesting_masks.tensix_harvesting_mask, soc.harvesting_masks.tensix_harvesting_mask);
-    EXPECT_EQ(info.harvesting_masks.dram_harvesting_mask, soc.harvesting_masks.dram_harvesting_mask);
-    EXPECT_EQ(info.harvesting_masks.eth_harvesting_mask, soc.harvesting_masks.eth_harvesting_mask);
+    EXPECT_EQ(info.noc_translation_enabled, soc.get_noc_translation_enabled());
+    EXPECT_EQ(info.harvesting_masks.tensix_harvesting_mask, soc.get_harvesting_masks().tensix_harvesting_mask);
+    EXPECT_EQ(info.harvesting_masks.dram_harvesting_mask, soc.get_harvesting_masks().dram_harvesting_mask);
+    EXPECT_EQ(info.harvesting_masks.eth_harvesting_mask, soc.get_harvesting_masks().eth_harvesting_mask);
 }
 
 // An access that starts in a core's memory may not run past it, on either tt-emule API.
@@ -431,7 +431,7 @@ TEST(ApiEmuleClusterTest, IoWindowReportsTheRequestedOrdering) {
 // TTDevice over NOC1 must still reach that bank, not a core the TRANSLATED lookup of those coordinates misses.
 TEST(ApiEmuleClusterTest, WormholeDramOverNoc1ReachesTheBank) {
     WormholeEmuleCluster wh;
-    ASSERT_TRUE(wh.soc().noc_translation_enabled);
+    ASSERT_TRUE(wh.soc().get_noc_translation_enabled());
     const CoreCoord dram = wh.soc().get_cores(CoreType::DRAM)[0];
     constexpr uint64_t base = 0x100;
 

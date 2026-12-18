@@ -60,7 +60,7 @@ void bind_simulation_tt_devices(nb::module_ &m) {
             &TTSimTTDevice::get_clock_freq,
             nb::arg("noc_id") = NocId::DEFAULT_NOC,
             release_gil(),
-            "Get the clock frequency.")
+            "Get the current AICLK frequency in MHz, or 0 when the device reports none.")
         .def(
             "get_min_clock_freq", &TTSimTTDevice::get_min_clock_freq, release_gil(), "Get the minimum clock frequency.")
         .def_rw("bar0_base", &TTSimTTDevice::bar0_base, "Base address for BAR0.")

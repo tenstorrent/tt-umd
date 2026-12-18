@@ -204,6 +204,16 @@ TEST_F(SimulationServerDiscovery, HostMemoryChannelsDoNotApply) {
     EXPECT_EQ(read_l1(*devices.at(0), first_tensix(0)), PATTERN);
 }
 
+TEST_F(SimulationServerDiscovery, LaunchSimulatorDoesNotApply) {
+    host_->write_to_device(PATTERN.data(), PATTERN.size(), 0, first_tensix(0), L1_ADDRESS);
+    TopologyDiscoveryOptions options = client_options();
+    options.simulation->launch_simulator = false;
+
+    const auto [cluster_desc, devices] = TopologyDiscovery::discover(options);
+
+    EXPECT_EQ(read_l1(*devices.at(0), first_tensix(0)), PATTERN);
+}
+
 TEST_F(SimulationServerDiscovery, StaleSocketOfAnotherChipIsIgnored) {
     leave_stale_socket(server_directory_.path() / "tt-umd-sim-7.sock");
 
@@ -291,19 +301,21 @@ protected:
         if (IsSkipped()) {
             return;
         }
-        // The serving host is a Cluster, which refuses Blackhole's reduced descriptor (no Ethernet cores) on a full
-        // Blackhole chip, although discovery builds devices from it.
-        if (get_simulator_arch(image_) != tt::ARCH::WORMHOLE_B0) {
-            GTEST_SKIP() << "Only a Wormhole host Cluster serves a reduced SoC descriptor.";
-        }
-        shipped_ = shipped_soc_descriptors().at(tt::ARCH::WORMHOLE_B0);
+        shipped_ = shipped_soc_descriptors().at(get_simulator_arch(image_));
         layout_.add_cluster_descriptor(shipped_.cluster_yaml);
         layout_.add_soc_descriptor(shipped_.soc_descriptor_name);
-        serve(layout_.add_ttsim_library(image_));
+        // Served by the connector rather than a Cluster, which refuses Blackhole's reduced descriptor (no Ethernet
+        // cores) on a full Blackhole chip.
+        SimulationConnectorOptions options;
+        options.simulator_directory = layout_.add_ttsim_library(image_);
+        options.serve_over_sockets = true;
+        options.server_directory = server_directory_.path();
+        served_ = SimulationConnector::discover(options);
     }
 
     SimulatorLayout layout_;
     ShippedSocDescriptorCase shipped_{};
+    std::optional<SimulationConnector::Result> served_;
 };
 
 TEST_F(SimulationServerShippedSocDescriptor, ClientDeviceIsBuiltFromTheServersSocDescriptor) {

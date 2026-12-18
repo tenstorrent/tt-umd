@@ -28,8 +28,8 @@
 #include <utility>
 #include <vector>
 
-#include "simulation/simulation_backend.hpp"
 #include "arch/tensix_soft_reset_layout.hpp"
+#include "simulation/simulation_backend.hpp"
 #include "simulation/simulation_server_socket.hpp"
 #include "tt-umd-utils/internal/tracy.hpp"
 #include "tt-umd-workload/chip/local_chip.hpp"

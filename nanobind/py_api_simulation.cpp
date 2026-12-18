@@ -294,7 +294,8 @@ void bind_simulation(nb::module_ &m) {
         "Which simulator backs device, whether it runs in this process or in a simulation server device is attached "
         "to; a remote device is backed by whatever backs the device it is reached through. None for a device no "
         "simulator backs, such as silicon reached through the KMD, and for every device when UMD was built without "
-        "simulation support.");
+        "simulation support. A device attached to a simulation server that serves a device no simulator backs "
+        "answers TTSIM, because the server protocol has no other kind.");
 
     bind_simulation_connector(m);
 }

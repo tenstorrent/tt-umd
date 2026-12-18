@@ -118,7 +118,7 @@ void TTSimProtocol::initialize_backend() {
     // The protocol is now usable: the backend is up, BAR bases are known, and the TLB window the
     // NOC path reads through exists. Handing the model its firmware here rather than at construction
     // is what lets the architecture firmware read this device through the same accesses silicon uses.
-    mmio_id_ = process_local_mmio_id(static_cast<int>(chip_id_));
+    resolve_mmio_id(static_cast<int>(chip_id_));
     model_->use_arch_device_firmware(*this);
 
     // Program this chip's outbound iATU exactly as UMD does on silicon (LocalChip::init_pcie_iatus):
@@ -342,8 +342,6 @@ void TTSimProtocol::pci_dma_write_bytes(uint64_t paddr, const void* p, uint32_t 
 std::optional<uint32_t> TTSimProtocol::get_pci_bdf() const {
     return communicator_ != nullptr ? communicator_->get_pci_bdf() : std::nullopt;
 }
-
-int TTSimProtocol::get_mmio_id() { return mmio_id_; }
 
 uint64_t TTSimProtocol::bar0_base() {
     if (!bar0_base_read_) {

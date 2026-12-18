@@ -57,7 +57,8 @@ public:
     [[nodiscard]] bool write_to_core_range(
         const void* src, tt_xy_pair core_start, tt_xy_pair core_end, uint64_t addr, size_t size, NocId noc_id) override;
 
-    // -1: a simulated chip has no MMIO endpoint unless its backend models one.
+    // process_local_mmio_id() of the chip once the backend is up; -1 until then, and in client mode, whose
+    // simulator another process serves.
     int get_mmio_id() override;
 
     // The id a simulated chip this process serves is addressed and locked by: the pid, with chip_id in
@@ -107,6 +108,9 @@ protected:
     // simulator_directory is the simulator the host reports it runs, kept only to say what backs the chip.
     SimulationProtocol(
         tt::ARCH arch, std::filesystem::path simulator_directory, std::unique_ptr<SimulationClient> client);
+
+    // A backend calls this once its simulator is up, which is when get_mmio_id() starts answering.
+    void resolve_mmio_id(int chip_id);
 
     // Attach to / detach from the remote host in client mode.
     void attach_client();
@@ -176,6 +180,7 @@ private:
 
     std::recursive_mutex device_lock_;
     std::filesystem::path simulator_directory_;
+    int mmio_id_ = -1;
 
     // Set only in client mode: the remote host this protocol talks to, instead of a local backend. Null in host mode.
     std::unique_ptr<SimulationClient> client_;

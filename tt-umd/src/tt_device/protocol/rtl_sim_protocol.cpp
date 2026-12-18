@@ -379,7 +379,7 @@ void RtlSimProtocol::initialize_backend() {
 
     // Only this process serves the simulator this device talks to, so the id its cross-process locks
     // are named after has to be unique to this process.
-    mmio_id_ = process_local_mmio_id(chip_id_);
+    resolve_mmio_id(chip_id_);
 }
 
 std::unique_ptr<IoWindow> RtlSimProtocol::create_tlb_window(int tlb_index, size_t size, TlbMapping mapping) {

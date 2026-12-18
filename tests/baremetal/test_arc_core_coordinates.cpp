@@ -11,6 +11,7 @@
 
 #include "tests/test_utils/protocol_mocks.hpp"
 #include "tt-umd/arch/architecture_implementation.hpp"
+#include "tt-umd/arch/architecture_implementation_factory.hpp"
 #include "tt-umd/soc_arch_descriptor_factory.hpp"
 #include "tt-umd/soc_descriptor.hpp"
 #include "tt-umd/types/arch.hpp"
@@ -41,18 +42,18 @@ class ArcCoreCoordinatesTest : public ::testing::TestWithParam<ArcCoreCase> {};
 TEST_P(ArcCoreCoordinatesTest, SocDescriptorMatchesDeviceFirmware) {
     const auto [arch, noc_translation_enabled, eth_harvesting_mask] = GetParam();
 
-    // Opened over JTAG, where Blackhole reads its NOC translation bit (14 of NIU_CFG) through mmio_read32.
+    // Blackhole reads its NOC translation bit (14 of NIU_CFG) over the PCIe BAR.
     NiceMock<MockDeviceProtocol> protocol;
-    NiceMock<MockJtagInterface> jtag;
-    ON_CALL(jtag, mmio_read32(_)).WillByDefault(Return(noc_translation_enabled ? 1u << 14 : 0u));
-    const std::unique_ptr<ArchitectureImplementation> architecture_impl = ArchitectureImplementation::create(arch);
+    NiceMock<MockPcieInterface> pcie;
+    ON_CALL(pcie, bar_read32(_)).WillByDefault(Return(noc_translation_enabled ? 1u << 14 : 0u));
+    const std::unique_ptr<ArchitectureImplementation> architecture_impl = create_architecture_implementation(arch);
     std::unique_ptr<DeviceFirmware> firmware;
     if (arch == tt::ARCH::WORMHOLE_B0) {
         firmware = std::make_unique<WormholeDeviceFirmware>(
-            &protocol, nullptr, &jtag, nullptr, architecture_impl.get(), /*kmd_lock_available=*/false);
+            &protocol, nullptr, nullptr, architecture_impl.get(), /*kmd_lock_available=*/false);
     } else {
         firmware = std::make_unique<BlackholeDeviceFirmware>(
-            &protocol, nullptr, &jtag, architecture_impl.get(), /*kmd_lock_available=*/false);
+            &protocol, &pcie, architecture_impl.get(), /*kmd_lock_available=*/false);
     }
 
     tt::ChipInfo chip_info;

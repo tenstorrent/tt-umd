@@ -37,8 +37,8 @@ public:
     // AICLK frequency the chip parks at when idle, in MHz.
     virtual uint32_t get_min_clock_freq() const = 0;
     virtual uint32_t get_num_eth_channels() const = 0;
-    // RiscReset replaces the soft-reset getters, which leave the interface in 2.0.0. Concrete implementations keep
-    // them, not deprecated, for their own RiscReset.
+    // RiscReset replaces the soft-reset getters, which leave the interface in 2.0.0. A concrete implementation may
+    // keep them for its own RiscReset.
     [[deprecated("Use RiscReset")]] virtual uint64_t get_tensix_soft_reset_addr() const = 0;
     [[deprecated("Use RiscReset")]] virtual uint32_t get_soft_reset_reg_value(RiscType risc_type) const = 0;
     [[deprecated("Use RiscReset")]] virtual RiscType get_soft_reset_risc_type(uint32_t soft_reset_reg_value) const = 0;

@@ -225,6 +225,14 @@ std::unique_ptr<IoWindow> TTDevice::create_io_window(
     return window;
 }
 
+std::vector<AccessPointId> TTDevice::get_access_points() const { return model_->get_access_points(); }
+
+std::optional<uint64_t> TTDevice::get_flat_address(
+    AccessPointId access_point, CoreCoord core, WindowFlags flags, IoOrdering ordering, uint64_t offset) const {
+    return model_->get_flat_address(
+        access_point, resolve_coordinate(core, NocId::DEFAULT_NOC), flags, ordering, offset);
+}
+
 void TTDevice::read_data(void *mem_ptr, CoreCoord core, uint64_t addr, size_t size, NocId noc, IoOrdering ordering) {
     ZoneScopedC(tracy::Color::Orange);
     const auto [xy, target] = resolve_target(core, addr, size, noc);
@@ -541,6 +549,20 @@ void TTDevice::dma_write_zero_copy(uint64_t src_iova, uint64_t dst_addr, size_t 
         get_dma_interface()->dma_write_zero_copy(src_iova, dst_addr, size, resolve_coordinate(core, noc), noc);
     if (!dma_success) {
         UMD_THROW(error::RuntimeError, "DMA zero-copy write failed: no DMA buffer allocated for this device.");
+    }
+}
+
+void TTDevice::dma_write_to_core_range_zero_copy(
+    uint64_t src_iova, uint64_t dst_addr, size_t size, CoreCoord core_start, CoreCoord core_end, NocId noc) {
+    ZoneScopedC(tracy::Color::MediumPurple);
+    if (is_remote()) {
+        UMD_THROW(error::RuntimeError, "DMA zero-copy write to core range not supported for remote device.");
+    }
+    bool dma_success = get_dma_interface()->dma_multicast_write_zero_copy(
+        src_iova, dst_addr, size, resolve_coordinate(core_start, noc), resolve_coordinate(core_end, noc), noc);
+    if (!dma_success) {
+        UMD_THROW(
+            error::RuntimeError, "DMA zero-copy write to core range failed: no DMA buffer allocated for this device.");
     }
 }
 

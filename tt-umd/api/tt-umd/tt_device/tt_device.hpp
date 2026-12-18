@@ -269,6 +269,29 @@ public:
         uint64_t src_iova, uint64_t dst_addr, size_t size, CoreCoord core, NocId noc = NocId::DEFAULT_NOC);
 
     /**
+     * @brief Executes a zero-copy multicast Host-to-Device DMA transfer.
+     *
+     * Broadcasts data to a rectangular grid of cores directly from caller-managed pinned host memory, bypassing the
+     * internal staging buffer. Unlike dma_write_to_core_range, there is no non-DMA fallback: this throws if DMA is
+     * unavailable.
+     *
+     * @param src_iova IOVA of the source pinned host memory buffer.
+     * @param dst_addr Destination address on the target device cores.
+     * @param size Number of bytes to transfer.
+     * @param core_start Top-left core coordinate of the multicast grid.
+     * @param core_end Bottom-right core coordinate of the multicast grid.
+     * @param noc Physical network to route the transaction over. Defaults to NocId::DEFAULT_NOC.
+     * @throws error::RuntimeError if the device has no DmaInterface or its DMA is unavailable.
+     */
+    void dma_write_to_core_range_zero_copy(
+        uint64_t src_iova,
+        uint64_t dst_addr,
+        size_t size,
+        CoreCoord core_start,
+        CoreCoord core_end,
+        NocId noc = NocId::DEFAULT_NOC);
+
+    /**
      * @brief Starts a zero-copy Host-to-Device DMA transfer without waiting for it.
      *
      * Only the calling thread sees the transfer finish, so it must poll dma_write_zero_copy_check() until
@@ -563,9 +586,12 @@ public:
 
     /**
      * The access points this device owns: their ordinals in its IP's layout (docs/IP_LAYOUT.md).
-     * Empty for a device that is not part of one. The device's own IO goes over one of them.
+     * Empty for a device that is not part of one, or whose model does not identify them. The device's
+     * own IO goes over one of them.
      */
-    virtual std::vector<AccessPointId> get_access_points() const { return {}; }
+    // TODO: temporary - this and get_flat_address() stay virtual only until the RTL simulation backend answers them
+    // from its model.
+    virtual std::vector<AccessPointId> get_access_points() const;
 
     /**
      * The flat address of @p offset in @p core's memory through access point @p access_point, for an
@@ -576,15 +602,10 @@ public:
      * @param core Target core, in this device's soc descriptor frame.
      * @return nullopt when the device has no flat addresses, or its map has no window for @p flags
      *         and @p ordering.
+     * @throws error::UnresolvableCoordinateError if @p core is not LITERAL and the device has no SocDescriptor yet.
      */
     virtual std::optional<uint64_t> get_flat_address(
-        AccessPointId /*access_point*/,
-        CoreCoord /*core*/,
-        WindowFlags /*flags*/,
-        IoOrdering /*ordering*/,
-        uint64_t /*offset*/ = 0) const {
-        return std::nullopt;
-    }
+        AccessPointId access_point, CoreCoord core, WindowFlags flags, IoOrdering ordering, uint64_t offset = 0) const;
 
     /**
      * Export a NOC-addressable region as a dma-buf file descriptor a peer device can DMA to and from. See

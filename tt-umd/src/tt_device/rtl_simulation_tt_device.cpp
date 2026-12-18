@@ -164,6 +164,20 @@ void validate_noc_for_arch(NocId noc_id, tt::ARCH arch) {
         UMD_THROW(error::RuntimeError, "NOC1 is not supported on Grendel (Quasar) architecture.");
     }
 }
+
+// grendelemulation's UMD remote takes an SMN target in the emulated model's package frame, the frame of that
+// model's ATT map (TT_UMD_NOC_ATT), which the soc descriptor need not share. Without a map nothing gives the
+// offset between the two, so the core goes out as the descriptor names it.
+tt_xy_pair package_coordinate(
+    const att::EndpointResolver* resolver, const SocDescriptor& soc_descriptor, tt_xy_pair translated_core) {
+    if (resolver == nullptr) {
+        return translated_core;
+    }
+    const CoreCoord descriptor_core =
+        soc_descriptor.translate_coord_to(translated_core, CoordSystem::TRANSLATED, CoordSystem::NOC0);
+    const att::MapData& map = resolver->map();
+    return {descriptor_core.x + map.package_offset_x, descriptor_core.y + map.package_offset_y};
+}
 }  // namespace
 
 std::unique_ptr<RtlSimulationTTDevice> RtlSimulationTTDevice::create(
@@ -525,8 +539,13 @@ bool RtlSimulationTTDevice::smn_read(void* mem_ptr, tt_xy_pair core, uint64_t ad
     NocId noc_id = get_selected_noc_id();
     validate_noc_for_arch(noc_id, get_soc_descriptor().get_arch());
     if (noc_id == NocId::SYSTEM_NOC) {
+        const tt_xy_pair package_core = package_coordinate(noc_address_resolver_.get(), get_soc_descriptor(), core);
         communicator_->smn_tile_read_bytes(
-            static_cast<uint32_t>(core.x), static_cast<uint32_t>(core.y), addr, mem_ptr, static_cast<uint32_t>(size));
+            static_cast<uint32_t>(package_core.x),
+            static_cast<uint32_t>(package_core.y),
+            addr,
+            mem_ptr,
+            static_cast<uint32_t>(size));
         return true;
     }
     return false;
@@ -537,8 +556,13 @@ bool RtlSimulationTTDevice::smn_write(const void* mem_ptr, tt_xy_pair core, uint
     NocId noc_id = get_selected_noc_id();
     validate_noc_for_arch(noc_id, get_soc_descriptor().get_arch());
     if (noc_id == NocId::SYSTEM_NOC) {
+        const tt_xy_pair package_core = package_coordinate(noc_address_resolver_.get(), get_soc_descriptor(), core);
         communicator_->smn_tile_write_bytes(
-            static_cast<uint32_t>(core.x), static_cast<uint32_t>(core.y), addr, mem_ptr, static_cast<uint32_t>(size));
+            static_cast<uint32_t>(package_core.x),
+            static_cast<uint32_t>(package_core.y),
+            addr,
+            mem_ptr,
+            static_cast<uint32_t>(size));
         return true;
     }
     return false;

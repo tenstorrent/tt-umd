@@ -269,7 +269,7 @@ TEST_P(BlackholeArcMessageQueueTest, SendMessageThrowsOnFirmwareErrorStatus) {
 // The firmware answers every request in order, so a response that arrives after its caller timed out sits ahead of
 // the next request's own. It must be discarded, not returned to the next caller.
 TEST_P(BlackholeArcMessageQueueTest, LateResponseIsNotTakenAsTheNextRequestsResponse) {
-    BlackholeArcApb apb(&protocol_, &pcie_, /*jtag_interface=*/nullptr);
+    BlackholeArcApb apb(&protocol_, &pcie_);
     auto queue = make_queue(apb);
 
     // The firmware is busy until the first caller has given up; then it answers the first request and the second one
@@ -294,7 +294,7 @@ TEST_P(BlackholeArcMessageQueueTest, LateResponseIsNotTakenAsTheNextRequestsResp
 // Four requests whose callers timed out left the response ring full of unread responses, and the firmware takes no
 // request while the ring is full. The next request must still be answered, and with its own response.
 TEST_P(BlackholeArcMessageQueueTest, FullRingOfLateResponsesDoesNotStallTheNextRequest) {
-    BlackholeArcApb apb(&protocol_, &pcie_, /*jtag_interface=*/nullptr);
+    BlackholeArcApb apb(&protocol_, &pcie_);
     auto queue = make_queue(apb);
 
     set_pointers(/*request_wptr=*/4, /*request_rptr=*/4, /*response_wptr=*/4, /*response_rptr=*/0);
@@ -314,7 +314,7 @@ TEST_P(BlackholeArcMessageQueueTest, FullRingOfLateResponsesDoesNotStallTheNextR
 // When the handler finishes, the firmware's pass answers those four, fills the response ring and stops before this
 // request. This request must still get its own response within its timeout.
 TEST_P(BlackholeArcMessageQueueTest, OwedResponsesStillBeingProducedDoNotStallTheNextRequest) {
-    BlackholeArcApb apb(&protocol_, &pcie_, /*jtag_interface=*/nullptr);
+    BlackholeArcApb apb(&protocol_, &pcie_);
     auto queue = make_queue(apb);
 
     set_pointers(/*request_wptr=*/4, /*request_rptr=*/1, /*response_wptr=*/0, /*response_rptr=*/0);
@@ -340,7 +340,7 @@ TEST_P(BlackholeArcMessageQueueTest, OwedResponsesStillBeingProducedDoNotStallTh
 // request. Waiting for the owed response and for this request's own share one timeout: the call gives up at about
 // 200 ms, not about 380 ms as it would if each wait got a full timeout of its own.
 TEST_P(BlackholeArcMessageQueueTest, OwedAndOwnResponsesShareOneTimeout) {
-    BlackholeArcApb apb(&protocol_, &pcie_, /*jtag_interface=*/nullptr);
+    BlackholeArcApb apb(&protocol_, &pcie_);
     auto queue = make_queue(apb);
 
     // The firmware took an earlier request whose caller gave up; its handler is still running.
@@ -363,7 +363,7 @@ TEST_P(BlackholeArcMessageQueueTest, OwedAndOwnResponsesShareOneTimeout) {
 
 // The request ring is full and the firmware never takes a request, so this request cannot be queued.
 TEST_P(BlackholeArcMessageQueueTest, GivesUpWithinTheTimeoutWhenTheRequestRingStaysFull) {
-    BlackholeArcApb apb(&protocol_, &pcie_, /*jtag_interface=*/nullptr);
+    BlackholeArcApb apb(&protocol_, &pcie_);
     auto queue = make_queue(apb);
 
     set_pointers(/*request_wptr=*/4, /*request_rptr=*/0, /*response_wptr=*/0, /*response_rptr=*/0);

@@ -124,11 +124,16 @@ bool WarmReset::warm_reset_chip_id(
     std::vector<int> pci_ids;
     std::vector<int> enumerated_ids = PCIDevice::enumerate_devices();
     for (const auto& id : chip_ids) {
-        if (id >= static_cast<int>(enumerated_ids.size())) {
+        if (id < 0 || id >= static_cast<int>(enumerated_ids.size())) {
             log_warning(tt::LogUMD, "Provided UMD ID {} is out of range. Skipping.", id);
             continue;
         }
         pci_ids.push_back(enumerated_ids[id]);
+    }
+    // warm_reset() takes an empty list to mean every device, so a request that matched none must not reach it.
+    if (!chip_ids.empty() && pci_ids.empty()) {
+        log_warning(tt::LogUMD, "None of the provided UMD IDs name a device. Skipping reset.");
+        return false;
     }
     return warm_reset(pci_ids, reset_m3, secondary_bus_reset, m3_delay, noc_id);
 }
@@ -145,6 +150,11 @@ bool WarmReset::warm_reset_pci_bdfs(
         if (std::find(pci_bdfs.begin(), pci_bdfs.end(), info.pci_bdf) != pci_bdfs.end()) {
             pci_ids.push_back(id);
         }
+    }
+    // warm_reset() takes an empty list to mean every device, so a request that matched none must not reach it.
+    if (!pci_bdfs.empty() && pci_ids.empty()) {
+        log_warning(tt::LogUMD, "None of the provided PCI BDFs name a device. Skipping reset.");
+        return false;
     }
 
     return warm_reset(pci_ids, reset_m3, secondary_bus_reset, m3_delay, noc_id);

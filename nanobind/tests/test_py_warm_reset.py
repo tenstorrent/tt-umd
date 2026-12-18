@@ -60,3 +60,13 @@ class TestWarmReset(unittest.TestCase):
         # Our 6U has unstable eth links, so this will ensure having full links after this test.
         options.perform_6u_eth_retrain = True
         tt_umd.TopologyDiscovery.discover(options)
+
+
+class TestWarmResetNamingNoDevice(unittest.TestCase):
+    # A non-empty request in which no entry names a device resets nothing and returns False.
+
+    def test_warm_reset_chip_id_naming_no_device_returns_false(self):
+        self.assertFalse(tt_umd.WarmReset.warm_reset_chip_id([-1]))
+
+    def test_warm_reset_pci_bdfs_naming_no_device_returns_false(self):
+        self.assertFalse(tt_umd.WarmReset.warm_reset_pci_bdfs(["0000:ff:1f.7"]))

@@ -19,6 +19,10 @@ namespace tt::umd {
 //
 // Each method returns true if a (reset, discovery) attempt eventually succeeds, false
 // otherwise.
+//
+// warm_reset_chip_id() and warm_reset_pci_bdfs() select devices as the WarmReset methods of the same
+// name do: a non-empty list that names no device resets nothing, so every attempt fails and the
+// method returns false.
 class WarmResetWithRecovery {
 public:
     static bool warm_reset(

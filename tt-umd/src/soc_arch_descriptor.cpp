@@ -7,6 +7,8 @@
 #include <fmt/format.h>
 #include <yaml-cpp/yaml.h>
 
+#include <cstddef>
+#include <cstdint>
 #include <cstdlib>
 #include <fstream>
 #include <set>
@@ -240,6 +242,15 @@ static inline std::string& ltrim(std::string& s, const char* t = ws) {
 
 static inline std::string& trim(std::string& s, const char* t = ws) { return ltrim(rtrim(s, t), t); }
 
+// Maps each position along a grid axis of the given size to the position at the same distance from the other end.
+static std::vector<uint32_t> mirrored_axis(size_t size) {
+    std::vector<uint32_t> mirrored(size);
+    for (size_t position = 0; position < size; ++position) {
+        mirrored[position] = static_cast<uint32_t>(size - 1 - position);
+    }
+    return mirrored;
+}
+
 void SocArchDescriptor::load_from_yaml(YAML::Node& device_descriptor_yaml) {
     grid_size_ = tt_xy_pair(
         device_descriptor_yaml["grid"]["x_size"].as<int>(), device_descriptor_yaml["grid"]["y_size"].as<int>());
@@ -292,6 +303,12 @@ void SocArchDescriptor::load_from_yaml(YAML::Node& device_descriptor_yaml) {
     if (device_descriptor_yaml["noc0_x_to_noc1_x"].IsDefined()) {
         noc0_x_to_noc1_x_ = device_descriptor_yaml["noc0_x_to_noc1_x"].as<std::vector<uint32_t>>();
         noc0_y_to_noc1_y_ = device_descriptor_yaml["noc0_y_to_noc1_y"].as<std::vector<uint32_t>>();
+    } else if (arch_ == tt::ARCH::WORMHOLE_B0 || arch_ == tt::ARCH::BLACKHOLE) {
+        // The tables are a property of the grid wiring, so a descriptor that leaves them out (such as an
+        // RTL simulator's) still has NOC1 coordinates: on WH and BH, NOC1 runs over the same grid with its
+        // origin at the opposite corner.
+        noc0_x_to_noc1_x_ = mirrored_axis(grid_size_.x);
+        noc0_y_to_noc1_y_ = mirrored_axis(grid_size_.y);
     }
 
     worker_l1_size_ = device_descriptor_yaml["worker_l1_size"].as<uint32_t>();

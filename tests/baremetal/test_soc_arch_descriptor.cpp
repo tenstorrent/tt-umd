@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <stdexcept>
@@ -466,4 +467,47 @@ TEST(SocArchDescriptor, UnknownIpVariantThrows) {
     const std::filesystem::path path = write_quasar_with_ip_variant("unknown");
     EXPECT_THROW(SocArchDescriptor(path.string()), error::UmdException<error::RuntimeError>);
     std::filesystem::remove(path);
+}
+
+// A Wormhole or Blackhole YAML without NOC1 tables gets the grid's wiring: NOC1 x = W - 1 - x, NOC1 y = H - 1 - y.
+class SocArchDescriptorNoc1TablesTest
+    : public ::testing::TestWithParam<std::tuple<std::string, std::vector<uint32_t>, std::vector<uint32_t>>> {};
+
+TEST_P(SocArchDescriptorNoc1TablesTest, DerivedFromTheGridWhenTheYamlOmitsThem) {
+    const auto& [yaml, noc0_x_to_noc1_x, noc0_y_to_noc1_y] = GetParam();
+    const SocArchDescriptor desc(test_utils::get_soc_desc_path(yaml));
+
+    EXPECT_EQ(desc.get_noc0_x_to_noc1_x(), noc0_x_to_noc1_x);
+    EXPECT_EQ(desc.get_noc0_y_to_noc1_y(), noc0_y_to_noc1_y);
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    YamlsWithoutNoc1Tables,
+    SocArchDescriptorNoc1TablesTest,
+    ::testing::Values(
+        std::make_tuple(
+            "blackhole_140_arch_no_noc1.yaml",
+            std::vector<uint32_t>{16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0},
+            std::vector<uint32_t>{11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0}),
+        std::make_tuple(
+            "blackhole_simulation_1x2_no_noc1.yaml", std::vector<uint32_t>{1, 0}, std::vector<uint32_t>{1, 0}),
+        std::make_tuple(
+            "wormhole_b0_1x1_no_noc1.yaml",
+            std::vector<uint32_t>{9, 8, 7, 6, 5, 4, 3, 2, 1, 0},
+            std::vector<uint32_t>{11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0})));
+
+// Tables a YAML gives win over the grid's wiring, even when they differ from it.
+TEST(SocArchDescriptor, KeepsNoc1TablesTheYamlGives) {
+    const std::filesystem::path path = std::filesystem::temp_directory_path() / "blackhole_2x2_identity_noc1.yaml";
+    std::filesystem::copy_file(
+        test_utils::get_soc_desc_path("blackhole_simulation_1x2_no_noc1.yaml"),
+        path,
+        std::filesystem::copy_options::overwrite_existing);
+    std::ofstream(path, std::ios::app) << "\nnoc0_x_to_noc1_x: [0, 1]\nnoc0_y_to_noc1_y: [0, 1]\n";
+
+    const SocArchDescriptor desc(path.string());
+    std::filesystem::remove(path);
+
+    EXPECT_EQ(desc.get_noc0_x_to_noc1_x(), (std::vector<uint32_t>{0, 1}));
+    EXPECT_EQ(desc.get_noc0_y_to_noc1_y(), (std::vector<uint32_t>{0, 1}));
 }

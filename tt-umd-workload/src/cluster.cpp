@@ -894,48 +894,58 @@ void Cluster::broadcast_write_to_cluster(
     std::set<size_t>& columns_to_exclude,
     bool use_translated_coords,
     bool is_reg_write) {
-    if (!ethernet_broadcast_) {
-        // Broadcast not supported. Implement this at the software level as a for loop.
-        // Only broadcast to TENSIX and DRAM cores (matching the supported destinations of the ERISC FW
-        // broadcast). The row/col exclusion masks are bit positions in NOC0 space when
-        // use_translated_coords is false, or in translated space when true.
-        for (const auto& chip : all_chip_ids_) {
-            if (chips_to_exclude.find(chip) != chips_to_exclude.end()) {
-                continue;
-            }
-            if (use_translated_coords && arch_name == tt::ARCH::WORMHOLE_B0) {
-                // Note that DRAM cores on Wormhole are mistakenly still reported as NOC0 even when TRANSLATED
-                // coordinates are requested, so we need to manually adjust the exclusion list to include NOC0
-                // coordinates of DRAM cores if they're requested in translated space.
-                if (columns_to_exclude.find(16) != columns_to_exclude.end()) {
-                    columns_to_exclude.insert(0);
-                }
-                if (columns_to_exclude.find(17) != columns_to_exclude.end()) {
-                    columns_to_exclude.insert(5);
-                }
-            }
-            for (const CoreType core_type : {CoreType::TENSIX, CoreType::DRAM}) {
-                for (const CoreCoord core : get_soc_descriptor(chip).get_cores(
-                         core_type, use_translated_coords ? CoordSystem::TRANSLATED : CoordSystem::NOC0)) {
-                    if (columns_to_exclude.find(core.x) == columns_to_exclude.end() &&
-                        rows_to_exclude.find(core.y) == rows_to_exclude.end()) {
-                        if (is_reg_write) {
-                            // Registers go through the uncached path: the CPU may speculatively read a
-                            // write-combined mapping, and a read landing in the unmapped space around a register
-                            // never completes, which drops the device off PCIe.
-                            write_to_device_reg(mem_ptr, static_cast<uint32_t>(size_in_bytes), chip, core, address);
-                        } else {
-                            write_to_device(mem_ptr, size_in_bytes, chip, core, address);
-                        }
+    if (ethernet_broadcast_ != nullptr) {
+        const bool broadcast_by_firmware = ethernet_broadcast_->broadcast_write_to_cluster(
+            mem_ptr,
+            size_in_bytes,
+            address,
+            chips_to_exclude,
+            rows_to_exclude,
+            columns_to_exclude,
+            use_translated_coords);
+        if (broadcast_by_firmware) {
+            return;
+        }
+    }
+
+    // No Ethernet broadcast, or one the firmware can't deliver exactly: write each core from here.
+    // Only broadcast to TENSIX and DRAM cores (matching the supported destinations of the ERISC FW
+    // broadcast). The row/col exclusion masks are bit positions in NOC0 space when
+    // use_translated_coords is false, or in translated space when true.
+    // Adjusted on a copy, so the caller's sets stay valid for a later Ethernet broadcast.
+    std::set<size_t> columns_to_skip = columns_to_exclude;
+    if (use_translated_coords && arch_name == tt::ARCH::WORMHOLE_B0) {
+        // Note that DRAM cores on Wormhole are mistakenly still reported as NOC0 even when TRANSLATED
+        // coordinates are requested, so we need to manually adjust the exclusion list to include NOC0
+        // coordinates of DRAM cores if they're requested in translated space.
+        if (columns_to_skip.find(16) != columns_to_skip.end()) {
+            columns_to_skip.insert(0);
+        }
+        if (columns_to_skip.find(17) != columns_to_skip.end()) {
+            columns_to_skip.insert(5);
+        }
+    }
+    for (const auto& chip : all_chip_ids_) {
+        if (chips_to_exclude.find(chip) != chips_to_exclude.end()) {
+            continue;
+        }
+        for (const CoreType core_type : {CoreType::TENSIX, CoreType::DRAM}) {
+            for (const CoreCoord core : get_soc_descriptor(chip).get_cores(
+                     core_type, use_translated_coords ? CoordSystem::TRANSLATED : CoordSystem::NOC0)) {
+                if (columns_to_skip.find(core.x) == columns_to_skip.end() &&
+                    rows_to_exclude.find(core.y) == rows_to_exclude.end()) {
+                    if (is_reg_write) {
+                        // Registers go through the uncached path: the CPU may speculatively read a
+                        // write-combined mapping, and a read landing in the unmapped space around a register
+                        // never completes, which drops the device off PCIe.
+                        write_to_device_reg(mem_ptr, static_cast<uint32_t>(size_in_bytes), chip, core, address);
+                    } else {
+                        write_to_device(mem_ptr, size_in_bytes, chip, core, address);
                     }
                 }
             }
         }
-        return;
     }
-
-    ethernet_broadcast_->broadcast_write_to_cluster(
-        mem_ptr, size_in_bytes, address, chips_to_exclude, rows_to_exclude, columns_to_exclude, use_translated_coords);
 }
 
 void Cluster::write_to_sysmem(

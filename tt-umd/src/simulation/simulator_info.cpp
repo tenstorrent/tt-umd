@@ -5,7 +5,7 @@
 #include "tt-umd/simulation/simulator_info.hpp"
 
 #include "simulation/simulation_backend.hpp"
-#include "simulation/simulator_paths.hpp"
+#include "tt-umd/simulation/simulator_paths.hpp"
 #include "tt-umd/tt_device/remote_communication.hpp"
 #include "tt-umd/tt_device/tt_device.hpp"
 

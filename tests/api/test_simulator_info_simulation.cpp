@@ -99,7 +99,9 @@ TEST(SimulatorInfo, SimulatorArchIsTheArchTheImageModels) {
 // device UMD has no built-in SoC descriptor for.
 TEST(SimulatorInfo, QuasarImageWithoutSocDescriptorHasNoKnownArch) {
     const char* simulator_path = simulator_under_test();
+    // A library with a soc_descriptor.yaml answers the arch check from that file, without running its image.
     if (simulator_path == nullptr || !std::filesystem::is_regular_file(simulator_path) ||
+        find_simulator_soc_descriptor_path(simulator_path).empty() ||
         get_simulator_arch(simulator_path) != tt::ARCH::QUASAR) {
         GTEST_SKIP() << "TT_UMD_SIMULATOR does not name a Quasar TTSim library.";
     }

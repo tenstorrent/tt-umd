@@ -38,7 +38,8 @@
 #ifdef TT_UMD_BUILD_SIMULATION
 #include "simulation/rtl_sim_ip_block_layout.hpp"
 #include "simulation/rtl_sim_ip_layout_devices.hpp"
-#include "simulation/simulator_paths.hpp"
+#include "tt-umd/simulation/simulator_info.hpp"
+#include "tt-umd/simulation/simulator_paths.hpp"
 #include "tt-umd/tt_device/protocol/pcie_interface.hpp"
 #include "tt-umd/tt_device/simulation_device_factory.hpp"
 #include "tt-umd/tt_device/tt_device_factory.hpp"

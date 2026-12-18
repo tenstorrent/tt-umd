@@ -640,10 +640,9 @@ EthTrainingStatus WormholeDeviceFirmware::get_eth_core_training_status(tt_xy_pai
     return static_cast<EthTrainingStatus>(training_status);
 }
 
-bool WormholeDeviceFirmware::wait_dram_channel_training(
-    uint32_t dram_channel, std::chrono::milliseconds timeout_ms, NocId noc_id) {
-    // The status comes from the info provider, which exists only once init_firmware() has run; the
-    // deleted TTDevice path threw the same error through its facade getter.
+std::optional<DramTrainingStatus> WormholeDeviceFirmware::read_dram_channel_training_status(
+    uint32_t dram_channel, NocId noc_id) {
+    // The status comes from the info provider, which exists only once init_firmware() has run.
     if (firmware_info_provider_ == nullptr) {
         UMD_THROW(error::UninitializedDeviceError, get_io_device_type(), device_id_, tt::ARCH::WORMHOLE_B0);
     }
@@ -658,26 +657,43 @@ bool WormholeDeviceFirmware::wait_dram_channel_training(
                 dram_banks_number - 1));
     }
 
-    // Missing status ends the poll early, but is not a success.
-    bool status_unavailable = false;
+    const std::vector<DramTrainingStatus> dram_training_status =
+        firmware_info_provider_->get_dram_training_status(dram_banks_number, noc_id);
+    if (dram_training_status.empty()) {
+        return std::nullopt;
+    }
+    return dram_training_status.at(dram_channel);
+}
+
+DramTrainingStatus WormholeDeviceFirmware::get_dram_channel_training_status(uint32_t dram_channel, NocId noc_id) {
+    const std::optional<DramTrainingStatus> status = read_dram_channel_training_status(dram_channel, noc_id);
+    if (!status.has_value()) {
+        UMD_THROW(error::RuntimeError, fmt::format("DRAM channel {} training status is not available.", dram_channel));
+    }
+    return status.value();
+}
+
+bool WormholeDeviceFirmware::wait_dram_channel_training(
+    uint32_t dram_channel, std::chrono::milliseconds timeout_ms, NocId noc_id) {
+    // Whether the status is reported is fixed for the running firmware, so one read settles it; this keeps
+    // the wait's warning-and-false answer for such firmware, where polling the getter would throw.
+    if (!read_dram_channel_training_status(dram_channel, noc_id).has_value()) {
+        log_warning(LogUMD, "DRAM training status is not available, breaking the wait for DRAM training.");
+        return false;
+    }
+
     const bool done = utils::poll_until(
         [&]() {
-            std::vector<DramTrainingStatus> dram_training_status =
-                firmware_info_provider_->get_dram_training_status(dram_banks_number);
-
-            if (dram_training_status.empty()) {
-                status_unavailable = true;
-                return true;
-            }
+            const DramTrainingStatus status = get_dram_channel_training_status(dram_channel, noc_id);
 
             // Wormhole cannot retrain a channel, so a reported failure is terminal.
-            if (dram_training_status.at(dram_channel) == DramTrainingStatus::FAIL) {
+            if (status == DramTrainingStatus::FAIL) {
                 UMD_THROW(
                     error::RuntimeError,
                     fmt::format("DRAM training failed for channel {}; Wormhole cannot retrain it.", dram_channel));
             }
 
-            return dram_training_status.at(dram_channel) == DramTrainingStatus::SUCCESS;
+            return status == DramTrainingStatus::SUCCESS;
         },
         timeout_ms,
         timeout::FIRMWARE_BUSY_POLL_WINDOW,
@@ -688,10 +704,6 @@ bool WormholeDeviceFirmware::wait_dram_channel_training(
         UMD_THROW(
             error::RuntimeError,
             fmt::format("DRAM training for channel {} timed out after {} ms", dram_channel, timeout_ms.count()));
-    }
-    if (status_unavailable) {
-        log_warning(LogUMD, "DRAM training status is not available, breaking the wait for DRAM training.");
-        return false;
     }
     return true;
 }

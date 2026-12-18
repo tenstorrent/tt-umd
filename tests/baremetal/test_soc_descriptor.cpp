@@ -664,7 +664,7 @@ TEST(SocDescriptor, AllSocDescriptors) {
     for (const std::string& soc_desc_yaml : test_utils::get_all_soc_descs()) {
         std::cout << "Testing " << soc_desc_yaml << std::endl;
 
-        auto arch = SocDescriptor::get_arch_from_soc_descriptor_path(soc_desc_yaml);
+        auto arch = SocArchDescriptor::get_arch_from_path(soc_desc_yaml);
         HarvestingMasks harvesting_masks = {
             .eth_harvesting_mask = (arch == tt::ARCH::BLACKHOLE) ? example_eth_harvest_mask : 0};
 

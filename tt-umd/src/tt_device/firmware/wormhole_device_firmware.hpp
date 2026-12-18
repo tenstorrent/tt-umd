@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <vector>
 
 #include "tt-umd/tt_device/firmware/device_firmware.hpp"
@@ -78,6 +79,9 @@ public:
     bool wait_dram_channel_training(
         uint32_t dram_channel, std::chrono::milliseconds timeout_ms, NocId noc_id = NocId::DEFAULT_NOC) override;
 
+    DramTrainingStatus get_dram_channel_training_status(
+        uint32_t dram_channel, NocId noc_id = NocId::DEFAULT_NOC) override;
+
     uint64_t get_refclk_counter(NocId noc_id = NocId::DEFAULT_NOC) override;
 
     /**
@@ -127,6 +131,10 @@ private:
     void wait_firmware_ready(std::chrono::milliseconds timeout_ms, NocId noc_id);
 
     IODeviceType get_io_device_type() const;
+
+    // Reads one channel's status from the info provider. Throws if init_firmware() has not run or the
+    // channel is out of range; empty when the running firmware does not report DRAM training status.
+    std::optional<DramTrainingStatus> read_dram_channel_training_status(uint32_t dram_channel, NocId noc_id);
 
     // Asks the firmware where it published the legacy SMBus telemetry block. Firmware that does not
     // answer gets SmBusArcTelemetryReader::DEFAULT_TELEMETRY_NOC_ADDR, which is where the firmwares

@@ -4,12 +4,16 @@
 
 #pragma once
 
+#include <cstdint>
 #include <memory>
+#include <optional>
+#include <vector>
 
 // Complete type, not a forward declaration: unique_ptr<IoWindow> is the public return type, so
 // every implementer and caller needs the definition that instantiates its deleter.
 #include "tt-umd/device_events/device_event_reader.hpp"
 #include "tt-umd/io_window/io_window.hpp"
+#include "tt-umd/topology/ip_block_layout.hpp"
 #include "tt-umd/tt_device/protocol/device_protocol.hpp"
 #include "tt-umd/types/io_window_config.hpp"
 
@@ -119,6 +123,31 @@ public:
      */
     virtual std::unique_ptr<IoWindow> create_io_window(
         TargetIoWindowConfig target, HostIoWindowConfig host, IoOrdering ordering) = 0;
+
+    /**
+     * @brief Answers TTDevice::get_access_points(). Empty by default.
+     */
+    virtual std::vector<AccessPointId> get_access_points() const { return {}; }
+
+    /**
+     * @brief Answers TTDevice::get_flat_address(), possibly from values known only at runtime.
+     *
+     * Reports no flat addresses by default.
+     *
+     * @param access_point One of get_access_points().
+     * @param core Target core, in translated coordinates.
+     * @param flags Transaction attributes, including direction, of the IoWindow the address is for.
+     * @param ordering Transaction ordering mode of that IoWindow.
+     * @param offset Byte offset in the core's memory.
+     */
+    virtual std::optional<uint64_t> get_flat_address(
+        AccessPointId /*access_point*/,
+        tt_xy_pair /*core*/,
+        WindowFlags /*flags*/,
+        IoOrdering /*ordering*/,
+        uint64_t /*offset*/) const {
+        return std::nullopt;
+    }
 
     // TODO: temporary - SocDescriptor shares ownership of the architecture descriptor, so TTDevice
     // needs the shared_ptr rather than the raw pointer the Base API exposes above. Delete once

@@ -24,7 +24,6 @@ namespace tt::umd {
 
 class BlackholeArcApb;
 class DeviceProtocol;
-class JtagInterface;
 
 /* On Blackhole there are few ARC message queues that can be used to communicate with ARC FW.
  * ARC message queues are simple circular queues. There are read/write pointers both for requests and responses.
@@ -76,7 +75,6 @@ public:
 
     static std::unique_ptr<BlackholeArcMessageQueue> get_blackhole_arc_message_queue(
         DeviceProtocol* device_protocol,
-        JtagInterface* jtag_interface,
         BlackholeArcApb* arc_apb,
         const bool noc_translation_enabled,
         const size_t queue_index,

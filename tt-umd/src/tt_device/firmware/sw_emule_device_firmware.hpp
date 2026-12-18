@@ -15,10 +15,10 @@ namespace tt::umd {
 class SWEmuleDeviceFirmware final : public SimulationDeviceFirmware {
 public:
     explicit SWEmuleDeviceFirmware(const SocDescriptor& soc_descriptor) :
-        SimulationDeviceFirmware(soc_descriptor.arch),
+        SimulationDeviceFirmware(soc_descriptor.get_arch()),
         chip_info_{
-            .noc_translation_enabled = soc_descriptor.noc_translation_enabled,
-            .harvesting_masks = soc_descriptor.harvesting_masks} {}
+            .noc_translation_enabled = soc_descriptor.get_noc_translation_enabled(),
+            .harvesting_masks = soc_descriptor.get_harvesting_masks()} {}
 
     bool get_noc_translation_enabled([[maybe_unused]] NocId noc_id = NocId::DEFAULT_NOC) override {
         return chip_info_.noc_translation_enabled;

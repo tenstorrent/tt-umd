@@ -33,7 +33,7 @@ TEST(SimulationServerDirectory, DirectoryWithoutSocketsIsAHost) {
 // A socket file proves only that someone bound the path once. A directory holding nothing but
 // sockets a crashed host left behind is not a server to attach to, nor an RTL build to host.
 TEST(SimulationServerDirectory, RoleForThrowsOnADirectoryOfOnlyStaleSockets) {
-    const test_utils::ScopedServerDirectory directory(SimulationServerSocket::allocate_server_directory());
+    const test_utils::ScopedServerDirectory directory(SimulationConnector::allocate_server_directory());
     test_utils::leave_stale_socket(SimulationServerSocket::default_socket_path(directory.path(), 0));
 
     EXPECT_THROW(SimulationConnector::role_for(directory.path()), std::exception);
@@ -42,7 +42,7 @@ TEST(SimulationServerDirectory, RoleForThrowsOnADirectoryOfOnlyStaleSockets) {
 // A socket the caller may not connect to (another user's host) reads as live, so the directory is a
 // server to attach to rather than one of only stale sockets.
 TEST(SimulationServerDirectory, RoleForIsClientForASocketTheCallerMayNotConnectTo) {
-    const test_utils::ScopedServerDirectory directory(SimulationServerSocket::allocate_server_directory());
+    const test_utils::ScopedServerDirectory directory(SimulationConnector::allocate_server_directory());
     // Listable by everyone, so only the socket itself keeps the caller out.
     std::filesystem::permissions(directory.path(), static_cast<std::filesystem::perms>(0755));
     auto host = SimulationServerSocket::create(SimulationServerSocket::default_socket_path(directory.path(), 0));
@@ -55,7 +55,7 @@ TEST(SimulationServerDirectory, RoleForIsClientForASocketTheCallerMayNotConnectT
 // A directory the caller cannot list (another user's server directory) is neither a server it can
 // attach to nor an RTL build to host.
 TEST(SimulationServerDirectory, RoleForThrowsOnADirectoryTheCallerCannotRead) {
-    const test_utils::ScopedServerDirectory directory(SimulationServerSocket::allocate_server_directory());
+    const test_utils::ScopedServerDirectory directory(SimulationConnector::allocate_server_directory());
 
     EXPECT_TRUE(test_utils::holds_for_a_user_who_may_not_read(directory.path(), [&directory] {
         return test_utils::throws([&directory] { return SimulationConnector::role_for(directory.path()); });

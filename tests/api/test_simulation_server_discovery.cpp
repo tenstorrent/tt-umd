@@ -301,7 +301,11 @@ protected:
         if (IsSkipped()) {
             return;
         }
-        shipped_ = shipped_soc_descriptors().at(get_simulator_arch(image_));
+        const auto shipped = shipped_soc_descriptors().find(get_simulator_arch(image_));
+        if (shipped == shipped_soc_descriptors().end()) {
+            GTEST_SKIP() << "No reduced SoC descriptor is shipped for this architecture.";
+        }
+        shipped_ = shipped->second;
         layout_.add_cluster_descriptor(shipped_.cluster_yaml);
         layout_.add_soc_descriptor(shipped_.soc_descriptor_name);
         // Served by the connector rather than a Cluster, which refuses Blackhole's reduced descriptor (no Ethernet

@@ -150,6 +150,11 @@ public:
     // reports every chip a server published.
     static std::map<ChipId, std::filesystem::path> sockets_in_directory(const std::filesystem::path& directory);
 
+    // Throws if directory cannot be listed. Such a directory would otherwise read as one with no
+    // sockets, i.e. an RTL build, and fail later on an unrelated missing file; most likely it is
+    // another user's server.
+    static void assert_directory_readable(const std::filesystem::path& directory);
+
 private:
     // Non-throwing; only initializes members. Binding happens in bind_and_listen(), driven by
     // the try_create()/create() factories.

@@ -29,6 +29,7 @@
 #include <vector>
 
 #include "simulation/simulation_backend.hpp"
+#include "arch/tensix_soft_reset_layout.hpp"
 #include "simulation/simulation_server_socket.hpp"
 #include "tt-umd-utils/internal/tracy.hpp"
 #include "tt-umd-workload/chip/local_chip.hpp"
@@ -52,6 +53,7 @@
 #include "tt-umd/io_window/io_window.hpp"
 #include "tt-umd/simulation/simulation_connector.hpp"
 #include "tt-umd/simulation/simulator_info.hpp"
+#include "tt-umd/soc_arch_descriptor.hpp"
 #include "tt-umd/soc_arch_descriptor_factory.hpp"
 #include "tt-umd/soc_descriptor.hpp"
 #include "tt-umd/system_memory/host_mem_channels.hpp"
@@ -726,8 +728,7 @@ void Cluster::assert_risc_reset() {
         return;
     }
 
-    uint32_t reset_reg_value =
-        ArchitectureImplementation::create(arch_name)->get_soft_reset_reg_value(RiscType::ALL_TENSIX);
+    uint32_t reset_reg_value = get_tensix_soft_reset_layout(arch_name).to_register_bits(RiscType::ALL_TENSIX);
     broadcast_tensix_risc_reset_to_cluster(reset_reg_value);
 }
 
@@ -747,9 +748,9 @@ void Cluster::deassert_risc_reset() {
         return;
     }
 
-    auto arch_impl = ArchitectureImplementation::create(arch_name);
-    uint32_t reset_reg_value = arch_impl->get_soft_reset_reg_value(RiscType::ALL_TENSIX & ~RiscType::BRISC) |
-                               arch_impl->get_soft_reset_staggered_start();
+    const TensixSoftResetLayout& soft_reset_layout = get_tensix_soft_reset_layout(arch_name);
+    uint32_t reset_reg_value = soft_reset_layout.to_register_bits(RiscType::ALL_TENSIX & ~RiscType::BRISC) |
+                               soft_reset_layout.staggered_start_bits;
     broadcast_tensix_risc_reset_to_cluster(reset_reg_value);
 }
 

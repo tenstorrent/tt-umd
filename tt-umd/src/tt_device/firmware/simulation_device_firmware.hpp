@@ -5,11 +5,95 @@
 #pragma once
 
 #include <optional>
+#include <vector>
 
+#include "tt-umd/firmware/firmware_info_provider.hpp"
 #include "tt-umd/tt_device/firmware/device_firmware.hpp"
 #include "tt-umd/types/arch.hpp"
 
 namespace tt::umd {
+
+// What a simulated device whose simulator models no management firmware reports: every value is
+// unavailable, which the interface spells std::nullopt (or an empty list). The firmware bundle version
+// has no "unavailable" form, so it is the default 0.0.0. Getters the interface already defaults to
+// "unavailable" are left to it.
+class UnreportedFirmwareInfoProvider final : public FirmwareInfoProvider {
+public:
+    FirmwareBundleVersion get_firmware_version(NocId /*noc_id*/) const override { return FirmwareBundleVersion{}; }
+
+    std::optional<uint32_t> get_eth_fw_version(NocId /*noc_id*/) const override { return std::nullopt; }
+
+    std::optional<SemVer> get_eth_fw_version_semver(NocId /*noc_id*/) const override { return std::nullopt; }
+
+    std::optional<SemVer> get_gddr_fw_version(NocId /*noc_id*/) const override { return std::nullopt; }
+
+    std::optional<SemVer> get_cm_fw_version(NocId /*noc_id*/) const override { return std::nullopt; }
+
+    std::optional<SemVer> get_dm_app_fw_version(NocId /*noc_id*/) const override { return std::nullopt; }
+
+    std::optional<SemVer> get_dm_bl_fw_version(NocId /*noc_id*/) const override { return std::nullopt; }
+
+    std::optional<SemVer> get_tt_flash_version(NocId /*noc_id*/) const override { return std::nullopt; }
+
+    std::optional<uint64_t> get_board_id(NocId /*noc_id*/) const override { return std::nullopt; }
+
+    std::optional<uint8_t> get_asic_location(NocId /*noc_id*/) const override { return std::nullopt; }
+
+    std::optional<double> get_asic_temperature(NocId /*noc_id*/) const override { return std::nullopt; }
+
+    std::optional<double> get_board_temperature(NocId /*noc_id*/) const override { return std::nullopt; }
+
+    std::optional<double> get_thm_limit_shutdown(NocId /*noc_id*/) const override { return std::nullopt; }
+
+    std::optional<double> get_thm_limit_throttle(NocId /*noc_id*/) const override { return std::nullopt; }
+
+    std::optional<uint32_t> get_therm_trip_count(NocId /*noc_id*/) const override { return std::nullopt; }
+
+    std::optional<uint32_t> get_aiclk(NocId /*noc_id*/) const override { return std::nullopt; }
+
+    std::optional<uint32_t> get_clock_freq(NocId /*noc_id*/) const override { return std::nullopt; }
+
+    std::optional<uint32_t> get_axiclk(NocId /*noc_id*/) const override { return std::nullopt; }
+
+    std::optional<uint32_t> get_arcclk(NocId /*noc_id*/) const override { return std::nullopt; }
+
+    std::optional<uint32_t> get_max_clock_freq(NocId /*noc_id*/) const override { return std::nullopt; }
+
+    std::optional<uint32_t> get_min_clock_freq(NocId /*noc_id*/) const override { return std::nullopt; }
+
+    std::optional<uint32_t> get_tdp(NocId /*noc_id*/) const override { return std::nullopt; }
+
+    std::optional<uint32_t> get_tdc(NocId /*noc_id*/) const override { return std::nullopt; }
+
+    std::optional<uint32_t> get_vcore(NocId /*noc_id*/) const override { return std::nullopt; }
+
+    std::optional<uint32_t> get_board_power_limit(NocId /*noc_id*/) const override { return std::nullopt; }
+
+    std::optional<uint32_t> get_fan_speed(NocId /*noc_id*/) const override { return std::nullopt; }
+
+    std::optional<uint32_t> get_fan_rpm(NocId /*noc_id*/) const override { return std::nullopt; }
+
+    std::optional<std::vector<bool>> get_eth_heartbeat_status(NocId /*noc_id*/) const override { return std::nullopt; }
+
+    std::optional<std::vector<bool>> get_eth_retrain_status(NocId /*noc_id*/) const override { return std::nullopt; }
+
+    std::optional<GddrTelemetry> get_aggregated_dram_telemetry(NocId /*noc_id*/) const override { return std::nullopt; }
+
+    std::optional<uint16_t> get_dram_speed(NocId /*noc_id*/) const override { return std::nullopt; }
+
+    std::optional<double> get_current_max_dram_temperature(NocId /*noc_id*/) const override { return std::nullopt; }
+
+    std::optional<uint32_t> get_heartbeat(NocId /*noc_id*/) const override { return std::nullopt; }
+
+    std::vector<DramTrainingStatus> get_dram_training_status(
+        uint32_t /*num_dram_channels*/, NocId /*noc_id*/) const override {
+        return {};
+    }
+
+    std::optional<GddrModuleTelemetry> get_dram_telemetry(GddrModule /*gddr_module*/, NocId /*noc_id*/) const override {
+        return std::nullopt;
+    }
+};
 
 /**
  * @brief Simulation implementation of DeviceFirmware.
@@ -100,8 +184,12 @@ public:
         UMD_THROW(error::RuntimeError, "The refclk counter is not available for a simulated device.");
     }
 
+    // Owned here, as an architecture firmware owns its provider, so the model serves both the same way.
+    FirmwareInfoProvider* get_firmware_info_provider() { return &info_provider_; }
+
 private:
     tt::ARCH arch_ = tt::ARCH::Invalid;
+    UnreportedFirmwareInfoProvider info_provider_;
 };
 
 }  // namespace tt::umd

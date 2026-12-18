@@ -105,10 +105,6 @@ public:
      */
     void check_att_matches_map();
 
-    // process_local_mmio_id() of the chip once start() has brought the simulator up; -1 before that and in client
-    // mode, whose simulator another process serves.
-    int get_mmio_id() override { return mmio_id_; }
-
     // --- SimulationProtocol ---
     SimulationBackendType backend_type() const override { return SimulationBackendType::RTL; }
 
@@ -173,7 +169,6 @@ private:
 
     // The chip this device is in this process; what get_mmio_id() is resolved from. Unused in client mode.
     ChipId chip_id_ = 0;
-    int mmio_id_ = -1;
 
     // This device's place in the build's ip_layout.yaml, when it has one.
     std::optional<RtlSimDeviceAccess> layout_device_;

@@ -89,8 +89,6 @@ public:
     [[nodiscard]] bool write_to_core_range(
         const void* src, tt_xy_pair core_start, tt_xy_pair core_end, uint64_t addr, size_t size, NocId noc_id) override;
 
-    int get_mmio_id() override;
-
     // --- PcieInterface ---
     void bar_write32(uint32_t addr, uint32_t data) override;
     uint32_t bar_read32(uint32_t addr) override;
@@ -150,10 +148,6 @@ private:
 
     const SocDescriptor* soc_descriptor_ = nullptr;
 
-    // What get_mmio_id() answers: process_local_mmio_id() of the endpoint's PCI device number, resolved
-    // once the backend is up. -1 until then, and in client mode: a device with no MMIO endpoint is what
-    // TTDevice::get_communication_device_id() reports as -1.
-    int mmio_id_ = -1;
     uint64_t bar0_base_ = 0;
     bool bar0_base_read_ = false;
 };

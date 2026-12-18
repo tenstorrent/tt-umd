@@ -84,29 +84,4 @@ std::unique_ptr<TTDevice> create_tt_device_with_soc_descriptor(
     return device;
 }
 
-std::unique_ptr<TTDevice> create_simulation_remote_tt_device(
-    std::unique_ptr<RemoteCommunication> remote_communication, const SocDescriptor &soc_descriptor) {
-    ZoneScopedC(tracy::Color::DarkGreen);
-    UMD_ASSERT(remote_communication != nullptr, error::RuntimeError, "RemoteCommunication pointer cannot be null.");
-    tt::ARCH arch = remote_communication->get_local_device()->get_arch();
-    UMD_ASSERT(
-        soc_descriptor.get_arch() == arch,
-        error::RuntimeError,
-        fmt::format(
-            "Supplied SocDescriptor arch ({}) does not match the remote device arch ({}).",
-            arch_to_str(soc_descriptor.get_arch()),
-            arch_to_str(arch)));
-    switch (arch) {
-        case tt::ARCH::WORMHOLE_B0:
-            return create_tt_device_with_soc_descriptor(
-                std::make_unique<WormholeTTDeviceModel>(
-                    std::move(remote_communication), /*soc_arch_descriptor=*/nullptr),
-                soc_descriptor);
-        default:
-            UMD_THROW(
-                error::RuntimeError,
-                fmt::format("Remote TTDevice creation is not supported for {} architecture.", arch_to_str(arch)));
-    }
-}
-
 }  // namespace tt::umd

@@ -60,6 +60,16 @@ public:
     // -1: a simulated chip has no MMIO endpoint unless its backend models one.
     int get_mmio_id() override;
 
+    // The id a simulated chip this process serves is addressed and locked by: the pid, with chip_id in
+    // the low 5 bits. A simulated device exists only inside the process that brought its simulator up,
+    // so its chip id alone means nothing outside it, and UMD names the cross-process locks keyed on
+    // this id after it: every simulator run on a machine would contend with every other, and with
+    // silicon's PCI device of the same number. Linux caps pids at 2^22, so the value fits an int.
+    // Backends resolve it once their simulator is up rather than live, so a process which forks after
+    // its devices are up keeps the names it registered.
+    // @throws error::RuntimeError when chip_id does not fit 5 bits.
+    static int process_local_mmio_id(int chip_id);
+
     // --- IoWindowFactory ---
     //
     // A window over a fresh TLB from the simulator's BARs. Throws error::RuntimeError in client mode, which has no

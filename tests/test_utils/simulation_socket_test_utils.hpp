@@ -12,6 +12,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <cerrno>
 #include <csignal>
 #include <cstring>
@@ -22,10 +23,21 @@
 #include <string>
 #include <system_error>
 #include <utility>
+#include <vector>
 
 #include "simulation/simulation_server_socket.hpp"
+#include "tt-umd/simulation/simulation_connector.hpp"
 
 namespace tt::umd::test_utils {
+
+// How many of these servers are the directory under test. The listing is machine-wide, so a test may only assert
+// about its own directory: a concurrent run's servers are legitimately in there alongside it.
+inline int count_directory(const std::vector<SimulationServerInfo>& servers, const std::filesystem::path& directory) {
+    return static_cast<int>(
+        std::count_if(servers.begin(), servers.end(), [&directory](const SimulationServerInfo& server) {
+            return server.directory == directory;
+        }));
+}
 
 // Leaves a socket file at path that nothing is serving: bound, never listened on, and closed --
 // exactly what a crashed simulation host leaves on disk. connect() to it yields ECONNREFUSED, so it

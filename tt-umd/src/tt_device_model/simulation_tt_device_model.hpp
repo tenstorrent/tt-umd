@@ -85,7 +85,7 @@ public:
     // Typed, so the backend can wire the simulator's host-memory callbacks to the same manager.
     SimulationSysmemManager *get_system_memory_allocator() override;
 
-    // The protocol's: access points are where the simulator's sockets enter the chip's NOC.
+    // Access points are where an RTL simulator's sockets enter the chip's NOC. TTSim has none.
     std::vector<AccessPointId> get_access_points() const override;
 
     std::optional<uint64_t> get_flat_address(
@@ -120,6 +120,8 @@ private:
     // Declared before the protocol: the simulator writes host memory through it until the protocol shuts it down.
     std::unique_ptr<SimulationSysmemManager> sysmem_manager_;
     std::unique_ptr<SimulationProtocol> protocol_;
+    // protocol_, typed, for what only an RTL simulation answers. Null for TTSim.
+    RtlSimProtocol *rtl_sim_protocol_ = nullptr;
     std::unique_ptr<HangDetector> hang_detector_;
     // Declared after the protocol, which they borrow, so they are destroyed first.
     std::unique_ptr<DeviceFirmware> device_firmware_;

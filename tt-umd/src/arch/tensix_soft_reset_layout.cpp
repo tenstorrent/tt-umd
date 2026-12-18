@@ -13,7 +13,9 @@ namespace tt::umd {
 
 namespace {
 
-// Calls go through the concrete Implementation type, whose overrides are not deprecated.
+// Read from the concrete architecture implementations, which keep the soft-reset getters the
+// ArchitectureImplementation interface deprecates, so RiscReset and the cluster-wide reset broadcast do not depend on
+// the deprecated interface. Calls go through the concrete Implementation type, whose overrides are not deprecated.
 template <typename Implementation>
 TensixSoftResetLayout make_layout() {
     static const Implementation implementation;

@@ -13,10 +13,6 @@ namespace tt::umd {
 
 /**
  * @brief Where an architecture's per-tile Tensix soft-reset register lives and how its bits map onto RISCs.
- *
- * Read from the concrete architecture implementations, which keep the soft-reset getters the
- * ArchitectureImplementation interface deprecates, so RiscReset and the cluster-wide reset broadcast
- * do not depend on the deprecated interface.
  */
 struct TensixSoftResetLayout {
     uint64_t address;

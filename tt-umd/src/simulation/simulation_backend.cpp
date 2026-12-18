@@ -33,7 +33,7 @@
 #include "tt-umd/simulation/simulator_paths.hpp"
 #include "tt-umd/simulation/tt_sim_communicator.hpp"
 #include "tt-umd/soc_arch_descriptor.hpp"
-#include "tt-umd/tt_device/simulation_device_factory.hpp"
+#include "tt-umd/soc_descriptor.hpp"
 #include "tt-umd/tt_device/tt_device.hpp"
 #include "tt-umd/utils/error.hpp"
 #include "tt_device/protocol/simulation_protocol.hpp"
@@ -51,7 +51,7 @@ std::unique_ptr<TTDevice> make_host_device(
     if (backend == SimulationBackendType::TTSIM) {
         return create_tt_sim_tt_device(simulator_directory, /*chip_id=*/0, num_host_mem_channels);
     }
-    return create_simulation_tt_device(simulator_directory, num_host_mem_channels);
+    return open_simulation_tt_device(simulator_directory, num_host_mem_channels);
 }
 
 // The topology the opened devices sit in. A simulator build, or a host serving one, may ship a
@@ -263,7 +263,7 @@ public:
 
     std::map<ChipId, std::unique_ptr<TTDevice>> create_local_simulation_tt_devices(
         const std::filesystem::path& simulator_path, int num_host_mem_channels) const override {
-        return tt::umd::create_local_simulation_tt_devices(simulator_path, num_host_mem_channels);
+        return open_local_simulation_tt_devices(simulator_path, num_host_mem_channels);
     }
 
     std::unique_ptr<TTDevice> create_simulation_tt_device(
@@ -272,8 +272,12 @@ public:
         ChipId chip_id,
         size_t num_chips,
         int num_host_mem_channels) const override {
-        return tt::umd::create_simulation_tt_device(
-            simulator_path, soc_descriptor, chip_id, num_chips, num_host_mem_channels);
+        return open_simulation_tt_device(simulator_path, soc_descriptor, chip_id, num_chips, num_host_mem_channels);
+    }
+
+    std::unique_ptr<TTDevice> create_simulation_tt_device(
+        const std::filesystem::path& simulator_path, int num_host_mem_channels) const override {
+        return open_simulation_tt_device(simulator_path, num_host_mem_channels);
     }
 
     // Only a TTSim device sizes its system memory as it is constructed; every other device leaves it to its chip.

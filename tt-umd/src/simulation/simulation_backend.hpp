@@ -110,6 +110,13 @@ public:
         int num_host_mem_channels) const = 0;
 
     /**
+     * create_simulation_tt_device(simulator_path, num_host_mem_channels) of
+     * tt-umd/tt_device/simulation_device_factory.hpp, with its contract.
+     */
+    virtual std::unique_ptr<TTDevice> create_simulation_tt_device(
+        const std::filesystem::path& simulator_path, int num_host_mem_channels) const = 0;
+
+    /**
      * Give tt_device at least num_host_mem_channels host memory channels when it is opened on a simulator image, for a
      * device that had to be opened before the topology saying how many it needs was known. No effect on any other
      * device, nor on one that already has that many. Only valid before the device's system memory is handed out.

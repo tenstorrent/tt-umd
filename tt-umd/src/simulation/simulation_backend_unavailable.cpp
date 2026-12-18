@@ -61,6 +61,11 @@ public:
         UMD_THROW(error::RuntimeError, simulation_not_built_message);
     }
 
+    std::unique_ptr<TTDevice> create_simulation_tt_device(
+        const std::filesystem::path& /*simulator_path*/, int /*num_host_mem_channels*/) const override {
+        UMD_THROW(error::RuntimeError, simulation_not_built_message);
+    }
+
     // No simulator exists in this build, so no device is simulated.
     std::optional<uint32_t> get_pci_bdf(TTDevice& /*tt_device*/) const override { return std::nullopt; }
 

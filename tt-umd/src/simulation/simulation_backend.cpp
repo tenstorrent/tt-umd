@@ -6,6 +6,7 @@
 
 #include "simulation/simulator_paths.hpp"
 #include "tt-umd/tt_device/simulation_device_factory.hpp"
+#include "tt-umd/tt_device/tt_device.hpp"
 #include "tt_device/protocol/tt_sim_protocol.hpp"
 #include "tt_device/simulation_device_factory_internal.hpp"
 

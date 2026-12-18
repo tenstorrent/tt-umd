@@ -23,6 +23,7 @@ namespace tt::umd {
 
 class ClusterDescriptor;
 class SocDescriptor;
+class HostMemChannels;
 class TTDevice;
 
 /**
@@ -128,6 +129,12 @@ public:
      * std::nullopt when tt_device drives no endpoint a simulator image enumerated (silicon, remote and RTL devices).
      */
     virtual std::optional<uint32_t> get_pci_bdf(TTDevice& tt_device) const = 0;
+
+    /**
+     * The host memory channels tt_device owns, when its simulator serves host memory from this process, or nullptr
+     * otherwise (silicon, remote devices and a simulation server's clients). They live as long as tt_device.
+     */
+    virtual const HostMemChannels* get_owned_host_mem_channels(TTDevice& tt_device) const = 0;
 
     /**
      * Which simulator tt_device itself runs on, in this process or in the simulation server it is attached to, or

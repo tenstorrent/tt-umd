@@ -26,12 +26,13 @@
 #include "simulation/simulation_client.hpp"
 #include "simulation/simulation_device_identity.hpp"
 #include "simulation/simulation_server_socket.hpp"
+#include "simulation/tt_sim_communicator.hpp"
+#include "system_memory/simulation_sysmem_manager.hpp"
 #include "tt-umd/cluster_descriptor.hpp"
 #include "tt-umd/pcie/pci_device.hpp"
 #include "tt-umd/simulation/simulation_server_protocol.hpp"
 #include "tt-umd/simulation/simulator_info.hpp"
 #include "tt-umd/simulation/simulator_paths.hpp"
-#include "tt-umd/simulation/tt_sim_communicator.hpp"
 #include "tt-umd/soc_arch_descriptor.hpp"
 #include "tt-umd/soc_descriptor.hpp"
 #include "tt-umd/tt_device/tt_device.hpp"
@@ -292,6 +293,14 @@ public:
             return tt_sim_protocol->get_pci_bdf();
         }
         return std::nullopt;
+    }
+
+    const HostMemChannels* get_owned_host_mem_channels(TTDevice& tt_device) const override {
+        if (const auto* sysmem_manager =
+                dynamic_cast<const SimulationSysmemManager*>(tt_device.get_system_memory_allocator())) {
+            return sysmem_manager->get_host_mem_channels();
+        }
+        return nullptr;
     }
 
     // Every simulated device, local or attached to a simulation server as a client, talks through a

@@ -8,6 +8,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <system_error>
 #include <tt-logger/tt-logger.hpp>
 #include <utility>
@@ -39,8 +40,21 @@ public:
     // a simulator.
     bool is_server_directory(const std::filesystem::path& simulator_path) const override {
         std::error_code ec;
-        return std::filesystem::is_directory(simulator_path, ec) &&
-               !SimulationServerSocket::sockets_in_directory(simulator_path).empty();
+        if (!std::filesystem::is_directory(simulator_path, ec)) {
+            return false;
+        }
+        // A directory that cannot be listed would read as one with no sockets, i.e. an RTL build, and fail later on an
+        // unrelated missing file. Most likely it is another user's server.
+        std::filesystem::directory_iterator listing(simulator_path, ec);
+        UMD_ASSERT(
+            !ec,
+            error::RuntimeError,
+            fmt::format(
+                "Cannot read simulator directory {}: {}. A simulation server directory is private to the user who "
+                "started the server.",
+                simulator_path.string(),
+                ec.message()));
+        return !SimulationServerSocket::sockets_in_directory(simulator_path).empty();
     }
 
     AttachedServer attach_to_server(const std::filesystem::path& server_directory) const override {

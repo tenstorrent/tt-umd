@@ -29,7 +29,6 @@
 #include "tt-umd/tt_device/simulation_device_factory.hpp"
 #include "tt-umd/tt_device/tt_device.hpp"
 #include "tt-umd/tt_device/tt_device_factory.hpp"
-#include "tt-umd/tt_device/tt_sim_tt_device.hpp"
 #include "tt-umd/types/communication_protocol.hpp"
 #include "tt-umd/types/core_coordinates.hpp"
 #include "tt-umd/types/risc_type.hpp"
@@ -736,45 +735,8 @@ void bind_tt_device(nb::module_ &m) {
         nb::rv_policy::take_ownership,
         release_gil(),
         "Creates a simulation TTDevice from a simulator path. "
-        "If the path ends with '.so', creates a TTSimTTDevice (functional simulator). "
+        "If the path ends with '.so', creates a TTDevice over the TTSim functional simulator. "
         "Otherwise, creates an RtlSimulationTTDevice (RTL simulator).");
-
-    nb::class_<TTSimTTDevice, TTDevice>(m, "TTSimTTDevice")
-        .def_static(
-            "create",
-            &TTSimTTDevice::create,
-            nb::arg("simulator_directory"),
-            nb::arg("num_host_mem_channels") = 0,
-            release_gil(),
-            "Creates a TTSimTTDevice for functional simulation communication.")
-        .def(
-            "assert_risc_reset",
-            &TTSimTTDevice::assert_risc_reset,
-            nb::arg("core"),
-            nb::arg("selected_riscs"),
-            nb::arg("noc_id") = NocId::DEFAULT_NOC,
-            release_gil(),
-            "Assert RISC reset for selected RISC cores on a given core.")
-        .def(
-            "deassert_risc_reset",
-            &TTSimTTDevice::deassert_risc_reset,
-            nb::arg("core"),
-            nb::arg("selected_riscs"),
-            nb::arg("staggered_start") = false,
-            nb::arg("noc_id") = NocId::DEFAULT_NOC,
-            release_gil(),
-            "Deassert RISC reset for selected RISC cores on a given core.")
-        .def(
-            "get_soc_descriptor",
-            &TTSimTTDevice::get_soc_descriptor,
-            nb::rv_policy::reference_internal,
-            "Get the SocDescriptor associated with this simulation device.")
-
-        .def("get_clock", &TTSimTTDevice::get_clock_freq, release_gil(), "Get the clock frequency.")
-        .def(
-            "get_min_clock_freq", &TTSimTTDevice::get_min_clock_freq, release_gil(), "Get the minimum clock frequency.")
-        .def_rw("bar0_base", &TTSimTTDevice::bar0_base, "Base address for BAR0.")
-        .def_rw("bar4_base", &TTSimTTDevice::bar4_base, "Base address for BAR4.");
 
     nb::class_<RtlSimulationTTDevice, TTDevice>(m, "RtlSimulationTTDevice")
         .def_static(

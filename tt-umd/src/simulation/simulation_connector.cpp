@@ -23,9 +23,9 @@
 #include "tt-umd/simulation/simulation_device_identity.hpp"
 #include "tt-umd/simulation/simulation_server_protocol.hpp"
 #include "tt-umd/tt_device/rtl_simulation_tt_device.hpp"
-#include "tt-umd/tt_device/simulation_tt_device.hpp"
-#include "tt-umd/tt_device/tt_sim_tt_device.hpp"
 #include "tt-umd/utils/error.hpp"
+#include "tt_device/protocol/simulation_protocol.hpp"
+#include "tt_device/simulation_device_factory_internal.hpp"
 
 namespace tt::umd {
 
@@ -112,10 +112,10 @@ Classification classify(const std::filesystem::path& simulator_path) {
 
 // Host path: bring up the in-process backend (the direct hot path). Serving, if requested, is
 // started afterwards by the caller, once the host's topology is known -- it is part of what is served.
-std::unique_ptr<SimulationTTDevice> make_host_device(
+std::unique_ptr<TTDevice> make_host_device(
     SimulationBackendType backend, const std::filesystem::path& simulator_directory, int num_host_mem_channels) {
     if (backend == SimulationBackendType::TTSIM) {
-        return TTSimTTDevice::create(simulator_directory, num_host_mem_channels);
+        return create_tt_sim_tt_device(simulator_directory, /*chip_id=*/0, num_host_mem_channels);
     }
     return RtlSimulationTTDevice::create(simulator_directory, num_host_mem_channels);
 }
@@ -139,14 +139,14 @@ std::shared_ptr<ClusterDescriptor> build_topology(
     return ClusterDescriptor::create_mock_cluster(chip_ids, arch, noc_translation_enabled);
 }
 
-// Client path: build the device class the host reports over the wire. A client runs no local
-// backend, so the class mostly just names the device; the backend kind still comes from the host so
-// the right class is instantiated (and so this stays correct if the classes diverge).
+// Client path: build the device for the backend the host reports over the wire. A client runs no
+// local backend, so the backend mostly just names the device; it still comes from the host so the
+// right device is built (and so this stays correct if the backends diverge).
 std::unique_ptr<TTDevice> make_client_device(
     ChipId chip_id, std::unique_ptr<SimulationClient> client, const SimulationServerDeviceInfo& info) {
     switch (info.backend_type) {
         case SimulationBackendType::TTSIM:
-            return TTSimTTDevice::create_client(chip_id, std::move(client), info);
+            return create_tt_sim_client_tt_device(chip_id, std::move(client), info);
         case SimulationBackendType::RTL:
             return RtlSimulationTTDevice::create_client(chip_id, std::move(client), info);
     }
@@ -294,9 +294,8 @@ SimulationConnector::Result SimulationConnector::discover(const SimulationConnec
     // value() rather than operator*: classify() always sets a backend for the host role, and this
     // makes that invariant explicit instead of reading an empty optional if it ever stops holding.
     const SimulationBackendType backend = classification.backend.value();
-    std::unique_ptr<SimulationTTDevice> device =
-        make_host_device(backend, simulator_path, options.num_host_mem_channels);
-    SimulationTTDevice& host_device = *device;
+    std::unique_ptr<TTDevice> device = make_host_device(backend, simulator_path, options.num_host_mem_channels);
+    TTDevice& host_device = *device;
     devices.emplace(chip_id, std::move(device));
 
     result.connection.role = Role::Host;
@@ -320,7 +319,8 @@ SimulationConnector::Result SimulationConnector::discover(const SimulationConnec
         soc_descriptor.get_noc_translation_enabled());
     // Serve that same topology, so every client that attaches sees the cluster this host reports.
     if (socket) {
-        host_device.adopt_socket(std::move(socket), result.cluster_descriptor->serialize());
+        dynamic_cast<SimulationProtocol&>(*host_device.get_device_protocol())
+            .adopt_socket(std::move(socket), soc_descriptor, result.cluster_descriptor->serialize());
     }
     return result;
 }

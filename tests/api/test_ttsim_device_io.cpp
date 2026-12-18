@@ -24,12 +24,13 @@
 #include "tt-umd/system_memory/system_memory_allocator.hpp"
 #include "tt-umd/tt_device/simulation_device_factory.hpp"
 #include "tt-umd/tt_device/tt_device.hpp"
-#include "tt-umd/tt_device/tt_sim_tt_device.hpp"
 #include "tt-umd/types/arch.hpp"
 #include "tt-umd/types/core_coordinates.hpp"
 #include "tt-umd/types/io_window_config.hpp"
 #include "tt-umd/types/noc_id.hpp"
 #include "tt-umd/types/xy_pair.hpp"
+#include "tt_device/protocol/tt_sim_protocol.hpp"
+#include "tt_device/simulation_device_factory_internal.hpp"
 
 namespace tt::umd {
 
@@ -42,13 +43,10 @@ protected:
         if (simulator_path == nullptr) {
             GTEST_SKIP() << "TT_UMD_SIMULATOR is not set. Skipping TTSim device IO tests.";
         }
-        auto device = create_simulation_tt_device(simulator_path);
-        auto* sim_device = dynamic_cast<TTSimTTDevice*>(device.get());
-        if (sim_device == nullptr) {
-            GTEST_SKIP() << "TT_UMD_SIMULATOR does not point to a TTSimTTDevice. Skipping TTSim device IO tests.";
+        tt_device = create_simulation_tt_device(simulator_path);
+        if (get_tt_sim_protocol(*tt_device) == nullptr) {
+            GTEST_SKIP() << "TT_UMD_SIMULATOR does not point to a TTSim simulator. Skipping TTSim device IO tests.";
         }
-        tt_device.reset(sim_device);
-        device.release();  // NOLINT(bugprone-unused-return-value)
     }
 
     void TearDown() override {
@@ -69,16 +67,18 @@ protected:
 
     // The simulator's tile API takes 32-bit coordinates and sizes.
     void tile_read(const tt_xy_pair& core, uint64_t addr, void* data, size_t size) {
-        tt_device->get_communicator()->tile_read_bytes(
+        communicator()->tile_read_bytes(
             static_cast<uint32_t>(core.x), static_cast<uint32_t>(core.y), addr, data, static_cast<uint32_t>(size));
     }
 
     void tile_write(const tt_xy_pair& core, uint64_t addr, const void* data, size_t size) {
-        tt_device->get_communicator()->tile_write_bytes(
+        communicator()->tile_write_bytes(
             static_cast<uint32_t>(core.x), static_cast<uint32_t>(core.y), addr, data, static_cast<uint32_t>(size));
     }
 
-    std::unique_ptr<TTSimTTDevice> tt_device;
+    TTSimCommunicator* communicator() { return get_tt_sim_protocol(*tt_device)->get_communicator(); }
+
+    std::unique_ptr<TTDevice> tt_device;
 };
 
 // For the tests that cross-check UMD's I/O against the simulator's direct tile API. TTSim no longer

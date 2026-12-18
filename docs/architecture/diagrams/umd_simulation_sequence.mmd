@@ -2,7 +2,7 @@ sequenceDiagram
   autonumber
   participant CL as Cluster
   participant SC as SimulationChip
-  participant SD as SimulationTTDevice
+  participant SD as Simulated device (TTDevice + SimulationProtocol)
   participant COM as Communicator
   participant SIM as Simulator
   participant HOST as Simulation host (other process)
@@ -10,8 +10,8 @@ sequenceDiagram
   alt directory of live per-chip sockets: client
     CL->>SD: SimulationConnector::discover, per socket
     SD->>HOST: SimulationClient connect, GET_DEVICE_INFO, cluster descriptor
-    Note over SD: device class (TTSim or RTL) taken from the host's backend, no local simulator
-  else path is a .so: host, TTSimTTDevice
+    Note over SD: backend (TTSim or RTL) taken from the host's, no local simulator
+  else path is a .so: host, TTDevice over TTSimProtocol
     CL->>SD: simulation device factory
     SD->>COM: TTSimCommunicator
     COM->>SIM: dlopen libttsim (shared), dlsym

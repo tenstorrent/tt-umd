@@ -280,6 +280,48 @@ TEST_F(TestDeviceIOFixture, TestDmaMulticastWrite) {
     }
 }
 
+// A multicast to the Tensix rectangle from logical (0,0) to (1,1) writes all four of its cores, and none of the Tensix
+// cores just past it in x, in y, or on both axes.
+TEST_F(TestDeviceIOFixture, MulticastWriteSubRectangle) {
+    std::unique_ptr<Cluster> cluster = test_utils::make_default_test_cluster();
+    test_utils::safe_test_cluster_start(cluster.get());
+    const ChipId chip = *cluster->get_target_device_ids().begin();
+    TTDevice* tt_device = cluster->get_chip(chip)->get_tt_device();
+    const SocDescriptor& soc = cluster->get_soc_descriptor(chip);
+
+    auto tensix = [&soc](size_t x, size_t y) {
+        return soc.translate_coord_to(CoreCoord(x, y, CoreType::TENSIX, CoordSystem::LOGICAL), CoordSystem::TRANSLATED);
+    };
+    const std::vector<CoreCoord> inside = {tensix(0, 0), tensix(1, 0), tensix(0, 1), tensix(1, 1)};
+    const std::vector<CoreCoord> outside = {tensix(2, 0), tensix(0, 2), tensix(2, 2)};
+
+    constexpr uint64_t address = SAFE_IO_L1_ADDRESS;
+    const std::vector<uint32_t> zeros = {0, 0, 0, 0};
+    const std::vector<uint32_t> data = {0xCAFE0001, 0xCAFE0002, 0xCAFE0003, 0xCAFE0004};
+    const size_t size = data.size() * sizeof(uint32_t);
+
+    for (const CoreCoord& core : inside) {
+        tt_device->write_data(zeros.data(), core, address, size);
+    }
+    for (const CoreCoord& core : outside) {
+        tt_device->write_data(zeros.data(), core, address, size);
+    }
+    tt_device->wait_for_non_mmio_flush();
+
+    tt_device->write_to_core_range(data.data(), size, tensix(0, 0), tensix(1, 1), address);
+    tt_device->wait_for_non_mmio_flush();
+
+    std::vector<uint32_t> readback(4);
+    for (const CoreCoord& core : inside) {
+        tt_device->read_data(readback.data(), core, address, size);
+        EXPECT_EQ(readback, data) << "Tensix core " << core.str() << " inside the rectangle was not written.";
+    }
+    for (const CoreCoord& core : outside) {
+        tt_device->read_data(readback.data(), core, address, size);
+        EXPECT_EQ(readback, zeros) << "Tensix core " << core.str() << " outside the rectangle was written.";
+    }
+}
+
 class TestMulticastWriteFixture : public ::testing::TestWithParam<std::tuple<bool, bool, bool>> {};
 
 // Parametrized over (use_noc0, full_grid, sysmem_enabled):
@@ -334,9 +376,11 @@ TEST_P(TestMulticastWriteFixture, TestMulticastWrite) {
         // Note: For ARC and PCIE the data could change on its own. And if something is wrong with the tests, it can be
         // really messy to actually end up writing something wrong to them. So we don't test them, but the multicasts
         // are definitelly not expected to land on them.
+        // A single-core multicast targets the core itself, and multicast corners must be Tensix cores, so DRAM and ETH
+        // cores are only checked as untouched by the full-grid multicast.
         for (const CoreType ct : {CoreType::DRAM, CoreType::ETH}) {
             const auto cores = soc_desc.get_cores(ct, CoordSystem::TRANSLATED);
-            if (!cores.empty()) {
+            if (full_grid && !cores.empty()) {
                 representative_cores.push_back(cores[0]);
             }
         }

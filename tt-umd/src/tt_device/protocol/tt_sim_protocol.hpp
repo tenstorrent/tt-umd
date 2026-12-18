@@ -21,7 +21,6 @@ namespace tt::umd {
 
 class SimulationSysmemManager;
 class SimulationTTDeviceModel;
-class SocDescriptor;
 class TTSimCommunicator;
 
 /**
@@ -64,10 +63,6 @@ public:
     // Bus/device/function of the simulated PCI endpoint this chip answers at (see TTSimCommunicator::get_pci_bdf). A
     // simulated device has no PCIDevice, so this is where its BDF lives.
     std::optional<uint32_t> get_pci_bdf() const;
-
-    // The SoC descriptor of the device this protocol serves, once the device has built it. Multicast is clipped to
-    // its Tensix grid, so it falls back to unicast until this is set. Must outlive this protocol's use.
-    void set_soc_descriptor(const SocDescriptor* soc_descriptor);
 
     // Grows this chip's host-memory channels to num_host_mem_channels and re-programs the outbound
     // iATU to match. The channel count a simulated MMIO chip needs is one per chip it gateways for,
@@ -144,8 +139,6 @@ private:
     // Set by start(). The sysmem manager is null in client mode: its host memory lives in the remote host's process.
     SimulationTTDeviceModel* model_ = nullptr;
     SimulationSysmemManager* sysmem_manager_ = nullptr;
-
-    const SocDescriptor* soc_descriptor_ = nullptr;
 
     uint64_t bar0_base_ = 0;
     bool bar0_base_read_ = false;

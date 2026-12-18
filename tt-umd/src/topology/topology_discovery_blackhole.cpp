@@ -206,6 +206,22 @@ uint32_t TopologyDiscoveryBlackhole::get_eth_postcode(TTDevice* tt_device, CoreC
     return postcode;
 }
 
+uint32_t TopologyDiscoveryBlackhole::get_execution_stage_breadcrumb(
+    TTDevice* tt_device, CoreCoord eth_core, int erisc_no) {
+    if (erisc_no < 0 || erisc_no >= 2) {
+        UMD_THROW(error::RuntimeError, fmt::format("erisc_no must be 0 or 1, got {}", erisc_no));
+    }
+    uint32_t stage = 0;
+    tt_device->read_data(
+        &stage,
+        eth_core,
+        blackhole::BOOT_RESULTS_ADDR + offsetof(blackhole::eth_status_t, eth_fw_stage.stage[0]) +
+            erisc_no * sizeof(uint32_t),
+        sizeof(uint32_t),
+        options.noc);
+    return stage;
+}
+
 SemVer TopologyDiscoveryBlackhole::get_eth_fw_version_from_core(TTDevice* tt_device, CoreCoord eth_core) {
     uint8_t major = 0;
     uint8_t minor = 0;

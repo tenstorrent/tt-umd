@@ -46,6 +46,22 @@ typedef enum {
     PORT_UNUSED,
 } port_status_e;
 
+typedef enum {
+    ETH_FW_STAGE_UNKNOWN = 0x00000000,
+    ETH_FW_STAGE_BASE_FW = 0x45534142,
+    ETH_FW_STAGE_FW_INIT = 0x494e4946,
+    ETH_FW_STAGE_FW_LOOP = 0x50554c46,
+    ETH_FW_STAGE_KERNEL = 0x4c4e524b,
+    ETH_FW_STAGE_BASE_INIT = 0x494e4942,
+    ETH_FW_STAGE_BASE_MSG = 0x47534d42,
+    ETH_FW_STAGE_API_REQUEST = 0x49504142,
+} eth_fw_stage_e;
+
+// Holds the stage the fw is in in accordance with the layout shared with tt-metal
+typedef struct {
+    uint32_t stage[2];
+} eth_fw_stage_t;
+
 struct fw_version_t {
     uint32_t patch : 8;
     uint32_t minor : 8;
@@ -84,9 +100,9 @@ struct eth_status_t {
     port_status_e port_status;         // 1
     link_train_status_e train_status;  // 2
     uint32_t train_speed;              // 3 - Actual resulting speed from training
-    uint32_t spare[28 - 4];            // 4-27
-    // Heartbeat.
-    uint32_t heartbeat[4];  // 28-31
+    eth_fw_stage_t eth_fw_stage;       // 4-5 - Execution-stage breadcrumb
+    uint32_t spare[28 - 6];            // 6-27
+    uint32_t heartbeat[4];             // 28-31
 };
 
 struct serdes_results_t {
@@ -185,5 +201,8 @@ static_assert(
 static_assert(
     BOOT_RESULTS_ADDR + offsetof(eth_status_t, port_status) == 0x7CC04,
     "eth_status_t.port_status address must be 0x7CC04");
+static_assert(
+    BOOT_RESULTS_ADDR + offsetof(eth_status_t, eth_fw_stage) == 0x7CC10,
+    "eth_status_t.eth_fw_stage address must be 0x7CC10");
 
 }  // namespace tt::umd::blackhole

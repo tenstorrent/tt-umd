@@ -47,11 +47,11 @@
 #include "tt-umd/tt_device/tt_device_error.hpp"
 #include "tt-umd/tt_device/tt_device_factory.hpp"
 #include "tt-umd/types/arch.hpp"
+#include "tt-umd/types/blackhole_eth.hpp"
 #include "tt-umd/types/cluster_descriptor_types.hpp"
 #include "tt-umd/types/communication_protocol.hpp"
 #include "tt-umd/types/core_coordinates.hpp"
 #include "tt-umd/types/noc_id.hpp"
-#include "tt-umd/types/wormhole_eth.hpp"
 #include "tt-umd/utils/error.hpp"
 #include "tt-umd/utils/semver.hpp"
 #include "tt-umd/utils/timeouts.hpp"
@@ -374,9 +374,7 @@ void TopologyDiscoveryBase::discover_remote_devices() {
                 continue;
             }
 
-            // TODO: Temporary - heartbeat check disabled for Blackhole.
-            if (tt_device->get_arch() != ARCH::BLACKHOLE &&
-                !eth_heartbeat_running(tt_device, current_device_asic_id, eth_core)) {
+            if (!eth_heartbeat_running(tt_device, current_device_asic_id, eth_core)) {
                 auto err = UMD_THROW_OR_RETURN(
                     options.eth_fw_heartbeat_failure == TopologyDiscoveryOptions::Action::THROW,
                     error::RuntimeError,
@@ -791,6 +789,14 @@ bool TopologyDiscoveryBase::eth_heartbeat_running(TTDevice* tt_device, uint64_t 
         }
 
         std::this_thread::sleep_for(std::chrono::microseconds(10));
+    }
+
+    if (get_topology_arch() == ARCH::BLACKHOLE) {
+        // Cannot conclude heartbeat if base ETH FW is not running.
+        if (get_execution_stage_breadcrumb(tt_device, eth_core) !=
+            static_cast<uint32_t>(blackhole::eth_fw_stage_e::ETH_FW_STAGE_BASE_FW)) {
+            return true;
+        }
     }
 
     // Second loop: Wait for heartbeat to change.

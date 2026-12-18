@@ -28,8 +28,8 @@ QUASAR_SOC_DESCRIPTOR = find_soc_descriptor("quasar_32_arch.yaml")
 
 
 def simulation_supported() -> bool:
-    """Whether UMD was built with simulation support: every simulation call is bound in every build, but only such a
-    build reads the architecture an RTL simulator directory's SoC descriptor declares.
+    """Whether UMD was built with simulation support: every simulation call is bound in every build, but a build
+    without simulation is recognised by get_simulator_arch refusing an RTL directory that ships a SoC descriptor.
     """
     with tempfile.TemporaryDirectory() as directory:
         shutil.copyfile(QUASAR_SOC_DESCRIPTOR, Path(directory) / "soc_descriptor.yaml")
@@ -92,12 +92,15 @@ class TestSimulatorArch(unittest.TestCase):
         with self.assertRaises(tt_umd.error.UmdBaseException):
             tt_umd.get_simulator_arch(str(self.directory))
 
-    @unittest.skipIf(SIMULATION_SUPPORTED, "UMD was built with simulation support")
-    def test_raises_without_simulation_support(self):
-        shutil.copyfile(QUASAR_SOC_DESCRIPTOR, self.directory / "soc_descriptor.yaml")
 
-        with self.assertRaises(tt_umd.error.UmdBaseException):
-            tt_umd.get_simulator_arch(str(self.directory))
+class TestSimulationSupport(unittest.TestCase):
+    def test_build_running_a_simulator_supports_simulation(self):
+        """A run that names a simulator needs a build that can run one; without this, a probe that wrongly reports
+        no support would turn the simulation tests above into skips."""
+        if not simulator_under_test():
+            self.skipTest("TT_UMD_SIMULATOR is not set.")
+
+        self.assertTrue(SIMULATION_SUPPORTED)
 
 
 class TestSimulationBackend(unittest.TestCase):

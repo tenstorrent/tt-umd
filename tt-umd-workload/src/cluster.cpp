@@ -154,7 +154,7 @@ void Cluster::log_pci_device_summary() {
     log_info(LogUMD, "KMD version: {}", kmd_version);
 }
 
-void Cluster::construct_cluster(const uint32_t& num_host_mem_ch_per_mmio_device, const ChipType& chip_type) {
+void Cluster::construct_cluster(const ChipType& chip_type) {
     ZoneScopedC(tracy::Color::DarkGreen);
     // TODO: work on removing this member altogether. Currently assumes all have the same arch.
     arch_name = chips_.empty() ? tt::ARCH::Invalid : chips_.begin()->second->get_soc_descriptor().get_arch();
@@ -184,11 +184,20 @@ void Cluster::construct_cluster(const uint32_t& num_host_mem_ch_per_mmio_device,
         use_translated_coords_for_eth_broadcast &= get_soc_descriptor(chip).get_noc_translation_enabled();
     }
 
-    // Disable dependency to ethernet firmware for all BH devices and WH devices with all chips having MMIO (e.g. UBB
-    // Galaxy, or P300).
-    // The ethernet firmware also requires host memory for broadcasting.
-    bool use_ethernet_broadcast = chip_type == ChipType::SILICON && arch_name == tt::ARCH::WORMHOLE_B0 &&
-                                  !remote_chip_ids_.empty() && num_host_mem_ch_per_mmio_device > 0;
+    // Broadcast through the Ethernet firmware only on WH clusters with chips reached over Ethernet: BH devices and WH
+    // clusters whose chips all have MMIO (e.g. UBB Galaxy, or P300) don't depend on the Ethernet firmware. A remote
+    // chip with no device (a mock one) has no gateway to broadcast through. The firmware stages broadcasts in the
+    // gateways' host memory, so every gateway needs some.
+    const bool has_chips_reached_over_ethernet =
+        std::any_of(remote_chip_ids_.begin(), remote_chip_ids_.end(), [this](ChipId chip_id) {
+            return chips_.at(chip_id)->get_tt_device() != nullptr;
+        });
+    const bool gateways_have_host_memory =
+        std::all_of(remote_communications_.begin(), remote_communications_.end(), [](const auto& gateway) {
+            return gateway.second->has_host_mem_channels();
+        });
+    const bool use_ethernet_broadcast =
+        arch_name == tt::ARCH::WORMHOLE_B0 && has_chips_reached_over_ethernet && gateways_have_host_memory;
     if (use_ethernet_broadcast) {
         ChipId first_mmio_chip = *local_chip_ids_.begin();
         std::unordered_map<ChipId, ChipId> chip_to_mmio_chip;
@@ -492,7 +501,7 @@ Cluster::Cluster(ClusterOptions options) {
                 std::move(tt_device)));
     }
 
-    construct_cluster(options.num_host_mem_ch_per_mmio_device.value(), options.chip_type);
+    construct_cluster(options.chip_type);
 
     // Served once the cluster is whole, so that the remote chips are reachable too. A client cluster's devices are
     // already another process's served ones.

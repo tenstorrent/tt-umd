@@ -76,19 +76,6 @@ public:
     // Lets a simulator whose clock this process drives make progress while the host polls it.
     virtual void advance_device_execution() {}
 
-    // What TTDeviceModel::get_access_points() and get_flat_address() answer for the chip. None unless the backend
-    // models an IP layout.
-    virtual std::vector<AccessPointId> get_access_points() const { return {}; }
-
-    virtual std::optional<uint64_t> get_flat_address(
-        AccessPointId /*access_point*/,
-        tt_xy_pair /*core*/,
-        WindowFlags /*flags*/,
-        IoOrdering /*ordering*/,
-        uint64_t /*offset*/) const {
-        return std::nullopt;
-    }
-
     // Serializes every access to the simulator. A component that reads, modifies and writes device state holds it
     // across all three.
     std::recursive_mutex& get_device_lock() { return device_lock_; }

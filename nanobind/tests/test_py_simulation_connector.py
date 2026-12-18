@@ -181,10 +181,6 @@ class TestSimulationConnectorAgainstSimulator(unittest.TestCase):
                 client_cluster.get_all_chips(), host_cluster.get_all_chips()
             )
 
-            # Every simulated chip is a plain TTDevice, whichever backend the host reports.
-            self.assertIsInstance(host_devices[0], tt_umd.TTDevice)
-            self.assertIsInstance(client_devices[0], tt_umd.TTDevice)
-
             # The client reports the directory it attached to, and the simulator the host
             # named over the wire.
             self.assertEqual(

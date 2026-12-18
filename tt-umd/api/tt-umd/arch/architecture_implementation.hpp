@@ -53,7 +53,9 @@ public:
      */
     virtual DeviceDramAddressParams get_dram_address_params() const { return {}; }
 
-    static std::unique_ptr<ArchitectureImplementation> create(tt::ARCH architecture);
+    // Kept so downstream callers can move over before it is removed.
+    [[deprecated("Use create_architecture_implementation()")]] static std::unique_ptr<ArchitectureImplementation>
+    create(tt::ARCH architecture);
 };
 
 }  // namespace tt::umd

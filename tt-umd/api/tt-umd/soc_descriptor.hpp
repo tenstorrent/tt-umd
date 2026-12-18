@@ -39,9 +39,10 @@ class SocDescriptor {
 public:
     SocDescriptor(std::shared_ptr<const SocArchDescriptor> arch_desc, const ChipInfo chip_info = {});
 
-    // Helpers for extracting info from soc descriptor file.
-    static tt::ARCH get_arch_from_soc_descriptor_path(const std::string& soc_descriptor_path);
-    static tt_xy_pair get_grid_size_from_soc_descriptor_path(const std::string& soc_descriptor_path);
+    [[deprecated("Use SocArchDescriptor::get_arch_from_path()")]] static tt::ARCH get_arch_from_soc_descriptor_path(
+        const std::string& soc_descriptor_path);
+    [[deprecated("Use SocArchDescriptor::get_grid_size_from_path()")]] static tt_xy_pair
+    get_grid_size_from_soc_descriptor_path(const std::string& soc_descriptor_path);
 
     // Access the underlying static architecture descriptor.
     const SocArchDescriptor& get_arch_descriptor() const;

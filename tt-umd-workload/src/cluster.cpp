@@ -52,9 +52,11 @@
 #include "io_window/io_window_target.hpp"
 #include "tt-umd-workload/chip/sw_emule_chip.hpp"  // IWYU pragma: keep
 #include "tt-umd-workload/simulation/simulation_chip.hpp"
+#include "tt-umd/arch/architecture_implementation_factory.hpp"
 #include "tt-umd/cluster_descriptor.hpp"
 #include "tt-umd/io_window/io_window.hpp"
 #include "tt-umd/simulation/simulation_connector.hpp"
+#include "tt-umd/soc_arch_descriptor.hpp"
 #include "tt-umd/soc_arch_descriptor_factory.hpp"
 #include "tt-umd/soc_descriptor.hpp"
 #include "tt-umd/system_memory/host_mem_channels.hpp"
@@ -522,8 +524,8 @@ Cluster::Cluster(ClusterOptions options) {
                         layout_devices.push_back(device);
                     }
                     const IpDeviceId first_device = layout.get_devices().begin()->first;
-                    const tt::ARCH arch = SocDescriptor::get_arch_from_soc_descriptor_path(
-                        layout.get_soc_descriptor(first_device).string());
+                    const tt::ARCH arch =
+                        SocArchDescriptor::get_arch_from_path(layout.get_soc_descriptor(first_device).string());
 
                     // The descriptor picks the devices this process opens (target_devices, else
                     // TT_VISIBLE_DEVICES) and renumbers them from 0. A mock chip's unique id is its
@@ -622,7 +624,7 @@ Cluster::Cluster(ClusterOptions options) {
                 if (options.chip_type == ChipType::SIMULATION) {
                     arch = options.topology_discovery_options.soc_descriptor_path.empty()
                                ? get_simulator_arch(options.simulator_directory)
-                               : SocDescriptor::get_arch_from_soc_descriptor_path(
+                               : SocArchDescriptor::get_arch_from_path(
                                      options.topology_discovery_options.soc_descriptor_path);
                 }
 #endif
@@ -824,10 +826,6 @@ void Cluster::serve_simulation_devices_over_sockets(
         }
     }
 }
-
-void Cluster::register_sim_fabric_endpoint_direction(ChipId, uint32_t, uint32_t) {}
-
-void Cluster::register_sim_fabric_node_id(ChipId, uint32_t, uint32_t) {}
 #endif  // TT_UMD_BUILD_SIMULATION
 
 void Cluster::configure_active_ethernet_cores_for_mmio_device(
@@ -874,7 +872,7 @@ void Cluster::assert_risc_reset() {
     }
 
     uint32_t reset_reg_value =
-        ArchitectureImplementation::create(arch_name)->get_soft_reset_reg_value(RiscType::ALL_TENSIX);
+        create_architecture_implementation(arch_name)->get_soft_reset_reg_value(RiscType::ALL_TENSIX);
     broadcast_tensix_risc_reset_to_cluster(reset_reg_value);
 }
 
@@ -894,7 +892,7 @@ void Cluster::deassert_risc_reset() {
         return;
     }
 
-    auto arch_impl = ArchitectureImplementation::create(arch_name);
+    auto arch_impl = create_architecture_implementation(arch_name);
     uint32_t reset_reg_value = arch_impl->get_soft_reset_reg_value(RiscType::ALL_TENSIX & ~RiscType::BRISC) |
                                arch_impl->get_soft_reset_staggered_start();
     broadcast_tensix_risc_reset_to_cluster(reset_reg_value);

@@ -26,6 +26,7 @@
 #include "simulation/simulator_paths.hpp"
 #include "topology/topology_discovery_base.hpp"
 #include "topology/topology_discovery_blackhole.hpp"
+#include "topology/topology_discovery_quasar.hpp"
 #include "topology/topology_discovery_wormhole.hpp"
 #include "tt-umd-utils/internal/polling.hpp"
 #include "tt-umd-utils/internal/tracy.hpp"
@@ -154,6 +155,8 @@ std::unique_ptr<TopologyDiscoveryBase> TopologyDiscoveryBase::create_topology_di
             return std::make_unique<TopologyDiscoveryWormhole>(soc_arch_descriptor, options);
         case tt::ARCH::BLACKHOLE:
             return std::make_unique<TopologyDiscoveryBlackhole>(soc_arch_descriptor, options);
+        case tt::ARCH::QUASAR:
+            return std::make_unique<TopologyDiscoveryQuasar>(soc_arch_descriptor, options);
         default:
             UMD_THROW(error::RuntimeError, fmt::format("Unsupported architecture for topology discovery."));
     }
@@ -247,9 +250,7 @@ void TopologyDiscoveryBase::add_local_device(std::unique_ptr<TTDevice> tt_device
         wait_eth_cores_training(tt_device.get());
     }
 
-    const SocDescriptor& soc_desc = tt_device->get_soc_descriptor();
-    std::vector<CoreCoord> eth_cores = soc_desc.get_cores(CoreType::ETH);
-    for (const CoreCoord& eth_core : eth_cores) {
+    for (const CoreCoord& eth_core : get_discoverable_eth_cores(tt_device.get())) {
         uint64_t board_id = get_local_board_id(tt_device.get(), eth_core);
         if (board_id != 0) {
             board_ids.insert(board_id);
@@ -350,8 +351,7 @@ void TopologyDiscoveryBase::discover_remote_devices() {
         log_debug(LogUMD, "Discovering from ASIC ID: {}", current_device_asic_id);
 
         const SocDescriptor& soc_desc = tt_device->get_soc_descriptor();
-        std::vector<CoreCoord> eth_cores = soc_desc.get_cores(CoreType::ETH);
-        for (const CoreCoord& eth_core : eth_cores) {
+        for (const CoreCoord& eth_core : get_discoverable_eth_cores(tt_device)) {
             const uint32_t channel = soc_desc.get_eth_channel_for_core(eth_core);
 
             if (is_eth_port_disabled(tt_device, eth_core)) {
@@ -539,7 +539,11 @@ std::unique_ptr<ClusterDescriptor> TopologyDiscoveryBase::fill_cluster_descripto
 
         ChipDescription& chip = description.chips[chip_id];
         chip.arch = tt_device->get_arch();
-        chip.unique_id = current_device_asic_id;
+        // Without ethernet firmware there is no ASIC ID, only the stand-in discovery used to tell devices
+        // apart, which must not be published as an identity.
+        if (is_ethernet_discoverable()) {
+            chip.unique_id = current_device_asic_id;
+        }
         ChipInfo chip_info = tt_device->get_chip_info(options.noc);
         chip.board_type = chip_info.board_type;
         chip.board_id = chip_info.board_id;
@@ -638,10 +642,7 @@ uint64_t TopologyDiscoveryBase::get_asic_id(TTDevice* tt_device) {
     // and asic location from active (connected) ETH cores. If we have multiple ETH cores, we will use the first
     // one. If we have no ETH cores, we will use the board ID, since no other device can have the same board ID.
     // Using board ID should happen only for unconnected boards (N150, P150).
-    const SocDescriptor& soc_desc = tt_device->get_soc_descriptor();
-    std::vector<CoreCoord> eth_cores = soc_desc.get_cores(CoreType::ETH);
-
-    for (const CoreCoord& eth_core : eth_cores) {
+    for (const CoreCoord& eth_core : get_discoverable_eth_cores(tt_device)) {
         if (get_eth_training_status(tt_device, eth_core) != EthTrainingStatus::SUCCESS) {
             continue;
         }
@@ -653,6 +654,13 @@ uint64_t TopologyDiscoveryBase::get_asic_id(TTDevice* tt_device) {
 }
 
 void TopologyDiscoveryBase::patch_eth_connections() {}
+
+std::vector<CoreCoord> TopologyDiscoveryBase::get_discoverable_eth_cores(TTDevice* tt_device) const {
+    if (!is_ethernet_discoverable()) {
+        return {};
+    }
+    return tt_device->get_soc_descriptor().get_cores(CoreType::ETH);
+}
 
 void TopologyDiscoveryBase::verify_fw_bundle_version(TTDevice* tt_device, uint64_t asic_id) {
     FirmwareBundleVersion fw_bundle_version =
@@ -709,9 +717,7 @@ void TopologyDiscoveryBase::wait_eth_cores_training(TTDevice* tt_device, const s
     ZoneScopedC(tracy::Color::DarkGreen);
     log_debug(LogUMD, "Waiting on ethernet link training on device: {}", tt_device->get_communication_device_id());
     auto timeout_left = timeout_ms;
-    const SocDescriptor& soc_desc = tt_device->get_soc_descriptor();
-    const std::vector<CoreCoord> eth_cores = soc_desc.get_cores(CoreType::ETH);
-    for (const CoreCoord& eth_core : eth_cores) {
+    for (const CoreCoord& eth_core : get_discoverable_eth_cores(tt_device)) {
         const auto start = std::chrono::steady_clock::now();
         tt_device->wait_eth_core_training(eth_core, timeout_left, options.noc);
         timeout_left -= std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start);

@@ -120,7 +120,6 @@ void SimulationTTDeviceModel::use_arch_device_firmware() {
             install(std::make_unique<WormholeDeviceFirmware>(
                 tt_sim_protocol_.get(),
                 tt_sim_protocol_.get(),
-                /*jtag_interface=*/nullptr,
                 /*remote_interface=*/nullptr,
                 architecture_impl_.get(),
                 /*kmd_lock_available=*/false));
@@ -129,7 +128,6 @@ void SimulationTTDeviceModel::use_arch_device_firmware() {
             install(std::make_unique<BlackholeDeviceFirmware>(
                 tt_sim_protocol_.get(),
                 tt_sim_protocol_.get(),
-                /*jtag_interface=*/nullptr,
                 architecture_impl_.get(),
                 /*kmd_lock_available=*/false));
             break;

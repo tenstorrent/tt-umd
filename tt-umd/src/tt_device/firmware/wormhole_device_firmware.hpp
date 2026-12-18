@@ -24,7 +24,6 @@ class ArchitectureImplementation;
 class DeviceProtocol;
 class FirmwareInfoProvider;
 class FirmwareTelemetryReader;
-class JtagInterface;
 class PcieInterface;
 class RemoteInterface;
 
@@ -32,7 +31,7 @@ class RemoteInterface;
  * @brief Wormhole implementation of DeviceFirmware.
  *
  * Built from protocol interfaces: the device protocol it issues NOC accesses through, exactly one of
- * the optional PCIe/JTAG/remote transports (which one is present is how routes are picked), and the
+ * the optional PCIe/remote transports (which one is present is how routes are picked), and the
  * architecture implementation for register layout. All non-owning; they belong to the object that
  * owns this one and must outlive it.
  */
@@ -45,7 +44,6 @@ public:
     WormholeDeviceFirmware(
         DeviceProtocol* device_protocol,
         PcieInterface* pcie_interface,
-        JtagInterface* jtag_interface,
         RemoteInterface* remote_interface,
         ArchitectureImplementation* architecture_impl,
         bool kmd_lock_available = true);
@@ -162,7 +160,6 @@ private:
     // All non-owning; they belong to the object that owns this one and must outlive it.
     DeviceProtocol* device_protocol_ = nullptr;
     PcieInterface* pcie_interface_ = nullptr;
-    JtagInterface* jtag_interface_ = nullptr;
     RemoteInterface* remote_interface_ = nullptr;
     ArchitectureImplementation* architecture_impl_ = nullptr;
 

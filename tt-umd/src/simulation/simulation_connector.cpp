@@ -122,9 +122,10 @@ std::unique_ptr<SimulationConnector::Server> SimulationConnector::serve(
         impl->socket_paths.emplace(chip_id, socket_path);
     }
 
-    auto socket = impl->sockets.begin();
-    for (auto& [chip_id, handler] : handlers) {
-        (*socket++)->serve(std::move(handler));
+    // impl->sockets is in devices' order; at() throws if the backend left out a handler for a chip.
+    size_t socket_index = 0;
+    for (const auto& [chip_id, device] : devices) {
+        impl->sockets[socket_index++]->serve(std::move(handlers.at(chip_id)));
     }
     log_info(LogUMD, "Serving {} simulation device(s) in {}", devices.size(), impl->server_directory.string());
     return std::unique_ptr<Server>(new Server(std::move(impl)));

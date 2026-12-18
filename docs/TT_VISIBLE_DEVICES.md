@@ -1,6 +1,6 @@
 # TT_VISIBLE_DEVICES
 
-`TT_VISIBLE_DEVICES` is an environment variable that restricts which Tenstorrent PCIe devices are visible to UMD. When set, only the specified devices will be enumerated and opened by `PCIDevice::enumerate_devices()`, and consequently by `Cluster`.
+`TT_VISIBLE_DEVICES` is an environment variable that restricts which Tenstorrent PCIe devices are visible to UMD. When set, only the specified devices will be enumerated by `enumerate_tt_devices()`, and consequently opened by `Cluster`.
 
 The behavior is intentionally similar to NVIDIA's `CUDA_VISIBLE_DEVICES`.
 
@@ -102,7 +102,7 @@ TT_VISIBLE_DEVICES=0000:01:00.0,0
 | One or more valid identifiers | Only matching devices are enumerated; returned list is sorted by device ID. |
 | Invalid identifier | `std::runtime_error` is thrown during enumeration. |
 
-`TT_VISIBLE_DEVICES` is evaluated at `PCIDevice::enumerate_devices()` time. It affects `Cluster` construction, which calls `enumerate_devices()` to discover available PCIe devices. It does **not** affect `PCIDevice::get_all_device_ids()`, which always returns all devices regardless of this variable.
+`TT_VISIBLE_DEVICES` is evaluated at `enumerate_tt_devices()` time. It affects `Cluster` construction, which calls `enumerate_tt_devices()` to discover available PCIe devices.
 
 ---
 

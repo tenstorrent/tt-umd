@@ -6,6 +6,7 @@
 #include <nanobind/stl/map.h>
 #include <nanobind/stl/optional.h>
 #include <nanobind/stl/pair.h>
+#include <nanobind/stl/string.h>
 #include <nanobind/stl/unique_ptr.h>
 #include <nanobind/stl/unordered_map.h>
 #include <nanobind/stl/vector.h>
@@ -262,6 +263,11 @@ void bind_telemetry(nb::module_& m) {
             nb::arg("noc_id") = NocId::DEFAULT_NOC,
             release_gil())
         .def("get_board_id", &FirmwareInfoProvider::get_board_id, nb::arg("noc_id") = NocId::DEFAULT_NOC, release_gil())
+        .def(
+            "get_extended_board_id",
+            &FirmwareInfoProvider::get_extended_board_id,
+            nb::arg("noc_id") = NocId::DEFAULT_NOC,
+            release_gil())
         .def(
             "get_eth_fw_version",
             &FirmwareInfoProvider::get_eth_fw_version_semver,

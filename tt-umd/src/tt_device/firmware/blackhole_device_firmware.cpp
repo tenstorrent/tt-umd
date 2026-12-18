@@ -144,7 +144,7 @@ DeviceCommandResult BlackholeDeviceFirmware::send_device_command(
     auto lock = LockManager::acquire_mutex(MutexType::ARC_MSG, device_id_, get_io_device_type());
 
     std::vector<uint32_t> return_values;
-    uint32_t exit_code = arc_msg_queue_->send_message((ArcMessageType)msg_code, return_values, args, timeout, noc_id);
+    uint32_t exit_code = arc_msg_queue_->send_message(msg_code, return_values, args, timeout, noc_id);
 
     log_debug(
         LogUMD,
@@ -162,7 +162,7 @@ void BlackholeDeviceFirmware::set_power_state(PowerState state, NocId noc_id) {
     if (pcie_interface_ == nullptr) {
         return;
     }
-    pcie_interface_->set_power_state(state);
+    pcie_interface_->set_power_state(state == PowerState::HIGH ? BUSY_POWER_FLAGS : 0, BUSY_POWER_FLAGS);
 }
 
 void BlackholeDeviceFirmware::set_clock_state(ClockState state, NocId noc_id) {
@@ -284,9 +284,8 @@ ChipInfo BlackholeDeviceFirmware::get_chip_info(NocId noc_id) {
     chip_info.noc_translation_enabled = get_noc_translation_enabled(noc_id);
     chip_info.board_id = firmware_info_provider_->get_board_id().value_or(0);
     chip_info.board_type = get_board_type_from_board_id(chip_info.board_id);
-    if (chip_info.board_type == BoardType::UNKNOWN) {
-        log_warning(
-            LogUMD, "Board ID {:#x} does not match any known board type, please report it.", chip_info.board_id);
+    if (chip_info.board_type == BoardType::CUSTOM_BOARD) {
+        log_warning(LogUMD, "Board ID {:#x} is not a known board, treating it as a custom board.", chip_info.board_id);
     }
     chip_info.asic_location = firmware_info_provider_->get_asic_location().value_or(0);
 

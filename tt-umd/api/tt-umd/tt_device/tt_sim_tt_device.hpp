@@ -13,21 +13,20 @@
 #include <mutex>
 #include <optional>
 
-#include "tt-umd/pcie/tlb_window.hpp"
+#include "tt-umd/io_window/io_window.hpp"
 #include "tt-umd/simulation/simulation_host.hpp"
 #include "tt-umd/simulation/tt_sim_communicator.hpp"
 #include "tt-umd/soc_descriptor.hpp"
-#include "tt-umd/system_memory/simulation_sysmem_manager.hpp"
 #include "tt-umd/tt_device/simulation_tt_device.hpp"
 #include "tt-umd/types/cluster_descriptor_types.hpp"
 #include "tt-umd/types/core_coordinates.hpp"
+#include "tt-umd/types/tlb.hpp"
 #include "tt-umd/types/xy_pair.hpp"
 #include "tt-umd/utils/timeouts.hpp"
 
 namespace tt::umd {
 
 class TTSimCommunicator;
-class SimulationSysmemManager;
 class SimulationServerSocket;
 class SimulationClient;
 class SocDescriptor;
@@ -53,6 +52,8 @@ public:
     // Named distinctly from create() because ChipId is an alias for int, which
     // would otherwise produce a duplicate signature. pci_bdf is the chip's endpoint as
     // TTSimCommunicator::enumerate_mmio_device_bdfs() reported it; unset, the communicator finds it.
+    // The device comes back initialized (init_device()), with its SoC descriptor built from the
+    // harvesting data the device reports, as on silicon.
     static std::unique_ptr<TTSimTTDevice> create_for_chip(
         const std::filesystem::path &simulator_directory,
         ChipId chip_id,
@@ -118,24 +119,25 @@ public:
 protected:
     SimulationBackendType backend_type() const override { return SimulationBackendType::TTSIM; }
 
-    std::unique_ptr<TlbWindow> create_tlb_window(
-        int tlb_index, size_t size, TlbMapping mapping, tlb_data config) override;
+    std::unique_ptr<IoWindow> create_tlb_window(int tlb_index, size_t size, TlbMapping mapping) override;
     void tile_read_bytes(tt_xy_pair core, uint64_t addr, void *mem_ptr, size_t size) override;
     void tile_write_bytes(tt_xy_pair core, uint64_t addr, const void *mem_ptr, size_t size) override;
     bool is_device_closed() override;
-    bool handle_special_read(void *mem_ptr, tt_xy_pair core, uint64_t addr, size_t size) override;
-    bool handle_special_write(const void *mem_ptr, tt_xy_pair core, uint64_t addr, size_t size) override;
     bool should_use_cached_tlb_window() override;
     void after_read() override;
 
 private:
     void configure_iatu_region_at(size_t region, uint64_t base, uint64_t target, size_t region_size);
 
-    // DRAM teleport fast path, gated on TT_SIMULATOR_DRAM_TELEPORT. `core` is a TRANSLATED
-    // coordinate; returns true when the access was serviced against the backend DRAM model. These
-    // back handle_special_read/write and can grow to dispatch additional special cases later.
-    bool special_dram_read(void *mem_ptr, tt_xy_pair core, uint64_t addr, size_t size);
-    bool special_dram_write(const void *mem_ptr, tt_xy_pair core, uint64_t addr, size_t size);
+    // Host-mode constructor the public one delegates to. Without a soc_descriptor the device brings
+    // its backend up with none, for the caller to build one from what the device reports.
+    TTSimTTDevice(
+        std::unique_ptr<SimulationTTDeviceModel> model,
+        const std::optional<SocDescriptor> &soc_descriptor,
+        const std::filesystem::path &simulator_directory,
+        ChipId chip_id,
+        size_t num_chips,
+        std::optional<uint32_t> pci_bdf);
 
     // Client-mode constructor: this device does not own a simulator (.so); it forwards device
     // operations to a remote host through client. Reached only via create_client(), which
@@ -146,7 +148,7 @@ private:
     void pci_dma_read_bytes(uint64_t paddr, void *p, uint32_t size);
     void pci_dma_write_bytes(uint64_t paddr, const void *p, uint32_t size);
 
-    // Gives the model this device's RiscReset; both constructors call it once the SoC descriptor is set.
+    // Gives the model this device's RiscReset; every constructor calls it before the backend comes up.
     void install_risc_reset();
 
     // Host-mode backend bring-up (.so init, PCI read, TLB setup).

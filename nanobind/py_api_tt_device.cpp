@@ -22,6 +22,7 @@
 #include "tt-umd/pcie/pci_device.hpp"
 #include "tt-umd/soc_arch_descriptor.hpp"
 #include "tt-umd/soc_descriptor.hpp"
+#include "tt-umd/system_memory/system_memory_allocator.hpp"
 #include "tt-umd/tt_device/firmware/device_firmware.hpp"
 #include "tt-umd/tt_device/remote_communication.hpp"
 #include "tt-umd/tt_device/rtl_simulation_tt_device.hpp"
@@ -285,8 +286,6 @@ void bind_tt_device(nb::module_ &m) {
             "get_firmware_telemetry_reader",
             &TTDevice::get_firmware_telemetry_reader,
             nb::rv_policy::reference_internal)
-        // TODO: Update exalens to call get_firmware_telemetry_reader().
-        .def("get_arc_telemetry_reader", &TTDevice::get_firmware_telemetry_reader, nb::rv_policy::reference_internal)
         .def("get_arch", &TTDevice::get_arch, release_gil())
         .def("get_board_id", &TTDevice::get_board_id, release_gil())
         .def("board_id", &TTDevice::get_board_id, release_gil())
@@ -301,6 +300,11 @@ void bind_tt_device(nb::module_ &m) {
         .def("is_remote", &TTDevice::is_remote, release_gil(), "Returns true if this is a remote TTDevice")
         .def("get_remote_communication", &TTDevice::get_remote_communication, nb::rv_policy::reference_internal)
         .def("get_firmware_info_provider", &TTDevice::get_firmware_info_provider, nb::rv_policy::reference_internal)
+        .def(
+            "get_system_memory_allocator",
+            &TTDevice::get_system_memory_allocator,
+            nb::rv_policy::reference_internal,
+            "The device's host memory allocator, or None for a device without one, such as a remote device.")
         // Compatibility with luwen's API - return self if arch matches, else None.
         .def(
             "as_wh",
@@ -395,7 +399,7 @@ void bind_tt_device(nb::module_ &m) {
             nb::arg("buffer"),
             nb::arg("noc_id") = NocId::DEFAULT_NOC,
             nb::sig("def noc_read(self, core_x: int, core_y: int, addr: int, buffer: bytearray | memoryview, "
-                    "noc_id: NocId = NocId.DEFAULT_NOC) -> None"),
+                    "noc_id: NocId = ...) -> None"),
             "Read data into the provided buffer from a core at the specified address. buffer must be a writable "
             "buffer-protocol object (bytearray, writable memoryview, ...).")
         .def(
@@ -419,8 +423,53 @@ void bind_tt_device(nb::module_ &m) {
             nb::arg("data"),
             nb::arg("noc_id") = NocId::DEFAULT_NOC,
             nb::sig("def noc_write(self, core_x: int, core_y: int, addr: int, data: bytes | bytearray | memoryview, "
-                    "noc_id: NocId = NocId.DEFAULT_NOC) -> None"),
+                    "noc_id: NocId = ...) -> None"),
             "Write arbitrary-length data to a core at the specified address")
+        .def(
+            "write_to_core_range",
+            [](TTDevice &self,
+               uint32_t start_x,
+               uint32_t start_y,
+               uint32_t end_x,
+               uint32_t end_y,
+               uint64_t addr,
+               nb::handle data,
+               [[maybe_unused]] NocId noc_id) -> void {
+                PyBufferView buffer(data);
+                const tt_xy_pair core_start = {start_x, start_y};
+                const tt_xy_pair core_end = {end_x, end_y};
+                {
+                    nb::gil_scoped_release release;
+                    self.write_to_core_range(
+                        buffer.readable_data(), buffer.size(), core_start, core_end, addr, get_selected_noc_id());
+                }
+            },
+            nb::arg("start_x"),
+            nb::arg("start_y"),
+            nb::arg("end_x"),
+            nb::arg("end_y"),
+            nb::arg("addr"),
+            nb::arg("data"),
+            nb::arg("noc_id") = NocId::DEFAULT_NOC,
+            nb::sig("def write_to_core_range(self, start_x: int, start_y: int, end_x: int, end_y: int, addr: int, "
+                    "data: bytes | bytearray | memoryview, noc_id: NocId = ...) -> None"),
+            "Multicast data to every core in the rectangle [start, end] at the specified address. Cores are in "
+            "translated coordinates, and the device needs NOC translation enabled.")
+        .def(
+            "write_to_core_range",
+            [](TTDevice &self, uint64_t addr, nb::handle data, [[maybe_unused]] NocId noc_id) -> void {
+                PyBufferView buffer(data);
+                {
+                    nb::gil_scoped_release release;
+                    self.write_to_core_range(buffer.readable_data(), buffer.size(), addr, get_selected_noc_id());
+                }
+            },
+            nb::arg("addr"),
+            nb::arg("data"),
+            nb::arg("noc_id") = NocId::DEFAULT_NOC,
+            nb::sig("def write_to_core_range(self, addr: int, data: bytes | bytearray | memoryview, "
+                    "noc_id: NocId = ...) -> None"),
+            "Multicast data to every Tensix core at the specified address. The device needs NOC translation enabled.")
         .def(
             "read_from_device_reg",
             [](TTDevice &self,
@@ -465,7 +514,7 @@ void bind_tt_device(nb::module_ &m) {
             nb::arg("data"),
             nb::arg("noc_id") = NocId::DEFAULT_NOC,
             nb::sig("def write_to_device_reg(self, core_x: int, core_y: int, addr: int, data: bytes | bytearray | "
-                    "memoryview, noc_id: NocId = NocId.DEFAULT_NOC) -> None"),
+                    "memoryview, noc_id: NocId = ...) -> None"),
             "Write registers to a core at the specified address with one 32-bit access per register. addr and the data "
             "size must be multiples of 4. data may be any buffer-protocol object (bytes, bytearray, memoryview, ...).")
         .def(
@@ -556,7 +605,7 @@ void bind_tt_device(nb::module_ &m) {
             nb::arg("noc_id") = NocId::DEFAULT_NOC,
             nb::sig(
                 "def dma_read_from_device(self, core_x: int, core_y: int, addr: int, buffer: bytearray | memoryview, "
-                "noc_id: NocId = NocId.DEFAULT_NOC) -> None"),
+                "noc_id: NocId = ...) -> None"),
             "Read data into the provided buffer from a core at the specified address. buffer must be a writable "
             "buffer-protocol object (bytearray, writable memoryview, ...).")
         // TODO: rename, see dma_read_from_device above.
@@ -581,7 +630,7 @@ void bind_tt_device(nb::module_ &m) {
             nb::arg("data"),
             nb::arg("noc_id") = NocId::DEFAULT_NOC,
             nb::sig("def dma_write_to_device(self, core_x: int, core_y: int, addr: int, data: bytes | bytearray | "
-                    "memoryview, noc_id: NocId = NocId.DEFAULT_NOC) -> None"),
+                    "memoryview, noc_id: NocId = ...) -> None"),
             "Write arbitrary-length data to a core at the specified address")
         .def(
             "arc_msg",

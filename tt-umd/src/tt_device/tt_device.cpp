@@ -16,7 +16,6 @@
 #include <tt-logger/tt-logger.hpp>
 #include <utility>
 
-#include "arch/tlb_window_size.hpp"
 #include "noc_access.hpp"
 #include "tt-umd-utils/internal/tracy.hpp"
 #include "tt-umd/arch/architecture_implementation.hpp"
@@ -31,6 +30,7 @@
 #include "tt-umd/tt_device/firmware/device_firmware.hpp"
 #include "tt-umd/tt_device/hang_detection/hang_detector.hpp"
 #include "tt-umd/tt_device/protocol/device_protocol.hpp"
+#include "tt-umd/tt_device/protocol/dma_interface.hpp"
 #include "tt-umd/tt_device/protocol/jtag_interface.hpp"
 #include "tt-umd/tt_device/protocol/pcie_interface.hpp"
 #include "tt-umd/tt_device/protocol/peer_dma_interface.hpp"
@@ -49,7 +49,6 @@
 #include "tt-umd/utils/error.hpp"
 #include "tt-umd/utils/semver.hpp"
 #include "tt-umd/utils/timeouts.hpp"
-#include "tt_device/protocol/dma_interface.hpp"
 #include "tt_device/protocol/pcie_protocol.hpp"
 #include "tt_device/protocol/remote_protocol.hpp"
 #include "utils.hpp"
@@ -207,21 +206,12 @@ bool TTDevice::is_noc_hung(NocId noc, TTDevice::HangAction action) {
     return false;
 }
 
-std::unique_ptr<TlbWindow> TTDevice::get_io_window(tlb_data config, TlbMapping mapping, size_t size) {
-    UMD_THROW(error::RuntimeError, "I/O windows are not supported on this device.");
-}
-
-// Non-virtual by design: the spec surface takes config structs and hands back an IoWindow, while the
-// virtual get_io_window() below it stays TLB-flavored (tlb_data, unique_ptr<TlbWindow>) as the seam
-// SimulationTTDevice overrides. That split is what lets the backends behind it change shape -- e.g.
-// the concrete windows implementing IoWindow directly, without TlbWindow as an intermediate base --
-// without touching this signature or any caller.
 std::unique_ptr<IoWindow> TTDevice::create_io_window(
     TargetIoWindowConfig target, HostIoWindowConfig host, IoOrdering ordering) {
     // A grid is only addressable in the translated space: without it the corners name NOC coordinates,
     // which harvesting shifts, so the rectangle they bound is not the one the caller asked for.
     UMD_ASSERT(
-        !target.core_end.has_value() || get_soc_descriptor().noc_translation_enabled,
+        !target.core_end.has_value() || get_soc_descriptor().get_noc_translation_enabled(),
         error::RuntimeError,
         "Multicast not implemented for devices without NOC translation enabled.");
 
@@ -230,15 +220,8 @@ std::unique_ptr<IoWindow> TTDevice::create_io_window(
         target.noc = get_selected_noc_id();
     }
 
-    if (std::unique_ptr<IoWindow> window = model_->create_io_window(target, host, ordering)) {
-        return window;
-    }
-
-    // The simulation devices serve windows from their own TLB allocator.
-    const TlbMapping mapping = host.mapping == HostMemoryCaching::WC ? TlbMapping::WC : TlbMapping::UC;
-    std::unique_ptr<TlbWindow> window =
-        get_io_window({}, mapping, fit_tlb_window_size(get_arch(), target.addr, host.size));
-    window->configure(target, ordering);
+    std::unique_ptr<IoWindow> window = model_->create_io_window(target, host, ordering);
+    UMD_ASSERT(window != nullptr, error::RuntimeError, "I/O windows are not supported on this device.");
     return window;
 }
 
@@ -414,7 +397,7 @@ void TTDevice::deassert_risc_reset(CoreCoord core, const RiscType selected_riscs
 void TTDevice::write_to_core_range(
     const void *src, size_t size, CoreCoord core_start, CoreCoord core_end, uint64_t addr, NocId noc) {
     UMD_ASSERT(
-        get_soc_descriptor().noc_translation_enabled,
+        get_soc_descriptor().get_noc_translation_enabled(),
         error::RuntimeError,
         "Multicast not implemented for devices without NOC translation enabled.");
     ZoneScopedC(tracy::Color::Orange);
@@ -448,7 +431,7 @@ void TTDevice::write_to_core_range(
 
 void TTDevice::write_to_core_range(const void *src, size_t size, uint64_t addr, NocId noc) {
     UMD_ASSERT(
-        get_soc_descriptor().noc_translation_enabled,
+        get_soc_descriptor().get_noc_translation_enabled(),
         error::RuntimeError,
         "Multicast not implemented for devices without NOC translation enabled.");
     auto [start, end] =
@@ -562,6 +545,20 @@ void TTDevice::dma_write_zero_copy(uint64_t src_iova, uint64_t dst_addr, size_t 
         get_dma_interface()->dma_write_zero_copy(src_iova, dst_addr, size, resolve_coordinate(core, noc), noc);
     if (!dma_success) {
         UMD_THROW(error::RuntimeError, "DMA zero-copy write failed: no DMA buffer allocated for this device.");
+    }
+}
+
+void TTDevice::dma_write_to_core_range_zero_copy(
+    uint64_t src_iova, uint64_t dst_addr, size_t size, CoreCoord core_start, CoreCoord core_end, NocId noc) {
+    ZoneScopedC(tracy::Color::MediumPurple);
+    if (is_remote()) {
+        UMD_THROW(error::RuntimeError, "DMA zero-copy write to core range not supported for remote device.");
+    }
+    bool dma_success = get_dma_interface()->dma_multicast_write_zero_copy(
+        src_iova, dst_addr, size, resolve_coordinate(core_start, noc), resolve_coordinate(core_end, noc), noc);
+    if (!dma_success) {
+        UMD_THROW(
+            error::RuntimeError, "DMA zero-copy write to core range failed: no DMA buffer allocated for this device.");
     }
 }
 

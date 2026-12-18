@@ -110,9 +110,8 @@ std::optional<uint32_t> TTSimProtocol::get_lane_count() const { return std::null
 
 std::optional<int> TTSimProtocol::get_physical_slot() const { return std::nullopt; }
 
-// The address is the endpoint's BDF inside the simulator image; it reads 0:00.0 before attach() and in the
-// multichip-ABI mode, which reaches chips by id rather than by BDF. The simulator sits on no board or host bus,
-// so it has no subsystem ID, NUMA node, slot, trained link or IOMMU.
+// The address is the endpoint's BDF inside the simulator image; it reads 0:00.0 before attach(). The simulator
+// sits on no board or host bus, so it has no subsystem ID, NUMA node, slot, trained link or IOMMU.
 PcieDeviceInfo TTSimProtocol::get_device_info() const {
     const uint32_t bdf = communicator_ != nullptr ? communicator_->get_pci_bdf().value_or(0) : 0;
     return PcieDeviceInfo{

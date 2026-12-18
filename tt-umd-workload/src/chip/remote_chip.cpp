@@ -13,7 +13,7 @@
 
 #include "tt-umd-utils/internal/tracy.hpp"
 #include "tt-umd/soc_descriptor.hpp"
-#include "tt-umd/system_memory/sysmem_manager.hpp"
+#include "tt-umd/system_memory/system_memory_allocator.hpp"
 #include "tt-umd/tt_device/remote_communication.hpp"
 #include "tt-umd/tt_device/tt_device.hpp"
 #include "tt-umd/types/cluster_descriptor_types.hpp"
@@ -57,7 +57,7 @@ std::unique_ptr<RemoteChip> RemoteChip::create_for_simulation(
 }
 
 RemoteChip::RemoteChip(Chip* local_chip, std::unique_ptr<TTDevice> remote_tt_device, ChipInfo chip_info) :
-    Chip(chip_info, remote_tt_device->get_soc_descriptor().arch), local_chip_(local_chip), is_simulation_(true) {
+    Chip(chip_info, remote_tt_device->get_soc_descriptor().get_arch()), local_chip_(local_chip), is_simulation_(true) {
     remote_communication_ = remote_tt_device->get_remote_communication();
     tt_device_ = std::move(remote_tt_device);
 }

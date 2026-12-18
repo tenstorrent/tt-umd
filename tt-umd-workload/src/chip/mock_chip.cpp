@@ -14,7 +14,8 @@ namespace tt::umd {
 
 static_assert(!std::is_abstract<MockChip>(), "MockChip must be non-abstract.");
 
-MockChip::MockChip(const SocDescriptor& soc_descriptor) : Chip(soc_descriptor.arch), soc_descriptor_(soc_descriptor) {}
+MockChip::MockChip(const SocDescriptor& soc_descriptor) :
+    Chip(soc_descriptor.get_arch()), soc_descriptor_(soc_descriptor) {}
 
 bool MockChip::is_mmio_capable() const { return false; }
 

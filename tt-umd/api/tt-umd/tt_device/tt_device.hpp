@@ -22,8 +22,8 @@
 #include "tt-umd/firmware/firmware_info_provider.hpp"
 #include "tt-umd/firmware_telemetry/arc_telemetry_reader.hpp"
 #include "tt-umd/firmware_telemetry/firmware_telemetry_reader.hpp"
+#include "tt-umd/io_window/io_window.hpp"
 #include "tt-umd/pcie/pci_device.hpp"
-#include "tt-umd/pcie/tlb_window.hpp"
 #include "tt-umd/soc_arch_descriptor.hpp"
 #include "tt-umd/soc_descriptor.hpp"
 #include "tt-umd/topology/ip_block_layout.hpp"
@@ -56,7 +56,6 @@ namespace tt::umd {
 class ArcTelemetryReader;
 class DeviceFirmware;
 class RemoteCommunication;
-class SimulationSysmemManager;
 class SystemMemoryAllocator;
 class DmaInterface;
 class JtagInterface;
@@ -152,9 +151,8 @@ public:
      */
     bool is_noc_hung(NocId noc, HangAction action = HangAction::THROW);
 
-    // Read/write functions that always use same TLB entry. This is not supposed to be used
-    // on any code path that is performance critical. It is used to read/write the data needed
-    // to get the information to form cluster of chips, or just use base TTDevice functions.
+    // Device memory reads/writes. The host may merge and reorder the accesses (PCIe maps them
+    // write-combined), so registers must go through read_ctrl/write_ctrl instead.
     // A transport that cannot honour the requested ordering serves it as IoOrdering::STRICT.
     virtual void read_data(
         void *mem_ptr,
@@ -269,6 +267,29 @@ public:
      */
     virtual void dma_write_zero_copy(
         uint64_t src_iova, uint64_t dst_addr, size_t size, CoreCoord core, NocId noc = NocId::DEFAULT_NOC);
+
+    /**
+     * @brief Executes a zero-copy multicast Host-to-Device DMA transfer.
+     *
+     * Broadcasts data to a rectangular grid of cores directly from caller-managed pinned host memory, bypassing the
+     * internal staging buffer. Unlike dma_write_to_core_range, there is no non-DMA fallback: this throws if DMA is
+     * unavailable.
+     *
+     * @param src_iova IOVA of the source pinned host memory buffer.
+     * @param dst_addr Destination address on the target device cores.
+     * @param size Number of bytes to transfer.
+     * @param core_start Top-left core coordinate of the multicast grid.
+     * @param core_end Bottom-right core coordinate of the multicast grid.
+     * @param noc Physical network to route the transaction over. Defaults to NocId::DEFAULT_NOC.
+     * @throws error::RuntimeError if the device has no DmaInterface or its DMA is unavailable.
+     */
+    void dma_write_to_core_range_zero_copy(
+        uint64_t src_iova,
+        uint64_t dst_addr,
+        size_t size,
+        CoreCoord core_start,
+        CoreCoord core_end,
+        NocId noc = NocId::DEFAULT_NOC);
 
     /**
      * @brief Starts a zero-copy Host-to-Device DMA transfer without waiting for it.
@@ -542,22 +563,6 @@ public:
     void deassert_risc_reset(
         CoreCoord core, const RiscType selected_riscs, bool staggered_start = false, NocId noc = NocId::DEFAULT_NOC);
 
-    virtual SimulationSysmemManager *get_sysmem_manager() { return nullptr; }
-
-    /**
-     * Allocate a TlbWindow for use by callers.
-     *
-     * Simulation TTDevice subclasses override this to allocate from their in-process bitmap and build
-     * the appropriate sim-backend TlbWindow. Other devices build their windows in the model, so the
-     * default throws.
-     *
-     * @param config tlb_data configuration applied to the new window.
-     * @param mapping UC or WC.
-     * @param size Requested TLB size in bytes (0 means try arch-supported sizes in order).
-     */
-    virtual std::unique_ptr<TlbWindow> get_io_window(
-        tlb_data config, TlbMapping mapping = TlbMapping::WC, size_t size = 0);
-
     /**
      * @brief Creates an I/O window mapping a region of host virtual address space to device address space.
      *
@@ -576,6 +581,7 @@ public:
      * See @ref HostIoWindowConfig.
      * @param ordering Transaction ordering mode to apply to the mapping.
      * @return An exclusively owned handle to the newly created @ref IoWindow.
+     * @throws error::RuntimeError if this device cannot map I/O windows, e.g. a chip reached over a remote link.
      */
     std::unique_ptr<IoWindow> create_io_window(
         TargetIoWindowConfig target, HostIoWindowConfig host, IoOrdering ordering = IoOrdering::STRICT);

@@ -23,6 +23,7 @@
 #include "tt-umd-workload/cluster.hpp"
 #include "tt-umd/arch/architecture_registers.hpp"
 #include "tt-umd/cluster_descriptor.hpp"
+#include "tt-umd/io_window/io_window.hpp"
 #include "tt-umd/pcie/pci_device.hpp"
 #include "tt-umd/soc_descriptor.hpp"
 #include "tt-umd/system_memory/sysmem_buffer.hpp"
@@ -36,6 +37,7 @@
 #include "tt-umd/types/cluster_descriptor_types.hpp"
 #include "tt-umd/types/communication_protocol.hpp"
 #include "tt-umd/types/core_coordinates.hpp"
+#include "tt-umd/types/io_window_config.hpp"
 #include "tt-umd/types/xy_pair.hpp"
 #include "tt-umd/utils/error.hpp"
 #include "tt-umd/utils/kmd_versions.hpp"
@@ -43,6 +45,27 @@
 
 using namespace tt;
 using namespace tt::umd;
+
+TEST(ApiTTDeviceTest, EnumeratedDevicesCanBeCreated) {
+    for (int device_id : enumerate_tt_devices()) {
+        std::unique_ptr<TTDevice> tt_device = create_tt_device(device_id);
+        EXPECT_EQ(tt_device->get_communication_device_id(), device_id);
+    }
+}
+
+TEST(ApiTTDeviceTest, EnumerateUnsupportedTransportThrows) {
+    EXPECT_THROW(enumerate_tt_devices(IODeviceType::JTAG), error::UmdException<error::RuntimeError>);
+}
+
+TEST(ApiTTDeviceTest, ArchMatchesCreatedDevice) {
+    for (int device_id : enumerate_tt_devices()) {
+        EXPECT_EQ(get_tt_device_arch(device_id), create_tt_device(device_id)->get_arch());
+    }
+}
+
+TEST(ApiTTDeviceTest, ArchUnsupportedTransportThrows) {
+    EXPECT_THROW(get_tt_device_arch(0, IODeviceType::JTAG), error::UmdException<error::RuntimeError>);
+}
 
 TEST(ApiTTDeviceTest, BasicTTDeviceIO) {
     std::vector<int> pci_device_ids = PCIDevice::enumerate_devices();
@@ -88,13 +111,13 @@ TEST(ApiTTDeviceTest, TTDeviceRegIO) {
 
         CoreCoord tensix_core = soc_desc.get_cores(CoreType::TENSIX, CoordSystem::TRANSLATED)[0];
 
-        tt_device->write_data(data_write0.data(), tensix_core, address, data_write0.size() * sizeof(uint32_t));
-        tt_device->read_data(data_read.data(), tensix_core, address, data_read.size() * sizeof(uint32_t));
+        tt_device->write_ctrl(data_write0.data(), tensix_core, address, data_write0.size() * sizeof(uint32_t));
+        tt_device->read_ctrl(data_read.data(), tensix_core, address, data_read.size() * sizeof(uint32_t));
         ASSERT_EQ(data_write0, data_read);
         data_read = std::vector<uint32_t>(data_write0.size(), 0);
 
-        tt_device->write_data(data_write1.data(), tensix_core, address, data_write1.size() * sizeof(uint32_t));
-        tt_device->read_data(data_read.data(), tensix_core, address, data_read.size() * sizeof(uint32_t));
+        tt_device->write_ctrl(data_write1.data(), tensix_core, address, data_write1.size() * sizeof(uint32_t));
+        tt_device->read_ctrl(data_read.data(), tensix_core, address, data_read.size() * sizeof(uint32_t));
         ASSERT_EQ(data_write1, data_read);
         data_read = std::vector<uint32_t>(data_write0.size(), 0);
 
@@ -363,12 +386,28 @@ TEST(ApiTTDeviceTest, RemoteDeviceHasNoSystemMemoryAllocator) {
     }
 }
 
+// A remote device has no host mapping into its own address space, so it cannot hand out an I/O window.
+TEST(ApiTTDeviceTest, RemoteDeviceCannotCreateIoWindow) {
+    std::unique_ptr<Cluster> cluster = test_utils::make_default_test_cluster();
+    if (cluster->get_target_remote_device_ids().empty()) {
+        GTEST_SKIP() << "No remote chips in the cluster.";
+    }
+
+    for (ChipId chip_id : cluster->get_target_remote_device_ids()) {
+        TTDevice* tt_device = cluster->get_chip(chip_id)->get_tt_device();
+        const CoreCoord tensix_core =
+            tt_device->get_soc_descriptor().get_cores(CoreType::TENSIX, CoordSystem::TRANSLATED)[0];
+
+        EXPECT_THROW(
+            tt_device->create_io_window({.core_start = {tensix_core.x, tensix_core.y}, .addr = 0x100}, {.size = 4096}),
+            error::UmdException<error::RuntimeError>);
+    }
+}
+
 TEST(ApiTTDeviceTest, MulticastIO) {
     std::vector<int> pci_device_ids = PCIDevice::enumerate_devices();
 
-    std::map<int, PciDeviceInfo> pci_devices_info = PCIDevice::enumerate_devices_info();
-
-    const tt::ARCH arch = pci_devices_info.at(pci_device_ids[0]).get_arch();
+    const tt::ARCH arch = get_tt_device_arch(pci_device_ids[0]);
 
     tt_xy_pair xy_start;
     tt_xy_pair xy_end;

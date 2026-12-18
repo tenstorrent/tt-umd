@@ -129,7 +129,7 @@ TEST_P(TestDeviceIOFixture, RemoteFlush) {
             continue;
         }
 
-        if (soc_desc.arch != tt::ARCH::WORMHOLE_B0) {
+        if (soc_desc.get_arch() != tt::ARCH::WORMHOLE_B0) {
             std::cout << "Skipping remote chip " << chip_id << " because it is not a wormhole_b0 chip." << std::endl;
             continue;
         }
@@ -299,7 +299,7 @@ TEST_P(TestMulticastWriteFixture, TestMulticastWrite) {
         ClusterOptions{.num_host_mem_ch_per_mmio_device = sysmem_enabled ? 1 : 0});
 
     const ChipId first_chip = *cluster->get_target_device_ids().begin();
-    if (use_noc0 && cluster->get_soc_descriptor(first_chip).arch == tt::ARCH::BLACKHOLE) {
+    if (use_noc0 && cluster->get_soc_descriptor(first_chip).get_arch() == tt::ARCH::BLACKHOLE) {
         GTEST_SKIP() << "Blackhole does not support NOC0 multicast.";
     }
 
@@ -637,7 +637,7 @@ TEST_F(TestDeviceIOFixture, SysmemReadWrite) {
 
     std::unique_ptr<Cluster> cluster =
         test_utils::make_default_test_cluster(ClusterOptions{.num_host_mem_ch_per_mmio_device = channels});
-    if (cluster->get_soc_descriptor(0).arch == tt::ARCH::QUASAR) {
+    if (cluster->get_soc_descriptor(0).get_arch() == tt::ARCH::QUASAR) {
         GTEST_SKIP() << "Skipping the test for quasar since Sysmem is not supported yet.";
     }
 

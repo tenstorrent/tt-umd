@@ -156,8 +156,8 @@ void bind_soc_descriptor(nb::module_ &m) {
             nb::rv_policy::reference_internal,
             release_gil(),
             "Get the SocArchDescriptor this SocDescriptor is built from")
-        .def_ro("harvesting_masks", &SocDescriptor::harvesting_masks)
-        .def_ro("noc_translation_enabled", &SocDescriptor::noc_translation_enabled)
+        .def_prop_ro("harvesting_masks", &SocDescriptor::get_harvesting_masks)
+        .def_prop_ro("noc_translation_enabled", &SocDescriptor::get_noc_translation_enabled)
         .def(
             "get_cores",
             &SocDescriptor::get_cores,

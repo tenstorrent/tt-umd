@@ -736,8 +736,8 @@ TEST(SocDescriptor, SerializeSimulatorBlackhole) {
     std::filesystem::path file_path = soc_descriptor.serialize_to_file();
     SocDescriptor soc(
         std::make_shared<SocArchDescriptor>(file_path.string()),
-        {.noc_translation_enabled = soc_descriptor.noc_translation_enabled,
-         .harvesting_masks = soc_descriptor.harvesting_masks});
+        {.noc_translation_enabled = soc_descriptor.get_noc_translation_enabled(),
+         .harvesting_masks = soc_descriptor.get_harvesting_masks()});
 }
 
 TEST(SocDescriptor, SerializeSimulatorQuasar) {
@@ -750,8 +750,8 @@ TEST(SocDescriptor, SerializeSimulatorQuasar) {
     std::filesystem::path file_path = soc_descriptor.serialize_to_file();
     SocDescriptor soc(
         std::make_shared<SocArchDescriptor>(file_path.string()),
-        {.noc_translation_enabled = soc_descriptor.noc_translation_enabled,
-         .harvesting_masks = soc_descriptor.harvesting_masks});
+        {.noc_translation_enabled = soc_descriptor.get_noc_translation_enabled(),
+         .harvesting_masks = soc_descriptor.get_harvesting_masks()});
 }
 
 TEST(SocDescriptor, SocDescriptorWormholeNoDispatchCores) {
@@ -869,3 +869,14 @@ INSTANTIATE_TEST_SUITE_P(
         BoundingRectangleCase{"Column0RowsZeroOneElevenHarvested", 1 << 0},
         BoundingRectangleCase{"Column9RowsZeroOneElevenHarvested", 1 << 4}),
     [](const ::testing::TestParamInfo<BoundingRectangleCase>& info) { return info.param.name; });
+
+// The base API spec lets callers omit the NOC when translating; a literal core passes through unchanged.
+TEST(SocDescriptor, TranslateChipCoordWithoutNocId) {
+    const SocDescriptor soc_desc(
+        std::make_shared<SocArchDescriptor>(test_utils::get_soc_desc_path("wormhole_b0_8x10.yaml")),
+        {.noc_translation_enabled = true});
+    const CoreCoord literal_core(1, 2);
+
+    EXPECT_EQ(soc_desc.translate_chip_coord_to_translated(literal_core), tt_xy_pair(1, 2));
+    EXPECT_EQ(soc_desc.translate_chip_coord_to_translated_coord(literal_core), literal_core);
+}

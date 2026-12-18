@@ -45,6 +45,7 @@
 #include "tt-umd/simulation/simulation_connector.hpp"
 #include "tt-umd/simulation/simulation_device_identity.hpp"
 #include "tt-umd/simulation/simulation_server_protocol.hpp"
+#include "tt-umd/simulation/simulator_paths.hpp"
 #include "tt-umd/types/arch.hpp"
 #include "tt-umd/types/cluster_types.hpp"
 
@@ -118,7 +119,8 @@ void redirect_standard_streams(const std::filesystem::path& log) {
 int cmd_start(const std::filesystem::path& simulator_path, bool detach) {
     // Claim the directory up front rather than letting Cluster pick one: it names the log, it is
     // reported on stdout in a form a caller can parse (Cluster logs it too, but a log line is not an
-    // interface), and failing to claim one stays visible in the foreground.
+    // interface), and failing to claim one stays visible in the foreground. A detached host inherits
+    // the claim across the fork below and keeps it after this parent returns.
     const std::filesystem::path server_directory = SimulationConnector::allocate_server_directory();
 
     // Write end of the readiness pipe once detached; -1 while running in the foreground. The child
@@ -172,7 +174,7 @@ int cmd_start(const std::filesystem::path& simulator_path, bool detach) {
     // target_devices empty then means "every chip in it". Without one, Cluster falls back to a mock
     // descriptor built *from* target_devices -- so leaving it empty there yields a Cluster with zero
     // chips that serves zero sockets. Name chip 0 in that case, and only that case.
-    if (!std::filesystem::exists(SimulationChip::get_cluster_descriptor_path_from_simulator_path(simulator_path))) {
+    if (!std::filesystem::exists(get_simulator_cluster_descriptor_path(simulator_path))) {
         options.target_devices = {0};
     }
     // Serving the per-chip sockets is opt-in, and it is this tool's whole job.

@@ -710,15 +710,15 @@ std::unique_ptr<ClusterDescriptor> ClusterDescriptor::create_mock_cluster(
             // TODO (#450): Add Quasar configuration. Until the hardware spec is finalized
             // we leave all harvesting masks at 0 rather than borrowing Blackhole's silicon
             // example, which doesn't apply to Quasar's ETH layout.
-            board_type = BoardType::UNKNOWN;
+            board_type = BoardType::CUSTOM_BOARD;
             break;
         case tt::ARCH::BLACKHOLE:
-            board_type = BoardType::UNKNOWN;
+            board_type = BoardType::CUSTOM_BOARD;
             // Example value from silicon machine.
             harvesting_masks.eth_harvesting_mask = 0x120;
             break;
         default:
-            board_type = BoardType::UNKNOWN;
+            board_type = BoardType::CUSTOM_BOARD;
             log_error(LogUMD, "Unsupported architecture for mock cluster");
             break;
     }
@@ -881,16 +881,14 @@ void load_chips_from_connectivity_descriptor(const YAML::Node &yaml, ClusterDesc
 
             uint64_t board_id = boardEntry[0]["board_id"].as<std::uint64_t>();
             const std::string &board_type_str = boardEntry[1]["board_type"].as<std::string>();
-            BoardType board_type = board_type_from_string(board_type_str);
-
-            if (board_type == BoardType::UNKNOWN) {
-                log_warning(
-                    LogUMD,
-                    "Unknown board type '{}' for board id {}. "
-                    "Defaulting to UNKNOWN",
-                    board_type_str,
-                    board_id);
+            // A board UMD has no support for is described as custom_board, so any other unrecognized string is a
+            // mistake in the descriptor rather than a custom board.
+            if (board_type_name_map.count(to_lower(board_type_str)) == 0) {
+                UMD_THROW(
+                    error::RuntimeError,
+                    fmt::format("Unknown board type '{}' for board id {}.", board_type_str, board_id));
             }
+            BoardType board_type = board_type_from_string(board_type_str);
 
             for (const auto &chip_node : boardEntry[2]["chips"]) {
                 const ChipId chip_id = chip_node.as<ChipId>();
@@ -1403,7 +1401,7 @@ bool ClusterDescriptor::verify_board_info_for_chips(bool check_chip_count) {
         for (const auto &[board_id, chips] : board_to_chips) {
             const BoardType board_type = get_board_type_from_board_id(board_id);
             // An unknown board has no expected chip count to check against.
-            if (board_type == BoardType::UNKNOWN) {
+            if (board_type == BoardType::CUSTOM_BOARD) {
                 continue;
             }
             const uint32_t number_chips_from_board = get_number_of_chips_from_board_type(board_type);
@@ -1448,7 +1446,7 @@ bool ClusterDescriptor::verify_harvesting_information() {
 
         const BoardType board_type = get_board_type(chip);
         // An unknown board has no expected harvesting to check against.
-        if (board_type == BoardType::UNKNOWN) {
+        if (board_type == BoardType::CUSTOM_BOARD) {
             continue;
         }
 

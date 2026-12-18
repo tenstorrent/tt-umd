@@ -25,23 +25,6 @@ namespace tt::umd {
 
 SocArchDescriptor::SocArchDescriptor(tt::ARCH arch_enum) {
     arch_ = arch_enum;
-    load_from_arch_constants();
-    build_derived_data();
-}
-
-SocArchDescriptor::SocArchDescriptor(const std::string& soc_descriptor_path) {
-    device_descriptor_file_path_ = soc_descriptor_path;
-    std::ifstream soc_descriptor_file(device_descriptor_file_path_);
-    if (soc_descriptor_file.fail()) {
-        UMD_THROW(error::RuntimeError, "SoC descriptor file does not exist at path: " + device_descriptor_file_path_);
-    }
-    soc_descriptor_file.close();
-    YAML::Node device_descriptor_yaml = YAML::LoadFile(device_descriptor_file_path_);
-    load_from_yaml(device_descriptor_yaml);
-    build_derived_data();
-}
-
-void SocArchDescriptor::load_from_arch_constants() {
     switch (arch_) {
         case tt::ARCH::WORMHOLE_B0:
             grid_size_ = wormhole::GRID_SIZE;
@@ -95,6 +78,19 @@ void SocArchDescriptor::load_from_arch_constants() {
         default:
             UMD_THROW(error::RuntimeError, "Invalid architecture for creating SocArchDescriptor.");
     }
+    build_derived_data();
+}
+
+SocArchDescriptor::SocArchDescriptor(const std::string& soc_descriptor_path) {
+    device_descriptor_file_path_ = soc_descriptor_path;
+    std::ifstream soc_descriptor_file(device_descriptor_file_path_);
+    if (soc_descriptor_file.fail()) {
+        UMD_THROW(error::RuntimeError, "SoC descriptor file does not exist at path: " + device_descriptor_file_path_);
+    }
+    soc_descriptor_file.close();
+    YAML::Node device_descriptor_yaml = YAML::LoadFile(device_descriptor_file_path_);
+    load_from_yaml(device_descriptor_yaml);
+    build_derived_data();
 }
 
 tt::ARCH SocArchDescriptor::get_arch_from_path(const std::string& soc_descriptor_path) {

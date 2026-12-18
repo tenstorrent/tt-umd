@@ -133,9 +133,6 @@ private:
     // Load from YAML node.
     void load_from_yaml(YAML::Node& device_descriptor_yaml);
 
-    // Load from the hardcoded constants of arch_.
-    void load_from_arch_constants();
-
     // Helper for YAML parsing.
     static std::vector<tt_xy_pair> convert_to_tt_xy_pair(const std::vector<std::string>& core_strings);
     static std::vector<std::vector<tt_xy_pair>> convert_dram_cores_from_yaml(

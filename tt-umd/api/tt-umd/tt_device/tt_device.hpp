@@ -593,8 +593,6 @@ public:
      * Empty for a device that is not part of one, or whose model does not identify them. The device's
      * own IO goes over one of them.
      */
-    // TODO: temporary - this and get_flat_address() stay virtual only until the RTL simulation backend answers them
-    // from its model.
     virtual std::vector<AccessPointId> get_access_points() const;
 
     /**

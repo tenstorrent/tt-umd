@@ -18,7 +18,8 @@ namespace tt::umd {
 /**
  * Discover the simulator options.simulation names as having the topology declared_topology declares, the way
  * TopologyDiscovery::discover takes a cluster_descriptor.yaml shipped beside a TTSim image: each chip's architecture is
- * checked against the simulator's, the chips are selected by options.simulation->target_devices, and a device is
+ * checked against the simulator's (for an RTL build that ships no SoC descriptor, against the architecture of
+ * options.soc_descriptor_path), the chips are selected by options.simulation->target_devices, and a device is
  * opened and initialized for each selected chip, MMIO-capable chips on the simulator's endpoints and the rest over
  * Ethernet through them.
  *

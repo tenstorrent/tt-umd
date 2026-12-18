@@ -51,10 +51,8 @@ the tests that pass in the VM; the workflow gives each excluded group its reason
 example because ttsim's ARC runs no firmware, and some end QEMU rather than failing, because they
 reach something ttsim does not model and take the whole run down with them. ttsim does not model a
 TLB window's `noc_sel`, so the NOC 1 tests, `ApiNocCleanupWriteTest.WritesWhenDestroyed` among them
-(its NOC 1 pass goes through tt-kmd's TLB), are left out. On a P150 it opens the chip and runs the
-TLB window suites (`TestTlb`, `TestTlbRegisterReconfigure` and the `DynamicTLB_RW` tests). The guest
-has no hugepages, so a test that needs host memory through one, such as `UnalignedTLB_RW`, fails
-there.
+(its NOC 1 pass goes through tt-kmd's TLB), are left out. The guest has no hugepages, so a test that
+needs host memory through one, such as `UnalignedTLB_RW`, fails there.
 
 ## Grendel
 

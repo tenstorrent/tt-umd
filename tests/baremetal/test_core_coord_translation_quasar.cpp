@@ -21,14 +21,15 @@
 #include "tt-umd/types/core_coordinates.hpp"
 #include "tt-umd/types/xy_pair.hpp"
 #include "tt-umd/utils/common.hpp"
+#include "tt-umd/utils/error.hpp"
 
 using namespace tt;
 using namespace tt::umd;
 
 // QuasarCoordinateManager currently maps every NOC0 coordinate to itself in
 // the TRANSLATED system (see #2494). These tests assert that identity mapping
-// for every core type the manager handles, plus the logical/NOC0/NOC1 and
-// harvesting plumbing inherited from CoordinateManager.
+// for every core type the manager handles, plus the logical/NOC0 and
+// harvesting plumbing inherited from CoordinateManager. Quasar has no NOC1.
 
 namespace {
 
@@ -186,29 +187,42 @@ TEST(CoordinateManager, CoordinateManagerQuasarETHHarvestingThrows) {
         std::runtime_error);
 }
 
-// NOC0 <-> NOC1 round-trip uses grendel::NOC0_X_TO_NOC1_X / NOC0_Y_TO_NOC1_Y.
-TEST(CoordinateManager, CoordinateManagerQuasarNoc1Noc0Mapping) {
+// Quasar has no NOC1, so the coordinate manager knows no NOC1 coordinate for any core type.
+class CoordinateManagerQuasarNoNoc1 : public ::testing::TestWithParam<CoreType> {};
+
+TEST_P(CoordinateManagerQuasarNoNoc1, TranslateToNoc1Throws) {
+    std::shared_ptr<CoordinateManager> cm = CoordinateManager::create_coordinate_manager(tt::ARCH::QUASAR, true);
+    const CoreCoord core_noc0 = cm->get_cores(GetParam()).front();
+
+    EXPECT_THROW(cm->translate_coord_to(core_noc0, CoordSystem::NOC1), error::UmdException<error::RuntimeError>);
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    CoordinateManager,
+    CoordinateManagerQuasarNoNoc1,
+    ::testing::Values(CoreType::TENSIX, CoreType::DRAM, CoreType::ETH, CoreType::ARC, CoreType::PCIE),
+    [](const ::testing::TestParamInfo<CoreType>& info) { return to_str(info.param); });
+
+// Each type's first core at its NOC1 coordinate under a Blackhole-style mirrored NOC1 grid (16 - x, 11 - y). Quasar has
+// no NOC1, so even these coordinates must not translate.
+class CoordinateManagerQuasarNoNoc1Input : public ::testing::TestWithParam<CoreCoord> {};
+
+TEST_P(CoordinateManagerQuasarNoNoc1Input, TranslateFromNoc1Throws) {
     std::shared_ptr<CoordinateManager> cm = CoordinateManager::create_coordinate_manager(tt::ARCH::QUASAR, true);
 
-    auto check_round_trip = [&cm](const std::vector<tt_xy_pair>& cores, CoreType core_type) {
-        for (const tt_xy_pair& core_noc0 : cores) {
-            const CoreCoord noc0(core_noc0.x, core_noc0.y, core_type, CoordSystem::NOC0);
-            const CoreCoord noc1 = cm->translate_coord_to(noc0, CoordSystem::NOC1);
-            EXPECT_EQ(noc1.x, grendel::NOC0_X_TO_NOC1_X[core_noc0.x]);
-            EXPECT_EQ(noc1.y, grendel::NOC0_Y_TO_NOC1_Y[core_noc0.y]);
-
-            const CoreCoord noc0_back = cm->translate_coord_to(noc1, CoordSystem::NOC0);
-            EXPECT_EQ(noc0_back.x, core_noc0.x);
-            EXPECT_EQ(noc0_back.y, core_noc0.y);
-        }
-    };
-
-    check_round_trip(grendel::TENSIX_CORES_NOC0, CoreType::TENSIX);
-    check_round_trip(grendel::DRAM_LOCATIONS, CoreType::DRAM);
-    check_round_trip(grendel::ETH_CORES_NOC0, CoreType::ETH);
-    check_round_trip(grendel::ARC_CORES_NOC0, CoreType::ARC);
-    check_round_trip(grendel::PCIE_CORES_NOC0, CoreType::PCIE);
+    EXPECT_THROW(cm->translate_coord_to(GetParam(), CoordSystem::NOC0), error::UmdException<error::RuntimeError>);
 }
+
+INSTANTIATE_TEST_SUITE_P(
+    CoordinateManager,
+    CoordinateManagerQuasarNoNoc1Input,
+    ::testing::Values(
+        CoreCoord(14, 9, CoreType::TENSIX, CoordSystem::NOC1),
+        CoreCoord(16, 11, CoreType::DRAM, CoordSystem::NOC1),
+        CoreCoord(15, 10, CoreType::ETH, CoordSystem::NOC1),
+        CoreCoord(8, 11, CoreType::ARC, CoordSystem::NOC1),
+        CoreCoord(14, 11, CoreType::PCIE, CoordSystem::NOC1)),
+    [](const ::testing::TestParamInfo<CoreCoord>& info) { return to_str(info.param.core_type); });
 
 // With noc_translation_enabled=false the base manager still installs the
 // identity NOC0 -> TRANSLATED defaults, so TRANSLATED lookups stay valid.

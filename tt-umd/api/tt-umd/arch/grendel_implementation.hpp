@@ -39,11 +39,6 @@ enum class arc_message_type {
 
 // DEVICE_DATA.
 inline constexpr tt_xy_pair GRID_SIZE = {12, 8};
-// Vectors for mapping NOC0 x and y coordinates to NOC1 x and y coordinates.
-// NOC0_X_TO_NOC1_X[noc0_x] is the NOC1 x coordinate corresponding to NOC0 x coordinate noc0_x.
-// NOC0_Y_TO_NOC1_Y[noc0_y] is the NOC1 y coordinate corresponding to NOC0 y coordinate noc0_y.
-static const std::vector<uint32_t> NOC0_X_TO_NOC1_X = {16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0};
-static const std::vector<uint32_t> NOC0_Y_TO_NOC1_Y = {11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0};
 inline constexpr tt_xy_pair TENSIX_GRID_SIZE = {8, 4};
 // clang-format off
 const static std::vector<tt_xy_pair> TENSIX_CORES_NOC0 = {
@@ -289,10 +284,6 @@ inline constexpr uint32_t SOFT_RESET_TRISC1 = 1 << 12;
 inline constexpr uint32_t SOFT_RESET_TRISC2 = 1 << 13;
 inline constexpr uint32_t SOFT_RESET_TRISC3 = 1 << 14;
 // inline constexpr uint32_t SOFT_RESET_STAGGERED_START = 1 << 31;
-
-// Return arc core pair that can be used to access ARC core on the device. This depends on information
-// whether NOC translation is enabled and if we want to use NOC0 or NOC1.
-tt_xy_pair get_arc_core(const bool noc_translation_enabled, const bool use_noc1);
 
 }  // namespace grendel
 

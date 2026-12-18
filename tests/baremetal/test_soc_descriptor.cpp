@@ -28,6 +28,7 @@
 #include "tt-umd/types/core_coordinates.hpp"
 #include "tt-umd/types/xy_pair.hpp"
 #include "tt-umd/utils/common.hpp"
+#include "tt-umd/utils/error.hpp"
 
 using namespace tt;
 using namespace tt::umd;
@@ -171,6 +172,15 @@ TEST(SocDescriptor, MemoryChannelsRejectNonMemoryCoreType) {
     SocDescriptor soc_desc(std::make_shared<SocArchDescriptor>(tt::ARCH::QUASAR));
 
     EXPECT_THROW(soc_desc.get_num_memory_channels(CoreType::TENSIX), std::runtime_error);
+}
+
+// Quasar has no NOC1, so a SocDescriptor built from the arch rejects NOC1 translation.
+TEST(SocDescriptor, QuasarFromArchRejectsNoc1) {
+    SocDescriptor soc_desc(std::make_shared<SocArchDescriptor>(tt::ARCH::QUASAR));
+
+    EXPECT_THROW(
+        soc_desc.translate_coord_to(CoreCoord(2, 2, CoreType::TENSIX, CoordSystem::NOC0), CoordSystem::NOC1),
+        error::UmdException<error::RuntimeError>);
 }
 
 TEST(SocDescriptor, MemoryBankSizeQuasarDram) {
@@ -846,7 +856,7 @@ TEST(CoordinateManager, DispatchCoreCoordinateTranslation) {
     const tt_xy_pair dispatch_noc0 = {5, 5};
     const std::vector<tt_xy_pair> dispatch_cores = {dispatch_noc0};
 
-    // Identity NOC0 <-> NOC1 mapping (Quasar is assumed to have identical NOC0/NOC1 layouts for now).
+    // Synthetic identity NOC0 <-> NOC1 mapping; only the DISPATCH translation plumbing is under test.
     const std::vector<uint32_t> noc0_to_noc1 = {0, 1, 2, 3, 4, 5, 6};
 
     std::shared_ptr<CoordinateManager> coordinate_manager = CoordinateManager::create_coordinate_manager(

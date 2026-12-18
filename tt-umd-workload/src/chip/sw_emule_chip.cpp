@@ -19,7 +19,7 @@
 #include "tt-umd/types/noc_id.hpp"
 #include "tt-umd/utils/error.hpp"
 #include "tt_device/sw_emule_device_memory.hpp"
-#include "tt_device/sw_emule_tt_device.hpp"
+#include "tt_device/tt_device_factory_internal.hpp"
 #include "tt_device_model/sw_emule_tt_device_model.hpp"
 
 namespace tt::umd {
@@ -33,7 +33,7 @@ SWEmuleChip::SWEmuleChip(
     Chip(soc_descriptor.get_arch()) {
     auto model = std::make_unique<SWEmuleTTDeviceModel>(soc_descriptor, chip_uid, num_host_mem_channels);
     emule_model_ = model.get();
-    tt_device_ = std::make_unique<SWEmuleTTDevice>(std::move(model), soc_descriptor);
+    tt_device_ = create_tt_device_with_soc_descriptor(std::move(model), soc_descriptor);
 }
 
 SWEmuleChip::~SWEmuleChip() = default;

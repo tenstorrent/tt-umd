@@ -149,6 +149,10 @@ public:
         return std::nullopt;
     }
 
+    // Not in Base API spec 1.1.0. Lets a device with a controllable clock, simulated or emulated, make progress while
+    // the host polls it. Silicon runs on its own, so the default does nothing.
+    virtual void advance_device_execution() {}
+
     // TODO: temporary - SocDescriptor shares ownership of the architecture descriptor, so TTDevice
     // needs the shared_ptr rather than the raw pointer the Base API exposes above. Delete once
     // SocDescriptor's ownership model is revisited.

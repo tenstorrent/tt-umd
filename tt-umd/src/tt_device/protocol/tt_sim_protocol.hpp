@@ -139,6 +139,8 @@ private:
     // (attach_client()/detach_client()).
     std::function<void()> setup_;
     std::function<void()> teardown_;
+    // Whether setup_ completed. A failed start leaves the backend half up, which teardown_ can't take down safely.
+    bool started_ = false;
 
     // Null in client mode.
     std::unique_ptr<TTSimCommunicator> communicator_;

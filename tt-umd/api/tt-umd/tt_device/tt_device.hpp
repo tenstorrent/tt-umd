@@ -98,7 +98,7 @@ public:
     // concrete model - lives in tt_device_factory.hpp, not here.
     explicit TTDevice(std::unique_ptr<TTDeviceModel> model);
 
-    ~TTDevice() = default;
+    ~TTDevice();
 
     ArchitectureImplementation *get_architecture_implementation();
     RemoteCommunication *get_remote_communication();

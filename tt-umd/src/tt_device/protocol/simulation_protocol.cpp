@@ -17,7 +17,7 @@
 #include "pcie/io_window_reconfigure.hpp"
 #include "pcie/simulation_tlb_allocator.hpp"
 #include "register_access.hpp"
-#include "tt-umd/simulation/simulation_client.hpp"
+#include "simulation/simulation_client.hpp"
 #include "tt-umd/types/core_coordinates.hpp"
 #include "tt-umd/types/noc_id.hpp"
 #include "tt-umd/utils/error.hpp"

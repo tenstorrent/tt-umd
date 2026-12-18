@@ -10,6 +10,7 @@
 #include <string>
 #include <utility>
 
+#include "tests/test_utils/fake_telemetry_reader.hpp"
 #include "tests/test_utils/protocol_mocks.hpp"
 #include "tt-umd/firmware/firmware_info_provider_implementation.hpp"
 #include "tt-umd/firmware_telemetry/firmware_telemetry_reader.hpp"
@@ -20,19 +21,6 @@ using namespace tt::umd;
 using namespace tt::umd::test_utils;
 
 namespace {
-
-// Serves a fixed telemetry table; a tag missing from it is one the firmware does not publish.
-class FakeTelemetryReader : public FirmwareTelemetryReader {
-public:
-    explicit FakeTelemetryReader(std::map<uint8_t, uint32_t> entries) : entries_(std::move(entries)) {}
-
-    uint32_t read_entry(uint8_t tag, NocId) override { return entries_.at(tag); }
-
-    bool is_entry_available(uint8_t tag, NocId) override { return entries_.count(tag) != 0; }
-
-private:
-    std::map<uint8_t, uint32_t> entries_;
-};
 
 std::optional<std::string> read_extended_board_id(std::map<uint8_t, uint32_t> telemetry_entries) {
     FakeTelemetryReader telemetry(std::move(telemetry_entries));

@@ -272,6 +272,29 @@ public:
         uint64_t src_iova, uint64_t dst_addr, size_t size, CoreCoord core, NocId noc = NocId::DEFAULT_NOC);
 
     /**
+     * @brief Executes a zero-copy multicast Host-to-Device DMA transfer.
+     *
+     * Broadcasts data to a rectangular grid of cores directly from caller-managed pinned host memory, bypassing the
+     * internal staging buffer. Unlike dma_write_to_core_range, there is no non-DMA fallback: this throws if DMA is
+     * unavailable.
+     *
+     * @param src_iova IOVA of the source pinned host memory buffer.
+     * @param dst_addr Destination address on the target device cores.
+     * @param size Number of bytes to transfer.
+     * @param core_start Top-left core coordinate of the multicast grid.
+     * @param core_end Bottom-right core coordinate of the multicast grid.
+     * @param noc Physical network to route the transaction over. Defaults to NocId::DEFAULT_NOC.
+     * @throws error::RuntimeError if the device has no DmaInterface or its DMA is unavailable.
+     */
+    void dma_write_to_core_range_zero_copy(
+        uint64_t src_iova,
+        uint64_t dst_addr,
+        size_t size,
+        CoreCoord core_start,
+        CoreCoord core_end,
+        NocId noc = NocId::DEFAULT_NOC);
+
+    /**
      * @brief Starts a zero-copy Host-to-Device DMA transfer without waiting for it.
      *
      * Only the calling thread sees the transfer finish, so it must poll dma_write_zero_copy_check() until
@@ -416,8 +439,7 @@ public:
     // Null when the device has none, which includes before init_device() has run.
     FirmwareTelemetryReader *get_firmware_telemetry_reader() const;
 
-    // Null when the device has none, which includes before init_device() has run. The firmware info getters below
-    // (board id, ASIC location and temperature, clock frequencies) report 0 in that case.
+    // Null when the device has none, which includes before init_device() has run.
     FirmwareInfoProvider *get_firmware_info_provider() const;
 
     /**
@@ -460,6 +482,7 @@ public:
      */
     uint32_t get_clock_freq([[maybe_unused]] NocId noc = NocId::DEFAULT_NOC) const;
 
+    // 0 when the device has no firmware info provider.
     uint32_t get_max_clock_freq([[maybe_unused]] NocId noc = NocId::DEFAULT_NOC) const;
 
     /**
@@ -478,14 +501,18 @@ public:
     // background thread.
     virtual void advance_device_execution();
 
+    // 0 when the device has no firmware info provider.
     uint64_t get_board_id() const;
 
+    // 0 when the device has no firmware info provider.
     uint8_t get_asic_location() const;
 
+    // CUSTOM_BOARD when the device has no firmware info provider.
     BoardType get_board_type() const;
 
     bool get_noc_translation_enabled([[maybe_unused]] NocId noc = NocId::DEFAULT_NOC) const;
 
+    // 0 when the device has no firmware info provider.
     double get_asic_temperature([[maybe_unused]] NocId noc = NocId::DEFAULT_NOC) const;
 
     /**

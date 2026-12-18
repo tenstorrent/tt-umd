@@ -26,6 +26,7 @@ TEST_F(Latency, SingleCall) {
     // An L1 address, so the register write does not change the state of the core.
     const uint64_t address = 0x1000;
     FirmwareInfoProvider* firmware_info = cluster->get_tt_device(mmio_chip)->get_firmware_info_provider();
+    ASSERT_NE(firmware_info, nullptr);
     uint32_t value = 0;
 
     const std::vector<std::string> context_variables = {"operation"};

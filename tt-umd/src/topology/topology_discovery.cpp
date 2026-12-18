@@ -731,7 +731,11 @@ bool TopologyDiscoveryBase::verify_eth_core_fw_version(TTDevice* tt_device, uint
 
     bool eth_fw_problem = false;
     if (!expected_eth_fw_version.has_value()) {
-        expected_eth_fw_version = tt_device->get_firmware_info_provider()->get_eth_fw_version_semver(options.noc);
+        // Without a firmware info provider there is no telemetry to take the version from, so the first core sets it.
+        FirmwareInfoProvider* info_provider = tt_device->get_firmware_info_provider();
+        if (info_provider != nullptr) {
+            expected_eth_fw_version = info_provider->get_eth_fw_version_semver(options.noc);
+        }
         if (expected_eth_fw_version.has_value()) {
             log_debug(LogUMD, "Expected ETH FW version from telemetry: {}", expected_eth_fw_version->to_string());
         } else {

@@ -521,7 +521,7 @@ TEST(ApiTTDeviceTest, BroadcastIO) {
     }
 }
 
-TEST(ApiTTDeviceTest, UninitializedError) {
+TEST(ApiTTDeviceTest, ValuesBeforeInit) {
     std::vector<int> pci_device_ids = PCIDevice::enumerate_devices();
     for (int pci_device_id : pci_device_ids) {
         std::unique_ptr<TTDevice> tt_device = create_tt_device(pci_device_id);

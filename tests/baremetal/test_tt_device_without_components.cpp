@@ -40,9 +40,14 @@ public:
 
 }  // namespace
 
-TEST(TTDeviceWithoutComponents, HangChecksReportNoHang) {
+TEST(TTDeviceWithoutComponents, BusHangCheckReportsNoHang) {
     TTDevice device(std::make_unique<ModelWithoutComponents>());
 
     EXPECT_FALSE(device.is_bus_hung());
+}
+
+TEST(TTDeviceWithoutComponents, NocHangCheckReportsNoHang) {
+    TTDevice device(std::make_unique<ModelWithoutComponents>());
+
     EXPECT_FALSE(device.is_noc_hung(NocId::NOC0));
 }

@@ -165,7 +165,6 @@ public:
     int worker_l1_size;
     int eth_l1_size;
     uint64_t dram_bank_size;
-    uint64_t l3_bank_size;
 
     // Passed through constructor.
     bool noc_translation_enabled;

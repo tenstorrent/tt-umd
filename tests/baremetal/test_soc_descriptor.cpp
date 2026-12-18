@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include <gtest/gtest.h>
+#include <unistd.h>
 
 #include <cstddef>
 #include <cstdint>
@@ -184,16 +185,33 @@ TEST(SocDescriptor, MemoryBankSizeL3IsZeroWhenNotDeclared) {
     EXPECT_EQ(soc_desc.get_memory_bank_size(CoreType::L3), 0);
 }
 
-TEST(SocDescriptor, MemoryBankSizeL3FromYaml) {
-    const std::filesystem::path path = std::filesystem::temp_directory_path() / "quasar_with_l3.yaml";
+namespace {
+
+// A Quasar descriptor that declares 256 MiB L3 banks, as an IP client's YAML would.
+SocDescriptor make_quasar_soc_descriptor_with_l3() {
+    const std::filesystem::path path =
+        std::filesystem::temp_directory_path() / ("quasar_with_l3_" + std::to_string(getpid()) + ".yaml");
     std::filesystem::copy_file(
         test_utils::get_soc_desc_path("quasar_32_arch.yaml"), path, std::filesystem::copy_options::overwrite_existing);
     std::ofstream(path, std::ios::app) << "\nl3_bank_size: 268435456\n";
 
     SocDescriptor soc_desc(std::make_shared<SocArchDescriptor>(path.string()));
     std::filesystem::remove(path);
+    return soc_desc;
+}
 
-    EXPECT_EQ(soc_desc.get_memory_bank_size(CoreType::L3), 268435456);
+}  // namespace
+
+TEST(SocDescriptor, MemoryBankSizeL3FromYaml) {
+    EXPECT_EQ(make_quasar_soc_descriptor_with_l3().get_memory_bank_size(CoreType::L3), 268435456);
+}
+
+TEST(SocDescriptor, MemoryBankSizeL3SurvivesSerialization) {
+    const std::filesystem::path file_path = make_quasar_soc_descriptor_with_l3().serialize_to_file();
+
+    SocDescriptor reloaded(std::make_shared<SocArchDescriptor>(file_path.string()));
+
+    EXPECT_EQ(reloaded.get_memory_bank_size(CoreType::L3), 268435456);
 }
 
 TEST(SocDescriptor, MemoryBankSizeRejectsNonMemoryCoreType) {

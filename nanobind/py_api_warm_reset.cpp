@@ -46,7 +46,9 @@ void bind_warm_reset(nb::module_ &m) {
             release_gil(),
             "Perform a warm reset of the device using chip IDs. reset_m3 flag sends specific ARC message to do a M3 "
             "board level reset. secondary_bus_reset flag performs a RESET_PCIE_LINK before issuing the ASIC reset. "
-            "m3_delay_s is the post-reset wait time in seconds when reset_m3 is True (default 20s).")
+            "m3_delay_s is the post-reset wait time in seconds when reset_m3 is True (default 20s). "
+            "An empty chip_ids list resets every device. Chip IDs that name no device (negative or out of range) are "
+            "skipped; if none names a device, nothing is reset and False is returned.")
         .def_static(
             "warm_reset_pci_bdfs",
             &WarmReset::warm_reset_pci_bdfs,
@@ -58,7 +60,10 @@ void bind_warm_reset(nb::module_ &m) {
             release_gil(),
             "Perform a warm reset of the device using PCI BDFs. reset_m3 flag sends specific ARC message to do a M3 "
             "board level reset. secondary_bus_reset flag performs a RESET_PCIE_LINK before issuing the ASIC reset. "
-            "m3_delay_s is the post-reset wait time in seconds when reset_m3 is True (default 20s).")
+            "m3_delay_s is the post-reset wait time in seconds when reset_m3 is True (default 20s). "
+            "BDFs are lowercase hex 'domain:bus:device.function' (e.g. '0000:01:00.0'). An empty pci_bdfs list "
+            "resets every device. BDFs that name no device are skipped; if none names a device, nothing is reset and "
+            "False is returned.")
         .def_static(
             "ubb_warm_reset",
             &WarmReset::ubb_warm_reset,

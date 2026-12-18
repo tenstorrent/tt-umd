@@ -151,6 +151,7 @@ target_sources(
         src/tt_device/simulation_device_factory.cpp
 )
 
+# The option selects sources and libraries only: no compile definition, so every header reads the same in both builds.
 if(TT_UMD_BUILD_SIMULATION)
     target_sources(
         tt-umd-base
@@ -181,7 +182,6 @@ if(TT_UMD_BUILD_SIMULATION)
             src/pcie/simulation_tlb_allocator.cpp
             ${FBS_GENERATED_HEADERS}
     )
-    target_compile_definitions(tt-umd-base PUBLIC TT_UMD_BUILD_SIMULATION)
 else()
     target_sources(tt-umd-base PRIVATE src/simulation/simulation_backend_unavailable.cpp)
 endif()

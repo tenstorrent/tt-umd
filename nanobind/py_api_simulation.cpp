@@ -73,6 +73,10 @@ void bind_simulation_connector(nb::module_ &m) {
                 self.sockets.size());
         });
 
+    // discover()'s Python return type, spelled out so the generated stubs type the unpacked tuple.
+    using DiscoverResult = nb::
+        typed<nb::tuple, SimulationConnector::Connection, nb::typed<nb::dict, tt::ChipId, TTDevice>, ClusterDescriptor>;
+
     nb::class_<SimulationConnector> simulation_connector(
         m,
         "SimulationConnector",
@@ -149,15 +153,17 @@ void bind_simulation_connector(nb::module_ &m) {
             "directory the caller cannot read (e.g. another user's server directory).")
         .def_static(
             "discover",
-            [](const SimulationConnectorOptions &options) {
+            [](const SimulationConnectorOptions &options) -> DiscoverResult {
                 SimulationConnector::Result result;
                 {
                     nb::gil_scoped_release release;
                     result = SimulationConnector::discover(options);
                 }
                 if (result.server == nullptr) {
-                    return nb::cast(std::make_tuple(
-                        std::move(result.connection), std::move(result.devices), std::move(result.cluster_descriptor)));
+                    return nb::borrow<nb::tuple>(nb::cast(std::make_tuple(
+                        std::move(result.connection),
+                        std::move(result.devices),
+                        std::move(result.cluster_descriptor))));
                 }
                 // A served Result must stop serving before its devices go, which handing the devices to Python one
                 // by one cannot guarantee. So the Result stays whole, owned by a capsule that every returned device
@@ -171,7 +177,8 @@ void bind_simulation_connector(nb::module_ &m) {
                     nb::detail::keep_alive(py_device.ptr(), owner.ptr());
                     devices[nb::cast(chip_id)] = py_device;
                 }
-                return nb::cast(std::make_tuple(served->connection, devices, served->cluster_descriptor));
+                return nb::borrow<nb::tuple>(
+                    nb::cast(std::make_tuple(served->connection, devices, served->cluster_descriptor)));
             },
             nb::arg("options"),
             "Opens the simulated devices for these options. Returns (connection, {chip_id: TTDevice}, "

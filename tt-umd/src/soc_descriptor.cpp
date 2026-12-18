@@ -301,6 +301,11 @@ std::pair<int, int> SocDescriptor::get_memory_channel_for_core(
     return std::make_pair(logical_core.x, logical_core.y);
 }
 
+uint64_t SocDescriptor::get_memory_bank_size(const CoreType type) const {
+    assert_memory_core_type(type);
+    return type == CoreType::DRAM ? dram_bank_size : arch_desc_->get_l3_bank_size();
+}
+
 std::unordered_set<CoreCoord> SocDescriptor::translate_coords_to(
     const std::unordered_set<CoreCoord> &core_coords, const CoordSystem coord_system) const {
     std::unordered_set<CoreCoord> translated_cores;
@@ -403,6 +408,10 @@ std::string SocDescriptor::serialize() const {
     // Fill in the rest that are static to our device.
     out << YAML::Key << "worker_l1_size" << YAML::Value << worker_l1_size;
     out << YAML::Key << "dram_bank_size" << YAML::Value << dram_bank_size;
+    // Omitted for architectures without L3, so their serialized descriptors keep the keys they always had.
+    if (arch_desc_->get_l3_bank_size() != 0) {
+        out << YAML::Key << "l3_bank_size" << YAML::Value << arch_desc_->get_l3_bank_size();
+    }
     out << YAML::Key << "eth_l1_size" << YAML::Value << eth_l1_size;
     out << YAML::Key << "arch_name" << YAML::Value << tt::arch_to_str(arch);
 

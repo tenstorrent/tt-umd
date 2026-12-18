@@ -49,7 +49,7 @@ WormholeTTDeviceModel::WormholeTTDeviceModel(
         SiliconTlbWindow::set_sigbus_safe_handler(true);
     }
 
-    risc_reset_ = std::make_unique<ClassicTileRiscReset>(protocol_.get(), architecture_impl_.get());
+    risc_reset_ = std::make_unique<ClassicTileRiscReset>(protocol_.get(), tt::ARCH::WORMHOLE_B0);
     device_firmware_ = std::make_unique<WormholeDeviceFirmware>(
         protocol_.get(), pcie_interface_, jtag_interface_, remote_interface_, architecture_impl_.get());
 }
@@ -67,7 +67,7 @@ WormholeTTDeviceModel::WormholeTTDeviceModel(
         remote_interface_->get_remote_communication()->get_local_device()->get_device_protocol(),
         /*noc_reg_reader=*/NocRegReader{});
 
-    risc_reset_ = std::make_unique<ClassicTileRiscReset>(protocol_.get(), architecture_impl_.get());
+    risc_reset_ = std::make_unique<ClassicTileRiscReset>(protocol_.get(), tt::ARCH::WORMHOLE_B0);
     device_firmware_ = std::make_unique<WormholeDeviceFirmware>(
         protocol_.get(), pcie_interface_, jtag_interface_, remote_interface_, architecture_impl_.get());
 }

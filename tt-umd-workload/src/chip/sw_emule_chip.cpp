@@ -30,7 +30,7 @@ std::unordered_map<tt_xy_pair, size_t> build_worker_slot_map(const SocDescriptor
 
 SWEmuleChip::SWEmuleChip(
     const SocDescriptor& soc_descriptor, std::optional<uint64_t> chip_uid, uint32_t num_host_mem_channels) :
-    Chip(soc_descriptor.arch) {
+    Chip(soc_descriptor.get_arch()) {
     auto model = std::make_unique<SWEmuleTTDeviceModel>(soc_descriptor, chip_uid, num_host_mem_channels);
     emule_model_ = model.get();
     tt_device_ = create_tt_device_with_soc_descriptor(std::move(model), soc_descriptor);

@@ -26,6 +26,18 @@
 
 namespace tt::umd {
 
+namespace {
+
+// A client request carries no NOC and the host serves it on NOC0, so a NOC1 access would reach the mirrored core.
+void require_client_access_on_noc0() {
+    UMD_ASSERT(
+        get_selected_noc_id() == NocId::NOC0,
+        error::RuntimeError,
+        "A simulation client can access the device over NOC0 only.");
+}
+
+}  // namespace
+
 SimulationProtocol::SimulationProtocol(tt::ARCH arch, std::filesystem::path simulator_directory) :
     arch_(arch), simulator_directory_(std::move(simulator_directory)) {}
 
@@ -230,6 +242,7 @@ void SimulationProtocol::noc_read_translated(tt_xy_pair core, uint64_t addr, voi
 }
 
 void SimulationProtocol::client_write(tt_xy_pair core, uint64_t addr, const void* mem_ptr, size_t size) {
+    require_client_access_on_noc0();
     // Serialized against the host's own access and other clients sharing the one socket.
     std::lock_guard<std::recursive_mutex> lock(device_lock_);
     // The wire protocol carries size as uint32; reject a transfer that would truncate rather than
@@ -255,6 +268,7 @@ void SimulationProtocol::client_write(tt_xy_pair core, uint64_t addr, const void
 }
 
 void SimulationProtocol::client_read(tt_xy_pair core, uint64_t addr, void* mem_ptr, size_t size) {
+    require_client_access_on_noc0();
     // Serialized against the host's own access and other clients sharing the one socket.
     std::lock_guard<std::recursive_mutex> lock(device_lock_);
     // The wire protocol carries size as uint32; reject a read that would truncate it.

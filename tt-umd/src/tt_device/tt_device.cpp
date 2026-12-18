@@ -401,14 +401,13 @@ void TTDevice::deassert_risc_reset(CoreCoord core, const RiscType selected_riscs
 
 void TTDevice::write_to_core_range(
     const void *src, size_t size, CoreCoord core_start, CoreCoord core_end, uint64_t addr, NocId noc) {
-    UMD_ASSERT(
-        get_soc_descriptor().get_noc_translation_enabled(),
-        error::RuntimeError,
-        "Multicast not implemented for devices without NOC translation enabled.");
     ZoneScopedC(tracy::Color::Orange);
     xy_pair translated_start = resolve_coordinate(core_start, noc);
     xy_pair translated_end = resolve_coordinate(core_end, noc);
+    // A NOC multicast covers a rectangle of translated coordinates, which only a device with NOC translation has;
+    // any other device writes core by core.
     bool multicast_success =
+        get_soc_descriptor().get_noc_translation_enabled() &&
         get_device_protocol()->write_to_core_range(src, translated_start, translated_end, addr, size, noc);
 
     log_trace(
@@ -435,10 +434,6 @@ void TTDevice::write_to_core_range(
 }
 
 void TTDevice::write_to_core_range(const void *src, size_t size, uint64_t addr, NocId noc) {
-    UMD_ASSERT(
-        get_soc_descriptor().get_noc_translation_enabled(),
-        error::RuntimeError,
-        "Multicast not implemented for devices without NOC translation enabled.");
     auto [start, end] =
         get_soc_descriptor().get_bounding_rectangle((noc == NocId::NOC0) ? CoordSystem::NOC0 : CoordSystem::NOC1);
     write_to_core_range(src, size, start, end, addr, noc);
@@ -453,11 +448,11 @@ void TTDevice::multicast_write_via_unicast(
     size_t y_min = std::min(translated_start.y, translated_end.y);
     size_t y_max = std::max(translated_start.y, translated_end.y);
 
-    // Iterate over all non-harvested tensix cores and unicast to those falling inside the rectangle.
-    // We use the TRANSLATED coord space as NOC multicast is not available without NOC translation.
-    const SocDescriptor &soc_descriptor = get_soc_descriptor();
-    for (const CoreCoord &core : soc_descriptor.get_cores(CoreType::TENSIX, CoordSystem::TRANSLATED)) {
-        if (core.x >= x_min && core.x <= x_max && core.y >= y_min && core.y <= y_max) {
+    // Unicast to every non-harvested Tensix core inside the rectangle. Each core is resolved on the same NOC as the
+    // bounds, since without NOC translation NOC1 addresses cores by mirrored coordinates.
+    for (const CoreCoord &core : get_soc_descriptor().get_cores(CoreType::TENSIX)) {
+        const xy_pair resolved = resolve_coordinate(core, noc);
+        if (resolved.x >= x_min && resolved.x <= x_max && resolved.y >= y_min && resolved.y <= y_max) {
             write_data(src, core, addr, size, noc);
         }
     }

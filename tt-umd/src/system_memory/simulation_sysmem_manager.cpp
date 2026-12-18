@@ -301,8 +301,15 @@ std::unique_ptr<SysmemBuffer> SimulationSysmemManager::register_and_wrap(
                     release(buffer_va);
                 }
             };
-        auto result =
-            create_buffer(buffer, size, device_io_addr, communication_id_, std::move(deleter), noc_addr, device_access);
+        auto result = create_buffer(
+            buffer,
+            size,
+            device_io_addr,
+            communication_id_,
+            std::move(deleter),
+            noc_addr,
+            device_access,
+            SysmemBuffer::NocBinder{});
         registry_->next_arena_offset += extent;
         return result;
     } catch (...) {

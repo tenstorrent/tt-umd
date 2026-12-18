@@ -376,9 +376,11 @@ TEST_P(TestMulticastWriteFixture, TestMulticastWrite) {
         // Note: For ARC and PCIE the data could change on its own. And if something is wrong with the tests, it can be
         // really messy to actually end up writing something wrong to them. So we don't test them, but the multicasts
         // are definitelly not expected to land on them.
+        // A single-core multicast targets the core itself, and multicast corners must be Tensix cores, so DRAM and ETH
+        // cores are only checked as untouched by the full-grid multicast.
         for (const CoreType ct : {CoreType::DRAM, CoreType::ETH}) {
             const auto cores = soc_desc.get_cores(ct, CoordSystem::TRANSLATED);
-            if (!cores.empty()) {
+            if (full_grid && !cores.empty()) {
                 representative_cores.push_back(cores[0]);
             }
         }

@@ -17,9 +17,7 @@
 #include "pcie/io_window_reconfigure.hpp"
 #include "pcie/simulation_tlb_allocator.hpp"
 #include "register_access.hpp"
-#include "simulation/simulation_server_socket.hpp"
 #include "tt-umd/simulation/simulation_client.hpp"
-#include "tt-umd/simulation/simulation_device_identity.hpp"
 #include "tt-umd/types/core_coordinates.hpp"
 #include "tt-umd/types/noc_id.hpp"
 #include "tt-umd/utils/error.hpp"
@@ -33,14 +31,11 @@ SimulationProtocol::SimulationProtocol(
     tt::ARCH arch, std::filesystem::path simulator_directory, std::unique_ptr<SimulationClient> client) :
     arch_(arch), simulator_directory_(std::move(simulator_directory)), client_(std::move(client)) {}
 
-// Out-of-line: socket_ holds a type the header only forward-declares.
+// Out-of-line: client_ holds a type the header only forward-declares.
 SimulationProtocol::~SimulationProtocol() = default;
 
 std::filesystem::path SimulationProtocol::socket_path() const {
-    if (client_mode()) {
-        return client_->socket_path();
-    }
-    return socket_ != nullptr ? socket_->socket_path() : std::filesystem::path{};
+    return client_mode() ? client_->socket_path() : std::filesystem::path{};
 }
 
 void SimulationProtocol::attach_client() { client_->attach(); }
@@ -49,110 +44,6 @@ void SimulationProtocol::detach_client() {
     if (client_) {
         client_->detach();
     }
-}
-
-void SimulationProtocol::stop_serving() { socket_.reset(); }
-
-void SimulationProtocol::adopt_socket(
-    std::unique_ptr<SimulationServerSocket> socket,
-    const SocDescriptor& soc_descriptor,
-    std::string cluster_descriptor_yaml,
-    std::function<void()> shutdown_handler) {
-    served_soc_descriptor_ = soc_descriptor;
-    served_cluster_descriptor_yaml_ = std::move(cluster_descriptor_yaml);
-    socket_ = std::move(socket);
-    // Begin serving remote clients now that the backend is up. The shutdown handler is captured into
-    // the request handler here, before serving starts, so it is fixed for the socket's lifetime and
-    // the serving threads read it without synchronization.
-    socket_->serve([this, shutdown_handler = std::move(shutdown_handler)](const std::vector<uint8_t>& request_bytes) {
-        return handle_request(request_bytes, shutdown_handler);
-    });
-}
-
-std::vector<uint8_t> SimulationProtocol::handle_request(
-    const std::vector<uint8_t>& request_bytes, const std::function<void()>& shutdown_handler) {
-    const SimulationServerRequest request = decode_request(request_bytes);
-
-    // GetDeviceInfo returns a different wire message (SimulationServerDeviceInfo) than the
-    // read/write skeleton below (SimulationServerResponse), so it is handled up front.
-    if (request.command == SimulationServerCommand::GET_DEVICE_INFO) {
-        try {
-            return encode(describe_device(*served_soc_descriptor_, backend_type(), simulator_directory_));
-        } catch (const std::exception& e) {
-            log_warning(tt::LogUMD, "Simulation host failed to serve device info: {}", e.what());
-            SimulationServerDeviceInfo info;
-            info.status = -1;
-            return encode(info);
-        }
-    }
-
-    // GetClusterDescriptor also returns its own wire message; serve the topology the host was handed
-    // in adopt_socket(), rather than re-deriving one here, so every client sees the host's cluster.
-    if (request.command == SimulationServerCommand::GET_CLUSTER_DESCRIPTOR) {
-        SimulationServerClusterDescriptor cluster_descriptor;
-        cluster_descriptor.status = 0;
-        cluster_descriptor.yaml = served_cluster_descriptor_yaml_;
-        return encode(cluster_descriptor);
-    }
-
-    // Shutdown: invoke the opt-in handler (a dedicated server passes one to adopt_socket() to signal
-    // its main thread to exit and tear down; an embedded host passes none, making this a no-op) and
-    // ack. The handler was fixed before serving started, so it is read here without locking; it must
-    // only signal -- it must not tear down from this serving thread. The ack is sent before any
-    // teardown, and this serving thread hits EOF and is joined during that teardown.
-    if (request.command == SimulationServerCommand::SHUTDOWN) {
-        if (shutdown_handler) {
-            shutdown_handler();
-        }
-        return encode(SimulationServerResponse{});  // status 0
-    }
-
-    // The client already translated the coordinate (translation is stateless and client-side), so
-    // it is passed through verbatim, on the NOC this serving thread has selected.
-    const tt_xy_pair core{request.x, request.y};
-
-    SimulationServerResponse response;
-    try {
-        switch (request.command) {
-            case SimulationServerCommand::READ:
-                response.data.resize(request.size);
-                read_data(
-                    response.data.data(),
-                    core,
-                    request.address,
-                    request.size,
-                    get_selected_noc_id(),
-                    IoOrdering::STRICT);
-                break;
-            case SimulationServerCommand::WRITE:
-                UMD_ASSERT(
-                    request.data.size() >= request.size,
-                    error::RuntimeError,
-                    fmt::format(
-                        "Write request payload ({} bytes) is smaller than its size field ({})",
-                        request.data.size(),
-                        request.size));
-                write_data(
-                    request.data.data(),
-                    core,
-                    request.address,
-                    request.size,
-                    get_selected_noc_id(),
-                    IoOrdering::STRICT);
-                break;
-            default:
-                UMD_THROW(
-                    error::RuntimeError,
-                    fmt::format("Unknown simulation server command {}", static_cast<int>(request.command)));
-        }
-    } catch (const std::exception& e) {
-        // A failed op surfaces to the client as a nonzero status rather than dropping the
-        // connection, mirroring how a silicon access error is reported rather than fatal.
-        log_warning(tt::LogUMD, "Simulation host failed to serve a client request: {}", e.what());
-        response.status = -1;
-        response.data.clear();
-    }
-    return encode(response);
 }
 
 void SimulationProtocol::read_data(

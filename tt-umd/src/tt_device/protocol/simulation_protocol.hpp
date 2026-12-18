@@ -7,7 +7,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
-#include <functional>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -28,7 +27,6 @@
 namespace tt::umd {
 
 class SimulationClient;
-class SimulationServerSocket;
 class SimulationTlbAllocator;
 
 /**
@@ -93,25 +91,6 @@ public:
     // across all three.
     std::recursive_mutex& get_device_lock() { return device_lock_; }
 
-    // Takes ownership of the serving socket that exposes this chip (created by discovery) and begins serving.
-    // soc_descriptor is the device's, served to every client that asks for the device identity. cluster_descriptor_yaml
-    // is the host's own topology, served verbatim to every client that asks, so a client sees exactly the cluster the
-    // host that opened this chip does. An optional shutdown_handler is invoked when a client sends SHUTDOWN: a
-    // dedicated server (e.g. the sim_server tool) passes one to signal its main thread to exit and tear this chip down;
-    // a host that passes none acks SHUTDOWN as a no-op, so a simulation embedded in another program can't be torn down
-    // by a stray client. The handler is fixed here, before serving starts, and never mutated afterwards -- so it needs
-    // no locking.
-    //
-    // The handler runs on a serving thread and MUST be non-blocking -- it must only signal (set a flag / notify a
-    // condition variable / write a self-pipe); tearing down from within it would join the serving threads from one of
-    // them and deadlock. It must also be safe to call more than once and concurrently: every attached client that sends
-    // SHUTDOWN invokes it.
-    void adopt_socket(
-        std::unique_ptr<SimulationServerSocket> socket,
-        const SocDescriptor& soc_descriptor,
-        std::string cluster_descriptor_yaml,
-        std::function<void()> shutdown_handler = {});
-
     // Whether this protocol drives a chip another process hosts, over that host's socket, rather than a simulator of
     // its own. The two roles are disjoint.
     bool client_mode() const { return client_ != nullptr; }
@@ -120,8 +99,7 @@ public:
     // runs (empty for a host that does not report it).
     const std::filesystem::path& simulator_path() const { return simulator_directory_; }
 
-    // The socket this chip is served on to other processes (empty when it is not served) or, in client mode, reaches
-    // its host through.
+    // In client mode, the socket this chip reaches its host through; empty for a host.
     std::filesystem::path socket_path() const;
 
 protected:
@@ -136,10 +114,6 @@ protected:
     // Attach to / detach from the remote host in client mode.
     void attach_client();
     void detach_client();
-
-    // Stops serving remote clients, whose requests run through this protocol. A backend stops serving before it tears
-    // itself down.
-    void stop_serving();
 
     // Build tlb_allocator_ once the backend knows its BAR bases (0 for RTL, PCI-probed for TTSim). BAR4 carries the
     // 4GB TLB windows on Blackhole, so both bases are required rather than defaulted: a backend that leaves BAR4 at 0
@@ -197,15 +171,8 @@ private:
     // error::RuntimeError when there is no local allocator (client mode) or no TLB of that size is free.
     std::unique_ptr<IoWindow> allocate_tlb_window(size_t size, TlbMapping mapping);
 
-    // Serves one socket request against this host chip: decodes the wire request, runs it through read_data/write_data
-    // -- the client has already translated coordinates, so they are passed through verbatim -- and encodes the reply.
-    // Runs on the socket's connection threads; read/write take device_lock_, so concurrent host + client access is
-    // serialized. The socket layer stays protocol-agnostic; this is where the protocol is (de)serialized.
-    std::vector<uint8_t> handle_request(
-        const std::vector<uint8_t>& request_bytes, const std::function<void()>& shutdown_handler);
-
     // Client-mode device memory access: send the encoded request to the host over client_, and apply the decoded
-    // reply. The host runs the access against the real backend and answers (see handle_request). Serialized by
+    // reply. The host runs the access against the real backend and answers. Serialized by
     // device_lock_ so concurrent callers don't interleave request/response on the one socket.
     void client_read(tt_xy_pair core, uint64_t addr, void* mem_ptr, size_t size);
     void client_write(tt_xy_pair core, uint64_t addr, const void* mem_ptr, size_t size);
@@ -215,17 +182,6 @@ private:
 
     // Set only in client mode: the remote host this protocol talks to, instead of a local backend. Null in host mode.
     std::unique_ptr<SimulationClient> client_;
-
-    // The device identity and host topology, as handed to adopt_socket(). Set before serving starts and never changed
-    // afterwards, so the serving threads read them without locking. Copied rather than referenced, so a request that
-    // arrives while the device is torn down still reads a live descriptor.
-    std::optional<SocDescriptor> served_soc_descriptor_;
-    std::string served_cluster_descriptor_yaml_;
-
-    // Exposes this chip on disk as a UNIX socket ("the card"), so other UMD clients can find it. The host keeps its own
-    // direct in-process fast path; the socket is for remote clients. Declared last, so the serving threads stop before
-    // anything they read is destroyed.
-    std::unique_ptr<SimulationServerSocket> socket_;
 };
 
 }  // namespace tt::umd

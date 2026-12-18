@@ -4,8 +4,6 @@
 
 #pragma once
 
-#include <fmt/format.h>
-
 #include <chrono>
 #include <cstdint>
 #include <optional>
@@ -16,7 +14,6 @@
 #include "tt-umd/types/noc_id.hpp"
 #include "tt-umd/types/power_state.hpp"
 #include "tt-umd/types/xy_pair.hpp"
-#include "tt-umd/utils/error.hpp"
 
 namespace tt::umd {
 
@@ -162,20 +159,20 @@ public:
     /**
      * @brief Reads the current training status of a DRAM channel.
      *
-     * Optional to implement: the default reports the status as unavailable by throwing, since every
+     * A device whose DRAM trains but whose status cannot be read throws rather than return a value: every
      * DramTrainingStatus value would claim a state the firmware never reported, and IN_PROGRESS would keep a
-     * polling caller waiting. Per-channel status is available through
-     * FirmwareInfoProvider::get_dram_training_status().
+     * polling caller waiting. A device whose memory needs no training reports SUCCESS for any channel.
      *
      * @param dram_channel The DRAM channel index to query.
      * @param noc_id NOC to route through.
      * @return DramTrainingStatus The current training state.
-     * @throws error::RuntimeError if the implementation does not provide the status.
+     * @throws error::UninitializedDeviceError if the status comes from state the firmware publishes and
+     * init_firmware() has not run.
+     * @throws error::RuntimeError if the device trains its DRAM and dram_channel is out of range or the
+     * device or its running firmware does not report the status.
      */
     virtual DramTrainingStatus get_dram_channel_training_status(
-        uint32_t dram_channel, [[maybe_unused]] NocId noc_id = NocId::DEFAULT_NOC) {
-        UMD_THROW(error::RuntimeError, fmt::format("DRAM channel {} training status is not available.", dram_channel));
-    }
+        uint32_t dram_channel, [[maybe_unused]] NocId noc_id = NocId::DEFAULT_NOC) = 0;
 
     /**
      * @brief Reads the free-running reference clock counter the management processor exposes.

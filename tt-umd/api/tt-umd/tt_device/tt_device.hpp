@@ -92,6 +92,7 @@ public:
 #endif  // TT_UMD_BUILD_SIMULATION
 
     // Assigns the SoC descriptor at creation, for devices that never initialize over ARC.
+    // TODO: not in Base API spec 1.1.0; remove once simulated and emulated devices build theirs in init_device().
     friend std::unique_ptr<TTDevice> create_tt_device_with_soc_descriptor(
         std::unique_ptr<TTDeviceModel> model, const SocDescriptor &soc_descriptor);
 
@@ -589,9 +590,12 @@ public:
 
     /**
      * The access points this device owns: their ordinals in its IP's layout (docs/IP_LAYOUT.md).
-     * Empty for a device that is not part of one. The device's own IO goes over one of them.
+     * Empty for a device that is not part of one, or whose model does not identify them. The device's
+     * own IO goes over one of them.
      */
-    virtual std::vector<AccessPointId> get_access_points() const { return {}; }
+    // TODO: temporary - this and get_flat_address() stay virtual only until the RTL simulation backend answers them
+    // from its model.
+    virtual std::vector<AccessPointId> get_access_points() const;
 
     /**
      * The flat address of @p offset in @p core's memory through access point @p access_point, for an
@@ -602,15 +606,10 @@ public:
      * @param core Target core, in this device's soc descriptor frame.
      * @return nullopt when the device has no flat addresses, or its map has no window for @p flags
      *         and @p ordering.
+     * @throws error::UnresolvableCoordinateError if @p core is not LITERAL and the device has no SocDescriptor yet.
      */
     virtual std::optional<uint64_t> get_flat_address(
-        AccessPointId /*access_point*/,
-        CoreCoord /*core*/,
-        WindowFlags /*flags*/,
-        IoOrdering /*ordering*/,
-        uint64_t /*offset*/ = 0) const {
-        return std::nullopt;
-    }
+        AccessPointId access_point, CoreCoord core, WindowFlags flags, IoOrdering ordering, uint64_t offset = 0) const;
 
     /**
      * Export a NOC-addressable region as a dma-buf file descriptor a peer device can DMA to and from. See

@@ -20,15 +20,18 @@ std::string find_simulator_soc_descriptor_path(const std::filesystem::path& simu
     return std::filesystem::exists(soc_descriptor_path) ? soc_descriptor_path : "";
 }
 
+std::optional<SimulationBackendType> get_backend_type_of(TTDevice& device) {
+    // E.g. the second chip of a multichip TTSim image is reached over Ethernet from the simulated chip the image
+    // exposes to the host.
+    if (device.is_remote()) {
+        return get_backend_type_of(*device.get_remote_communication()->get_local_device());
+    }
+    return simulation_backend().get_backend_type(device);
+}
+
 std::optional<SimulationBackendType> get_simulation_backend(const TTDevice& device) {
     // TTDevice's getters for its protocol and its remote communication have no const overloads; both are only read.
-    auto& readable_device = const_cast<TTDevice&>(device);  // NOLINT(cppcoreguidelines-pro-type-const-cast)
-    // A remote device is backed by whatever backs the device it is reached through, e.g. the second chip of a
-    // multichip TTSim image is reached over Ethernet from the simulated chip the image exposes to the host.
-    if (device.is_remote()) {
-        return get_simulation_backend(*readable_device.get_remote_communication()->get_local_device());
-    }
-    return simulation_backend().get_backend_type(readable_device);
+    return get_backend_type_of(const_cast<TTDevice&>(device));  // NOLINT(cppcoreguidelines-pro-type-const-cast)
 }
 
 }  // namespace tt::umd

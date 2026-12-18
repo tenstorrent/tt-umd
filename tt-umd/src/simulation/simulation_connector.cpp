@@ -26,7 +26,6 @@
 #include "tt-umd/simulation/simulation_client.hpp"
 #include "tt-umd/simulation/simulation_device_identity.hpp"
 #include "tt-umd/simulation/simulation_server_protocol.hpp"
-#include "tt-umd/tt_device/remote_communication.hpp"
 #include "tt-umd/tt_device/simulation_device_factory.hpp"
 #include "tt-umd/tt_device/tt_device.hpp"
 #include "tt-umd/utils/error.hpp"
@@ -161,12 +160,11 @@ struct ServedTopology {
 // The identity a client builds its device from. A device reached through another chip runs on no simulator directly,
 // so it is described without a simulator path, and with the backend of the device it is reached through.
 SimulationServerDeviceInfo describe_served_device(TTDevice& device) {
-    TTDevice& backed_device = device.is_remote() ? *device.get_remote_communication()->get_local_device() : device;
     const std::optional<SimulationBackend::DeviceConnection> connection =
         simulation_backend().get_device_connection(device);
     return describe_device(
         device.get_soc_descriptor(),
-        simulation_backend().get_backend_type(backed_device).value_or(SimulationBackendType::TTSIM),
+        get_backend_type_of(device).value_or(SimulationBackendType::TTSIM),
         connection.has_value() ? connection->simulator : std::filesystem::path{});
 }
 
@@ -423,7 +421,8 @@ SimulationConnector::Result SimulationConnector::discover(const SimulationConnec
         devices,
         result.connection.arch,
         soc_descriptor.get_noc_translation_enabled());
-    // Serve that same topology, so every client that attaches sees the cluster this host reports.
+    // Serve that same topology, so every client that attaches sees the cluster this host reports. The topology needs
+    // the running simulator, so a server directory another live process has claimed fails only after the launch.
     if (options.serve_over_sockets) {
         result.server =
             serve({{chip_id, devices.at(chip_id).get()}}, *result.cluster_descriptor, options.server_directory);

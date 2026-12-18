@@ -166,4 +166,10 @@ public:
  */
 const SimulationBackend& simulation_backend();
 
+/**
+ * The backend type the build's backend reports for device. A remote device is backed by whatever backs the device it
+ * is reached through, so this asks about that gateway device instead.
+ */
+std::optional<SimulationBackendType> get_backend_type_of(TTDevice& device);
+
 }  // namespace tt::umd

@@ -412,8 +412,7 @@ public:
     // Null when the device has none, which includes before init_device() has run.
     FirmwareTelemetryReader *get_firmware_telemetry_reader() const;
 
-    // Null when the device has none, which includes before init_device() has run. The firmware info getters below
-    // (board id, ASIC location and temperature, clock frequencies) report 0 in that case.
+    // Null when the device has none, which includes before init_device() has run.
     FirmwareInfoProvider *get_firmware_info_provider() const;
 
     /**
@@ -456,6 +455,7 @@ public:
      */
     uint32_t get_clock_freq([[maybe_unused]] NocId noc = NocId::DEFAULT_NOC) const;
 
+    // 0 when the device has no firmware info provider.
     uint32_t get_max_clock_freq([[maybe_unused]] NocId noc = NocId::DEFAULT_NOC) const;
 
     /**
@@ -474,14 +474,18 @@ public:
     // background thread.
     virtual void advance_device_execution();
 
+    // 0 when the device has no firmware info provider.
     uint64_t get_board_id() const;
 
+    // 0 when the device has no firmware info provider.
     uint8_t get_asic_location() const;
 
+    // CUSTOM_BOARD when the device has no firmware info provider.
     BoardType get_board_type() const;
 
     bool get_noc_translation_enabled([[maybe_unused]] NocId noc = NocId::DEFAULT_NOC) const;
 
+    // 0 when the device has no firmware info provider.
     double get_asic_temperature([[maybe_unused]] NocId noc = NocId::DEFAULT_NOC) const;
 
     /**

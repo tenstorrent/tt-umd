@@ -460,11 +460,11 @@ TEST(SimulationConnector, ReportsClientConnection) {
 // A directory holding nothing but sockets a crashed host left behind is not a server to attach to,
 // and saying so beats falling through to hosting an RTL build out of a server directory.
 TEST(SimulationConnector, DiscoverThrowsOnADirectoryOfOnlyStaleSockets) {
-    const std::filesystem::path directory = SimulationServerSocket::allocate_server_directory();
-    test_utils::leave_stale_socket(SimulationServerSocket::default_socket_path(directory, 0));
+    const test_utils::ScopedServerDirectory directory(SimulationConnector::allocate_server_directory());
+    test_utils::leave_stale_socket(SimulationServerSocket::default_socket_path(directory.path(), 0));
 
     SimulationConnectorOptions options;
-    options.simulator_directory = directory;
+    options.simulator_directory = directory.path();
     EXPECT_THROW(SimulationConnector::discover(options), std::exception);
 }
 

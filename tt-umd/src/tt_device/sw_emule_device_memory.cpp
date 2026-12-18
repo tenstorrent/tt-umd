@@ -244,12 +244,12 @@ CoreCoord core_at_noc_xy(const SocDescriptor& soc, tt_xy_pair xy, NocId noc) {
 
 SWEmuleDeviceMemory::SWEmuleDeviceMemory(const SocDescriptor& soc_descriptor, std::optional<uint64_t> chip_uid) :
     soc_descriptor_(soc_descriptor),
-    l1_size_(soc_descriptor.worker_l1_size),
+    l1_size_(soc_descriptor.get_worker_l1_size()),
     // The full bank: DRAM backings are ordinary overcommitted mappings, and Wormhole views address up to 1 GB into a
     // 2 GB bank.
-    dram_bank_size_(soc_descriptor.dram_bank_size),
+    dram_bank_size_(soc_descriptor.get_dram_bank_size()),
     slot_of_(worker_slot_map(soc_descriptor)),
-    shm_harvest_mask_(fold_harvest_masks(soc_descriptor.harvesting_masks)) {
+    shm_harvest_mask_(fold_harvest_masks(soc_descriptor.get_harvesting_masks())) {
     // Only Tensix workers use the pool, so their count bounds it exactly; the pool sits in the scarce low-4 GB window.
     const size_t pool_size = slot_of_.size();
     if (shared_pool_requested()) {
@@ -365,7 +365,7 @@ tt_emule::Core* SWEmuleDeviceMemory::get_core(tt_xy_pair translated_core_xy) {
                     LogUMD,
                     "{} core ({},{}) has no slot in the SHARED worker pool; backing it with a private mmap that peer "
                     "ranks cannot see (warned once)",
-                    tt::arch_to_str(soc_descriptor_.arch),
+                    tt::arch_to_str(soc_descriptor_.get_arch()),
                     translated_core_xy.x,
                     translated_core_xy.y);
             });

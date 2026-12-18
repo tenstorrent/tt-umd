@@ -339,7 +339,7 @@ std::pair<std::unique_ptr<ClusterDescriptor>, std::map<ChipId, std::unique_ptr<T
         const std::filesystem::path cluster_descriptor_path =
             get_simulator_cluster_descriptor_path(options.simulation->simulator_path);
         if (std::filesystem::exists(cluster_descriptor_path)) {
-            return discover_declared_simulation_topology(options, cluster_descriptor_path);
+            return discover_declared_simulation_topology(options_stateful_noc, cluster_descriptor_path);
         }
     }
 

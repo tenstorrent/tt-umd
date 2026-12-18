@@ -21,8 +21,10 @@
 #include "tests/test_utils/setup_risc_cores.hpp"
 #include "tt-umd-workload/chip/remote_chip.hpp"
 #include "tt-umd-workload/cluster.hpp"
+#include "tt-umd/simulation/simulator_info.hpp"
 #include "tt-umd/soc_descriptor.hpp"
 #include "tt-umd/tt_device/ethernet_broadcast.hpp"
+#include "tt-umd/tt_device/tt_device.hpp"
 #include "tt-umd/types/arch.hpp"
 #include "tt-umd/types/cluster_descriptor_types.hpp"
 #include "tt-umd/types/core_coordinates.hpp"
@@ -316,8 +318,48 @@ INSTANTIATE_TEST_SUITE_P(
         // Only the non-Tensix rows are excluded, so the request targets both Tensix and DRAM cores.
         UnsupportedExclusion{"TensixAndDramMix", {0, 6}, {}},
         // NOC0 row 2 holds Tensix cores: some but not all Tensix rows are excluded.
-        UnsupportedExclusion{"PartialNoc0TensixRows", {0, 2, 6}, {0, 5}}),
+        UnsupportedExclusion{"PartialNoc0TensixRows", {0, 2, 6}, {0, 5}},
+        // Wormhole's NOC0 grid has 12 rows, so row 16 lies outside the coordinate space.
+        UnsupportedExclusion{"RowOutsideNoc0Grid", {0, 6, 16}, {0, 5}}),
     [](const ::testing::TestParamInfo<UnsupportedExclusion>& info) { return info.param.name; });
+
+class ClusterBroadcastWriteSingleRemote : public ClusterBroadcastFixture {
+protected:
+    void SetUp() override { start_cluster(/*num_host_mem_channels=*/1); }
+};
+
+// The Ethernet broadcast to one remote chip either reaches every Tensix core of that chip (returns true) or writes
+// nothing (returns false); silicon Ethernet firmware always delivers it.
+TEST_F(ClusterBroadcastWriteSingleRemote, ReportsWhatItWrote) {
+    const std::set<ChipId> remote_chips = cluster_->get_target_remote_device_ids();
+    if (remote_chips.empty()) {
+        GTEST_SKIP() << "The Ethernet broadcast for a single chip needs a remote chip.";
+    }
+    const ChipId chip = *remote_chips.begin();
+    RemoteChip* remote_chip = cluster_->get_remote_chip(chip);
+    EthernetBroadcast eth_broadcast(remote_chip->get_remote_communication());
+    const std::vector<uint32_t> data = payload(4);
+    const std::vector<uint32_t> zeros(data.size(), 0);
+    write(chip, tensix_cores_noc0(chip), zeros);
+    cluster_->wait_for_non_mmio_flush(chip);
+    std::set<size_t> rows_to_exclude = NON_TENSIX_ROWS;
+    std::set<size_t> cols_to_exclude = NON_TENSIX_COLS;
+
+    const bool broadcast = eth_broadcast.broadcast_write_to_cluster(
+        data.data(),
+        data.size() * sizeof(uint32_t),
+        BROADCAST_ADDRESS,
+        {},
+        rows_to_exclude,
+        cols_to_exclude,
+        /*use_translated_coords=*/false);
+    cluster_->wait_for_non_mmio_flush(chip);
+
+    if (!get_simulation_backend(*remote_chip->get_tt_device()).has_value()) {
+        ASSERT_TRUE(broadcast);
+    }
+    expect_cores_hold(chip, tensix_cores_noc0(chip), broadcast ? data : zeros);
+}
 
 // start_device puts every Tensix RISC of every chip, remote chips included, in soft reset, whatever state a
 // previous user left them in.

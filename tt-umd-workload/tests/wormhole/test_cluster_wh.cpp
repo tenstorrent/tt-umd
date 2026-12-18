@@ -24,6 +24,7 @@
 #include "tt-umd-workload/chip/chip.hpp"
 #include "tt-umd-workload/cluster.hpp"
 #include "tt-umd/arch/wormhole_implementation.hpp"
+#include "tt-umd/simulation/simulator_info.hpp"
 #include "tt-umd/soc_descriptor.hpp"
 #include "tt-umd/tt_device/ethernet_broadcast.hpp"
 #include "tt-umd/tt_device/protocol/pcie_interface.hpp"
@@ -831,6 +832,10 @@ TEST(ClusterWH, EthernetBroadcastSingleRemotePerChip) {
                 cols_to_exclude,
                 true);
             cluster.wait_for_non_mmio_flush(chip_id);
+            // Silicon Ethernet firmware delivers every such request; only a simulator may decline it.
+            if (!get_simulation_backend(*remote_chip->get_tt_device()).has_value()) {
+                ASSERT_TRUE(broadcast) << "Chip " << chip_id << " declined the broadcast for size " << size;
+            }
 
             for (const CoreCoord& core : tensix_cores) {
                 const CoreCoord translated_core =
@@ -909,14 +914,19 @@ TEST(ClusterWH, DeviceProtocolWriteCoreRange) {
             }
             cluster.wait_for_non_mmio_flush(chip_id);
 
-            // Not every transport multicasts this range; when it does not, the caller falls back to unicast.
-            if (!protocol->write_to_core_range(
-                    vector_to_write.data(),
-                    core_start,
-                    core_end,
-                    address,
-                    vector_to_write.size() * sizeof(uint32_t),
-                    NocId::NOC0)) {
+            // Not every transport multicasts this range; when it does not, the caller falls back to unicast. Silicon
+            // Ethernet firmware always multicasts it.
+            const bool multicast = protocol->write_to_core_range(
+                vector_to_write.data(),
+                core_start,
+                core_end,
+                address,
+                vector_to_write.size() * sizeof(uint32_t),
+                NocId::NOC0);
+            if (!get_simulation_backend(*remote_chip->get_tt_device()).has_value()) {
+                ASSERT_TRUE(multicast) << "Chip " << chip_id << " declined the multicast for size " << size;
+            }
+            if (!multicast) {
                 for (const CoreCoord& core : tensix_cores) {
                     if (in_range(sdesc.translate_coord_to(core, CoordSystem::TRANSLATED))) {
                         cluster.write_to_device(

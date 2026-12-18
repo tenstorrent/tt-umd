@@ -116,8 +116,8 @@ SimulationTTDeviceModel::SimulationTTDeviceModel(
     // Quasar holds its DM cores in reset with the bit cleared, which is all the register write
     // differs by between architectures.
     const bool inverted_reset_polarity = arch == tt::ARCH::QUASAR;
-    risc_reset_ = std::make_unique<TTSimRiscReset>(
-        protocol.get(), architecture_impl_.get(), inverted_reset_polarity, protocol->get_device_lock());
+    risc_reset_ =
+        std::make_unique<TTSimRiscReset>(protocol.get(), arch, inverted_reset_polarity, protocol->get_device_lock());
     TTSimProtocol &tt_sim_protocol = *protocol;
     protocol_ = std::move(protocol);
     tt_sim_protocol.start(*this);

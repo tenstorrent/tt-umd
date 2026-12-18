@@ -18,7 +18,7 @@ namespace tt::umd {
 namespace {
 
 constexpr const char* simulation_not_built_message =
-    "UMD was built without simulation support; configure it with simulation enabled to use a simulator.";
+    "Simulation requires a UMD build configured with -DTT_UMD_BUILD_SIMULATION=ON.";
 
 class UnavailableSimulationBackend final : public SimulationBackend {
 public:

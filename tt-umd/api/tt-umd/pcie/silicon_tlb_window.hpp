@@ -7,15 +7,17 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
-#include <memory>
 
 #include "tt-umd/io_window/io_window.hpp"
-#include "tt-umd/pcie/tlb_handle.hpp"
 #include "tt-umd/types/io_window_config.hpp"
 #include "tt-umd/types/noc_id.hpp"
 #include "tt-umd/types/tlb.hpp"
 
+struct tt_tlb_t;
+
 namespace tt::umd {
+
+class PCIDevice;
 
 /**
  * Safe-I/O policy of a SiliconTlbWindow, fixed for its lifetime.
@@ -34,6 +36,9 @@ enum class IoSafety : bool {
 /**
  * IoWindow over a TLB mapped into a PCIe BAR: every access is a direct load or store to the mapping.
  *
+ * The window owns the KMD TLB it allocates and frees it when destroyed, so it can be neither copied nor moved,
+ * and must not outlive its PCIDevice.
+ *
  * The TLB entry maps a TLB-size aligned device address. A target address that is not aligned places the
  * window base that far into the mapping, and get_size() shrinks by the same amount.
  *
@@ -43,10 +48,37 @@ enum class IoSafety : bool {
  */
 class SiliconTlbWindow : public IoWindow {
 public:
-    // Takes ownership of handle and programs it with config under the same alignment rule as
-    // configure(const tlb_data&). This initial programming is not covered by IoSafety.
+    /**
+     * Allocates a TLB of the given size from the KMD, maps it into the process and programs it with config under
+     * the same alignment rule as configure(const tlb_data&). This initial programming is not covered by IoSafety.
+     *
+     * @param pci_device Device the TLB is allocated on.
+     * @param size Size of the TLB in bytes. Must be one of the architecture's TLB sizes; the KMD rejects any other
+     *             with -EINVAL.
+     * @param mapping Caching of the host mapping (UC or WC). The first mapping of a TLB fixes its caching.
+     * @param config Initial TLB configuration.
+     * @param io_safety Safe-I/O policy for the window's lifetime.
+     * @param verify_config Require every configure() to confirm the new configuration has reached the device
+     *                      before returning, at the cost of a PCIe round trip per reconfigure. False is correct
+     *                      whenever the host itself is the next user of the window: the host's access to the
+     *                      window travels behind the config write, into the same block, so it cannot be
+     *                      translated by the old configuration. Pass true for a window whose next user is
+     *                      on-chip, notably the PCIe DMA engine, which is a separate requester started by a
+     *                      doorbell to a different register block, and so is not ordered behind the config
+     *                      write at all.
+     * @throws error::RuntimeError if the KMD cannot allocate the TLB or the initial programming fails; the TLB is
+     *         released first.
+     */
     SiliconTlbWindow(
-        std::unique_ptr<TlbHandle> handle, const tlb_data config = {}, IoSafety io_safety = IoSafety::Disabled);
+        PCIDevice& pci_device,
+        size_t size,
+        TlbMapping mapping = TlbMapping::UC,
+        const tlb_data config = {},
+        IoSafety io_safety = IoSafety::Disabled,
+        bool verify_config = false);
+    ~SiliconTlbWindow() noexcept override;
+    SiliconTlbWindow(const SiliconTlbWindow&) = delete;
+    SiliconTlbWindow& operator=(const SiliconTlbWindow&) = delete;
 
     void write16(uint64_t offset, uint16_t value) override;
     uint16_t read16(uint64_t offset) override;
@@ -81,9 +113,6 @@ public:
     // configure(TargetIoWindowConfig), even where the descriptor has a field of its own for one
     // (noncacheable). The per-op timeout hang check follows the NOC selected here.
     void configure(const tlb_data& new_config);
-
-    // The TLB handle backing this window. The window owns it.
-    [[deprecated("Use get_host_base(), get_tlb_id() or get_base_address() instead.")]] TlbHandle& handle_ref() const;
 
     // Device address the window base maps to: the TLB entry's aligned address plus the offset into the mapping.
     uint64_t get_base_address() const;
@@ -155,7 +184,17 @@ private:
     void read_block_impl(uint64_t offset, void* data, size_t size);
     void configure_impl(const tlb_data& new_config);
 
-    std::unique_ptr<TlbHandle> tlb_handle_;
+    void free_tlb() noexcept;
+
+    PCIDevice& pci_device_;
+    // KMD handle of the allocated TLB; freed by the destructor.
+    tt_tlb_t* tlb_handle_ = nullptr;
+    int tlb_id_ = 0;
+    uint8_t* tlb_base_ = nullptr;
+    size_t tlb_size_ = 0;
+    TlbMapping tlb_mapping_;
+    const bool verify_config_;
+    tlb_data tlb_config_{};
     // Distance from the TLB-size aligned address the entry maps to the window base.
     uint64_t offset_from_aligned_addr_ = 0;
     const IoSafety io_safety_;

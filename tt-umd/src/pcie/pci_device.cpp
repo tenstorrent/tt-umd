@@ -34,13 +34,13 @@
 
 #include "pcie/power_state.hpp"
 #include "pcie/sysfs.hpp"
+#include "pcie/tlb_allocation_failure.hpp"
 #include "tt-kmd-lib/pci_ids.h"
 #include "tt-kmd-lib/tt_kmd_lib.h"
 #include "tt-umd-utils/internal/polling.hpp"
 #include "tt-umd-utils/internal/string_utils.hpp"
 #include "tt-umd-utils/internal/tracy.hpp"
 #include "tt-umd/arch/architecture_tlbs.hpp"
-#include "tt-umd/pcie/silicon_tlb_handle.hpp"
 #include "tt-umd/types/arch.hpp"
 #include "tt-umd/utils/error.hpp"
 #include "tt-umd/utils/kmd_versions.hpp"
@@ -777,31 +777,22 @@ static std::string describe_other_device_holders(int pci_device_num) {
     return description;
 }
 
-std::unique_ptr<TlbHandle> PCIDevice::allocate_tlb(
-    const size_t tlb_size, const TlbMapping tlb_mapping, const bool verify_config) {
-    ZoneScopedC(tracy::Color::Cyan);
-    try {
-        return std::make_unique<SiliconTlbHandle>(*this, tlb_size, tlb_mapping, verify_config);
-    } catch (const std::exception &e) {
-        const std::string holders = describe_other_device_holders(pci_device_num);
-        if (read_kmd_version() < SemVer(2, 6, 0)) {
-            UMD_THROW(
-                error::RuntimeError,
-                fmt::format(
-                    "Failed to allocate TLB window. Note that the resource might be exhausted by some other hung "
-                    "process.\n{}\nError: {}",
-                    holders,
-                    e.what()));
-        }
-        UMD_THROW(
-            error::RuntimeError,
-            fmt::format(
-                "Failed to allocate TLB window. Look at /sys/kernel/debug/tenstorrent/{}/mappings for more "
-                "information.\n{}\nError: {}",
-                pci_device_num,
-                holders,
-                e.what()));
+std::string describe_tlb_allocation_failure(const PCIDevice &pci_device, const std::string &cause) {
+    const int pci_device_num = pci_device.get_device_num();
+    const std::string holders = describe_other_device_holders(pci_device_num);
+    if (PCIDevice::read_kmd_version() < SemVer(2, 6, 0)) {
+        return fmt::format(
+            "Failed to allocate TLB window. Note that the resource might be exhausted by some other hung "
+            "process.\n{}\nError: {}",
+            holders,
+            cause);
     }
+    return fmt::format(
+        "Failed to allocate TLB window. Look at /sys/kernel/debug/tenstorrent/{}/mappings for more "
+        "information.\n{}\nError: {}",
+        pci_device_num,
+        holders,
+        cause);
 }
 
 void PCIDevice::configure_tlb(
@@ -1112,7 +1103,7 @@ bool PCIDevice::is_tlb_dmabuf_export_supported() {
 bool PCIDevice::is_device_events_supported() { return PCIDevice::read_kmd_version() >= KMD_READ_EVENTS; }
 
 // Follows the driver's documented export sequence directly (ALLOCATE_TLB, CONFIGURE_TLB,
-// EXPORT_TLB_DMABUF, FREE_TLB) rather than going through TlbHandle/SiliconTlbWindow.
+// EXPORT_TLB_DMABUF, FREE_TLB) rather than going through SiliconTlbWindow.
 int PCIDevice::export_tlb_dmabuf(
     const size_t window_size, const tlb_data &config, const uint64_t offset, const uint64_t size) {
     UMD_ASSERT(
@@ -1135,7 +1126,7 @@ int PCIDevice::export_tlb_dmabuf(
                 "Failed to allocate a {} byte TLB window to export as a dma-buf: {}", window_size, strerror(-ret)));
     }
 
-    // No TlbHandle owns this window, so every path below releases it explicitly. Any new exit added
+    // No SiliconTlbWindow owns this window, so every path below releases it explicitly. Any new exit added
     // here must do the same, or the window leaks out of the allocation pool until the process exits.
     tt_noc_addr_config_t noc_config{};
     noc_config.addr = config.local_offset;

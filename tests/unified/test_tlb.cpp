@@ -92,7 +92,7 @@ TEST_F(TestTlb, TestTlbWindowAllocateNew) {
         config.static_vc = 1;
 
         std::unique_ptr<SiliconTlbWindow> tlb_window =
-            std::make_unique<SiliconTlbWindow>(pci_device.allocate_tlb(two_mb_size, TlbMapping::WC), config);
+            std::make_unique<SiliconTlbWindow>(pci_device, two_mb_size, TlbMapping::WC, config);
 
         uint32_t readback_value = tlb_window->read32(0);
 
@@ -167,7 +167,7 @@ TEST_F(TestTlb, TestTlbWindowReuse) {
     // do the reconfigure of the TLB window.
     tlb_data config{};
     std::unique_ptr<SiliconTlbWindow> tlb_window =
-        std::make_unique<SiliconTlbWindow>(pci_device.allocate_tlb(two_mb_size, TlbMapping::WC), config);
+        std::make_unique<SiliconTlbWindow>(pci_device, two_mb_size, TlbMapping::WC, config);
 
     for (CoreCoord core : tensix_cores) {
         tlb_data config;
@@ -226,7 +226,7 @@ TEST_F(TestTlb, DISABLED_TestTlbWindowReadRegister) {
         config.static_vc = 1;
 
         std::unique_ptr<SiliconTlbWindow> tlb_window =
-            std::make_unique<SiliconTlbWindow>(pci_device.allocate_tlb(two_mb_size, TlbMapping::UC), config);
+            std::make_unique<SiliconTlbWindow>(pci_device, two_mb_size, TlbMapping::UC, config);
 
         tlb_window->configure(config);
 
@@ -267,14 +267,14 @@ TEST_F(TestTlb, TestTlbWindowReadWrite) {
         config_write.static_vc = 1;
 
         std::unique_ptr<SiliconTlbWindow> tlb_window_write =
-            std::make_unique<SiliconTlbWindow>(pci_device.allocate_tlb(two_mb_size, TlbMapping::WC), config_write);
+            std::make_unique<SiliconTlbWindow>(pci_device, two_mb_size, TlbMapping::WC, config_write);
 
         tlb_window_write->write32(0, 4);
         tlb_window_write->write32(4, 0);
 
         tlb_data config_read = config_write;
         std::unique_ptr<SiliconTlbWindow> tlb_window_read =
-            std::make_unique<SiliconTlbWindow>(pci_device.allocate_tlb(two_mb_size, TlbMapping::WC), config_read);
+            std::make_unique<SiliconTlbWindow>(pci_device, two_mb_size, TlbMapping::WC, config_read);
 
         uint32_t expect4 = tlb_window_read->read32(0);
         uint32_t expect0 = tlb_window_read->read32(4);
@@ -311,9 +311,9 @@ TEST_F(TestTlb, TestTlbWindowReadWrite16) {
         config.static_vc = 1;
 
         std::unique_ptr<SiliconTlbWindow> tlb_write =
-            std::make_unique<SiliconTlbWindow>(pci_device.allocate_tlb(two_mb_size, TlbMapping::UC), config);
+            std::make_unique<SiliconTlbWindow>(pci_device, two_mb_size, TlbMapping::UC, config);
         std::unique_ptr<SiliconTlbWindow> tlb_read =
-            std::make_unique<SiliconTlbWindow>(pci_device.allocate_tlb(two_mb_size, TlbMapping::UC), config);
+            std::make_unique<SiliconTlbWindow>(pci_device, two_mb_size, TlbMapping::UC, config);
 
         // Test basic write16/read16.
         tlb_write->write16(0, 0xABCD);
@@ -380,9 +380,9 @@ TEST_F(TestTlb, TestTlbWrite16DoesNotCorruptAdjacentData) {
         config.static_vc = 1;
 
         std::unique_ptr<SiliconTlbWindow> tlb_write =
-            std::make_unique<SiliconTlbWindow>(pci_device.allocate_tlb(two_mb_size, TlbMapping::UC), config);
+            std::make_unique<SiliconTlbWindow>(pci_device, two_mb_size, TlbMapping::UC, config);
         std::unique_ptr<SiliconTlbWindow> tlb_read =
-            std::make_unique<SiliconTlbWindow>(pci_device.allocate_tlb(two_mb_size, TlbMapping::UC), config);
+            std::make_unique<SiliconTlbWindow>(pci_device, two_mb_size, TlbMapping::UC, config);
 
         // Write a known 32-bit value, then overwrite only the low half with write16.
         tlb_write->write32(0, 0xAAAABBBB);
@@ -439,11 +439,11 @@ TEST_F(TestTlb, TestTlbOffsetReadWrite) {
         config.static_vc = 1;
 
         std::unique_ptr<SiliconTlbWindow> read_aligned =
-            std::make_unique<SiliconTlbWindow>(pci_device.allocate_tlb(two_mb, TlbMapping::WC), config);
+            std::make_unique<SiliconTlbWindow>(pci_device, two_mb, TlbMapping::WC, config);
 
         config.local_offset = one_mb;
         std::unique_ptr<SiliconTlbWindow> read_unaligned =
-            std::make_unique<SiliconTlbWindow>(pci_device.allocate_tlb(two_mb, TlbMapping::WC), config);
+            std::make_unique<SiliconTlbWindow>(pci_device, two_mb, TlbMapping::WC, config);
 
         std::vector<uint8_t> readback_aligned(0x100, 0);
         read_aligned->read_block(one_mb, readback_aligned.data(), readback_aligned.size());
@@ -479,7 +479,7 @@ TEST_F(TestTlb, TestTlbReadAcrossWindowBoundary) {
     PCIDevice pci_device(cluster->get_tt_device(chip)->get_communication_device_id());
     const CoreCoord dram_core =
         cluster->get_soc_descriptor(chip).get_dram_core_for_channel(0, 0, CoordSystem::TRANSLATED);
-    SiliconTlbWindow window(pci_device.allocate_tlb(window_size, TlbMapping::WC));
+    SiliconTlbWindow window(pci_device, window_size, TlbMapping::WC);
 
     // Covers both reads below, [boundary_addr - 4, boundary_addr + 32).
     std::vector<uint8_t> pattern(36);
@@ -529,11 +529,11 @@ TEST_F(TestTlb, TestTlbAccessOutofBounds) {
         config.static_vc = 1;
 
         std::unique_ptr<SiliconTlbWindow> read_aligned =
-            std::make_unique<SiliconTlbWindow>(pci_device.allocate_tlb(two_mb, TlbMapping::WC), config);
+            std::make_unique<SiliconTlbWindow>(pci_device, two_mb, TlbMapping::WC, config);
 
         config.local_offset = one_mb;
         std::unique_ptr<SiliconTlbWindow> read_unaligned =
-            std::make_unique<SiliconTlbWindow>(pci_device.allocate_tlb(two_mb, TlbMapping::WC), config);
+            std::make_unique<SiliconTlbWindow>(pci_device, two_mb, TlbMapping::WC, config);
 
         std::vector<uint8_t> readback_aligned(0x100, 0);
         read_aligned->read_block(one_mb, readback_aligned.data(), readback_aligned.size());
@@ -573,7 +573,7 @@ TEST_F(TestTlb, IoWindowInterface) {
     const CoreCoord tensix_core =
         cluster->get_soc_descriptor(chip).get_cores(CoreType::TENSIX, CoordSystem::TRANSLATED)[0];
 
-    SiliconTlbWindow tlb_window(pci_device.allocate_tlb(window_size, TlbMapping::WC));
+    SiliconTlbWindow tlb_window(pci_device, window_size, TlbMapping::WC);
     IoWindow& window = tlb_window;
 
     TargetIoWindowConfig target;
@@ -812,7 +812,7 @@ TEST_P(TestTlbRegisterReconfigure, L1RoundTrip) {
     for (auto it = tensix_cores.begin(); it != cores_end; ++it) {
         tt_xy_pair xy{it->x, it->y};
 
-        auto tlb_window = std::make_unique<SiliconTlbWindow>(pci_device.allocate_tlb(tlb_size, TlbMapping::UC));
+        auto tlb_window = std::make_unique<SiliconTlbWindow>(pci_device, tlb_size, TlbMapping::UC);
 
         write_register_reconfigure(*tlb_window, pattern.data(), xy, l1_start, test_size, NocId::NOC0, GetParam());
 
@@ -853,7 +853,7 @@ protected:
         pci_device_ = std::make_unique<PCIDevice>(cluster_->get_tt_device(kChip)->get_communication_device_id());
 
         // Default-programmed first, so the configure() below is what positions the window base.
-        window_ = std::make_unique<SiliconTlbWindow>(pci_device_->allocate_tlb(1 << 21, TlbMapping::UC));
+        window_ = std::make_unique<SiliconTlbWindow>(*pci_device_, 1 << 21, TlbMapping::UC);
         tlb_data config;
         config.local_offset = GetParam().target_addr;
         config.x_end = core_.x;
@@ -909,3 +909,116 @@ INSTANTIATE_TEST_SUITE_P(
     [](const ::testing::TestParamInfo<HostBaseCase>& info) {
         return info.param.target_addr == 0 ? std::string("Aligned") : std::string("Unaligned");
     });
+
+// SiliconTlbWindow's configuration contract on Wormhole and Blackhole (window flags, ordering, size). Quasar's is
+// covered by QuasarIoWindow in the api tests. Nothing here accesses the device through the window.
+class TestTlbWindowConfig : public TestTlb {
+protected:
+    void SetUp() override {
+        TestTlb::SetUp();
+        if (!is_kmd_version_good()) {
+            GTEST_SKIP() << "Skipping test because of old KMD version. Required version of KMD is 1.34 or higher.";
+        }
+        const std::vector<int> device_numbers = PCIDevice::enumerate_devices();
+        if (device_numbers.empty()) {
+            GTEST_SKIP() << "No PCIe device present.";
+        }
+        pci_device_ = std::make_unique<PCIDevice>(device_numbers.front());
+        arch_ = pci_device_->get_arch();
+        if (arch_ != tt::ARCH::WORMHOLE_B0 && arch_ != tt::ARCH::BLACKHOLE) {
+            GTEST_SKIP() << "Only Wormhole and Blackhole windows are covered here.";
+        }
+        window_ = std::make_unique<SiliconTlbWindow>(*pci_device_, 1 << 21, TlbMapping::WC);
+    }
+
+    static TargetIoWindowConfig make_target(WindowFlags flags = WindowFlags::None) {
+        TargetIoWindowConfig target;
+        target.core_start = tt_xy_pair(1, 1);
+        target.addr = 0x1000;
+        target.noc = NocId::NOC0;
+        target.flags = flags;
+        return target;
+    }
+
+    std::unique_ptr<PCIDevice> pci_device_;
+    tt::ARCH arch_ = tt::ARCH::Invalid;
+    std::unique_ptr<SiliconTlbWindow> window_;
+};
+
+// Wormhole's and Blackhole's TLB entries have no field for any window flag, so asking for one is an
+// error rather than a transaction that silently lacks the requested attribute.
+class TestTlbWindowFlagsRefused : public TestTlbWindowConfig, public ::testing::WithParamInterface<WindowFlags> {};
+
+TEST_P(TestTlbWindowFlagsRefused, ConfigureThrows) {
+    EXPECT_THROW(window_->configure(make_target(GetParam())), std::runtime_error);
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    TestTlbWindowConfig,
+    TestTlbWindowFlagsRefused,
+    ::testing::Values(WindowFlags::Atomic, WindowFlags::Snoop, WindowFlags::NonCacheable),
+    [](const ::testing::TestParamInfo<WindowFlags>& info) {
+        switch (info.param) {
+            case WindowFlags::Atomic:
+                return std::string("Atomic");
+            case WindowFlags::Snoop:
+                return std::string("Snoop");
+            default:
+                return std::string("NonCacheable");
+        }
+    });
+
+// The KMD refuses a window size no architecture offers.
+TEST_F(TestTlbWindowConfig, UnsupportedSizeThrows) {
+    EXPECT_THROW(SiliconTlbWindow(*pci_device_, 0x1000, TlbMapping::WC), std::runtime_error);
+}
+
+TEST_F(TestTlbWindowConfig, TargetWithoutFlagsIsAccepted) {
+    window_->configure(make_target());
+
+    EXPECT_EQ(window_->get_target_config().flags, WindowFlags::None);
+}
+
+TEST_F(TestTlbWindowConfig, OrderingDefaultsToStrict) {
+    window_->configure(make_target());
+
+    EXPECT_EQ(window_->get_io_ordering(), IoOrdering::STRICT);
+}
+
+TEST_F(TestTlbWindowConfig, ExplicitOrderingIsReportedBack) {
+    window_->configure(make_target(), IoOrdering::POSTED);
+
+    EXPECT_EQ(window_->get_io_ordering(), IoOrdering::POSTED);
+}
+
+// An unaligned target places the window base partway into the 2 MiB mapping, and the window
+// reaches only from there to the end of the mapping.
+struct UnalignedTarget {
+    uint64_t addr;
+    uint64_t expected_base_address;
+    size_t expected_size;
+};
+
+class TestTlbWindowSize : public TestTlbWindowConfig, public ::testing::WithParamInterface<UnalignedTarget> {};
+
+TEST_P(TestTlbWindowSize, SizeShrinksByTheOffsetIntoTheMapping) {
+    tlb_data config;
+    config.local_offset = GetParam().addr;
+    config.x_end = 1;
+    config.y_end = 1;
+
+    window_->configure(config);
+
+    EXPECT_EQ(window_->get_base_address(), GetParam().expected_base_address);
+    EXPECT_EQ(window_->get_size(), GetParam().expected_size);
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    TestTlbWindowConfig,
+    TestTlbWindowSize,
+    ::testing::Values(
+        UnalignedTarget{0x0, 0x0, 0x200000},
+        UnalignedTarget{0x1000, 0x1000, 0x1FF000},
+        UnalignedTarget{0x1FFFFC, 0x1FFFFC, 0x4},
+        UnalignedTarget{0x200010, 0x200010, 0x1FFFF0}),
+    [](const ::testing::TestParamInfo<UnalignedTarget>& info) { return "Addr" + std::to_string(info.param.addr); });

@@ -4,6 +4,7 @@
 
 #include "tt-umd/pcie/silicon_tlb_window.hpp"
 
+#include <fmt/format.h>
 #include <unistd.h>
 
 #include <algorithm>
@@ -15,14 +16,15 @@
 #include <cstdio>
 #include <cstring>
 #include <functional>
-#include <memory>
 #include <utility>
 
 #include "device_memcpy.hpp"
+#include "pcie/tlb_allocation_failure.hpp"
 #include "pcie/tlb_window_common.hpp"
+#include "tt-kmd-lib/tt_kmd_lib.h"
+#include "tt-umd-utils/internal/tracy.hpp"
 #include "tt-umd/arch/architecture_tlbs.hpp"
 #include "tt-umd/pcie/pci_device.hpp"
-#include "tt-umd/pcie/tlb_handle.hpp"
 #include "tt-umd/types/arch.hpp"
 #include "tt-umd/utils/error.hpp"
 
@@ -51,14 +53,6 @@ struct ScopedJumpGuard {
     }
 };
 
-// Programs handle with config moved down to the TLB-size aligned address the entry can map, and returns the
-// offset of the window base inside the mapping.
-static uint64_t configure_tlb_aligned(TlbHandle &handle, const tlb_data &config) {
-    const AlignedTlbConfig aligned = align_tlb_config(handle.get_size(), config);
-    handle.configure(aligned.config);
-    return aligned.offset_from_aligned_addr;
-}
-
 /* static */ void SiliconTlbWindow::set_sigbus_safe_handler(bool set_safe_handler) {
     if (set_safe_handler) {
         struct sigaction sa;
@@ -76,10 +70,53 @@ static uint64_t configure_tlb_aligned(TlbHandle &handle, const tlb_data &config)
     signal(SIGBUS, SIG_DFL);
 }
 
-SiliconTlbWindow::SiliconTlbWindow(std::unique_ptr<TlbHandle> handle, const tlb_data config, IoSafety io_safety) :
-    tlb_handle_(std::move(handle)), io_safety_(io_safety) {
-    offset_from_aligned_addr_ = configure_tlb_aligned(*tlb_handle_, config);
-    update_io_timeout_callback();
+SiliconTlbWindow::SiliconTlbWindow(
+    PCIDevice &pci_device,
+    size_t size,
+    TlbMapping mapping,
+    const tlb_data config,
+    IoSafety io_safety,
+    bool verify_config) :
+    pci_device_(pci_device),
+    tlb_size_(size),
+    tlb_mapping_(mapping),
+    verify_config_(verify_config),
+    io_safety_(io_safety) {
+    ZoneScopedC(tracy::Color::Cyan);
+
+    const int ret_code = tt_tlb_alloc(
+        pci_device_.get_tt_device_handle(),
+        tlb_size_,
+        tlb_mapping_ == TlbMapping::UC ? TT_MMIO_CACHE_MODE_UC : TT_MMIO_CACHE_MODE_WC,
+        &tlb_handle_);
+    if (ret_code != 0) {
+        UMD_THROW(
+            error::RuntimeError,
+            describe_tlb_allocation_failure(
+                pci_device_,
+                fmt::format("tt_tlb_alloc failed with error code {} for TLB size {}.", ret_code, tlb_size_)));
+    }
+
+    uint32_t tlb_id = 0;
+    tt_tlb_get_id(tlb_handle_, &tlb_id);
+    tlb_id_ = static_cast<int>(tlb_id);
+    tt_tlb_get_mmio(tlb_handle_, reinterpret_cast<void **>(&tlb_base_));
+    TracyAllocN(tlb_base_, tlb_size_, "TLB");
+
+    // The destructor does not run for a constructor that throws, so the TLB would leak.
+    try {
+        configure_impl(config);
+    } catch (...) {
+        free_tlb();
+        throw;
+    }
+}
+
+SiliconTlbWindow::~SiliconTlbWindow() noexcept { free_tlb(); }
+
+void SiliconTlbWindow::free_tlb() noexcept {
+    TracyFreeN(tlb_base_, "TLB");
+    tt_tlb_free(pci_device_.get_tt_device_handle(), tlb_handle_);
 }
 
 void SiliconTlbWindow::set_io_timeout_hang_check(const std::function<bool(NocId)> &hang_check) {
@@ -100,45 +137,45 @@ void SiliconTlbWindow::update_io_timeout_callback() {
     // The live TLB config's noc_sel is whatever the last (re)configure selected, so it identifies the
     // in-flight op's NOC. is_false_alarm semantics (OpTimeoutGuard): healthy NOC => true (ignore the
     // overrun), hung NOC => false (confirm it and abort with DeviceTimeoutError).
-    const NocId noc = static_cast<NocId>(tlb_handle_->get_config().noc_sel);
+    const NocId noc = static_cast<NocId>(tlb_config_.noc_sel);
     auto hang_check = hang_check_;
     io_timeout_callback_ = [hang_check, noc]() -> bool { return !hang_check(noc); };
 }
 
 void SiliconTlbWindow::write16_impl(uint64_t offset, uint16_t value) {
     validate(offset, sizeof(uint16_t));
-    write16_to_device(tlb_handle_->get_base() + get_total_offset(offset), value, io_timeout_callback_);
+    write16_to_device(tlb_base_ + get_total_offset(offset), value, io_timeout_callback_);
 }
 
 uint16_t SiliconTlbWindow::read16_impl(uint64_t offset) {
     validate(offset, sizeof(uint16_t));
-    return read16_from_device(tlb_handle_->get_base() + get_total_offset(offset), io_timeout_callback_);
+    return read16_from_device(tlb_base_ + get_total_offset(offset), io_timeout_callback_);
 }
 
 void SiliconTlbWindow::write32_impl(uint64_t offset, uint32_t value) {
     validate(offset, sizeof(uint32_t));
-    write32_to_device(tlb_handle_->get_base() + get_total_offset(offset), value, io_timeout_callback_);
+    write32_to_device(tlb_base_ + get_total_offset(offset), value, io_timeout_callback_);
 }
 
 uint32_t SiliconTlbWindow::read32_impl(uint64_t offset) {
     validate(offset, sizeof(uint32_t));
-    return read32_from_device(tlb_handle_->get_base() + get_total_offset(offset), io_timeout_callback_);
+    return read32_from_device(tlb_base_ + get_total_offset(offset), io_timeout_callback_);
 }
 
 void SiliconTlbWindow::write64_impl(uint64_t offset, uint64_t value) {
     validate(offset, sizeof(uint64_t));
-    write64_to_device(tlb_handle_->get_base() + get_total_offset(offset), value, io_timeout_callback_);
+    write64_to_device(tlb_base_ + get_total_offset(offset), value, io_timeout_callback_);
 }
 
 uint64_t SiliconTlbWindow::read64_impl(uint64_t offset) {
     validate(offset, sizeof(uint64_t));
-    return read64_from_device(tlb_handle_->get_base() + get_total_offset(offset), io_timeout_callback_);
+    return read64_from_device(tlb_base_ + get_total_offset(offset), io_timeout_callback_);
 }
 
 void SiliconTlbWindow::write_register_impl(uint64_t offset, const void *data, size_t size) {
     size_t n = size / sizeof(uint32_t);
     auto *src = static_cast<const uint32_t *>(data);
-    auto *dst = reinterpret_cast<volatile uint32_t *>(tlb_handle_->get_base() + get_total_offset(offset));
+    auto *dst = reinterpret_cast<volatile uint32_t *>(tlb_base_ + get_total_offset(offset));
 
     validate(offset, size);
 
@@ -147,7 +184,7 @@ void SiliconTlbWindow::write_register_impl(uint64_t offset, const void *data, si
 
 void SiliconTlbWindow::read_register_impl(uint64_t offset, void *data, size_t size) {
     size_t n = size / sizeof(uint32_t);
-    auto *src = reinterpret_cast<const volatile uint32_t *>(tlb_handle_->get_base() + get_total_offset(offset));
+    auto *src = reinterpret_cast<const volatile uint32_t *>(tlb_base_ + get_total_offset(offset));
     auto *dst = static_cast<uint32_t *>(data);
 
     validate(offset, size);
@@ -156,11 +193,11 @@ void SiliconTlbWindow::read_register_impl(uint64_t offset, void *data, size_t si
 }
 
 void SiliconTlbWindow::write_block_impl(uint64_t offset, const void *data, size_t size) {
-    auto *dst = reinterpret_cast<volatile uint32_t *>(tlb_handle_->get_base() + get_total_offset(offset));
+    auto *dst = reinterpret_cast<volatile uint32_t *>(tlb_base_ + get_total_offset(offset));
 
     validate(offset, size);
 
-    if (tlb_handle_->get_arch() == tt::ARCH::WORMHOLE_B0) {
+    if (pci_device_.get_arch() == tt::ARCH::WORMHOLE_B0) {
         memcpy_to_device((void *)dst, data, size, io_timeout_callback_);
     } else {
         umd::memcpy_to_device(dst, data, size, io_timeout_callback_);
@@ -168,21 +205,29 @@ void SiliconTlbWindow::write_block_impl(uint64_t offset, const void *data, size_
 }
 
 void SiliconTlbWindow::read_block_impl(uint64_t offset, void *data, size_t size) {
-    const volatile void *src = tlb_handle_->get_base() + get_total_offset(offset);
+    const volatile void *src = tlb_base_ + get_total_offset(offset);
 
     validate(offset, size);
 
-    if (tlb_handle_->get_arch() == tt::ARCH::WORMHOLE_B0) {
+    if (pci_device_.get_arch() == tt::ARCH::WORMHOLE_B0) {
         memcpy_from_device(data, src, size, io_timeout_callback_);
     } else {
         umd::memcpy_from_device(data, src, size, io_timeout_callback_);
     }
 }
 
-// A fault here updates nothing (the handle assigns tlb_config_ only after the write lands), and every
+// A fault here updates nothing (tlb_config_ is assigned only after the write lands), and every
 // transfer reconfigures first, so a half-written window is always fully rewritten before it is used.
 void SiliconTlbWindow::configure_impl(const tlb_data &new_config) {
-    offset_from_aligned_addr_ = configure_tlb_aligned(*tlb_handle_, new_config);
+    // The TLB entry can only map a TLB-size aligned address, so the config is moved down to it and the window base
+    // sits offset_from_aligned_addr into the mapping.
+    const AlignedTlbConfig aligned = align_tlb_config(tlb_size_, new_config);
+    // How the window is actually programmed is PCIDevice's to decide: by storing to the configuration registers in
+    // BAR0, or, where the host cannot reach them, by asking the driver. Either way it takes a byte address, so
+    // nothing is shifted here.
+    pci_device_.configure_tlb(tlb_id_, tlb_handle_, aligned.config, verify_config_);
+    tlb_config_ = aligned.config;
+    offset_from_aligned_addr_ = aligned.offset_from_aligned_addr;
     update_io_timeout_callback();
 }
 
@@ -410,33 +455,27 @@ void SiliconTlbWindow::configure(const TargetIoWindowConfig &config) {
 
 void SiliconTlbWindow::configure(const TargetIoWindowConfig &config, IoOrdering ordering) {
     const tlb_data tlb_config =
-        make_tlb_config(tlb_handle_->get_arch(), config, ordering, supported_window_flags(), carries_ordering());
+        make_tlb_config(pci_device_.get_arch(), config, ordering, supported_window_flags(), carries_ordering());
     window_flags_ = config.flags & ~WindowFlags::DirectionMask;
     // Through the tlb_data overload, so the safe-I/O guard and the timeout hang check's NOC apply here too.
     configure(tlb_config);
 }
 
 TargetIoWindowConfig SiliconTlbWindow::get_target_config() const {
-    return make_target_config(tlb_handle_->get_config(), get_base_address(), window_flags_);
+    return make_target_config(tlb_config_, get_base_address(), window_flags_);
 }
 
-IoOrdering SiliconTlbWindow::get_io_ordering() const { return get_tlb_ordering(tlb_handle_->get_config()); }
+IoOrdering SiliconTlbWindow::get_io_ordering() const { return get_tlb_ordering(tlb_config_); }
 
-size_t SiliconTlbWindow::get_size() const { return tlb_handle_->get_size() - offset_from_aligned_addr_; }
+size_t SiliconTlbWindow::get_size() const { return tlb_size_ - offset_from_aligned_addr_; }
 
-HostMemoryCaching SiliconTlbWindow::get_memory_caching_type() const {
-    return get_tlb_memory_caching(tlb_handle_->get_tlb_mapping());
-}
+HostMemoryCaching SiliconTlbWindow::get_memory_caching_type() const { return get_tlb_memory_caching(tlb_mapping_); }
 
-TlbHandle &SiliconTlbWindow::handle_ref() const { return *tlb_handle_; }
+uint64_t SiliconTlbWindow::get_base_address() const { return tlb_config_.local_offset + offset_from_aligned_addr_; }
 
-uint64_t SiliconTlbWindow::get_base_address() const {
-    return tlb_handle_->get_config().local_offset + offset_from_aligned_addr_;
-}
+uint8_t *SiliconTlbWindow::get_host_base() const { return tlb_base_ + offset_from_aligned_addr_; }
 
-uint8_t *SiliconTlbWindow::get_host_base() const { return tlb_handle_->get_base() + offset_from_aligned_addr_; }
-
-int SiliconTlbWindow::get_tlb_id() const { return tlb_handle_->get_tlb_id(); }
+int SiliconTlbWindow::get_tlb_id() const { return tlb_id_; }
 
 void SiliconTlbWindow::validate(uint64_t offset, size_t size) const {
     validate_tlb_window_range(offset, size, get_size());
@@ -446,12 +485,12 @@ uint64_t SiliconTlbWindow::get_total_offset(uint64_t offset) const { return offs
 
 WindowFlags SiliconTlbWindow::supported_window_flags() const {
     // Snoop is not among the AXI transaction attributes the entries carry, so it is never advertised.
-    return get_architecture_tlbs(tlb_handle_->get_arch()).carries_axi_attributes ? WindowFlags::NonCacheable
-                                                                                 : WindowFlags::None;
+    return get_architecture_tlbs(pci_device_.get_arch()).carries_axi_attributes ? WindowFlags::NonCacheable
+                                                                                : WindowFlags::None;
 }
 
 bool SiliconTlbWindow::carries_ordering() const {
-    return get_architecture_tlbs(tlb_handle_->get_arch()).carries_ordering;
+    return get_architecture_tlbs(pci_device_.get_arch()).carries_ordering;
 }
 
 }  // namespace tt::umd

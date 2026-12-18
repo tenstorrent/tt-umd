@@ -8,10 +8,11 @@
 // The data cases check that a round trip through one window returns what was written, and that
 // reconfiguring a window moves the address its offsets land on. Both read back through the window
 // they wrote through, so they do not prove that the window reaches the same address as the driver's
-// scalar access. The flag case checks that a window reports WindowFlags::NonCacheable once
-// configured with it. The refusal cases check that a window configured with a coordinate,
-// multicast, a NOC selector, an ordering, linking, a static virtual channel or a noncacheable value
-// wider than its bit is refused.
+// scalar access. The flag cases check that a window reports WindowFlags::NonCacheable once
+// configured with it, that reconfiguring clears or keeps it, and that it sits alongside RELAXED
+// ordering. The refusal cases check that a window configured with a coordinate, multicast, a NOC
+// selector, an ordering, linking, a static virtual channel, a noncacheable value wider than its bit,
+// NonCacheable with Snoop, or an ordering other than RELAXED is refused.
 //
 // Nothing here proves that the attribute values reach the driver: no documented way exists to read
 // an entry's programmed attributes back, and a window with a non-zero attribute cannot be accessed
@@ -87,7 +88,7 @@ protected:
 
         // The address is flat and already names its target, so no coordinate is set: configuring
         // a Quasar window with one is refused.
-        window_ = std::make_unique<SiliconTlbWindow>(device_->allocate_tlb(window_size_, TlbMapping::UC), home());
+        window_ = std::make_unique<SiliconTlbWindow>(*device_, window_size_, TlbMapping::UC, home());
 
         for (size_t i = 0; i < WRITABLE_COLD_SCRATCH.size(); i++) {
             saved_values_[i] = window_->read32(offset_of(WRITABLE_COLD_SCRATCH[i].address));
@@ -123,6 +124,16 @@ protected:
     uint64_t window_size_ = 0;
     std::array<uint32_t, WRITABLE_COLD_SCRATCH.size()> saved_values_{};
 };
+
+// A Quasar window is flat over the system address, so its target names no core.
+TargetIoWindowConfig flat_target(WindowFlags flags = WindowFlags::None) {
+    TargetIoWindowConfig target;
+    target.core_start = tt_xy_pair(0, 0);
+    target.addr = HOME_SCRATCH;
+    target.noc = NocId::NOC0;
+    target.flags = flags;
+    return target;
+}
 
 // Allocate a window, write through it, read it back, and confirm the data.
 TEST_F(QuasarIoWindow, WriteAndReadBackThroughTheWindow) {
@@ -160,11 +171,7 @@ TEST_F(QuasarIoWindow, ReconfiguringTheWindowMovesWhereItsOffsetsLand) {
 // whole VM on an access through an entry whose attributes are not zero -- programming it was
 // fine, reading through it was not. So the flag is set, checked, and cleared before data moves.
 TEST_F(QuasarIoWindow, NonCacheableFlagIsCarriedToTheWindow) {
-    TargetIoWindowConfig target;
-    target.core_start = tt_xy_pair(0, 0);  // the address is flat; a coordinate is refused
-    target.addr = HOME_SCRATCH;
-    target.noc = NocId::NOC0;
-    target.flags = WindowFlags::NonCacheable;
+    TargetIoWindowConfig target = flat_target(WindowFlags::NonCacheable);
 
     // Relaxed because nothing on this architecture programs ordering, so asking for Strict would
     // promise a guarantee the window was never configured for.
@@ -181,6 +188,58 @@ TEST_F(QuasarIoWindow, NonCacheableFlagIsCarriedToTheWindow) {
     window_->write32(offset_of(WRITABLE_COLD_SCRATCH[1].address), SENTINEL);
     EXPECT_EQ(window_->read32(offset_of(WRITABLE_COLD_SCRATCH[1].address)), SENTINEL);
 }
+
+// Reconfiguring without the flag clears it rather than leaving the earlier request standing.
+TEST_F(QuasarIoWindow, ReconfigureWithoutNonCacheableClearsIt) {
+    window_->configure(flat_target(WindowFlags::NonCacheable));
+
+    window_->configure(flat_target());
+
+    EXPECT_EQ(window_->get_target_config().flags, WindowFlags::None);
+}
+
+// The tlb_data overload only moves the mapping, so the flags of the last TargetIoWindowConfig stay reported.
+TEST_F(QuasarIoWindow, NonCacheableSurvivesTlbDataReconfigure) {
+    window_->configure(flat_target(WindowFlags::NonCacheable));
+
+    window_->configure(at(WRITABLE_COLD_SCRATCH[1].address));
+
+    EXPECT_EQ(window_->get_target_config().flags, WindowFlags::NonCacheable);
+}
+
+// A supported flag must not carry an unsupported one past the check.
+TEST_F(QuasarIoWindow, NonCacheableWithSnoopIsRefused) {
+    EXPECT_THROW(window_->configure(flat_target(WindowFlags::NonCacheable | WindowFlags::Snoop)), std::runtime_error);
+}
+
+TEST_F(QuasarIoWindow, OrderingDefaultsToRelaxed) {
+    window_->configure(flat_target());
+
+    EXPECT_EQ(window_->get_io_ordering(), IoOrdering::RELAXED);
+}
+
+// Flags and ordering are independent settings of the same mapping.
+TEST_F(QuasarIoWindow, FlagsAreKeptAlongsideRelaxedOrdering) {
+    window_->configure(flat_target(WindowFlags::NonCacheable), IoOrdering::RELAXED);
+
+    EXPECT_EQ(window_->get_target_config().flags, WindowFlags::NonCacheable);
+    EXPECT_EQ(window_->get_io_ordering(), IoOrdering::RELAXED);
+}
+
+// Quasar's TLB entry has no ordering field, so only RELAXED can be honored.
+class QuasarIoWindowOrderingRefused : public QuasarIoWindow, public ::testing::WithParamInterface<IoOrdering> {};
+
+TEST_P(QuasarIoWindowOrderingRefused, ConfigureThrows) {
+    EXPECT_THROW(window_->configure(flat_target(), GetParam()), std::runtime_error);
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    QuasarIoWindow,
+    QuasarIoWindowOrderingRefused,
+    ::testing::Values(IoOrdering::STRICT, IoOrdering::POSTED),
+    [](const ::testing::TestParamInfo<IoOrdering>& info) {
+        return info.param == IoOrdering::STRICT ? std::string("Strict") : std::string("Posted");
+    });
 
 // A window configuration that configure() must refuse: one field set on top of the home address,
 // so even a regression that accepted it would map only the scratch block.

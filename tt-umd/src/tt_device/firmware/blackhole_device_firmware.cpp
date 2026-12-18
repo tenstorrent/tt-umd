@@ -48,8 +48,8 @@ BlackholeDeviceFirmware::BlackholeDeviceFirmware(
         architecture_impl_ != nullptr,
         error::RuntimeError,
         "BlackholeDeviceFirmware requires an ArchitectureImplementation.");
-    // The PcieInterface that get_io_device_type() and the NOC translation read rely on is enforced by
-    // arc_apb_, which is constructed from it above.
+    // arc_apb_, constructed from the same pcie_interface above, already enforces that it is non-null,
+    // which the NOC translation read and the power and clock state calls rely on.
 
     // Read after the checks above, not in the member initialiser list: that runs first, so a null
     // protocol faulted there before the assert could report it.

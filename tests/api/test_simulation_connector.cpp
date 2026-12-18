@@ -52,14 +52,15 @@ unsigned mode_of(const std::filesystem::path& path) {
     return static_cast<unsigned>(std::filesystem::status(path).permissions()) & 07777;
 }
 
+}  // namespace
+
 // Gives each test its own simulation server namespace, so a concurrent UMD process (another test
-// binary, a host on the machine) neither sees this test's servers nor sweeps them away.
+// binary, a host on the machine) neither sees this test's servers nor sweeps them away. It sits
+// outside the anonymous namespace because the TEST_F classes deriving from it have external linkage.
 class SimulationConnectorTest : public ::testing::Test {
 private:
     test_utils::IsolatedTempDirectory temp_directory_;
 };
-
-}  // namespace
 
 // Integration: with no live host, discovery creates a host device that binds + exposes its
 // socket, and tears it down with the device. Requires TT_UMD_SIMULATOR.

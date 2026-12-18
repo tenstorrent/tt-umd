@@ -17,10 +17,12 @@
 #include "tt-umd/firmware/firmware_info_provider.hpp"
 #include "tt-umd/firmware/firmware_utils.hpp"
 #include "tt-umd/firmware_telemetry/arc_telemetry_reader.hpp"
+#include "tt-umd/firmware_telemetry/firmware_telemetry_reader.hpp"
 #include "tt-umd/soc_descriptor.hpp"
 #include "tt-umd/topology/topology_discovery.hpp"
 #include "tt-umd/topology/topology_discovery_options.hpp"
 #include "tt-umd/tt_device/tt_device.hpp"
+#include "tt-umd/tt_device/tt_device_error.hpp"
 #include "tt-umd/types/blackhole_eth.hpp"
 #include "tt-umd/types/cluster_descriptor_types.hpp"
 #include "tt-umd/types/core_coordinates.hpp"
@@ -177,10 +179,12 @@ void TopologyDiscoveryBlackhole::init_first_device(TTDevice* tt_device) {
 }
 
 uint64_t TopologyDiscoveryBlackhole::get_unconnected_device_id(TTDevice* tt_device) {
-    uint32_t asic_id_lo =
-        tt_device->get_firmware_telemetry_reader()->read_entry(TelemetryTag::ASIC_ID_LOW, options.noc);
-    uint32_t asic_id_hi =
-        tt_device->get_firmware_telemetry_reader()->read_entry(TelemetryTag::ASIC_ID_HIGH, options.noc);
+    FirmwareTelemetryReader* telemetry_reader = tt_device->get_firmware_telemetry_reader();
+    if (telemetry_reader == nullptr) {
+        UMD_THROW(error::UninitializedDeviceError, *tt_device);
+    }
+    uint32_t asic_id_lo = telemetry_reader->read_entry(TelemetryTag::ASIC_ID_LOW, options.noc);
+    uint32_t asic_id_hi = telemetry_reader->read_entry(TelemetryTag::ASIC_ID_HIGH, options.noc);
     return (static_cast<uint64_t>(asic_id_hi) << 32) | asic_id_lo;
 }
 

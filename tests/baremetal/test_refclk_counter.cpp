@@ -9,7 +9,7 @@
 #include <memory>
 
 #include "tests/test_utils/protocol_mocks.hpp"
-#include "tt-umd/arch/architecture_implementation.hpp"
+#include "tt-umd/arch/architecture_implementation_factory.hpp"
 #include "tt-umd/arch/blackhole_implementation.hpp"
 #include "tt-umd/arch/wormhole_implementation.hpp"
 #include "tt-umd/types/arch.hpp"
@@ -27,7 +27,7 @@ namespace {
 // protocol's register path, where the counter words are served.
 class RefclkCounterTest : public ::testing::TestWithParam<tt::ARCH> {
 protected:
-    RefclkCounterTest() : architecture_impl_(ArchitectureImplementation::create(GetParam())) {
+    RefclkCounterTest() : architecture_impl_(create_architecture_implementation(GetParam())) {
         if (GetParam() == tt::ARCH::WORMHOLE_B0) {
             firmware_ = std::make_unique<WormholeDeviceFirmware>(
                 &protocol_, nullptr, &jtag_, nullptr, architecture_impl_.get(), /*kmd_lock_available=*/false);

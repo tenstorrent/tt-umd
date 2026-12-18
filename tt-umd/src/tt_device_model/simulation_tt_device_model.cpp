@@ -10,7 +10,7 @@
 #include <tt-logger/tt-logger.hpp>
 
 #include "soc_arch_descriptor_resolver.hpp"
-#include "tt-umd/arch/architecture_implementation.hpp"
+#include "tt-umd/arch/architecture_implementation_factory.hpp"
 #include "tt-umd/firmware/firmware_info_provider.hpp"
 #include "tt-umd/soc_arch_descriptor.hpp"
 #include "tt-umd/soc_descriptor.hpp"
@@ -127,8 +127,8 @@ SimulationTTDeviceModel::SimulationTTDeviceModel(
     // Quasar holds its DM cores in reset with the bit cleared, which is all the register write
     // differs by between architectures.
     const bool inverted_reset_polarity = arch == tt::ARCH::QUASAR;
-    risc_reset_ = std::make_unique<TTSimRiscReset>(
-        protocol.get(), architecture_impl_.get(), inverted_reset_polarity, protocol->get_device_lock());
+    risc_reset_ =
+        std::make_unique<TTSimRiscReset>(protocol.get(), arch, inverted_reset_polarity, protocol->get_device_lock());
     TTSimProtocol &tt_sim_protocol = *protocol;
     protocol_ = std::move(protocol);
     tt_sim_protocol.start(*this);
@@ -156,7 +156,7 @@ SimulationTTDeviceModel::SimulationTTDeviceModel(
     const std::shared_ptr<SocArchDescriptor> &soc_arch_descriptor) :
     arch_(arch),
     soc_arch_descriptor_(resolve_soc_arch_descriptor(arch, soc_arch_descriptor)),
-    architecture_impl_(ArchitectureImplementation::create(arch)),
+    architecture_impl_(create_architecture_implementation(arch)),
     sysmem_manager_(std::move(sysmem_manager)),
     hang_detector_(std::make_unique<SimulationHangDetector>()) {
     auto firmware = std::make_unique<SimulationDeviceFirmware>(built_chip_info);

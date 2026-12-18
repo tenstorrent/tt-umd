@@ -574,19 +574,27 @@ TEST(ApiTTDeviceTest, UninitializedIO) {
     }
 }
 
-// DRAM training status is reported by Wormhole and Blackhole firmware only.
-static bool reports_dram_training(const TTDevice& tt_device) {
-    return tt_device.get_arch() == tt::ARCH::WORMHOLE_B0 || tt_device.get_arch() == tt::ARCH::BLACKHOLE;
-}
-
-TEST(ApiTTDeviceTest, WaitDramChannelTrainingSucceedsOnUnharvestedChannels) {
+// Initialized devices whose firmware reports DRAM training status: Wormhole and Blackhole only.
+static std::vector<std::unique_ptr<TTDevice>> create_dram_training_devices() {
+    std::vector<std::unique_ptr<TTDevice>> tt_devices;
     for (int device_id : enumerate_tt_devices()) {
         std::unique_ptr<TTDevice> tt_device = create_tt_device(device_id);
-        if (!reports_dram_training(*tt_device)) {
+        if (tt_device->get_arch() != tt::ARCH::WORMHOLE_B0 && tt_device->get_arch() != tt::ARCH::BLACKHOLE) {
             continue;
         }
         tt_device->init_device();
+        tt_devices.push_back(std::move(tt_device));
+    }
+    return tt_devices;
+}
 
+TEST(ApiTTDeviceTest, WaitDramChannelTrainingSucceedsOnUnharvestedChannels) {
+    std::vector<std::unique_ptr<TTDevice>> tt_devices = create_dram_training_devices();
+    if (tt_devices.empty()) {
+        GTEST_SKIP() << "No Wormhole or Blackhole device found.";
+    }
+
+    for (const std::unique_ptr<TTDevice>& tt_device : tt_devices) {
         const size_t dram_harvesting_mask = tt_device->get_soc_descriptor().get_harvesting_masks().dram_harvesting_mask;
         const uint32_t num_dram_channels = tt_device->get_architecture_implementation()->get_dram_banks_number();
         for (uint32_t dram_channel = 0; dram_channel < num_dram_channels; dram_channel++) {
@@ -595,21 +603,38 @@ TEST(ApiTTDeviceTest, WaitDramChannelTrainingSucceedsOnUnharvestedChannels) {
                 continue;
             }
             EXPECT_TRUE(tt_device->wait_dram_channel_training(dram_channel)) << "DRAM channel " << dram_channel;
+            EXPECT_EQ(
+                tt_device->get_device_firmware()->get_dram_channel_training_status(dram_channel),
+                DramTrainingStatus::SUCCESS)
+                << "DRAM channel " << dram_channel;
         }
     }
 }
 
 TEST(ApiTTDeviceTest, WaitDramChannelTrainingInvalidChannelThrows) {
-    for (int device_id : enumerate_tt_devices()) {
-        std::unique_ptr<TTDevice> tt_device = create_tt_device(device_id);
-        if (!reports_dram_training(*tt_device)) {
-            continue;
-        }
-        tt_device->init_device();
+    std::vector<std::unique_ptr<TTDevice>> tt_devices = create_dram_training_devices();
+    if (tt_devices.empty()) {
+        GTEST_SKIP() << "No Wormhole or Blackhole device found.";
+    }
 
+    for (const std::unique_ptr<TTDevice>& tt_device : tt_devices) {
         const uint32_t first_invalid_channel = tt_device->get_architecture_implementation()->get_dram_banks_number();
         EXPECT_THROW(
             tt_device->wait_dram_channel_training(first_invalid_channel), error::UmdException<error::RuntimeError>);
+    }
+}
+
+TEST(ApiTTDeviceTest, GetDramChannelTrainingStatusInvalidChannelThrows) {
+    std::vector<std::unique_ptr<TTDevice>> tt_devices = create_dram_training_devices();
+    if (tt_devices.empty()) {
+        GTEST_SKIP() << "No Wormhole or Blackhole device found.";
+    }
+
+    for (const std::unique_ptr<TTDevice>& tt_device : tt_devices) {
+        const uint32_t first_invalid_channel = tt_device->get_architecture_implementation()->get_dram_banks_number();
+        EXPECT_THROW(
+            tt_device->get_device_firmware()->get_dram_channel_training_status(first_invalid_channel),
+            error::UmdException<error::RuntimeError>);
     }
 }
 

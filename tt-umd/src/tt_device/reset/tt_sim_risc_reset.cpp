@@ -6,31 +6,25 @@
 
 #include <tt-logger/tt-logger.hpp>
 
-#include "tt-umd/arch/architecture_implementation.hpp"
+#include "arch/tensix_soft_reset_layout.hpp"
 #include "tt-umd/tt_device/protocol/device_protocol.hpp"
 #include "tt-umd/utils/error.hpp"
 
 namespace tt::umd {
 
 TTSimRiscReset::TTSimRiscReset(
-    DeviceProtocol* protocol,
-    ArchitectureImplementation* architecture_impl,
-    bool inverted_reset_polarity,
-    std::recursive_mutex& device_lock) :
+    DeviceProtocol* protocol, tt::ARCH arch, bool inverted_reset_polarity, std::recursive_mutex& device_lock) :
     protocol_(protocol),
-    architecture_impl_(architecture_impl),
+    soft_reset_layout_(get_tensix_soft_reset_layout(arch)),
     inverted_reset_polarity_(inverted_reset_polarity),
     device_lock_(device_lock) {
-    UMD_ASSERT(
-        protocol_ != nullptr && architecture_impl_ != nullptr,
-        error::RuntimeError,
-        "TTSimRiscReset requires a DeviceProtocol and an ArchitectureImplementation.");
+    UMD_ASSERT(protocol_ != nullptr, error::RuntimeError, "TTSimRiscReset requires a DeviceProtocol.");
 }
 
 void TTSimRiscReset::update_reset_register(tt_xy_pair core, RiscType selected_riscs, bool set_bits, NocId noc_id) {
     std::lock_guard<std::recursive_mutex> lock(device_lock_);
-    const uint64_t soft_reset_addr = architecture_impl_->get_tensix_soft_reset_addr();
-    const uint32_t soft_reset_update = architecture_impl_->get_soft_reset_reg_value(selected_riscs);
+    const uint64_t soft_reset_addr = soft_reset_layout_.address;
+    const uint32_t soft_reset_update = soft_reset_layout_.to_register_bits(selected_riscs);
 
     // Quasar holds its DM cores in reset with the bit cleared rather than set, and reads and writes
     // the register as 64 bits.
@@ -63,18 +57,18 @@ void TTSimRiscReset::deassert_risc_reset(
 
 std::optional<RiscType> TTSimRiscReset::get_risc_reset_state(tt_xy_pair core, NocId noc_id) {
     std::lock_guard<std::recursive_mutex> lock(device_lock_);
-    const uint64_t soft_reset_addr = architecture_impl_->get_tensix_soft_reset_addr();
+    const uint64_t soft_reset_addr = soft_reset_layout_.address;
 
     // With inverted polarity a cleared bit means held in reset, so flip the bits before decoding.
     if (inverted_reset_polarity_) {
         uint64_t reset_value = 0;
         protocol_->read_data(&reset_value, core, soft_reset_addr, sizeof(reset_value), noc_id);
-        return architecture_impl_->get_soft_reset_risc_type(static_cast<uint32_t>(~reset_value));
+        return soft_reset_layout_.to_risc_type(static_cast<uint32_t>(~reset_value));
     }
 
     uint32_t reset_value = 0;
     protocol_->read_data(&reset_value, core, soft_reset_addr, sizeof(reset_value), noc_id);
-    return architecture_impl_->get_soft_reset_risc_type(reset_value);
+    return soft_reset_layout_.to_risc_type(reset_value);
 }
 
 }  // namespace tt::umd

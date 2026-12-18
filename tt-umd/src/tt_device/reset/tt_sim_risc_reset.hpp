@@ -7,25 +7,22 @@
 #include <mutex>
 
 #include "tt-umd/tt_device/reset/risc_reset.hpp"
+#include "tt-umd/types/arch.hpp"
 
 namespace tt::umd {
-class ArchitectureImplementation;
 class DeviceProtocol;
+struct TensixSoftResetLayout;
 
 /**
  * @brief RiscReset for a TTSim device: a read-modify-write of the soft-reset register, inverted and
  * widened to 64 bits on Quasar, whose DM cores hold the opposite reset polarity.
  *
- * The protocol and the architecture implementation are owned by the model and must outlive this
- * object.
+ * The protocol is owned by the model and must outlive this object.
  */
 class TTSimRiscReset : public RiscReset {
 public:
     TTSimRiscReset(
-        DeviceProtocol* protocol,
-        ArchitectureImplementation* architecture_impl,
-        bool inverted_reset_polarity,
-        std::recursive_mutex& device_lock);
+        DeviceProtocol* protocol, tt::ARCH arch, bool inverted_reset_polarity, std::recursive_mutex& device_lock);
 
     void assert_risc_reset(tt_xy_pair core, RiscType selected_riscs, NocId noc_id = NocId::DEFAULT_NOC) override;
 
@@ -39,7 +36,7 @@ private:
     void update_reset_register(tt_xy_pair core, RiscType selected_riscs, bool set_bits, NocId noc_id);
 
     DeviceProtocol* protocol_ = nullptr;
-    ArchitectureImplementation* architecture_impl_ = nullptr;
+    const TensixSoftResetLayout& soft_reset_layout_;
     bool inverted_reset_polarity_ = false;
     std::recursive_mutex& device_lock_;
 };

@@ -5,7 +5,10 @@
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 
+#include <chrono>
 #include <cstdint>
+#include <deque>
+#include <functional>
 #include <map>
 #include <tuple>
 #include <vector>
@@ -36,10 +39,12 @@ constexpr uint32_t HEADER_LEN = 8;
 constexpr uint32_t ENTRY_LEN = 8;
 constexpr uint32_t REQUEST_WPTR_OFFSET = 0;
 constexpr uint32_t RESPONSE_RPTR_OFFSET = 1;
+constexpr uint32_t REQUEST_RPTR_OFFSET = 4;
 constexpr uint32_t RESPONSE_WPTR_OFFSET = 5;
 
 constexpr uint64_t QUEUE_BASE = 0x40000;
 constexpr uint64_t QUEUE_ENTRIES = 4;
+constexpr uint32_t RESPONSE_SLOTS_OFFSET = HEADER_LEN + QUEUE_ENTRIES * ENTRY_LEN;
 
 uint64_t word_address(size_t word_offset) { return QUEUE_BASE + word_offset * sizeof(uint32_t); }
 
@@ -62,6 +67,9 @@ protected:
         // entry accesses round-trip instead of reading garbage.
         ON_CALL(protocol_, read_data(_, _, _, _, _, _))
             .WillByDefault(Invoke([this](void* dst, tt_xy_pair, uint64_t addr, size_t size, NocId, IoOrdering) {
+                if (before_read_) {
+                    before_read_();
+                }
                 auto* out = static_cast<uint32_t*>(dst);
                 for (size_t i = 0; i < size / sizeof(uint32_t); i++) {
                     out[i] = memory_[addr + i * sizeof(uint32_t)];
@@ -91,23 +99,73 @@ protected:
         }
     }
 
+    // Sets the four queue pointers as the firmware and earlier hosts left them on the device.
+    void set_pointers(uint32_t request_wptr, uint32_t request_rptr, uint32_t response_wptr, uint32_t response_rptr) {
+        memory_[word_address(REQUEST_WPTR_OFFSET)] = request_wptr;
+        memory_[word_address(REQUEST_RPTR_OFFSET)] = request_rptr;
+        memory_[word_address(RESPONSE_WPTR_OFFSET)] = response_wptr;
+        memory_[word_address(RESPONSE_RPTR_OFFSET)] = response_rptr;
+    }
+
+    // Writes a successful response carrying return_value in word 1 into a response slot, as the firmware does.
+    void write_response_slot(uint32_t slot, uint32_t return_value) {
+        const uint32_t slot_offset = RESPONSE_SLOTS_OFFSET + slot * ENTRY_LEN;
+        memory_[word_address(slot_offset)] = 0;
+        memory_[word_address(slot_offset + 1)] = return_value;
+        for (uint32_t i = 2; i < ENTRY_LEN; i++) {
+            memory_[word_address(slot_offset + i)] = 0;
+        }
+    }
+
+    // Stands in for the ARC firmware's pass over the queue on a doorbell: it answers queued requests in order, one
+    // per entry of firmware_answers_, and takes a request only while the response ring has a free slot.
+    void run_firmware_pass() {
+        const uint32_t pointer_range = 2 * QUEUE_ENTRIES;
+        while (!firmware_answers_.empty()) {
+            const uint32_t request_wptr = memory_[word_address(REQUEST_WPTR_OFFSET)];
+            const uint32_t request_rptr = memory_[word_address(REQUEST_RPTR_OFFSET)];
+            const uint32_t response_wptr = memory_[word_address(RESPONSE_WPTR_OFFSET)];
+            const uint32_t response_rptr = memory_[word_address(RESPONSE_RPTR_OFFSET)];
+            const bool request_queued = request_wptr != request_rptr;
+            const bool response_ring_full =
+                (response_wptr + pointer_range - response_rptr) % pointer_range == QUEUE_ENTRIES;
+            if (!request_queued || response_ring_full) {
+                return;
+            }
+            memory_[word_address(REQUEST_RPTR_OFFSET)] = (request_rptr + 1) % pointer_range;
+            write_response_slot(response_wptr % QUEUE_ENTRIES, firmware_answers_.front());
+            firmware_answers_.pop_front();
+            memory_[word_address(RESPONSE_WPTR_OFFSET)] = (response_wptr + 1) % pointer_range;
+        }
+    }
+
+    // Routes the queue's doorbell to handler, which plays the firmware.
+    template <typename Handler>
+    void on_doorbell(Handler handler) {
+        ON_CALL(pcie_, bar_write32(blackhole::ARC_APB_BAR0_XBAR_OFFSET_START + blackhole::ARC_FW_INT_ADDR, _))
+            .WillByDefault(Invoke([handler](uint32_t, uint32_t) mutable { handler(); }));
+    }
+
     BlackholeArcMessageQueue make_queue(BlackholeArcApb& apb) {
         return BlackholeArcMessageQueue(&protocol_, &apb, QUEUE_BASE, QUEUE_ENTRIES, noc_translation_enabled());
     }
 
     uint32_t send(
-        BlackholeArcMessageQueue& queue, std::vector<uint32_t>& return_values, const std::vector<uint32_t>& args = {}) {
+        BlackholeArcMessageQueue& queue,
+        std::vector<uint32_t>& return_values,
+        const std::vector<uint32_t>& args = {},
+        std::chrono::milliseconds timeout_ms = timeout::FIRMWARE_MESSAGE_TIMEOUT) {
         return queue.send_message(
-            static_cast<uint32_t>(blackhole::ArcMessageType::AICLK_GO_BUSY),
-            return_values,
-            args,
-            timeout::FIRMWARE_MESSAGE_TIMEOUT,
-            noc());
+            static_cast<uint32_t>(blackhole::ArcMessageType::AICLK_GO_BUSY), return_values, args, timeout_ms, noc());
     }
 
     NiceMock<MockDeviceProtocol> protocol_;
     NiceMock<MockPcieInterface> pcie_;
     std::map<uint64_t, uint32_t> memory_;
+    // Word 1 of the responses the firmware model gives, in the order it answers requests.
+    std::deque<uint32_t> firmware_answers_;
+    // Runs before every device read, so the firmware model can act on wall-clock time while the host polls.
+    std::function<void()> before_read_;
 };
 
 INSTANTIATE_TEST_SUITE_P(
@@ -206,6 +264,116 @@ TEST_P(BlackholeArcMessageQueueTest, SendMessageThrowsOnFirmwareErrorStatus) {
 
     std::vector<uint32_t> return_values;
     EXPECT_THROW(send(queue, return_values), std::exception);
+}
+
+// The firmware answers every request in order, so a response that arrives after its caller timed out sits ahead of
+// the next request's own. It must be discarded, not returned to the next caller.
+TEST_P(BlackholeArcMessageQueueTest, LateResponseIsNotTakenAsTheNextRequestsResponse) {
+    BlackholeArcApb apb(&protocol_, &pcie_);
+    auto queue = make_queue(apb);
+
+    // The firmware is busy until the first caller has given up; then it answers the first request and the second one
+    // after it.
+    firmware_answers_ = {0xAAAA, 0xBBBB};
+    bool firmware_busy = true;
+    on_doorbell([this, &firmware_busy] {
+        if (!firmware_busy) {
+            run_firmware_pass();
+        }
+    });
+
+    std::vector<uint32_t> return_values;
+    EXPECT_THROW(send(queue, return_values, {}, std::chrono::milliseconds(20)), std::exception);
+    firmware_busy = false;
+
+    send(queue, return_values);
+    ASSERT_EQ(return_values.size(), ENTRY_LEN - 1);
+    EXPECT_EQ(return_values[0], 0xBBBBu);
+}
+
+// Four requests whose callers timed out left the response ring full of unread responses, and the firmware takes no
+// request while the ring is full. The next request must still be answered, and with its own response.
+TEST_P(BlackholeArcMessageQueueTest, FullRingOfLateResponsesDoesNotStallTheNextRequest) {
+    BlackholeArcApb apb(&protocol_, &pcie_);
+    auto queue = make_queue(apb);
+
+    set_pointers(/*request_wptr=*/4, /*request_rptr=*/4, /*response_wptr=*/4, /*response_rptr=*/0);
+    for (uint32_t slot = 0; slot < QUEUE_ENTRIES; slot++) {
+        write_response_slot(slot, 0xAAAA);
+    }
+    firmware_answers_ = {0xBBBB};
+    on_doorbell([this] { run_firmware_pass(); });
+
+    std::vector<uint32_t> return_values;
+    send(queue, return_values, {}, std::chrono::milliseconds(200));
+    ASSERT_EQ(return_values.size(), ENTRY_LEN - 1);
+    EXPECT_EQ(return_values[0], 0xBBBBu);
+}
+
+// One request whose caller gave up is in the firmware's handler and three more are queued behind it, none answered yet.
+// When the handler finishes, the firmware's pass answers those four, fills the response ring and stops before this
+// request. This request must still get its own response within its timeout.
+TEST_P(BlackholeArcMessageQueueTest, OwedResponsesStillBeingProducedDoNotStallTheNextRequest) {
+    BlackholeArcApb apb(&protocol_, &pcie_);
+    auto queue = make_queue(apb);
+
+    set_pointers(/*request_wptr=*/4, /*request_rptr=*/1, /*response_wptr=*/0, /*response_rptr=*/0);
+    firmware_answers_ = {0xAAAA, 0xAAAA, 0xAAAA, 0xBBBB};
+    bool handler_in_flight = true;
+    on_doorbell([this, &handler_in_flight] {
+        // The pass that is running the in-flight handler goes on to the queued requests once the handler is done.
+        if (handler_in_flight) {
+            write_response_slot(/*slot=*/0, 0xAAAA);
+            memory_[word_address(RESPONSE_WPTR_OFFSET)] = 1;
+            handler_in_flight = false;
+        }
+        run_firmware_pass();
+    });
+
+    std::vector<uint32_t> return_values;
+    send(queue, return_values, {}, std::chrono::milliseconds(200));
+    ASSERT_EQ(return_values.size(), ENTRY_LEN - 1);
+    EXPECT_EQ(return_values[0], 0xBBBBu);
+}
+
+// The firmware finishes an earlier request's handler late, but within this call's timeout, and then never answers this
+// request. Waiting for the owed response and for this request's own share one timeout: the call gives up at about
+// 200 ms, not about 380 ms as it would if each wait got a full timeout of its own.
+TEST_P(BlackholeArcMessageQueueTest, OwedAndOwnResponsesShareOneTimeout) {
+    BlackholeArcApb apb(&protocol_, &pcie_);
+    auto queue = make_queue(apb);
+
+    // The firmware took an earlier request whose caller gave up; its handler is still running.
+    set_pointers(/*request_wptr=*/1, /*request_rptr=*/1, /*response_wptr=*/0, /*response_rptr=*/0);
+    const auto start = std::chrono::steady_clock::now();
+    before_read_ = [this, start] {
+        const bool handler_done = std::chrono::steady_clock::now() - start >= std::chrono::milliseconds(180);
+        if (handler_done && memory_[word_address(RESPONSE_WPTR_OFFSET)] == 0) {
+            write_response_slot(/*slot=*/0, 0xAAAA);
+            memory_[word_address(RESPONSE_WPTR_OFFSET)] = 1;
+        }
+    };
+
+    std::vector<uint32_t> return_values;
+    EXPECT_THROW(send(queue, return_values, {}, std::chrono::milliseconds(200)), std::exception);
+    const auto elapsed =
+        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start);
+    EXPECT_LT(elapsed.count(), 300);
+}
+
+// The request ring is full and the firmware never takes a request, so this request cannot be queued.
+TEST_P(BlackholeArcMessageQueueTest, GivesUpWithinTheTimeoutWhenTheRequestRingStaysFull) {
+    BlackholeArcApb apb(&protocol_, &pcie_);
+    auto queue = make_queue(apb);
+
+    set_pointers(/*request_wptr=*/4, /*request_rptr=*/0, /*response_wptr=*/0, /*response_rptr=*/0);
+
+    std::vector<uint32_t> return_values;
+    const auto start = std::chrono::steady_clock::now();
+    EXPECT_THROW(send(queue, return_values, {}, std::chrono::milliseconds(200)), std::exception);
+    const auto elapsed =
+        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start);
+    EXPECT_LT(elapsed.count(), 300);
 }
 
 // The queue descriptor is read from ARC scratch and decoded into a base address and entry count.

@@ -43,7 +43,9 @@
 #include "tt-umd/tt_device/protocol/pcie_interface.hpp"
 #include "tt-umd/tt_device/simulation_device_factory.hpp"
 #include "tt-umd/tt_device/tt_device_factory.hpp"
-#include "tt-umd/tt_device/tt_sim_tt_device.hpp"
+#include "tt_device/protocol/simulation_protocol.hpp"
+#include "tt_device/protocol/tt_sim_protocol.hpp"
+#include "tt_device/simulation_device_factory_internal.hpp"
 #endif  // TT_UMD_BUILD_SIMULATION
 // SWEmuleChip is only referenced inside `#ifdef TT_UMD_BUILD_EMULE`. IWYU
 // runs without that flag set so it can't see the use; mark the include to
@@ -226,6 +228,14 @@ const HostMemChannels* usable_host_mem_channels(Chip* chip) {
     }
     return host_mem_channels;
 }
+
+#ifdef TT_UMD_BUILD_SIMULATION
+// The simulator behind chip's device; null when the chip is not simulated.
+SimulationProtocol* get_simulation_protocol(Chip& chip) {
+    TTDevice* tt_device = chip.get_tt_device();
+    return tt_device == nullptr ? nullptr : dynamic_cast<SimulationProtocol*>(tt_device->get_device_protocol());
+}
+#endif  // TT_UMD_BUILD_SIMULATION
 
 }  // namespace
 
@@ -679,8 +689,8 @@ Cluster::Cluster(ClusterOptions options) {
     // Grow to the cluster-wide count -- the auto-detected value, or the caller's explicit one -- so a
     // reused device ends up with the same channels every other chip is built with.
     for (auto& [device_chip_id, tt_device] : tt_devices) {
-        if (auto* sim_device = dynamic_cast<TTSimTTDevice*>(tt_device.get())) {
-            sim_device->grow_host_mem_channels(options.num_host_mem_ch_per_mmio_device.value());
+        if (TTSimProtocol* tt_sim_protocol = get_tt_sim_protocol(*tt_device)) {
+            tt_sim_protocol->grow_host_mem_channels(options.num_host_mem_ch_per_mmio_device.value());
         }
     }
 #endif
@@ -747,9 +757,9 @@ SimulationConnector::Connection Cluster::describe_simulation_host(
     // serve_simulation_devices_over_sockets() fills them.
     bool described = false;
     for (const auto& [chip_id, chip] : chips_) {
-        if (auto* sim_device = dynamic_cast<SimulationTTDevice*>(chip->get_tt_device())) {
-            connection.backend = sim_device->backend_type();
-            connection.arch = sim_device->get_soc_descriptor().get_arch();
+        if (auto* simulation_protocol = get_simulation_protocol(*chip)) {
+            connection.backend = simulation_protocol->backend_type();
+            connection.arch = chip->get_tt_device()->get_soc_descriptor().get_arch();
             described = true;
             break;
         }
@@ -802,13 +812,16 @@ void Cluster::serve_simulation_devices_over_sockets(
     // the directory it claimed instead of reading as "not serving".
     simulation_connection_->server_directory = server_directory;
     for (const auto& [chip_id, chip] : chips_) {
-        if (auto* sim_device = dynamic_cast<SimulationTTDevice*>(chip->get_tt_device())) {
+        if (auto* simulation_protocol = get_simulation_protocol(*chip)) {
             const std::filesystem::path socket_path =
                 SimulationServerSocket::default_socket_path(server_directory, chip_id);
             // Serve this Cluster's own topology, so a client attaching to any chip sees the cluster
             // this host was built over.
-            sim_device->adopt_socket(
-                SimulationServerSocket::create(socket_path), cluster_desc->serialize(), shutdown_handler);
+            simulation_protocol->adopt_socket(
+                SimulationServerSocket::create(socket_path),
+                chip->get_tt_device()->get_soc_descriptor(),
+                cluster_desc->serialize(),
+                shutdown_handler);
             simulation_connection_->sockets.emplace(chip_id, socket_path);
         }
     }

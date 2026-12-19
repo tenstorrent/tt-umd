@@ -78,7 +78,7 @@ public:
 
     bool is_user_buffer_mapping_supported() const override { return true; }
 
-    // Called by TTSimTTDevice::pci_dma_{read,write}_bytes when the simulator
+    // Called by TTSimProtocol::pci_dma_{read,write}_bytes when the simulator
     // fires a DMA callback with a raw device IO address (pcie_base_ + offset).
     //
     // Searches the mapped-buffer registry for a buffer whose device_io_addr

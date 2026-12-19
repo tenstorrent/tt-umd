@@ -60,11 +60,17 @@ inline flatbuffers::FlatBufferBuilder create_flatbuffer(DEVICE_COMMAND rw, tt_xy
  * simulator that tried to route on the coordinate would fault instead of targeting tile (0, 0).
  */
 inline flatbuffers::FlatBufferBuilder create_global_flatbuffer(
-    DEVICE_COMMAND rw, const std::vector<uint32_t> &vec, uint64_t addr, uint64_t size_ = 0) {
+    DEVICE_COMMAND rw,
+    const std::vector<uint32_t> &vec,
+    uint64_t addr,
+    uint64_t size_,
+    uint64_t user_bits_low,
+    uint64_t user_bits_high) {
     flatbuffers::FlatBufferBuilder builder;
     auto data = builder.CreateVector(vec);
     uint64_t size = (size_ == 0 ? vec.size() * sizeof(uint32_t) : size_);
-    auto device_cmd = CreateDeviceRequestResponse(builder, rw, data, nullptr, addr, static_cast<uint32_t>(size));
+    auto device_cmd = CreateDeviceRequestResponse(
+        builder, rw, data, nullptr, addr, static_cast<uint32_t>(size), user_bits_low, user_bits_high);
     builder.Finish(device_cmd);
     return builder;
 }
@@ -127,7 +133,8 @@ void RtlSimCommunicator::read_words(
     uint64_t user_bits_high) {
     const char *name = kind == AccessKind::kGlobal ? "global" : (kind == AccessKind::kSmn ? "SMN" : "tile");
     if (kind == AccessKind::kGlobal) {
-        channel_->send(create_global_flatbuffer(DEVICE_COMMAND_GLOBAL_READ, {0}, addr, size));
+        channel_->send(
+            create_global_flatbuffer(DEVICE_COMMAND_GLOBAL_READ, {0}, addr, size, user_bits_low, user_bits_high));
     } else {
         const DEVICE_COMMAND command = kind == AccessKind::kSmn ? DEVICE_COMMAND_SMN_READ : DEVICE_COMMAND_READ;
         channel_->send(create_flatbuffer(command, {0}, core, addr, size, user_bits_low, user_bits_high));
@@ -188,7 +195,8 @@ void RtlSimCommunicator::write_words(
     std::memcpy(words.data(), data, size);
 
     if (kind == AccessKind::kGlobal) {
-        channel_->send(create_global_flatbuffer(DEVICE_COMMAND_GLOBAL_WRITE, words, addr));
+        channel_->send(
+            create_global_flatbuffer(DEVICE_COMMAND_GLOBAL_WRITE, words, addr, 0, user_bits_low, user_bits_high));
     } else {
         const DEVICE_COMMAND command = kind == AccessKind::kSmn ? DEVICE_COMMAND_SMN_WRITE : DEVICE_COMMAND_WRITE;
         channel_->send(create_flatbuffer(command, words, core, addr, 0, user_bits_low, user_bits_high));
@@ -250,19 +258,21 @@ void RtlSimCommunicator::tile_write_bytes(
     write_bytes(AccessKind::kTile, tt_xy_pair{x, y}, addr, data, size, user_bits_low, user_bits_high);
 }
 
-void RtlSimCommunicator::global_read_words(uint64_t addr, void *data, uint32_t size) {
+void RtlSimCommunicator::global_read_words(
+    uint64_t addr, void *data, uint32_t size, uint64_t user_bits_low, uint64_t user_bits_high) {
     validate_register_access(addr, size);
     std::lock_guard<std::mutex> request_lock(channel_->request_mutex());
     log_debug(tt::LogEmulationDriver, "Device reading {} bytes from global address {:#x}", size, addr);
-    read_words(AccessKind::kGlobal, tt_xy_pair{0, 0}, addr, data, size, 0, 0);
+    read_words(AccessKind::kGlobal, tt_xy_pair{0, 0}, addr, data, size, user_bits_low, user_bits_high);
 }
 
-void RtlSimCommunicator::global_write_words(uint64_t addr, const void *data, uint32_t size) {
+void RtlSimCommunicator::global_write_words(
+    uint64_t addr, const void *data, uint32_t size, uint64_t user_bits_low, uint64_t user_bits_high) {
     // The payload travels as words, so a partial word could only be dropped or written short.
     validate_register_access(addr, size);
     std::lock_guard<std::mutex> request_lock(channel_->request_mutex());
     log_debug(tt::LogEmulationDriver, "Device writing {} bytes to global address {:#x}", size, addr);
-    write_words(AccessKind::kGlobal, tt_xy_pair{0, 0}, addr, data, size, 0, 0);
+    write_words(AccessKind::kGlobal, tt_xy_pair{0, 0}, addr, data, size, user_bits_low, user_bits_high);
 }
 
 void RtlSimCommunicator::smn_tile_read_bytes(uint32_t x, uint32_t y, uint64_t addr, void *data, uint32_t size) {

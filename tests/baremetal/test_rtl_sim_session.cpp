@@ -20,16 +20,23 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <ios>
 #include <memory>
 #include <optional>
+#include <ostream>
 #include <sstream>
 #include <string>
 #include <thread>
 #include <tuple>
 #include <vector>
 
+#include "pcie/rtl_sim_tlb_handle.hpp"
+#include "pcie/rtl_sim_tlb_window.hpp"
+#include "pcie/simulation_tlb_allocator.hpp"
 #include "simulation_device_generated.h"
 #include "tests/test_utils/fetch_local_files.hpp"
+#include "tt-umd/coordinates/att/att_resolver.hpp"
+#include "tt-umd/coordinates/att/configs/grendel_qsr1_att_map.hpp"
 #include "tt-umd/simulation/rtl_sim_communicator.hpp"
 #include "tt-umd/simulation/rtl_sim_session.hpp"
 #include "tt-umd/simulation/simulation_host.hpp"
@@ -39,6 +46,8 @@
 #include "tt-umd/tt_device/rtl_simulation_tt_device.hpp"
 #include "tt-umd/types/core_coordinates.hpp"
 #include "tt-umd/types/io_window_config.hpp"
+#include "tt-umd/types/tlb.hpp"
+#include "tt-umd/types/xy_pair.hpp"
 
 using namespace tt;
 using namespace tt::umd;
@@ -66,6 +75,25 @@ uint32_t expected_word(uint32_t x, uint32_t y, uint64_t addr) {
     return static_cast<uint32_t>(addr) ^ (x << 28) ^ (y << 24);
 }
 
+// What the mock remote saw of one request it answered: the command, where it went, and the AXI user
+// bits it carried.
+struct ReceivedRequest {
+    DEVICE_COMMAND command;
+    uint64_t address;
+    uint64_t user_bits;
+    uint64_t user_bits_hi;
+};
+
+bool operator==(const ReceivedRequest& a, const ReceivedRequest& b) {
+    return std::tie(a.command, a.address, a.user_bits, a.user_bits_hi) ==
+           std::tie(b.command, b.address, b.user_bits, b.user_bits_hi);
+}
+
+void PrintTo(const ReceivedRequest& request, std::ostream* os) {
+    *os << EnumNameDEVICE_COMMAND(request.command) << " 0x" << std::hex << request.address << " user_bits 0x"
+        << request.user_bits << " user_bits_hi 0x" << request.user_bits_hi;
+}
+
 // The simulator side of one socket: dials the host and sends one message.
 class MockRemote {
 public:
@@ -89,8 +117,8 @@ public:
     MockRemote(const MockRemote&) = delete;
     MockRemote& operator=(const MockRemote&) = delete;
 
-    // Takes one message, waiting up to @p timeout_ms: answers a read with expected_word()s and counts
-    // an exit in @p exits.
+    // Takes one message, waiting up to @p timeout_ms: answers a read with expected_word()s (a global
+    // read as core (0, 0)), counts an exit in @p exits and records any other request.
     void answer_one(int timeout_ms, std::atomic<int>& exits) {
         void* buf = nullptr;
         size_t size = 0;
@@ -101,9 +129,14 @@ public:
         const DeviceRequestResponse* request = GetDeviceRequestResponse(buf);
         if (request->command() == DEVICE_COMMAND_EXIT) {
             exits++;
-        } else if (request->command() == DEVICE_COMMAND_READ) {
-            const uint32_t x = static_cast<uint32_t>(request->core()->x());
-            const uint32_t y = static_cast<uint32_t>(request->core()->y());
+        } else {
+            requests_.push_back(
+                {request->command(), request->address(), request->user_bits(), request->user_bits_hi()});
+        }
+        if (request->command() == DEVICE_COMMAND_READ || request->command() == DEVICE_COMMAND_GLOBAL_READ) {
+            const bool has_core = request->core() != nullptr;
+            const uint32_t x = has_core ? static_cast<uint32_t>(request->core()->x()) : 0;
+            const uint32_t y = has_core ? static_cast<uint32_t>(request->core()->y()) : 0;
             std::vector<uint32_t> words(request->size() / sizeof(uint32_t));
             for (size_t i = 0; i < words.size(); i++) {
                 words[i] = expected_word(x, y, request->address() + i * sizeof(uint32_t));
@@ -111,11 +144,20 @@ public:
             flatbuffers::FlatBufferBuilder builder;
             const tt_vcs_core core(x, y);
             builder.Finish(CreateDeviceRequestResponse(
-                builder, DEVICE_COMMAND_READ, builder.CreateVector(words), &core, request->address(), request->size()));
+                builder,
+                request->command(),
+                builder.CreateVector(words),
+                has_core ? &core : nullptr,
+                request->address(),
+                request->size()));
             EXPECT_EQ(nng_send(socket_, builder.GetBufferPointer(), builder.GetSize(), 0), 0);
         }
         nng_free(buf, size);
     }
+
+    // Every request answer_one() took other than an exit, in order. Read once the thread serving
+    // them has stopped.
+    const std::vector<ReceivedRequest>& requests() const { return requests_; }
 
     std::string receive() {
         void* buf = nullptr;
@@ -131,6 +173,7 @@ public:
 
 private:
     nng_socket socket_;
+    std::vector<ReceivedRequest> requests_;
 };
 
 class RtlSimSessionTest : public ::testing::Test {
@@ -336,6 +379,174 @@ TEST_F(RtlSimSessionTest, GlobalAccessRejectsPartialWords) {
     EXPECT_THROW(communicator.global_read_words(0x1000, &word, 2), std::exception);
     EXPECT_THROW(communicator.global_read_words(0x1002, &word, 4), std::exception);
 }
+
+// A started session whose mock remote answers every request and records what it received, with a
+// communicator on its socket.
+class RtlSimSessionServedTest : public RtlSimSessionTest {
+protected:
+    void SetUp() override {
+        RtlSimSessionTest::SetUp();
+        const std::string address = add_socket("ut_a");
+        session_ = std::make_shared<RtlSimSession>(dir_, std::vector<std::string>{"ut_a"}, /*launch_simulator=*/false);
+        std::thread dialer([&] { remote_ = std::make_unique<MockRemote>(address, DEVICE_COMMAND_EXIT); });
+        session_->start(std::chrono::milliseconds(10'000));
+        dialer.join();
+        server_ = std::thread([this] {
+            while (serving_.load()) {
+                remote_->answer_one(50, exits_);
+            }
+        });
+        communicator_ = std::make_unique<RtlSimCommunicator>(RtlSimSocket(session_, 0));
+        communicator_->initialize();
+    }
+
+    void TearDown() override {
+        stop_serving();
+        communicator_.reset();
+        session_.reset();
+        RtlSimSessionTest::TearDown();
+    }
+
+    // Says goodbye to the remote and returns the requests it received before that.
+    std::vector<ReceivedRequest> received_requests() {
+        stop_serving();
+        return remote_->requests();
+    }
+
+    std::unique_ptr<RtlSimCommunicator> communicator_;
+
+private:
+    // The exit follows every earlier request on the socket, so once it arrived they all have.
+    void stop_serving() {
+        if (!server_.joinable()) {
+            return;
+        }
+        communicator_->shutdown();
+        for (int attempt = 0; attempt < 250 && exits_.load() == 0; attempt++) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        }
+        serving_.store(false);
+        server_.join();
+        EXPECT_EQ(exits_.load(), 1);
+    }
+
+    std::shared_ptr<RtlSimSession> session_;
+    std::unique_ptr<MockRemote> remote_;
+    std::thread server_;
+    std::atomic<bool> serving_{true};
+    std::atomic<int> exits_{0};
+};
+
+// The AXI user bits a caller gives a flat-address access travel in the request (bit 8 of the low
+// half is cce_cmd_snoop), as they do on a tile access.
+TEST_F(RtlSimSessionServedTest, GlobalAccessCarriesUserBits) {
+    const uint32_t value = 0x1234'5678;
+    uint32_t read_back = 0;
+    communicator_->global_write_words(0x2000, &value, sizeof(value), 0x100, 0x2A);
+    communicator_->global_read_words(0x3000, &read_back, sizeof(read_back), 0x100, 0x2A);
+
+    EXPECT_EQ(
+        received_requests(),
+        (std::vector<ReceivedRequest>{
+            {DEVICE_COMMAND_GLOBAL_WRITE, 0x2000, 0x100, 0x2A}, {DEVICE_COMMAND_GLOBAL_READ, 0x3000, 0x100, 0x2A}}));
+}
+
+TEST_F(RtlSimSessionServedTest, GlobalAccessCarriesNoUserBitsByDefault) {
+    const uint32_t value = 0x1234'5678;
+    uint32_t read_back = 0;
+    communicator_->global_write_words(0x2000, &value, sizeof(value));
+    communicator_->global_read_words(0x3000, &read_back, sizeof(read_back));
+
+    EXPECT_EQ(
+        received_requests(),
+        (std::vector<ReceivedRequest>{
+            {DEVICE_COMMAND_GLOBAL_WRITE, 0x2000, 0, 0}, {DEVICE_COMMAND_GLOBAL_READ, 0x3000, 0, 0}}));
+}
+
+// The flags a flat-address window is configured with, and the low AXI user bits each of its global
+// accesses must then carry.
+struct WindowUserBits {
+    WindowFlags flags;
+    uint64_t user_bits;
+};
+
+// An RTL-sim TLB window on a Quasar device that uses flat addresses (Grendel's ATT map), over the
+// served session's communicator, mapped to the worker at (2, 2), L1 address 0x1000. That word's flat
+// address is 0x100'0000'1000.
+class RtlSimSessionFlatWindowTest : public RtlSimSessionServedTest,
+                                    public ::testing::WithParamInterface<WindowUserBits> {
+protected:
+    void SetUp() override {
+        RtlSimSessionServedTest::SetUp();
+        // The Quasar simulation has no TLBs, so a window is one dummy 4 GiB TLB.
+        const size_t size = 4ULL * 1024 * 1024 * 1024;
+        allocator_ = std::make_shared<SimulationTlbAllocator>(0x1000'0000, tt::ARCH::QUASAR);
+        const int tlb_id = allocator_->allocate_tlb_index(size);
+        ASSERT_NE(tlb_id, -1);
+        window_ = std::make_unique<RtlSimTlbWindow>(
+            RtlSimTlbHandle::create(allocator_, tlb_id, size, TlbMapping::WC),
+            communicator_.get(),
+            &resolver_,
+            &soc_descriptor_);
+
+        TargetIoWindowConfig target;
+        target.core_start = tt_xy_pair(2, 2);
+        target.addr = 0x1000;
+        target.noc = NocId::NOC0;
+        target.flags = GetParam().flags;
+        window_->configure(target);
+    }
+
+    void TearDown() override {
+        window_.reset();
+        RtlSimSessionServedTest::TearDown();
+    }
+
+    std::unique_ptr<IoWindow> window_;
+
+private:
+    const att::EndpointResolver resolver_{att::GRENDEL_QSR1_MAP};
+    const SocDescriptor soc_descriptor_{
+        std::make_shared<SocArchDescriptor>(test_utils::get_soc_desc_path("quasar_32_arch.yaml")),
+        {.noc_translation_enabled = false}};
+    std::shared_ptr<SimulationTlbAllocator> allocator_;
+};
+
+TEST_P(RtlSimSessionFlatWindowTest, WriteCarriesTheWindowUserBits) {
+    window_->write32(0, 0x1234'5678);
+
+    EXPECT_EQ(
+        received_requests(),
+        (std::vector<ReceivedRequest>{{DEVICE_COMMAND_GLOBAL_WRITE, 0x100'0000'1000, GetParam().user_bits, 0}}));
+}
+
+TEST_P(RtlSimSessionFlatWindowTest, ReadCarriesTheWindowUserBits) {
+    window_->read32(0);
+
+    EXPECT_EQ(
+        received_requests(),
+        (std::vector<ReceivedRequest>{{DEVICE_COMMAND_GLOBAL_READ, 0x100'0000'1000, GetParam().user_bits, 0}}));
+}
+
+// The simulator moves whole words, so a partial word is read, merged and written back: both halves
+// are the window's accesses and carry its user bits.
+TEST_P(RtlSimSessionFlatWindowTest, PartialWordWriteCarriesTheWindowUserBitsOnBothHalves) {
+    window_->write16(2, 0xBEEF);
+
+    EXPECT_EQ(
+        received_requests(),
+        (std::vector<ReceivedRequest>{
+            {DEVICE_COMMAND_GLOBAL_READ, 0x100'0000'1000, GetParam().user_bits, 0},
+            {DEVICE_COMMAND_GLOBAL_WRITE, 0x100'0000'1000, GetParam().user_bits, 0}}));
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    Flags,
+    RtlSimSessionFlatWindowTest,
+    ::testing::Values(WindowUserBits{WindowFlags::None, 0}, WindowUserBits{WindowFlags::Snoop, 0x100}),
+    [](const ::testing::TestParamInfo<WindowUserBits>& info) {
+        return std::string(info.param.flags == WindowFlags::Snoop ? "Snoop" : "None");
+    });
 
 // A second open in the same process gets a new generated port, so the address an earlier open
 // exported is stale and must be replaced, or the simulator dials a listener that is gone.

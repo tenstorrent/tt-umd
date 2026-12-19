@@ -27,9 +27,9 @@ class EndpointResolver;
  * Since RTL sim has no PCIe BAR0, the TLB config (core coordinates + address)
  * is used to reconstruct the target core and address for each access.
  *
- * It honors WindowFlags::Snoop: on a device that sends coordinates, Snoop requested through
- * configure(TargetIoWindowConfig) is translated into AXI awuser/aruser bit 8 (cce_cmd_snoop)
- * and forwarded to the communicator on every access.
+ * It honors WindowFlags::Snoop: Snoop requested through configure(TargetIoWindowConfig) is
+ * translated into AXI awuser/aruser bit 8 (cce_cmd_snoop) and forwarded to the communicator on
+ * every access, on a device that sends coordinates and on one that uses flat addresses alike.
  */
 class RtlSimTlbWindow : public IoWindow {
 public:
@@ -64,10 +64,6 @@ public:
     HostMemoryCaching get_memory_caching_type() const override;
 
 private:
-    // The simulator honors AXI user bits only on tile reads and writes, not on the global accesses a
-    // flat-address device makes, so snoop is expressible only when the window sends coordinates.
-    WindowFlags supported_window_flags() const { return resolver_ == nullptr ? WindowFlags::Snoop : WindowFlags::None; }
-
     /**
      * Translate a TLB window offset to (core, address) and perform a write via the communicator.
      */

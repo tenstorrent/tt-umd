@@ -510,6 +510,97 @@ TEST_P(WarmResetProcessWaitTest, ValidatesTimeoutLogic) {
     EXPECT_EQ(WEXITSTATUS(status), params.expected_rc);
 }
 
+// A non-empty warm reset request in which no entry names a device must reset nothing: it returns false, and a
+// monitoring process is never told a reset is coming. The notification check is what tells a refused request apart
+// from a reset that was attempted and failed.
+class WarmResetUnmatchedRequestTest : public WarmResetNotificationTest {
+protected:
+    struct Outcome {
+        bool request_result;
+        int monitor_exit_code;
+    };
+
+    // Exit code of the monitor process when no pre-reset notification arrived within its wait.
+    static constexpr int NO_PRE_RESET_NOTIFICATION = 101;
+
+    // The request is synchronous and a reset notifies listeners before it starts, so this short window is enough to
+    // see a notification; a refused request leaves the monitor idle for all of it.
+    static constexpr std::chrono::seconds PRE_RESET_NOTIFICATION_WAIT{2};
+
+    // Calls request while a monitor process listens for warm reset notifications.
+    Outcome request_with_monitor(const std::function<bool()>& request) {
+        tt::umd::test_utils::MultiProcessPipe pipe(1);
+
+        pid_t pid = fork();
+        if (pid == 0) {
+            _exit(run_child_monitor_logic(
+                PRE_RESET_NOTIFICATION_WAIT, std::chrono::seconds(1), [&]() { pipe.signal_ready_from_child(0); }));
+        }
+        if (pid < 0) {
+            ADD_FAILURE() << "fork() failed";
+            return {true, -1};
+        }
+
+        EXPECT_TRUE(pipe.wait_for_all_children(5));
+        wait_for_socket_state(pid, true);
+
+        const bool request_result = request();
+
+        int status = 0;
+        waitpid(pid, &status, 0);
+        EXPECT_TRUE(WIFEXITED(status));
+        return {request_result, WEXITSTATUS(status)};
+    }
+};
+
+struct UnmatchedChipIds {
+    std::string name;
+    std::vector<int> chip_ids;
+};
+
+class WarmResetUnmatchedChipIdTest : public WarmResetUnmatchedRequestTest,
+                                     public testing::WithParamInterface<UnmatchedChipIds> {};
+
+INSTANTIATE_TEST_SUITE_P(
+    UnmatchedChipIds,
+    WarmResetUnmatchedChipIdTest,
+    testing::Values(
+        UnmatchedChipIds{"Negative", {-1}},
+        UnmatchedChipIds{"OutOfRange", {1000}},
+        UnmatchedChipIds{"NegativeAndOutOfRange", {-1, 1000}}),
+    [](const testing::TestParamInfo<UnmatchedChipIds>& info) { return info.param.name; });
+
+TEST_P(WarmResetUnmatchedChipIdTest, ReturnsFalseWithoutResetting) {
+    const std::vector<int> chip_ids = GetParam().chip_ids;
+
+    const Outcome outcome = request_with_monitor([&]() { return WarmReset::warm_reset_chip_id(chip_ids); });
+
+    EXPECT_FALSE(outcome.request_result);
+    EXPECT_EQ(outcome.monitor_exit_code, NO_PRE_RESET_NOTIFICATION);
+}
+
+TEST_F(WarmResetUnmatchedRequestTest, PciBdfsReturnFalseWithoutResetting) {
+    const Outcome outcome = request_with_monitor([]() { return WarmReset::warm_reset_pci_bdfs({"0000:ff:1f.7"}); });
+
+    EXPECT_FALSE(outcome.request_result);
+    EXPECT_EQ(outcome.monitor_exit_code, NO_PRE_RESET_NOTIFICATION);
+}
+
+TEST_F(WarmResetUnmatchedRequestTest, WithRecoveryChipIdsReturnFalseWithoutResetting) {
+    const Outcome outcome = request_with_monitor([]() { return WarmResetWithRecovery::warm_reset_chip_id({-1}, 1); });
+
+    EXPECT_FALSE(outcome.request_result);
+    EXPECT_EQ(outcome.monitor_exit_code, NO_PRE_RESET_NOTIFICATION);
+}
+
+TEST_F(WarmResetUnmatchedRequestTest, WithRecoveryPciBdfsReturnFalseWithoutResetting) {
+    const Outcome outcome =
+        request_with_monitor([]() { return WarmResetWithRecovery::warm_reset_pci_bdfs({"0000:ff:1f.7"}, 1); });
+
+    EXPECT_FALSE(outcome.request_result);
+    EXPECT_EQ(outcome.monitor_exit_code, NO_PRE_RESET_NOTIFICATION);
+}
+
 // After a warm reset, P2 must tear down and recreate its Cluster while P1 still holds pre-reset FDs.
 TEST(WarmResetTest, StaleFileDescriptorClusterRecovery) {
     if constexpr (utils::is_arm_platform()) {

@@ -500,7 +500,7 @@ TEST(ApiTTDeviceTest, BroadcastIO) {
     }
 }
 
-TEST(ApiTTDeviceTest, UninitializedError) {
+TEST(ApiTTDeviceTest, ValuesBeforeInit) {
     std::vector<int> pci_device_ids = PCIDevice::enumerate_devices();
     for (int pci_device_id : pci_device_ids) {
         std::unique_ptr<TTDevice> tt_device = create_tt_device(pci_device_id);
@@ -515,19 +515,24 @@ TEST(ApiTTDeviceTest, UninitializedError) {
         EXPECT_NO_THROW(tt_device->get_refclk_counter());
         EXPECT_NO_THROW(tt_device->get_communication_device_id());
         EXPECT_NO_THROW(tt_device->get_communication_device_type());
+        // A PCIe device is reached over neither of these transports.
+        EXPECT_EQ(tt_device->get_jtag_interface(), nullptr);
+        EXPECT_EQ(tt_device->get_remote_interface(), nullptr);
 
         using err = error::UmdException<error::UninitializedDeviceError>;
         EXPECT_THROW(tt_device->get_chip_info(), err);
         EXPECT_THROW(tt_device->get_soc_descriptor(), err);
-        EXPECT_THROW(tt_device->get_firmware_telemetry_reader(), err);
-        EXPECT_THROW(tt_device->get_firmware_info_provider(), err);
-        EXPECT_THROW(tt_device->get_board_id(), err);
-        EXPECT_THROW(tt_device->get_board_type(), err);
-        EXPECT_THROW(tt_device->get_asic_location(), err);
-        EXPECT_THROW(tt_device->get_asic_temperature(), err);
-        EXPECT_THROW(tt_device->get_clock_freq(), err);
-        EXPECT_THROW(tt_device->get_max_clock_freq(), err);
-        EXPECT_THROW(tt_device->get_firmware_version(), err);
+
+        // Firmware components come up with init_device(); until then the device has none to report from.
+        EXPECT_EQ(tt_device->get_firmware_telemetry_reader(), nullptr);
+        EXPECT_EQ(tt_device->get_firmware_info_provider(), nullptr);
+        EXPECT_EQ(tt_device->get_board_id(), 0);
+        EXPECT_EQ(tt_device->get_board_type(), BoardType::CUSTOM_BOARD);
+        EXPECT_EQ(tt_device->get_asic_location(), 0);
+        EXPECT_EQ(tt_device->get_asic_temperature(), 0.0);
+        EXPECT_EQ(tt_device->get_clock_freq(), 0);
+        EXPECT_EQ(tt_device->get_max_clock_freq(), 0);
+        EXPECT_EQ(tt_device->get_firmware_version(), FirmwareBundleVersion{});
 
         // Initialize device.
         ASSERT_NO_THROW(tt_device->init_device());
@@ -535,8 +540,8 @@ TEST(ApiTTDeviceTest, UninitializedError) {
         // These methods should work only after successful initialization.
         EXPECT_NO_THROW(tt_device->get_chip_info());
         EXPECT_NO_THROW(tt_device->get_soc_descriptor());
-        EXPECT_NO_THROW(tt_device->get_firmware_telemetry_reader());
-        EXPECT_NO_THROW(tt_device->get_firmware_info_provider());
+        EXPECT_NE(tt_device->get_firmware_telemetry_reader(), nullptr);
+        EXPECT_NE(tt_device->get_firmware_info_provider(), nullptr);
         EXPECT_NO_THROW(tt_device->get_board_id());
         EXPECT_NO_THROW(tt_device->get_board_type());
         EXPECT_NO_THROW(tt_device->get_asic_location());

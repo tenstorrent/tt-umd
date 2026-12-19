@@ -8,16 +8,17 @@
 #include <tt-logger/tt-logger.hpp>
 
 #include "soc_arch_descriptor_resolver.hpp"
-#include "tt-umd/arch/architecture_implementation.hpp"
+#include "tt-umd/arch/architecture_implementation_factory.hpp"
 #include "tt-umd/soc_arch_descriptor.hpp"
 #include "tt-umd/soc_descriptor.hpp"
 #include "tt-umd/tt_device/hang_detection/hang_detector.hpp"
-#include "tt-umd/tt_device/protocol/tt_sim_protocol.hpp"
 #include "tt-umd/tt_device/reset/risc_reset.hpp"
 #include "tt_device/firmware/blackhole_device_firmware.hpp"
 #include "tt_device/firmware/simulation_device_firmware.hpp"
 #include "tt_device/firmware/wormhole_device_firmware.hpp"
-#include "tt_device/protocol/io_window_factory.hpp"
+#include "tt_device/protocol/simulation_protocol.hpp"
+#include "tt_device/protocol/tt_sim_protocol.hpp"
+#include "tt_device/reset/tt_sim_risc_reset.hpp"
 
 namespace tt::umd {
 
@@ -66,6 +67,32 @@ protected:
 }  // namespace
 
 SimulationTTDeviceModel::SimulationTTDeviceModel(
+    std::unique_ptr<TTSimProtocol> protocol,
+    const SocDescriptor &soc_descriptor,
+    std::unique_ptr<SimulationSysmemManager> sysmem_manager) :
+    SimulationTTDeviceModel(
+        std::move(protocol),
+        soc_descriptor.get_arch(),
+        std::move(sysmem_manager),
+        resolve(soc_descriptor, /*soc_arch_descriptor=*/nullptr)) {}
+
+SimulationTTDeviceModel::SimulationTTDeviceModel(
+    std::unique_ptr<TTSimProtocol> protocol,
+    tt::ARCH arch,
+    std::unique_ptr<SimulationSysmemManager> sysmem_manager,
+    const std::shared_ptr<SocArchDescriptor> &soc_arch_descriptor) :
+    SimulationTTDeviceModel(arch, std::move(sysmem_manager), soc_arch_descriptor) {
+    // Quasar holds its DM cores in reset with the bit cleared, which is all the register write
+    // differs by between architectures.
+    const bool inverted_reset_polarity = arch == tt::ARCH::QUASAR;
+    risc_reset_ =
+        std::make_unique<TTSimRiscReset>(protocol.get(), arch, inverted_reset_polarity, protocol->get_device_lock());
+    TTSimProtocol &tt_sim_protocol = *protocol;
+    protocol_ = std::move(protocol);
+    tt_sim_protocol.start(*this);
+}
+
+SimulationTTDeviceModel::SimulationTTDeviceModel(
     const SocDescriptor &soc_descriptor,
     std::unique_ptr<SimulationSysmemManager> sysmem_manager,
     const std::shared_ptr<SocArchDescriptor> &soc_arch_descriptor) :
@@ -78,11 +105,10 @@ SimulationTTDeviceModel::SimulationTTDeviceModel(
     const std::shared_ptr<SocArchDescriptor> &soc_arch_descriptor) :
     arch_(arch),
     soc_arch_descriptor_(resolve_soc_arch_descriptor(arch, soc_arch_descriptor)),
-    architecture_impl_(ArchitectureImplementation::create(arch)),
-    tt_sim_protocol_(std::make_unique<TTSimProtocol>(this)),
+    architecture_impl_(create_architecture_implementation(arch)),
+    sysmem_manager_(std::move(sysmem_manager)),
     hang_detector_(std::make_unique<SimulationHangDetector>()),
-    device_firmware_(std::make_unique<SimulationDeviceFirmware>(arch)),
-    sysmem_manager_(std::move(sysmem_manager)) {}
+    device_firmware_(std::make_unique<SimulationDeviceFirmware>(arch)) {}
 
 // Out-of-line: the unique_ptr members hold forward-declared types, whose deleters need a
 // complete type where the destructor is instantiated.
@@ -90,21 +116,22 @@ SimulationTTDeviceModel::~SimulationTTDeviceModel() = default;
 
 std::unique_ptr<IoWindow> SimulationTTDeviceModel::create_io_window(
     TargetIoWindowConfig target, HostIoWindowConfig host, IoOrdering ordering) {
-    return io_window_factory_ == nullptr ? nullptr : io_window_factory_->create_io_window(target, host, ordering);
+    return protocol_->create_io_window(target, host, ordering);
 }
 
-void SimulationTTDeviceModel::set_io_window_factory(std::unique_ptr<IoWindowFactory> io_window_factory) {
-    io_window_factory_ = std::move(io_window_factory);
+void SimulationTTDeviceModel::advance_device_execution() { protocol_->advance_device_execution(); }
+
+void SimulationTTDeviceModel::set_device_protocol(std::unique_ptr<SimulationProtocol> protocol) {
+    protocol_ = std::move(protocol);
 }
 
 // Serving a protocol is what lets the architecture's firmware, telemetry reader and firmware-info
-// provider read a simulated device without knowing it is simulated. It is usable only once the
-// device has attached itself to it, which it does when its backend comes up.
-DeviceProtocol *SimulationTTDeviceModel::get_device_protocol() { return tt_sim_protocol_.get(); }
+// provider read a simulated device without knowing it is simulated.
+DeviceProtocol *SimulationTTDeviceModel::get_device_protocol() { return protocol_.get(); }
 
 HangDetector *SimulationTTDeviceModel::get_hang_detector() { return hang_detector_.get(); }
 
-void SimulationTTDeviceModel::use_arch_device_firmware() {
+void SimulationTTDeviceModel::use_arch_device_firmware(TTSimProtocol &protocol) {
     // What every architecture firmware needs doing once built: keep it, and serve the telemetry
     // reader and info provider it owns. Taking it already constructed leaves the constructor
     // arguments at the call site, which is the only part that differs between architectures.
@@ -118,18 +145,16 @@ void SimulationTTDeviceModel::use_arch_device_firmware() {
     switch (arch_) {
         case tt::ARCH::WORMHOLE_B0:
             install(std::make_unique<WormholeDeviceFirmware>(
-                tt_sim_protocol_.get(),
-                tt_sim_protocol_.get(),
-                /*jtag_interface=*/nullptr,
+                &protocol,
+                &protocol,
                 /*remote_interface=*/nullptr,
                 architecture_impl_.get(),
                 /*kmd_lock_available=*/false));
             break;
         case tt::ARCH::BLACKHOLE:
             install(std::make_unique<BlackholeDeviceFirmware>(
-                tt_sim_protocol_.get(),
-                tt_sim_protocol_.get(),
-                /*jtag_interface=*/nullptr,
+                &protocol,
+                &protocol,
                 architecture_impl_.get(),
                 /*kmd_lock_available=*/false));
             break;

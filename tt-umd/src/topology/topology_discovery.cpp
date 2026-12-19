@@ -58,7 +58,8 @@
 #include "utils.hpp"
 
 #ifdef TT_UMD_BUILD_SIMULATION
-#include "tt-umd/tt_device/tt_sim_tt_device.hpp"
+#include "tt_device/protocol/tt_sim_protocol.hpp"
+#include "tt_device/simulation_device_factory_internal.hpp"
 #endif
 
 namespace tt::umd {
@@ -84,8 +85,8 @@ std::optional<ClusterDescriptor::DeviceHealthError> determine_device_init_error(
 // simulator image enumerated, which the device carries itself.
 std::optional<uint32_t> simulated_pci_bdf(TTDevice* tt_device) {
 #ifdef TT_UMD_BUILD_SIMULATION
-    if (auto* sim_device = dynamic_cast<TTSimTTDevice*>(tt_device)) {
-        return sim_device->get_pci_bdf();
+    if (TTSimProtocol* tt_sim_protocol = get_tt_sim_protocol(*tt_device)) {
+        return tt_sim_protocol->get_pci_bdf();
     }
 #endif
     return std::nullopt;

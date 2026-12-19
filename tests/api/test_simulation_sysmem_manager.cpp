@@ -417,7 +417,7 @@ TEST(ApiSimulationSysmemManager, AllocatedBufferOutlivesItsManager) {
 // The mapped-buffer registry keys buffers by their absolute device IO address
 // (pcie_base + arena_offset).  Tests use write_mapped_buffer /
 // read_mapped_buffer directly, which is the same path taken by
-// TTSimTTDevice::pci_dma_{write,read}_bytes after converting the craq-sim
+// TTSimProtocol::pci_dma_{write,read}_bytes after converting the craq-sim
 // offset to the absolute key.
 // ---------------------------------------------------------------------------
 
@@ -464,7 +464,7 @@ TEST_P(ApiSimulationSysmemManagerByArch, MapExternalBufferCreatesEntry) {
 
 // Verify that write_mapped_buffer / read_mapped_buffer correctly address the
 // backing allocation via the registry key (absolute device_io_addr).  This
-// exercises the same path as TTSimTTDevice::pci_dma_{write,read}_bytes after
+// exercises the same path as TTSimProtocol::pci_dma_{write,read}_bytes after
 // it adds pcie_base to the craq-sim offset.
 TEST_P(ApiSimulationSysmemManagerByArch, WriteReadThroughMappedBuffer) {
     auto sysmem = std::make_unique<SimulationSysmemManager>(1, GetParam());
@@ -477,7 +477,7 @@ TEST_P(ApiSimulationSysmemManagerByArch, WriteReadThroughMappedBuffer) {
     EXPECT_GT(device_addr, 0u);
 
     // Write a pattern via write_mapped_buffer — this mirrors the
-    // pci_dma_write_bytes path (TTSimTTDevice adds pcie_base to the craq-sim
+    // pci_dma_write_bytes path (TTSimProtocol adds pcie_base to the craq-sim
     // offset before calling write_mapped_buffer).
     std::vector<uint8_t> pattern = {0xDE, 0xAD, 0xBE, 0xEF, 0xCA, 0xFE};
     bool written = sysmem->write_mapped_buffer(device_addr, pattern.data(), pattern.size());

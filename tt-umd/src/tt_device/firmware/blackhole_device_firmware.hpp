@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <vector>
 
 #include "tt-umd/tt_device/firmware/blackhole_arc_apb.hpp"
@@ -24,16 +25,14 @@ class ArchitectureImplementation;
 class DeviceProtocol;
 class FirmwareInfoProvider;
 class FirmwareTelemetryReader;
-class JtagInterface;
 class PcieInterface;
 
 /**
  * @brief Blackhole implementation of DeviceFirmware.
  *
- * Built from protocol interfaces: the device protocol it issues NOC accesses through, exactly one of
- * the optional PCIe/JTAG transports (which one is present is how routes are picked), and the
- * architecture implementation for register layout. All non-owning; they belong to the object that
- * owns this one and must outlive it.
+ * Built from protocol interfaces: the device protocol it issues NOC accesses through, the PCIe
+ * transport, and the architecture implementation for register layout. All non-owning; they belong
+ * to the object that owns this one and must outlive it.
  */
 class BlackholeDeviceFirmware : public DeviceFirmware {
 public:
@@ -44,7 +43,6 @@ public:
     BlackholeDeviceFirmware(
         DeviceProtocol* device_protocol,
         PcieInterface* pcie_interface,
-        JtagInterface* jtag_interface,
         ArchitectureImplementation* architecture_impl,
         bool kmd_lock_available = true);
 
@@ -66,7 +64,7 @@ public:
     /**
      * @brief Queries whether NOC address translation is active.
      *
-     * The state is fixed for the device's lifetime and read over BAR/JTAG, never over a NOC, so
+     * The state is fixed for the device's lifetime and read over BAR, never over a NOC, so
      * noc_id is unused. The constructor also uses it to resolve the ARC coordinates.
      */
     bool get_noc_translation_enabled(NocId noc_id = NocId::DEFAULT_NOC) override;
@@ -82,6 +80,9 @@ public:
 
     bool wait_dram_channel_training(
         uint32_t dram_channel, std::chrono::milliseconds timeout_ms, NocId noc_id = NocId::DEFAULT_NOC) override;
+
+    DramTrainingStatus get_dram_channel_training_status(
+        uint32_t dram_channel, NocId noc_id = NocId::DEFAULT_NOC) override;
 
     uint64_t get_refclk_counter(NocId noc_id = NocId::DEFAULT_NOC) override;
 
@@ -137,12 +138,16 @@ private:
 
     IODeviceType get_io_device_type() const;
 
+    // Reads one channel's status from the info provider. Throws if init_firmware() has not run or the
+    // channel is out of range; empty when the running firmware does not report DRAM training status.
+    std::optional<DramTrainingStatus> read_dram_channel_training_status(uint32_t dram_channel, NocId noc_id);
+
     // Asks the firmware to retrain one DRAM channel; throws if the firmware reports a failure.
     void retrain_dram_core(uint32_t dram_channel, NocId noc_id);
 
-    // Full diagnostics for an unsettled AICLK, matching what TTDevice::log_aiclk_timeout_warning
-    // reported: observed vs expected, ASIC temperature, the max-arbiter clamp, and a staleness hint
-    // when the timeout is within the telemetry update interval.
+    // Full diagnostics for an unsettled AICLK: observed vs expected, ASIC temperature, the
+    // max-arbiter clamp, and a staleness hint when the timeout is within the telemetry update
+    // interval.
     void log_aiclk_timeout_warning(
         uint32_t target_aiclk, uint32_t observed_aiclk, std::chrono::milliseconds timeout_ms);
 
@@ -153,7 +158,6 @@ private:
     // All non-owning; they belong to the object that owns this one and must outlive it.
     DeviceProtocol* device_protocol_ = nullptr;
     PcieInterface* pcie_interface_ = nullptr;
-    JtagInterface* jtag_interface_ = nullptr;
     ArchitectureImplementation* architecture_impl_ = nullptr;
 
     // Identifies this device in error payloads; taken from the protocol so it identifies the

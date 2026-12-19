@@ -273,7 +273,7 @@ RtlSimulationTTDevice::RtlSimulationTTDevice(
     set_soc_descriptor(soc_descriptor);
     // A client-mode device drives no backend of its own, so it has no communicator to reset through.
     get_simulation_model()->set_risc_reset(
-        std::make_unique<RtlSimRiscReset>(/*communicator=*/nullptr, soc_descriptor.get_arch(), device_lock));
+        std::make_unique<RtlSimRiscReset>(/*communicator=*/nullptr, soc_descriptor.get_arch(), device_lock()));
 
     // Client mode: the lifecycle drives the remote host over the socket. read/write are not wired
     // here -- the SimulationClient has no device I/O yet -- so those throw until the API grows.
@@ -327,7 +327,7 @@ std::unique_ptr<RiscReset> RtlSimulationTTDevice::make_risc_reset(ChipId chip_id
             return variant == reset.variant;
         });
     if (known == std::end(TILE_RESETS)) {
-        return std::make_unique<RtlSimRiscReset>(communicator_.get(), get_soc_descriptor().get_arch(), device_lock);
+        return std::make_unique<RtlSimRiscReset>(communicator_.get(), get_soc_descriptor().get_arch(), device_lock());
     }
     noc_protocol_ = std::make_unique<SimulationNocProtocol>(this, static_cast<int>(chip_id));
     return std::make_unique<TscRiscReset>(noc_protocol_.get(), *known->layout);
@@ -406,7 +406,7 @@ void RtlSimulationTTDevice::check_att_matches_map() {
 bool RtlSimulationTTDevice::should_use_cached_tlb_window() {
     // A global address already names its destination, so the dummy window Quasar would allocate to
     // carry that coordinate in tlb_data has nothing left to carry.
-    return !global_address_mode_ && cached_tlb_window_ != nullptr;
+    return !global_address_mode_;
 }
 
 void RtlSimulationTTDevice::initialize_backend(int num_host_mem_channels) {
@@ -458,7 +458,7 @@ void RtlSimulationTTDevice::initialize_backend(int num_host_mem_channels) {
 }
 
 std::unique_ptr<IoWindow> RtlSimulationTTDevice::create_tlb_window(int tlb_index, size_t size, TlbMapping mapping) {
-    auto handle = RtlSimTlbHandle::create(tlb_allocator_, tlb_index, size, mapping);
+    auto handle = RtlSimTlbHandle::create(tlb_allocator(), tlb_index, size, mapping);
     // Static TLB windows resolve addresses like every other host access: through the resolver in
     // flat-address mode, as raw coordinates otherwise.
     return std::make_unique<RtlSimTlbWindow>(
@@ -470,7 +470,7 @@ std::unique_ptr<IoWindow> RtlSimulationTTDevice::create_tlb_window(int tlb_index
 
 RtlSimulationTTDevice::~RtlSimulationTTDevice() {
     // Stop serving (and remove the socket) before tearing the backend down.
-    socket_.reset();
+    stop_serving();
     // teardown_ is communicator_->shutdown() (host) or client_->detach() (client). The
     // destructor is implicitly noexcept, so this is best-effort.
     if (teardown_) {

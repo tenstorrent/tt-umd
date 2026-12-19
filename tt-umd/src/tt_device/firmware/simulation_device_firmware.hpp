@@ -4,10 +4,13 @@
 
 #pragma once
 
+#include <fmt/format.h>
+
 #include <optional>
 
 #include "tt-umd/tt_device/firmware/device_firmware.hpp"
 #include "tt-umd/types/arch.hpp"
+#include "tt-umd/utils/error.hpp"
 
 namespace tt::umd {
 
@@ -70,9 +73,8 @@ public:
         return tt_xy_pair{};
     }
 
-    // Simulation runs no link training. The RTL backend's deleted TTDevice overrides reported
-    // exactly this (no wait, SUCCESS); TTSim's threw "not supported", which nothing reached -- the
-    // simulation chip flow never waits on training.
+    // Simulation runs no link training, so there is nothing to wait for and training always
+    // reports success.
     bool wait_eth_core_training(
         [[maybe_unused]] tt_xy_pair eth_core,
         [[maybe_unused]] std::chrono::milliseconds timeout_ms,
@@ -94,8 +96,13 @@ public:
         return false;
     }
 
-    // A simulated device has no ARC reset unit to read the counter from. Throwing matches the "ARC
-    // APB access is not supported" failure the read produced before it moved here.
+    // Same answer as silicon firmware that does not report the status, whose wait also returns false.
+    DramTrainingStatus get_dram_channel_training_status(
+        uint32_t dram_channel, [[maybe_unused]] NocId noc_id = NocId::DEFAULT_NOC) override {
+        UMD_THROW(error::RuntimeError, fmt::format("DRAM channel {} training status is not available.", dram_channel));
+    }
+
+    // A simulated device has no ARC reset unit to read the counter from.
     uint64_t get_refclk_counter([[maybe_unused]] NocId noc_id = NocId::DEFAULT_NOC) override {
         UMD_THROW(error::RuntimeError, "The refclk counter is not available for a simulated device.");
     }

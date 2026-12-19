@@ -77,7 +77,7 @@ inline constexpr Window HORIZON_X2_DEV0_COLUMN1_CSR_WINDOW{
 };
 
 inline constexpr Window HORIZON_X2_DEV0_COLUMN1_DRAM_WINDOW{
-    .compare = 0x13'4000'0000,
+    .compare = 0x13'8000'0000,
     .mask_bits = 30,
     .endpoint_shift = 30,
     .endpoint_size = 0,
@@ -131,7 +131,7 @@ inline constexpr Window HORIZON_X2_DEV1_COLUMN1_CSR_WINDOW{
 };
 
 inline constexpr Window HORIZON_X2_DEV1_COLUMN1_DRAM_WINDOW{
-    .compare = 0x23'4000'0000,
+    .compare = 0x23'8000'0000,
     .mask_bits = 30,
     .endpoint_shift = 30,
     .endpoint_size = 0,

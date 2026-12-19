@@ -4,11 +4,15 @@
 
 #include <fmt/format.h>
 #include <gtest/gtest.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #include <algorithm>
+#include <csignal>
 #include <cstdint>
 #include <cstdlib>
+#include <exception>
+#include <iostream>
 #include <memory>
 #include <vector>
 
@@ -111,6 +115,38 @@ TEST_F(ApiNocCleanupWriteTest, DramCoreWriteLandsWhenTheDeviceIsIdle) {
         tt_device_->read_data(&value, core, drisc_l1_word, sizeof(value));
         EXPECT_EQ(value, 0xc1ea4) << "NOC " << int{noc};
     }
+}
+
+// The client is killed with memory pinned on the handle, so no destructor runs and only KMD's release of the
+// dying process's handle can send the write.
+TEST_F(ApiNocCleanupWriteTest, WritesWhenItsProcessIsKilledWithMemoryPinned) {
+    uint32_t value = 0;
+    tt_device_->write_data(&value, core_, SAFE_IO_L1_ADDRESS, sizeof(value));
+
+    const pid_t pid = fork();
+    ASSERT_GE(pid, 0);
+    if (pid == 0) {
+        // The child shares the parent's device handle, so it leaves the TTDevice alone. Its gtest results would never
+        // reach the parent, so it reports to stderr and always ends in SIGKILL or _exit, never back in the test runner.
+        try {
+            const size_t page_size = getpagesize();
+            std::unique_ptr<void, decltype(&std::free)> page(std::aligned_alloc(page_size, page_size), &std::free);
+            NocCleanupWrite cleanup_write = make_cleanup_write(0, 0xc1ea4);
+            cleanup_write.pin(page.get(), page_size);
+            raise(SIGKILL);
+        } catch (const std::exception& e) {
+            std::cerr << "Child failed before it was killed: " << e.what() << std::endl;
+        }
+        _exit(1);
+    }
+
+    int status = 0;
+    ASSERT_EQ(waitpid(pid, &status, 0), pid);
+    ASSERT_TRUE(WIFSIGNALED(status)) << "Child exited with status " << WEXITSTATUS(status)
+                                     << " before it was killed; see its stderr.";
+    ASSERT_EQ(WTERMSIG(status), SIGKILL);
+    tt_device_->read_data(&value, core_, SAFE_IO_L1_ADDRESS, sizeof(value));
+    EXPECT_EQ(value, 0xc1ea4);
 }
 
 TEST_F(ApiNocCleanupWriteTest, ClearedWriteIsNotSent) {

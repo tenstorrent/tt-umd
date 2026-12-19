@@ -30,6 +30,8 @@ namespace tt::umd::test_utils {
 // component test drives the same doubles.
 class MockDeviceProtocol : public DeviceProtocol {
 public:
+    using DeviceProtocol::read_ctrl;
+    using DeviceProtocol::write_ctrl;
     MOCK_METHOD(void, read_data, (void*, tt_xy_pair, uint64_t, size_t, NocId, IoOrdering), (override));
     MOCK_METHOD(void, write_data, (const void*, tt_xy_pair, uint64_t, size_t, NocId, IoOrdering), (override));
     MOCK_METHOD(void, read_ctrl, (void*, tt_xy_pair, uint64_t, size_t, NocId, RegisterAccessWidth), (override));

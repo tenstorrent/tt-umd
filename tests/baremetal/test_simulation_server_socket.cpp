@@ -29,10 +29,10 @@ using stream_protocol = asio::local::stream_protocol;
 
 namespace {
 
-// A socket path under the temp dir, named with the pid so concurrent test binaries don't
-// collide. A fixed name is enough because the fixture removes it around every test.
+// A socket path under the test's own temp dir. A fixed name is enough because the fixture removes it
+// around every test.
 std::filesystem::path test_socket_path() {
-    return std::filesystem::temp_directory_path() / ("tt-umd-sim-server-test-" + std::to_string(::getpid()) + ".sock");
+    return std::filesystem::temp_directory_path() / "tt-umd-sim-server-test.sock";
 }
 
 // Attempts a connect() to a UNIX socket at path. Returns true if it connected.
@@ -146,8 +146,9 @@ private:
     mode_t previous_;
 };
 
-// Provides a fresh socket path that is removed before and after each test, so cases share a
-// fixed name without leaking sockets between runs.
+// Gives each test its own temp dir, and with it its own simulation server namespace that no
+// concurrent UMD process sweeps or allocates in, and a fresh socket path in it that is removed
+// before and after each test.
 class SimulationServerSocketTest : public ::testing::Test {
 protected:
     void SetUp() override {
@@ -158,6 +159,9 @@ protected:
     void TearDown() override { std::filesystem::remove(path_); }
 
     std::filesystem::path path_;
+
+private:
+    test_utils::IsolatedTempDirectory temp_directory_;
 };
 
 TEST_F(SimulationServerSocketTest, ExposesConnectableSocket) {
@@ -416,7 +420,7 @@ TEST(SimulationServerSocket, DefaultSocketPathIsInServerDirectory) {
 
 // allocate_server_directory hands each caller a distinct, freshly created directory, and each shows
 // up in list_server_directories keyed by the index parsed out of its name.
-TEST(SimulationServerSocket, AllocateServerDirectoryClaimsDistinctDirs) {
+TEST_F(SimulationServerSocketTest, AllocateServerDirectoryClaimsDistinctDirs) {
     namespace fs = std::filesystem;
     const fs::path a = SimulationServerSocket::allocate_server_directory();
     const fs::path b = SimulationServerSocket::allocate_server_directory();
@@ -430,7 +434,7 @@ TEST(SimulationServerSocket, AllocateServerDirectoryClaimsDistinctDirs) {
 }
 
 // A server directory belongs to the live process that claimed it, so nobody else may host there.
-TEST(SimulationServerSocket, CreateThrowsInADirectoryAnotherLiveProcessClaimed) {
+TEST_F(SimulationServerSocketTest, CreateThrowsInADirectoryAnotherLiveProcessClaimed) {
     const test_utils::ServerDirectoryOfAnotherProcess directory;
 
     EXPECT_THROW(
@@ -439,7 +443,7 @@ TEST(SimulationServerSocket, CreateThrowsInADirectoryAnotherLiveProcessClaimed) 
 }
 
 // A directory whose owner is gone is taken over, and the new host's clean shutdown removes it.
-TEST(SimulationServerSocket, CreateTakesOverADirectoryWhoseOwnerIsGone) {
+TEST_F(SimulationServerSocketTest, CreateTakesOverADirectoryWhoseOwnerIsGone) {
     test_utils::ServerDirectoryOfAnotherProcess directory;
     directory.kill_owner();
 
@@ -454,7 +458,10 @@ TEST(SimulationServerSocket, CreateTakesOverADirectoryWhoseOwnerIsGone) {
 // The directory allocate_server_directory() claims is owner-only (0700) whatever umask the caller
 // runs with: a permissive umask must not widen it, and a restrictive one must not narrow it below
 // what its owner needs to serve in it.
-class AllocateServerDirectoryUmaskTest : public ::testing::TestWithParam<mode_t> {};
+class AllocateServerDirectoryUmaskTest : public ::testing::TestWithParam<mode_t> {
+private:
+    test_utils::IsolatedTempDirectory temp_directory_;
+};
 
 TEST_P(AllocateServerDirectoryUmaskTest, ClaimsAnOwnerOnlyDirectory) {
     const ScopedUmask umask(GetParam());
@@ -485,9 +492,9 @@ INSTANTIATE_TEST_SUITE_P(
 
 // list_server_directories must not follow a symlink: the temp dir is world-writable, so a link named
 // like a server directory (pointing anywhere) must not enumerate as a server.
-TEST(SimulationServerSocket, ListServerDirectoriesIgnoresSymlinks) {
+TEST_F(SimulationServerSocketTest, ListServerDirectoriesIgnoresSymlinks) {
     namespace fs = std::filesystem;
-    constexpr int index = 9042;  // distinctive, unlikely to collide with a live server
+    constexpr int index = 9042;
     const fs::path link = fs::temp_directory_path() / ("tt-umd-sim-server-" + std::to_string(index));
     const fs::path target = fs::temp_directory_path() / ("tt-umd-sim-symlink-target-" + std::to_string(::getpid()));
     fs::remove(link);
@@ -503,12 +510,12 @@ TEST(SimulationServerSocket, ListServerDirectoriesIgnoresSymlinks) {
 // list_server_directories enumerates the calling user's servers only: a directory named like a
 // server but owned by someone else is not one of them. Giving a directory another owner needs root,
 // which the CI containers run as.
-TEST(SimulationServerSocket, ListServerDirectoriesSkipsOtherUsersDirectories) {
+TEST_F(SimulationServerSocketTest, ListServerDirectoriesSkipsOtherUsersDirectories) {
     if (::geteuid() != 0) {
         GTEST_SKIP() << "needs root to give a directory another owner";
     }
     namespace fs = std::filesystem;
-    const int index = 9043;  // distinctive, unlikely to collide with a live server
+    const int index = 9043;
     const test_utils::ScopedServerDirectory directory(
         fs::temp_directory_path() / ("tt-umd-sim-server-" + std::to_string(index)));
     fs::create_directory(directory.path());

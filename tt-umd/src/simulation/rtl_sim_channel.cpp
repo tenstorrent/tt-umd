@@ -39,7 +39,7 @@ flatbuffers::FlatBufferBuilder create_message(
 
 }  // namespace
 
-RtlSimChannel::RtlSimChannel(SimulationHost &host) : host_(host) {}
+RtlSimChannel::RtlSimChannel(SimulationHost &host) : host_(host), receiver_(host) {}
 
 RtlSimChannel::~RtlSimChannel() {
     stop_receiving();
@@ -71,6 +71,7 @@ void RtlSimChannel::attach() {
 
 void RtlSimChannel::start_receiving() {
     log_info(tt::LogEmulationDriver, "Starting notification handler thread.");
+    receiver_.reset();
     receiving_.store(true);
     receive_thread_ = std::thread(&RtlSimChannel::receive_loop, this);
 }
@@ -93,7 +94,9 @@ void RtlSimChannel::detach(bool send_exit) {
 bool RtlSimChannel::sent_exit() const { return sent_exit_.load(); }
 
 void RtlSimChannel::stop_receiving() {
-    if (receiving_.exchange(false)) {
+    const bool was_receiving = receiving_.exchange(false);
+    receiver_.cancel();
+    if (was_receiving) {
         responses_cv_.notify_all();
     }
     if (receive_thread_.joinable()) {
@@ -153,7 +156,7 @@ void RtlSimChannel::receive_loop() {
         size_t buf_size = 0;
 
         try {
-            buf_size = host_.recv_from_device(&buf_ptr, 5000);
+            buf_size = receiver_.recv(&buf_ptr);
             if (buf_size == 0 || buf_ptr == nullptr) {
                 continue;
             }

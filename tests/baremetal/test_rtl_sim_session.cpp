@@ -471,7 +471,56 @@ TEST_F(RtlSimSessionTest, CommunicatorsShareASocket) {
     std::this_thread::sleep_for(std::chrono::milliseconds(200));
     EXPECT_EQ(exits.load(), 0) << "the remote was told to exit while a device still used the socket";
 
+    std::array<uint32_t, 4> remaining_data{};
+    second.tile_read_bytes(1, 0, 0x2000, remaining_data.data(), sizeof(remaining_data));
+    EXPECT_EQ(remaining_data, (std::array<uint32_t, 4>{0x1000'2000, 0x1000'2004, 0x1000'2008, 0x1000'200C}));
+
+    const auto shutdown_start = std::chrono::steady_clock::now();
     second.shutdown();
+    const auto shutdown_elapsed = std::chrono::steady_clock::now() - shutdown_start;
+    EXPECT_LT(shutdown_elapsed, std::chrono::seconds(1))
+        << "last detach took "
+        << std::chrono::duration_cast<std::chrono::milliseconds>(shutdown_elapsed).count() << " ms";
+    for (int attempt = 0; attempt < 100 && exits.load() == 0; attempt++) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+    serving.store(false);
+    server.join();
+    EXPECT_EQ(exits.load(), 1);
+}
+
+// Shutting down the last communicator while the remote is idle cancels the blocked receive instead
+// of waiting out a receive timeout, then sends a single exit command.
+TEST_F(RtlSimSessionTest, IdleShutdownInterruptsReceive) {
+    const std::string address = add_socket("ut_a");
+    auto session = std::make_shared<RtlSimSession>(dir_, std::vector<std::string>{"ut_a"}, /*launch_simulator=*/false);
+    std::unique_ptr<MockRemote> remote;
+    std::thread dialer([&] { remote = std::make_unique<MockRemote>(address, DEVICE_COMMAND_EXIT); });
+    session->start(std::chrono::milliseconds(10'000));
+    dialer.join();
+
+    std::atomic<bool> serving{true};
+    std::atomic<int> exits{0};
+    std::thread server([&] {
+        while (serving.load()) {
+            remote->answer_one(50, exits);
+        }
+    });
+
+    RtlSimCommunicator communicator(RtlSimSocket(session, 0));
+    communicator.initialize();
+
+    std::array<uint32_t, 4> data{};
+    communicator.tile_read_bytes(1, 2, 0x1000, data.data(), sizeof(data));
+    EXPECT_EQ(data, (std::array<uint32_t, 4>{0x1200'1000, 0x1200'1004, 0x1200'1008, 0x1200'100C}));
+
+    const auto shutdown_start = std::chrono::steady_clock::now();
+    communicator.shutdown();
+    const auto shutdown_elapsed = std::chrono::steady_clock::now() - shutdown_start;
+    EXPECT_LT(shutdown_elapsed, std::chrono::seconds(1))
+        << "idle shutdown took "
+        << std::chrono::duration_cast<std::chrono::milliseconds>(shutdown_elapsed).count() << " ms";
+
     for (int attempt = 0; attempt < 100 && exits.load() == 0; attempt++) {
         std::this_thread::sleep_for(std::chrono::milliseconds(20));
     }

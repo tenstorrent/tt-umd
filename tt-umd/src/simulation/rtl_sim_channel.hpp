@@ -92,6 +92,7 @@ private:
     void stop_receiving();
 
     SimulationHost &host_;
+    SimulationHost::CancellableRecv receiver_;
 
     // Serializes sends: requests, and the receive thread's answers to host memory reads.
     std::mutex send_mutex_;

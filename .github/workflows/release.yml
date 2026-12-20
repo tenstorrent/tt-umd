@@ -326,7 +326,10 @@ jobs:
     # aarch64 wheels build natively on an arm runner (no QEMU emulation needed).
     # GitHub has no riscv64 runners: riscv64 wheels build on x86_64 under QEMU, on the large
     # self-hosted runner (same as build-riscv-emulated in build-device.yml) to cut emulation time.
-    runs-on: ${{ matrix.arch == 'aarch64' && 'ubuntu-24.04-arm' || matrix.arch == 'riscv64' && 'tt-ubuntu-2204-large-stable' || 'ubuntu-22.04' }}
+    runs-on: >-
+      ${{ matrix.arch == 'aarch64' && 'ubuntu-24.04-arm'
+      || matrix.arch == 'riscv64' && 'tt-ubuntu-2204-large-stable'
+      || 'ubuntu-22.04' }}
 
     steps:
       - uses: actions/checkout@v6
@@ -360,7 +363,8 @@ jobs:
           # riscv64: the stock pypa manylinux_2_39 image (the oldest manylinux with riscv64) plus
           # the same packages the custom x86_64/aarch64 images add. Its system GCC is new enough.
           CIBW_MANYLINUX_RISCV64_IMAGE: manylinux_2_39
-          CIBW_BEFORE_ALL_LINUX: ${{ matrix.arch == 'riscv64' && 'dnf install -y ninja-build hwloc-devel vim-common' || '' }}
+          CIBW_BEFORE_ALL_LINUX: >-
+            ${{ matrix.arch == 'riscv64' && 'dnf install -y ninja-build hwloc-devel vim-common' || '' }}
           # This command will be executed for each wheel build to verify that the wheel is functional.
           CIBW_TEST_COMMAND: 'python -c "import tt_umd"'
         run: |
@@ -435,7 +439,13 @@ jobs:
       contents: write
       packages: write
       id-token: write
-    needs: [prepare-release, build-cpp-artifacts, build-python-wheels, build-python-sdist, publish-to-testpypi, publish-to-pypi]
+    needs:
+      - prepare-release
+      - build-cpp-artifacts
+      - build-python-wheels
+      - build-python-sdist
+      - publish-to-testpypi
+      - publish-to-pypi
     outputs:
       upload_url: ${{ steps.release.outputs.upload_url }}
       release_url: ${{ steps.release.outputs.url }}
@@ -486,7 +496,8 @@ jobs:
             - Includes: `umd-runtime`, `umd-dev` and `umd-python` packages
 
             ### Python Wheels
-            - **manylinux_2_28 wheels** for Python 3.9-3.14 (x86_64 and aarch64), compatible with Ubuntu 20.04+, RHEL 8+, and other modern Linux distributions
+            - **manylinux_2_28 wheels** for Python 3.9-3.14 (x86_64 and aarch64), compatible with
+              Ubuntu 20.04+, RHEL 8+, and other modern Linux distributions
             - **manylinux_2_39 wheels** for Python 3.9-3.14 (riscv64), compatible with Ubuntu 24.04+
             - **Source distribution** (`tt_umd-*.tar.gz`) for other platforms and Python versions
             - Includes Python bindings for tt-umd

@@ -21,6 +21,12 @@ namespace tt::umd {
 
 class SimulationHost {
 public:
+    /**
+     * Single-consumer cancellable receiver bound to a SimulationHost.
+     *
+     * The referenced SimulationHost must outlive this receiver. Only one thread may call recv() at
+     * a time, and the receiving thread must finish before this receiver is destroyed.
+     */
     class CancellableRecv {
     public:
         explicit CancellableRecv(SimulationHost &host);

@@ -479,8 +479,8 @@ TEST_F(RtlSimSessionTest, CommunicatorsShareASocket) {
     second.shutdown();
     const auto shutdown_elapsed = std::chrono::steady_clock::now() - shutdown_start;
     EXPECT_LT(shutdown_elapsed, std::chrono::seconds(1))
-        << "last detach took "
-        << std::chrono::duration_cast<std::chrono::milliseconds>(shutdown_elapsed).count() << " ms";
+        << "last detach took " << std::chrono::duration_cast<std::chrono::milliseconds>(shutdown_elapsed).count()
+        << " ms";
     for (int attempt = 0; attempt < 100 && exits.load() == 0; attempt++) {
         std::this_thread::sleep_for(std::chrono::milliseconds(20));
     }
@@ -518,8 +518,8 @@ TEST_F(RtlSimSessionTest, IdleShutdownInterruptsReceive) {
     communicator.shutdown();
     const auto shutdown_elapsed = std::chrono::steady_clock::now() - shutdown_start;
     EXPECT_LT(shutdown_elapsed, std::chrono::seconds(1))
-        << "idle shutdown took "
-        << std::chrono::duration_cast<std::chrono::milliseconds>(shutdown_elapsed).count() << " ms";
+        << "idle shutdown took " << std::chrono::duration_cast<std::chrono::milliseconds>(shutdown_elapsed).count()
+        << " ms";
 
     for (int attempt = 0; attempt < 100 && exits.load() == 0; attempt++) {
         std::this_thread::sleep_for(std::chrono::milliseconds(20));

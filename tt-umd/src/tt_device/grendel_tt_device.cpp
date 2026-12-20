@@ -7,6 +7,7 @@
 #include "flat_address_transport.hpp"
 #include "noc_access.hpp"
 #include "tt-umd/arch/architecture_implementation.hpp"
+#include "tt-umd/arch/architecture_implementation_factory.hpp"
 #include "tt-umd/coordinates/grendel_noc_address_resolver.hpp"
 #include "tt-umd/tt_device/protocol/device_protocol.hpp"
 #include "tt-umd/tt_device_model/tt_device_model.hpp"
@@ -24,7 +25,7 @@ public:
     GrendelTTDeviceModel(tt::ARCH arch, std::unique_ptr<DeviceProtocol> protocol) :
         protocol_(std::move(protocol)),
         firmware_(std::make_unique<SimulationDeviceFirmware>(arch)),
-        architecture_impl_(ArchitectureImplementation::create(arch)) {}
+        architecture_impl_(create_architecture_implementation(arch)) {}
 
     // TTDevice answers get_arch() and get_communication_device_id() from these two, so the model
     // stores neither: the architecture comes from the implementation, the device id from the

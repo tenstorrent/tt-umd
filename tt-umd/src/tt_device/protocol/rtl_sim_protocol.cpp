@@ -17,6 +17,7 @@
 #include "system_memory/simulation_sysmem_manager.hpp"
 #include "tt-umd-utils/internal/host.hpp"
 #include "tt-umd/coordinates/att/configs/grendel_qsr1_att_map.hpp"
+#include "tt-umd/coordinates/att/configs/grendel_quasar_att_map.hpp"
 #include "tt-umd/coordinates/att/configs/horizon_2x3_att_map.hpp"
 #include "tt-umd/coordinates/att/configs/horizon_x2_att_map.hpp"
 #include "tt-umd/coordinates/att/configs/horizon_x2_columns_att_map.hpp"
@@ -45,6 +46,7 @@ struct NamedAttMap {
 };
 
 constexpr const att::MapData* GRENDEL_QSR1_TABLES[] = {&att::GRENDEL_QSR1_MAP};
+constexpr const att::MapData* GRENDEL_QUASAR_TABLES[] = {&att::GRENDEL_QUASAR_MAP};
 constexpr const att::MapData* HORIZON_2X3_TABLES[] = {&att::HORIZON_2X3_MAP};
 constexpr const att::MapData* HORIZON_X2_TABLES[] = {
     &att::HORIZON_X2_DEV0_NOC2AXI0_MAP,
@@ -59,6 +61,7 @@ constexpr const att::MapData* HORIZON_X2_COLUMNS_TABLES[] = {
 
 constexpr NamedAttMap ATT_MAPS[] = {
     {"grendel_qsr1", GRENDEL_QSR1_TABLES},
+    {"grendel_quasar", GRENDEL_QUASAR_TABLES},
     {"horizon_2x3", HORIZON_2X3_TABLES},
     {"horizon_x2", HORIZON_X2_TABLES},
     {"horizon_x2_columns", HORIZON_X2_COLUMNS_TABLES},

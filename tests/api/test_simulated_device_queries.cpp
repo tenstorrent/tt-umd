@@ -27,6 +27,7 @@
 #include "tt-umd/tt_device/tt_device.hpp"
 #include "tt-umd/types/arch.hpp"
 #include "tt-umd/types/simulation_backend_type.hpp"
+#include "tt-umd/utils/semver.hpp"
 
 using namespace tt::umd;
 using tt::umd::test_utils::ScopedServerDirectory;
@@ -132,6 +133,15 @@ TEST_F(SimulatedDeviceQueries, GatewayWithoutFirmwareTelemetryHasNoClockFrequenc
     EXPECT_EQ(gateway().get_firmware_info_provider()->get_clock_freq(), std::nullopt);
 }
 
+// A device with no firmware reports the 0.0.0 bundle version rather than failing the query.
+TEST_F(SimulatedDeviceQueries, GatewayWithoutFirmwareTelemetryReportsFirmwareVersionZero) {
+    if (reports_firmware_telemetry(gateway())) {
+        GTEST_SKIP() << "The simulator publishes firmware telemetry.";
+    }
+
+    EXPECT_EQ(gateway().get_firmware_version(), FirmwareBundleVersion(0, 0, 0));
+}
+
 // A device whose simulator this process drives has a communication id set, rather than the -1 of a device with no
 // communication context.
 TEST_F(SimulatedDeviceQueries, GatewayHasACommunicationIdOfItsOwn) {
@@ -193,6 +203,10 @@ TEST_F(SimulationServerClientQueries, ClientReportsNoClock) { EXPECT_EQ(client()
 
 TEST_F(SimulationServerClientQueries, ClientHasNoClockFrequency) {
     EXPECT_EQ(client().get_firmware_info_provider()->get_clock_freq(), std::nullopt);
+}
+
+TEST_F(SimulationServerClientQueries, ClientReportsFirmwareVersionZero) {
+    EXPECT_EQ(client().get_firmware_version(), FirmwareBundleVersion(0, 0, 0));
 }
 
 TEST_F(SimulationServerClientQueries, ClientHasNoCommunicationIdOfItsOwn) {

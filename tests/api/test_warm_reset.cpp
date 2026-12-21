@@ -183,7 +183,26 @@ TEST(WarmResetTest, ClusterWarmReset) {
     }
 }
 
-enum class WarmResetMethod { PCI_DEVICE_IDS, CHIP_IDS, PCI_BDFS };
+// The *_WITH_UNMATCHED methods append entries that name no device to the request; those entries are skipped and the
+// devices the request does name are still reset.
+enum class WarmResetMethod { PCI_DEVICE_IDS, CHIP_IDS, PCI_BDFS, CHIP_IDS_WITH_UNMATCHED, PCI_BDFS_WITH_UNMATCHED };
+
+namespace {
+
+std::vector<int> mmio_chip_ids(Cluster* cluster) {
+    const auto& mmio_ids = cluster->get_target_mmio_device_ids();
+    return {mmio_ids.begin(), mmio_ids.end()};
+}
+
+std::vector<std::string> all_pci_bdfs() {
+    std::vector<std::string> pci_bdfs;
+    for (const auto& [id, info] : PCIDevice::enumerate_devices_info()) {
+        pci_bdfs.push_back(info.pci_bdf);
+    }
+    return pci_bdfs;
+}
+
+}  // namespace
 
 class ClusterWarmResetScratchMethodTest : public testing::TestWithParam<WarmResetMethod> {};
 
@@ -209,23 +228,23 @@ TEST_P(ClusterWarmResetScratchMethodTest, ClusterWarmResetScratch) {
         case WarmResetMethod::PCI_DEVICE_IDS:
             WarmResetWithRecovery::warm_reset();
             break;
-        case WarmResetMethod::CHIP_IDS: {
-            std::vector<int> chip_ids;
-            chip_ids.reserve(cluster->get_target_mmio_device_ids().size());
-            for (auto& id : cluster->get_target_mmio_device_ids()) {
-                chip_ids.push_back(id);
-            }
-            WarmResetWithRecovery::warm_reset_chip_id(chip_ids);
+        case WarmResetMethod::CHIP_IDS:
+            WarmResetWithRecovery::warm_reset_chip_id(mmio_chip_ids(cluster.get()));
+            break;
+        case WarmResetMethod::PCI_BDFS:
+            WarmResetWithRecovery::warm_reset_pci_bdfs(all_pci_bdfs());
+            break;
+        case WarmResetMethod::CHIP_IDS_WITH_UNMATCHED: {
+            std::vector<int> chip_ids = mmio_chip_ids(cluster.get());
+            chip_ids.push_back(-1);
+            chip_ids.push_back(1000);
+            ASSERT_TRUE(WarmReset::warm_reset_chip_id(chip_ids));
             break;
         }
-        case WarmResetMethod::PCI_BDFS: {
-            auto pci_device_info = PCIDevice::enumerate_devices_info();
-            std::vector<std::string> pci_bdfs;
-            pci_bdfs.reserve(pci_device_info.size());
-            for (const auto& [id, info] : pci_device_info) {
-                pci_bdfs.push_back(info.pci_bdf);
-            }
-            WarmResetWithRecovery::warm_reset_pci_bdfs(pci_bdfs);
+        case WarmResetMethod::PCI_BDFS_WITH_UNMATCHED: {
+            std::vector<std::string> pci_bdfs = all_pci_bdfs();
+            pci_bdfs.push_back("0000:ff:1f.7");
+            ASSERT_TRUE(WarmReset::warm_reset_pci_bdfs(pci_bdfs));
             break;
         }
     }
@@ -244,7 +263,12 @@ TEST_P(ClusterWarmResetScratchMethodTest, ClusterWarmResetScratch) {
 INSTANTIATE_TEST_SUITE_P(
     WarmResetMethods,
     ClusterWarmResetScratchMethodTest,
-    testing::Values(WarmResetMethod::PCI_DEVICE_IDS, WarmResetMethod::CHIP_IDS, WarmResetMethod::PCI_BDFS),
+    testing::Values(
+        WarmResetMethod::PCI_DEVICE_IDS,
+        WarmResetMethod::CHIP_IDS,
+        WarmResetMethod::PCI_BDFS,
+        WarmResetMethod::CHIP_IDS_WITH_UNMATCHED,
+        WarmResetMethod::PCI_BDFS_WITH_UNMATCHED),
     [](const testing::TestParamInfo<WarmResetMethod>& info) {
         switch (info.param) {
             case WarmResetMethod::PCI_DEVICE_IDS:
@@ -253,6 +277,10 @@ INSTANTIATE_TEST_SUITE_P(
                 return "ChipIDs";
             case WarmResetMethod::PCI_BDFS:
                 return "PCIBDFs";
+            case WarmResetMethod::CHIP_IDS_WITH_UNMATCHED:
+                return "ChipIDsWithUnmatched";
+            case WarmResetMethod::PCI_BDFS_WITH_UNMATCHED:
+                return "PCIBDFsWithUnmatched";
         }
         return "Unknown";
     });

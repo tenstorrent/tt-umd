@@ -54,6 +54,8 @@ get_target_property(YAML_CPP_TYPE yaml-cpp::yaml-cpp TYPE)
 if(YAML_CPP_TYPE STREQUAL "SHARED_LIBRARY")
     target_link_libraries(baremetal_tests PRIVATE yaml-cpp::yaml-cpp)
 endif()
+# CI runs these only in run-ttsim-tests.yml's "Run simulation-only baremetal tests" step, so a new
+# suite here must match that step's --gtest_filter.
 if(TT_UMD_BUILD_SIMULATION)
     target_sources(
         baremetal_tests

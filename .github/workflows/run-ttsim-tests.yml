@@ -210,7 +210,7 @@ jobs:
           # x32 is the 6U Galaxy simulator (32 chips, all MMIO). Its topology is baked into the .so and
           # UMD discovers all 32 chips from the image's PCIe endpoints, so no cluster descriptor is given.
 
-      - name: Build UMD api_tests, microbenchmark, sim_server and Python bindings with simulation support
+      - name: Build UMD api and baremetal tests, microbenchmark, sim_server and Python bindings with simulation support
         # Build presets are looked up in the current directory, so run from the UMD checkout.
         working-directory: tt-metal/tt_metal/third_party/umd
         run: |
@@ -220,7 +220,16 @@ jobs:
           # sim_server is the simulation-gated tool; this is the only lane that builds it (build-tests
           # builds the tools with simulation OFF, which excludes it).
           cmake --build --preset simulation-tools-python \
-            --target api_tests umd_microbenchmark sim_server nanobind_tt_umd
+            --target api_tests baremetal_tests umd_microbenchmark sim_server nanobind_tt_umd
+
+      # baremetal_tests compiles its simulation-gated sources only with simulation on, and the baremetal
+      # lane builds without it, so this is the only lane that runs them. The filter names exactly those
+      # suites; they need no card and no simulator, so no TT_UMD_SIMULATOR is set.
+      - name: Run simulation-only baremetal tests
+        timeout-minutes: 5
+        run: |
+          tt-metal/tt_metal/third_party/umd/build/test/umd/baremetal/baremetal_tests \
+            --gtest_filter="RtlSim*:*/RtlSim*:SimulationTlbAllocator.*:WordAccess.*"
 
       # Exercises the tool, not just its build: a single-chip simulator ships no cluster_descriptor.yaml,
       # which is the case where a host with no chips would serve no sockets and still look like it started.

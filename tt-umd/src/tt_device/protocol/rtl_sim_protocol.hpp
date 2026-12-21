@@ -165,7 +165,7 @@ private:
     bool global_address_mode_ = false;
 
     // The map interpreter, present when global_address_mode_ is set.
-    // TODO: not in Base API spec 1.1.0, where TTDevice folds flat addresses through
+    // TODO(#4382): not in Base API spec 1.1.0, where TTDevice folds flat addresses through
     // TTDeviceModel::get_endpoint_resolver(). Move RTL there, which needs SYSTEM_NOC callers to pass LITERAL
     // coordinates.
     std::unique_ptr<att::EndpointResolver> noc_address_resolver_ = nullptr;

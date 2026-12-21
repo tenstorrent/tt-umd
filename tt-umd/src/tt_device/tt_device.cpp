@@ -62,6 +62,8 @@ enum class RiscType : std::uint64_t;
 
 TTDevice::TTDevice(std::unique_ptr<TTDeviceModel> model) : model_(std::move(model)) {}
 
+TTDevice::~TTDevice() = default;
+
 DeviceFirmware *TTDevice::get_device_firmware() const { return model_->get_device_firmware(); }
 
 void TTDevice::init_device(const std::chrono::milliseconds timeout_ms, NocId noc) {
@@ -266,6 +268,10 @@ bool TTDevice::wait_dram_channel_training(
     const uint32_t dram_channel, const std::chrono::milliseconds timeout_ms, NocId noc) {
     ZoneScopedC(tracy::Color::DarkGreen);
     return get_device_firmware()->wait_dram_channel_training(dram_channel, timeout_ms, get_selected_noc_id());
+}
+
+EthTrainingStatus TTDevice::get_eth_core_training_status(CoreCoord eth_core, NocId noc) {
+    return get_device_firmware()->get_eth_core_training_status(resolve_coordinate(eth_core, noc), noc);
 }
 
 bool TTDevice::wait_eth_core_training(CoreCoord eth_core, const std::chrono::milliseconds timeout_ms, NocId noc) {

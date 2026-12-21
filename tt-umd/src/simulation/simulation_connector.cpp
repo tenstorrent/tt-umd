@@ -22,7 +22,7 @@
 #include "tt-umd/simulation/simulation_client.hpp"
 #include "tt-umd/simulation/simulation_device_identity.hpp"
 #include "tt-umd/simulation/simulation_server_protocol.hpp"
-#include "tt-umd/tt_device/rtl_simulation_tt_device.hpp"
+#include "tt-umd/tt_device/simulation_device_factory.hpp"
 #include "tt-umd/utils/error.hpp"
 #include "tt_device/protocol/simulation_protocol.hpp"
 #include "tt_device/simulation_device_factory_internal.hpp"
@@ -117,7 +117,7 @@ std::unique_ptr<TTDevice> make_host_device(
     if (backend == SimulationBackendType::TTSIM) {
         return create_tt_sim_tt_device(simulator_directory, /*chip_id=*/0, num_host_mem_channels);
     }
-    return RtlSimulationTTDevice::create(simulator_directory, num_host_mem_channels);
+    return create_simulation_tt_device(simulator_directory, num_host_mem_channels);
 }
 
 // The topology the opened devices sit in. A simulator build, or a host serving one, may ship a
@@ -148,7 +148,7 @@ std::unique_ptr<TTDevice> make_client_device(
         case SimulationBackendType::TTSIM:
             return create_tt_sim_client_tt_device(chip_id, std::move(client), info);
         case SimulationBackendType::RTL:
-            return RtlSimulationTTDevice::create_client(chip_id, std::move(client), info);
+            return create_rtl_sim_client_tt_device(chip_id, std::move(client), info);
     }
     // A value outside the enum means a corrupt/incompatible reply from the host; fail loudly rather
     // than silently defaulting to a backend class.

@@ -17,11 +17,10 @@ classDiagram
   RemoteChip --> Chip : gateway (LocalChip or SimulationChip)
 
   class TTDevice {
+    <<final>>
     read_data() / write_data()
     init_device()
   }
-  TTDevice <|-- SimulationTTDevice
-  SimulationTTDevice <|-- RtlSimulationTTDevice
   TTDevice *-- TTDeviceModel : owns model_
   class TTDeviceModel {
     <<interface>>
@@ -40,15 +39,13 @@ classDiagram
   DeviceProtocol <|-- RemoteProtocol
   DeviceProtocol <|-- SimulationProtocol
   SimulationProtocol <|-- TTSimProtocol
-  DeviceProtocol <|-- SimulationNocProtocol
+  SimulationProtocol <|-- RtlSimProtocol
   DeviceProtocol <|-- SWEmuleProtocol
   WormholeTTDeviceModel *-- PcieProtocol : local
   WormholeTTDeviceModel *-- RemoteProtocol : remote
   BlackholeTTDeviceModel *-- PcieProtocol
   GrendelTTDeviceModel *-- KmdProtocol
-  SimulationTTDeviceModel *-- SimulationProtocol : TTSimProtocol, or RTL's
-  SimulationTTDevice ..> SimulationProtocol : installs RTL's, serving its hooks
-  RtlSimulationTTDevice *-- SimulationNocProtocol : for RISC reset
+  SimulationTTDeviceModel *-- SimulationProtocol : TTSimProtocol or RtlSimProtocol
   SWEmuleTTDeviceModel *-- SWEmuleProtocol
   SWEmuleTTDeviceModel *-- SWEmuleDeviceMemory : owns the emulated cores
   SWEmuleProtocol --> SWEmuleDeviceMemory

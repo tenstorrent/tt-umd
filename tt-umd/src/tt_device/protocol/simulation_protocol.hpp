@@ -17,8 +17,10 @@
 #include "tt-umd/io_window/io_window.hpp"
 #include "tt-umd/simulation/simulation_server_protocol.hpp"
 #include "tt-umd/soc_descriptor.hpp"
+#include "tt-umd/topology/ip_block_layout.hpp"
 #include "tt-umd/tt_device/protocol/device_protocol.hpp"
 #include "tt-umd/types/arch.hpp"
+#include "tt-umd/types/io_window_config.hpp"
 #include "tt-umd/types/tlb.hpp"
 #include "tt-umd/types/xy_pair.hpp"
 #include "tt_device/protocol/io_window_factory.hpp"
@@ -123,11 +125,6 @@ protected:
     // Whether an access routes through cached_tlb_window_: there is one and the backend wants it used.
     bool uses_cached_tlb_window();
 
-    // NOC access at an already-translated coordinate: the special-case fast paths, the TLB-window-or-tile choice, and
-    // the post-read clocking, on the thread-selected NOC.
-    void noc_read_translated(tt_xy_pair core, uint64_t addr, void* mem_ptr, size_t size);
-    void noc_write_translated(tt_xy_pair core, uint64_t addr, const void* mem_ptr, size_t size);
-
     // --- Backend hooks ---
     //
     // The `core` handed to every hook below is already a TRANSLATED coordinate -- do not translate it again.
@@ -164,6 +161,11 @@ protected:
     std::unique_ptr<IoWindow> cached_tlb_window_ = nullptr;
 
 private:
+    // NOC access at an already-translated coordinate: the special-case fast paths, the TLB-window-or-tile choice, and
+    // the post-read clocking, on the thread-selected NOC.
+    void noc_read_translated(tt_xy_pair core, uint64_t addr, void* mem_ptr, size_t size);
+    void noc_write_translated(tt_xy_pair core, uint64_t addr, const void* mem_ptr, size_t size);
+
     // A window over a fresh TLB of `size` bytes from this protocol's allocator, not yet pointed at any target. Throws
     // error::RuntimeError when there is no local allocator (client mode) or no TLB of that size is free.
     std::unique_ptr<IoWindow> allocate_tlb_window(size_t size, TlbMapping mapping);

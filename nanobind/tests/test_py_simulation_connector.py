@@ -51,15 +51,13 @@ class IsolatedTempDirectoryTestCase(unittest.TestCase):
     """Points TMPDIR at a fresh directory for each test.
 
     The per-user server namespace lives in the temp dir, so this gives each test its own: a
-    concurrent UMD process neither sees its servers nor sweeps them away. Child processes inherit
-    it. 0755 like the C++ tests' IsolatedTempDirectory, so another user can still reach a server
-    directory inside.
+    concurrent UMD process neither sees its servers nor sweeps them away.
+    Child processes inherit it.
     """
 
     def setUp(self):
         directory = tempfile.mkdtemp(prefix="tt-umd-test-")
         self.addCleanup(shutil.rmtree, directory, ignore_errors=True)
-        os.chmod(directory, 0o755)
         patcher = mock.patch.dict(os.environ, {"TMPDIR": directory})
         patcher.start()
         self.addCleanup(patcher.stop)

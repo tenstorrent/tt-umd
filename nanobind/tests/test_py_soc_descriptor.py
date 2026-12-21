@@ -205,6 +205,15 @@ class TestSocDescriptor(unittest.TestCase):
         self.assertEqual(arch_descriptor.noc0_x_to_noc1_x, [])
         self.assertEqual(arch_descriptor.noc0_y_to_noc1_y, [])
 
+    def test_quasar_soc_descriptor_rejects_noc1(self):
+        soc_descriptor = tt_umd.SocDescriptor(
+            tt_umd.SocArchDescriptor(tt_umd.ARCH.QUASAR)
+        )
+        tensix = tt_umd.CoreCoord(2, 2, tt_umd.CoreType.TENSIX, tt_umd.CoordSystem.NOC0)
+
+        with self.assertRaises(tt_umd.error.UmdBaseException):
+            soc_descriptor.translate_coord_to(tensix, tt_umd.CoordSystem.NOC1)
+
 
 if __name__ == "__main__":
     unittest.main()

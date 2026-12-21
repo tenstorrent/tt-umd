@@ -43,8 +43,11 @@ public:
 
     ~RtlSimSession();
 
+    // Neither copyable nor movable: it owns the launched run.sh, so hold it by pointer.
     RtlSimSession(const RtlSimSession&) = delete;
     RtlSimSession& operator=(const RtlSimSession&) = delete;
+    RtlSimSession(RtlSimSession&&) = delete;
+    RtlSimSession& operator=(RtlSimSession&&) = delete;
 
     /**
      * Create every listener, launch run.sh if launching, then wait for the ack on each socket in

@@ -9,6 +9,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
@@ -33,6 +34,7 @@
 #include "tt-umd/types/cluster_types.hpp"
 #include "tt-umd/types/core_coordinates.hpp"
 #include "tt-umd/types/noc_id.hpp"
+#include "tt-umd/utils/error.hpp"
 
 using namespace tt::umd;
 
@@ -276,6 +278,67 @@ TEST(SimulationConnector, ClientDeviceReadsAndWritesOverSocket) {
     std::vector<uint8_t> client_readback(from_host.size());
     client->read_data(client_readback.data(), tensix, addr2, from_host.size());
     EXPECT_EQ(client_readback, from_host);
+}
+
+namespace {
+
+// A host serving over sockets and a client attached to it; members destroy in reverse, so the client detaches first.
+struct ServedHostAndClient {
+    SimulationConnector::Result host;
+    SimulationConnector::Result client;
+};
+
+ServedHostAndClient serve_host_and_attach_client(const char* simulator_path) {
+    SimulationConnectorOptions host_options;
+    host_options.simulator_directory = simulator_path;
+    host_options.serve_over_sockets = true;
+    host_options.server_directory = SimulationServerSocket::allocate_server_directory();
+    ServedHostAndClient result{.host = SimulationConnector::discover(host_options), .client = {}};
+
+    SimulationConnectorOptions client_options;
+    client_options.simulator_directory = host_options.server_directory;
+    result.client = SimulationConnector::discover(client_options);
+    return result;
+}
+
+}  // namespace
+
+// A TTSim client reaches the device over NOC0 only: a NOC1 access is refused rather than served on another tile.
+// Skipped on RTL builds, whose clients carry NOC1.
+TEST(SimulationConnector, ClientDeviceRefusesNoc1Read) {
+    const char* simulator_path = std::getenv("TT_UMD_SIMULATOR");
+    if (simulator_path == nullptr) {
+        GTEST_SKIP() << "TT_UMD_SIMULATOR is not set.";
+    }
+    if (std::filesystem::path(simulator_path).extension() != ".so") {
+        GTEST_SKIP() << "RTL clients carry NOC1; RtlSimBlackholeNocAccessTest covers them.";
+    }
+    const ServedHostAndClient served = serve_host_and_attach_client(simulator_path);
+    TTDevice* client = served.client.devices.at(0).get();
+    const CoreCoord tensix = client->get_soc_descriptor().get_cores(tt::CoreType::TENSIX).at(0);
+
+    std::array<uint8_t, 4> data{};
+    EXPECT_THROW(
+        client->read_data(data.data(), tensix, 0x1000, data.size(), NocId::NOC1),
+        error::UmdException<error::RuntimeError>);
+}
+
+TEST(SimulationConnector, ClientDeviceRefusesNoc1Write) {
+    const char* simulator_path = std::getenv("TT_UMD_SIMULATOR");
+    if (simulator_path == nullptr) {
+        GTEST_SKIP() << "TT_UMD_SIMULATOR is not set.";
+    }
+    if (std::filesystem::path(simulator_path).extension() != ".so") {
+        GTEST_SKIP() << "RTL clients carry NOC1; RtlSimBlackholeNocAccessTest covers them.";
+    }
+    const ServedHostAndClient served = serve_host_and_attach_client(simulator_path);
+    TTDevice* client = served.client.devices.at(0).get();
+    const CoreCoord tensix = client->get_soc_descriptor().get_cores(tt::CoreType::TENSIX).at(0);
+
+    const std::array<uint8_t, 4> data{0xDE, 0xAD, 0xBE, 0xEF};
+    EXPECT_THROW(
+        client->write_data(data.data(), tensix, 0x1000, data.size(), NocId::NOC1),
+        error::UmdException<error::RuntimeError>);
 }
 
 // End to end at the Cluster level: one Cluster hosts from the .so (serving a per-chip socket); a

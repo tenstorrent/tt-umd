@@ -949,6 +949,17 @@ TEST(SocDescriptor, BlackholeYamlWithoutNoc1TablesTranslatesToNoc1) {
         CoreCoord(15, 9, CoreType::TENSIX, CoordSystem::NOC1));
 }
 
+// The one-Tensix Wormhole YAML has a 2x2 grid but names tiles of a real Wormhole chip, so its Tensix at NOC0 (1, 1)
+// sits at the chip's NOC1 (9 - 1, 11 - 1), not at a position mirrored within the 2x2 grid.
+TEST(SocDescriptor, OneTensixWormholeYamlUsesTheChipsNoc1Coordinates) {
+    const SocDescriptor soc_desc(std::make_shared<SocArchDescriptor>(
+        test_utils::get_soc_desc_path("wormhole_b0_one_dram_one_tensix_no_eth.yaml")));
+
+    EXPECT_EQ(
+        soc_desc.translate_coord_to(CoreCoord(1, 1, CoreType::TENSIX, CoordSystem::NOC0), CoordSystem::NOC1),
+        CoreCoord(8, 10, CoreType::TENSIX, CoordSystem::NOC1));
+}
+
 // The Tensix cores of a 2x2 Blackhole simulator grid whose YAML has no NOC1 tables, as the RTL simulator's does:
 // each NOC0 coordinate and the same tile's NOC1 coordinate.
 class SocDescriptorSimulatorNoc1Test : public ::testing::TestWithParam<std::tuple<tt_xy_pair, tt_xy_pair>> {

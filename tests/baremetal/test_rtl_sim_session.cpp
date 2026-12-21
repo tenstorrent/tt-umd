@@ -673,7 +673,8 @@ INSTANTIATE_TEST_SUITE_P(
 
 // A Blackhole device over the mock remote, with the 2x2 descriptor of the Blackhole RTL simulator, which has no
 // NOC1 tables. The simulator injects host accesses on NOC0 only, so an access made over NOC1 has to reach it
-// with the tile's NOC0 coordinate: Tensix NOC0 (0, 1) is NOC1 (1, 0), and NOC0 (1, 0) is the DRAM tile.
+// with the tile's NOC0 coordinate: Tensix NOC0 (0, 1) is NOC1 (1, 0), and NOC0 (1, 0) is the DRAM tile. The mock
+// answers a read of core (0, 1) with 0x01xx'xxxx and of core (1, 0) with 0x10xx'xxxx.
 class RtlSimBlackholeNoc1Test : public RtlSimSessionTest {
 protected:
     void SetUp() override {
@@ -696,9 +697,21 @@ protected:
     }
 
     void TearDown() override {
+        identity_client_.reset();
         stop_serving();
         device_.reset();
         RtlSimSessionTest::TearDown();
+    }
+
+    // A client device attached to the host's socket, as a process sharing the simulator would open it.
+    std::unique_ptr<TTDevice> attach_client_device() {
+        const std::filesystem::path socket_path = dir_ / "chip.sock";
+        get_rtl_sim_protocol(*device_)->adopt_socket(
+            SimulationServerSocket::create(socket_path), device_->get_soc_descriptor(), "");
+        identity_client_ = std::make_unique<SimulationClient>(socket_path);
+        identity_client_->attach();
+        return create_rtl_sim_client_tt_device(
+            0, std::make_unique<SimulationClient>(socket_path), fetch_device_info_from_host(*identity_client_));
     }
 
     // Every command the remote received, with the core it named.
@@ -721,6 +734,7 @@ protected:
     std::shared_ptr<RtlSimSession> session_;
     std::unique_ptr<MockRemote> remote_;
     std::unique_ptr<TTDevice> device_;
+    std::unique_ptr<SimulationClient> identity_client_;
     std::atomic<bool> serving_{true};
     std::atomic<int> exits_{0};
     std::thread server_;
@@ -733,7 +747,6 @@ TEST_P(RtlSimBlackholeNocAccessTest, ReadReachesTheTileAtItsNoc0Coordinate) {
     std::array<uint32_t, 4> data{};
     device_->read_data(data.data(), tensix_, 0x1000, sizeof(data), GetParam());
 
-    // The mock answers core (0, 1) with 0x01xx'xxxx and core (1, 0) with 0x10xx'xxxx.
     EXPECT_EQ(data, (std::array<uint32_t, 4>{0x0100'1000, 0x0100'1004, 0x0100'1008, 0x0100'100C}));
 }
 
@@ -769,13 +782,7 @@ TEST_P(RtlSimBlackholeNocAccessTest, RangeWriteReachesEveryTensixInTheRange) {
 // A client device attached to the host's socket: its write over either NOC reaches the tile the host's own write
 // would, Tensix NOC0 (0, 1), never the DRAM tile at NOC0 (1, 0).
 TEST_P(RtlSimBlackholeNocAccessTest, ClientWriteReachesTheTileAtItsNoc0Coordinate) {
-    const std::filesystem::path socket_path = dir_ / "chip.sock";
-    get_rtl_sim_protocol(*device_)->adopt_socket(
-        SimulationServerSocket::create(socket_path), device_->get_soc_descriptor(), "");
-    SimulationClient identity_client(socket_path);
-    identity_client.attach();
-    const std::unique_ptr<TTDevice> client_device = create_rtl_sim_client_tt_device(
-        0, std::make_unique<SimulationClient>(socket_path), fetch_device_info_from_host(identity_client));
+    const std::unique_ptr<TTDevice> client_device = attach_client_device();
 
     const std::array<uint32_t, 4> data{1, 2, 3, 4};
     client_device->write_data(data.data(), tensix_, 0x1000, sizeof(data), GetParam());
@@ -784,6 +791,16 @@ TEST_P(RtlSimBlackholeNocAccessTest, ClientWriteReachesTheTileAtItsNoc0Coordinat
     const auto& received = stop_serving();
     EXPECT_THAT(received, ::testing::Contains(std::make_pair(DEVICE_COMMAND_WRITE, tt_xy_pair(0, 1))));
     EXPECT_THAT(received, ::testing::Not(::testing::Contains(std::make_pair(DEVICE_COMMAND_WRITE, tt_xy_pair(1, 0)))));
+}
+
+// A client device's read over either NOC returns what the host's own read would: Tensix NOC0 (0, 1)'s data.
+TEST_P(RtlSimBlackholeNocAccessTest, ClientReadReachesTheTileAtItsNoc0Coordinate) {
+    const std::unique_ptr<TTDevice> client_device = attach_client_device();
+
+    std::array<uint32_t, 4> data{};
+    client_device->read_data(data.data(), tensix_, 0x1000, sizeof(data), GetParam());
+
+    EXPECT_EQ(data, (std::array<uint32_t, 4>{0x0100'1000, 0x0100'1004, 0x0100'1008, 0x0100'100C}));
 }
 
 INSTANTIATE_TEST_SUITE_P(

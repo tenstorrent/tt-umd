@@ -15,6 +15,7 @@
 #include <future>
 #include <map>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <tuple>
@@ -73,6 +74,9 @@ constexpr uint64_t RESPONSE_RPTR = 0x1202002004;
 constexpr uint64_t REQUEST_RPTR = 0x1202002010;
 constexpr uint64_t RESPONSE_WPTR = 0x1202002014;
 constexpr uint64_t REQUEST_SLOT_0 = 0x1202002020;
+constexpr uint64_t REQUEST_SLOT_1 = 0x1202002040;
+constexpr uint64_t REQUEST_SLOT_2 = 0x1202002060;
+constexpr uint64_t REQUEST_SLOT_3 = 0x1202002080;
 constexpr uint64_t RESPONSE_SLOT_0 = 0x12020020A0;
 constexpr uint64_t RESPONSE_SLOT_1 = 0x12020020C0;
 
@@ -81,6 +85,12 @@ constexpr uint64_t RESPONSE_SLOT_1 = 0x12020020C0;
 constexpr uint32_t HEADER = 0x5EAD0090;
 constexpr Message RESPONSE = {
     0xA5A500A0, 0xA5A500A1, 0xA5A500A2, 0xA5A500A3, 0xA5A500A4, 0xA5A500A5, 0xA5A500A6, 0xA5A500A7};
+// The fake firmware's answer to any request other than HEADER, such as one an earlier caller left behind.
+constexpr Message EARLIER_RESPONSE = {
+    0x5A5A00A0, 0x5A5A00A1, 0x5A5A00A2, 0x5A5A00A3, 0x5A5A00A4, 0x5A5A00A5, 0x5A5A00A6, 0x5A5A00A7};
+// A request an earlier caller wrote; the queue never reads it, the fake firmware answers it.
+constexpr Message EARLIER_REQUEST = {
+    0x5A5A0001, 0x5A5A0002, 0x5A5A0003, 0x5A5A0004, 0x5A5A0005, 0x5A5A0006, 0x5A5A0007, 0x5A5A0008};
 
 constexpr std::chrono::milliseconds SEND_TIMEOUT{1000};
 constexpr std::chrono::milliseconds SHORT_TIMEOUT{10};
@@ -113,9 +123,12 @@ std::vector<DoorbellWrite> doorbell_writes(const std::vector<Access>& accesses, 
 // Stands in for the SMC firmware behind a DeviceProtocol: plain 32-bit word memory addressed by
 // SPA, plus a firmware that serves the request ring each time the host rings the doorbell. The
 // mailbox pops one 64-bit entry per interrupt, so only a single 8-byte write to it rings the doorbell.
+// Like the SMC firmware, it answers every request it takes exactly once, in order, takes a request
+// only while the response ring has a free slot, and takes none while a handler is still running.
+// A host that polls it for 10 s gets an exception, so a call that would wait forever fails its test.
 class FakeSmcFirmware {
 public:
-    explicit FakeSmcFirmware(const Smc& smc = K_SMC) : smc_(smc) {
+    explicit FakeSmcFirmware(const Smc& smc = K_SMC) : smc_(smc), created_(std::chrono::steady_clock::now()) {
         ON_CALL(protocol, get_mmio_id()).WillByDefault(Return(UNUSED_DEVICE_ID));
         ON_CALL(protocol, read_ctrl(_, _, _, _, _, _))
             .WillByDefault(Invoke(
@@ -147,7 +160,8 @@ public:
                     memory[word_addr] = word;
                 }
                 const bool doorbell_rung = addr == smc_.doorbell && size == sizeof(uint64_t);
-                if (doorbell_rung && !ignores_doorbell) {
+                // A doorbell rung while a handler runs is served once that handler returns.
+                if (doorbell_rung && !ignores_doorbell && in_flight_answered_after_polls == 0) {
                     serve_requests();
                 }
             }));
@@ -188,21 +202,44 @@ public:
     std::atomic<bool> accessed{false};
 
     // Firmware's answer to each request it takes off the ring; nullopt takes it but never answers.
-    std::function<std::optional<Message>(const Message&)> respond = [](const Message&) { return RESPONSE; };
+    std::function<std::optional<Message>(const Message&)> respond = [](const Message& request) {
+        return request[0] == HEADER ? RESPONSE : EARLIER_RESPONSE;
+    };
     // A stalled firmware leaves the request ring as it is.
     bool ignores_doorbell = false;
-    // Host reads of the response write pointer that see the old value before an answer shows up.
-    int response_delay_polls = 0;
+    // Wall-clock time from the doorbell until the firmware's answer shows up in the response ring.
+    std::chrono::milliseconds response_delay{0};
+    // Host reads of the request read pointer until the firmware, still busy from an earlier doorbell,
+    // takes and answers the oldest pending request; the last of these reads already sees the freed
+    // slot. 0 never takes it.
+    int request_taken_after_polls = 0;
+    // Host reads of the response write pointer until the handler of a request the firmware took
+    // before the test started returns: it answers that request, then serves the request ring. The
+    // last of these reads already sees the answers. 0 means no handler is running.
+    int in_flight_answered_after_polls = 0;
 
 private:
     uint32_t read_word(uint64_t addr) {
-        if (addr == queue_ + 0x14 && pending_response_) {
-            if (response_delay_polls > 0) {
-                response_delay_polls--;
-            } else {
-                push_response(*pending_response_);
-                pending_response_.reset();
+        if (std::chrono::steady_clock::now() - created_ > std::chrono::seconds(10)) {
+            throw std::runtime_error("host still polling the fake SMC after 10 s");
+        }
+        if (addr == queue_ + 0x10 && request_taken_after_polls > 0) {
+            request_taken_after_polls--;
+            if (request_taken_after_polls == 0 && request_pending() && response_slot_free()) {
+                take_request();
             }
+        }
+        if (addr == queue_ + 0x14 && in_flight_answered_after_polls > 0) {
+            in_flight_answered_after_polls--;
+            if (in_flight_answered_after_polls == 0) {
+                push_response(EARLIER_RESPONSE);
+                serve_requests();
+            }
+        }
+        if (addr == queue_ + 0x14 && pending_response_ &&
+            std::chrono::steady_clock::now() - doorbell_time_ >= response_delay) {
+            push_response(*pending_response_);
+            pending_response_.reset();
         }
         // The mailbox reads back as all ones on the emulator.
         if (addr >= smc_.doorbell && addr < smc_.doorbell + 8) {
@@ -212,22 +249,34 @@ private:
     }
 
     void serve_requests() {
-        const uint64_t request_wptr = queue_ + 0x00;
+        doorbell_time_ = std::chrono::steady_clock::now();
+        while (request_pending() && response_slot_free()) {
+            take_request();
+        }
+    }
+
+    bool request_pending() { return memory[queue_ + 0x10] != memory[queue_ + 0x00]; }
+
+    bool response_slot_free() { return (memory[queue_ + 0x14] - memory[queue_ + 0x04] + 8) % 8 < 4; }
+
+    void take_request() {
         const uint64_t request_rptr = queue_ + 0x10;
-        while (memory[request_rptr] != memory[request_wptr]) {
-            const uint32_t rptr = memory[request_rptr];
-            const Message request = words_at(queue_ + 0x20 + 32 * (rptr % 4));
-            memory[request_rptr] = (rptr + 1) % 8;
-            requests_seen.push_back(request);
-            const std::optional<Message> response = respond(request);
-            if (!response) {
-                continue;
+        const uint32_t rptr = memory[request_rptr];
+        const Message request = words_at(queue_ + 0x20 + 32 * (rptr % 4));
+        memory[request_rptr] = (rptr + 1) % 8;
+        requests_seen.push_back(request);
+        const std::optional<Message> response = respond(request);
+        if (!response) {
+            return;
+        }
+        if (response_delay > std::chrono::milliseconds(0)) {
+            // A slow handler answers one request at a time; more than one in flight is not modelled.
+            if (pending_response_) {
+                ADD_FAILURE() << "the fake delays only one answer at a time";
             }
-            if (response_delay_polls > 0) {
-                pending_response_ = response;
-            } else {
-                push_response(*response);
-            }
+            pending_response_ = response;
+        } else {
+            push_response(*response);
         }
     }
 
@@ -241,6 +290,8 @@ private:
     Smc smc_;
     uint64_t queue_ = K_SMC_QUEUE.queue;
     std::optional<Message> pending_response_;
+    std::chrono::steady_clock::time_point doorbell_time_;
+    std::chrono::steady_clock::time_point created_;
 };
 
 // The queue is built before any test publishes one: firmware may publish its queue only after the
@@ -386,13 +437,56 @@ TEST_P(QuasarSmcMessageQueueRingTest, UsesTheSlotsAtThePointersAndAdvancesThem) 
 
 TEST_F(QuasarSmcMessageQueueTest, DiscardsAResponseLeftInTheRing) {
     firmware_.publish_queue();
-    // An earlier caller gave up before its response arrived in slot 0.
-    firmware_.put_words(RESPONSE_SLOT_0, {0x5A, 0x5A, 0x5A, 0x5A, 0x5A, 0x5A, 0x5A, 0x5A});
+    // An earlier caller gave up on its request at index 0; the firmware has since answered it in slot 0.
+    firmware_.memory[REQUEST_WPTR] = 1;
+    firmware_.memory[REQUEST_RPTR] = 1;
+    firmware_.put_words(RESPONSE_SLOT_0, EARLIER_RESPONSE);
     firmware_.memory[RESPONSE_WPTR] = 1;
 
     EXPECT_EQ(queue_.send_message(HEADER, {}, SEND_TIMEOUT), RESPONSE);
     EXPECT_EQ(firmware_.words_at(RESPONSE_SLOT_1), RESPONSE);
     EXPECT_EQ(firmware_.memory[RESPONSE_RPTR], 2);
+}
+
+// The firmware takes no request while the response ring is full, so a ring full of answers to
+// abandoned requests has to be cleared before the doorbell, or this request is never served.
+TEST_F(QuasarSmcMessageQueueTest, DiscardsAResponseRingFullOfEarlierAnswers) {
+    firmware_.publish_queue();
+    firmware_.memory[REQUEST_WPTR] = 4;
+    firmware_.memory[REQUEST_RPTR] = 4;
+    firmware_.memory[RESPONSE_WPTR] = 4;
+
+    EXPECT_EQ(queue_.send_message(HEADER, {}, SEND_TIMEOUT), RESPONSE);
+    EXPECT_EQ(firmware_.memory[RESPONSE_RPTR], 5);
+}
+
+// A request an earlier caller gave up on is answered only after this call has cleared the ring. Its
+// answer comes first, since the firmware answers requests in order, and must not be taken for this one's.
+TEST_F(QuasarSmcMessageQueueTest, ReturnsItsOwnResponseWhenAnEarlierOneArrivesLate) {
+    firmware_.publish_queue();
+    firmware_.put_words(REQUEST_SLOT_0, EARLIER_REQUEST);
+    firmware_.memory[REQUEST_WPTR] = 1;
+
+    EXPECT_EQ(queue_.send_message(HEADER, {}, SEND_TIMEOUT), RESPONSE);
+    EXPECT_EQ(firmware_.memory[RESPONSE_RPTR], 2);
+}
+
+// Four requests still owed an answer fill the response ring, even when one of them has already left
+// the request ring for a handler that is still running. The call waits until the firmware has answered
+// enough of them for its own answer to fit.
+TEST_F(QuasarSmcMessageQueueTest, WaitsForRoomForItsAnswerBehindARequestInAHandler) {
+    firmware_.publish_queue();
+    firmware_.put_words(REQUEST_SLOT_0, EARLIER_REQUEST);
+    firmware_.put_words(REQUEST_SLOT_1, EARLIER_REQUEST);
+    firmware_.put_words(REQUEST_SLOT_2, EARLIER_REQUEST);
+    firmware_.put_words(REQUEST_SLOT_3, EARLIER_REQUEST);
+    firmware_.memory[REQUEST_WPTR] = 4;
+    firmware_.memory[REQUEST_RPTR] = 1;
+    firmware_.in_flight_answered_after_polls = 3;
+
+    EXPECT_EQ(queue_.send_message(HEADER, {}, SEND_TIMEOUT), RESPONSE);
+    EXPECT_EQ(firmware_.memory[REQUEST_WPTR], 5);
+    EXPECT_EQ(firmware_.memory[RESPONSE_RPTR], 5);
 }
 
 struct UnpublishedQueue {
@@ -470,24 +564,56 @@ INSTANTIATE_TEST_SUITE_P(
     [](const ::testing::TestParamInfo<FullRing>& info) { return info.param.name; });
 
 TEST_P(QuasarSmcMessageQueueFullRingTest, TimesOutWithoutOverwritingAPendingRequest) {
-    constexpr Message PENDING_REQUEST = {
-        0x5A5A0001, 0x5A5A0002, 0x5A5A0003, 0x5A5A0004, 0x5A5A0005, 0x5A5A0006, 0x5A5A0007, 0x5A5A0008};
     firmware_.publish_queue();
     firmware_.ignores_doorbell = true;
     firmware_.memory[REQUEST_WPTR] = GetParam().request_wptr;
     firmware_.memory[REQUEST_RPTR] = GetParam().request_rptr;
-    firmware_.put_words(GetParam().pending_slot, PENDING_REQUEST);
+    firmware_.put_words(GetParam().pending_slot, EARLIER_REQUEST);
 
     EXPECT_THROW(queue_.send_message(HEADER, {}, SHORT_TIMEOUT), error::UmdException<error::RuntimeError>);
-    EXPECT_EQ(firmware_.words_at(GetParam().pending_slot), PENDING_REQUEST);
+    EXPECT_EQ(firmware_.words_at(GetParam().pending_slot), EARLIER_REQUEST);
     EXPECT_EQ(firmware_.memory[REQUEST_WPTR], GetParam().request_wptr);
 }
 
+class QuasarSmcMessageQueueFreeSlotTest : public QuasarSmcMessageQueueTest,
+                                          public ::testing::WithParamInterface<std::chrono::milliseconds> {};
+
+INSTANTIATE_TEST_SUITE_P(
+    Timeout,
+    QuasarSmcMessageQueueFreeSlotTest,
+    ::testing::Values(SEND_TIMEOUT, std::chrono::milliseconds(0)),
+    [](const ::testing::TestParamInfo<std::chrono::milliseconds>& info) {
+        return std::to_string(info.param.count()) + "ms";
+    });
+
+// A full ring is a reason to wait, not to fail: the request goes in once the firmware frees a slot.
+// The firmware answers the four earlier requests ahead of this one.
+TEST_P(QuasarSmcMessageQueueFreeSlotTest, WaitsForAFreeRequestSlot) {
+    firmware_.publish_queue();
+    firmware_.memory[REQUEST_WPTR] = 4;
+    firmware_.put_words(REQUEST_SLOT_0, EARLIER_REQUEST);
+    firmware_.request_taken_after_polls = 3;
+
+    EXPECT_EQ(queue_.send_message(HEADER, {0x12345678}, GetParam()), RESPONSE);
+    EXPECT_EQ(firmware_.memory[REQUEST_SLOT_0], 0x5EAD0090);
+    EXPECT_EQ(firmware_.memory[REQUEST_SLOT_0 + 4], 0x12345678);
+    EXPECT_EQ(firmware_.memory[REQUEST_WPTR], 5);
+}
+
+// The answer comes well after a 10 ms deadline would have passed, so only an unbounded wait gets it.
 TEST_F(QuasarSmcMessageQueueTest, ZeroTimeoutWaitsForASlowAnswer) {
     firmware_.publish_queue();
-    firmware_.response_delay_polls = 3;
+    firmware_.response_delay = std::chrono::milliseconds(100);
 
     EXPECT_EQ(queue_.send_message(HEADER, {}, std::chrono::milliseconds(0)), RESPONSE);
+}
+
+// The same slow answer outlasts a real deadline, which is what makes the zero-timeout case meaningful.
+TEST_F(QuasarSmcMessageQueueTest, ShortTimeoutGivesUpOnASlowAnswer) {
+    firmware_.publish_queue();
+    firmware_.response_delay = std::chrono::milliseconds(100);
+
+    EXPECT_THROW(queue_.send_message(HEADER, {}, SHORT_TIMEOUT), error::UmdException<error::RuntimeError>);
 }
 
 // Grendel sends its commands to the Keraunos I/O chiplet's SMC. The lock is taken without the KMD

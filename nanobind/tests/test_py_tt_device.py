@@ -664,3 +664,22 @@ class TestTTDevice(unittest.TestCase):
             for core in (tensix_cores[0], tensix_cores[-1]):
                 self.assertEqual(dev.noc_read(core.x, core.y, 0x1000, 8), data)
             dev.set_power_state(tt_umd.TTDevice.PowerState.LOW)
+
+    def test_assert_risc_reset(self):
+        pci_ids = tt_umd.PCIDevice.enumerate_devices()
+        if len(pci_ids) == 0:
+            print("No PCI devices found.")
+            return
+
+        for pci_id in pci_ids:
+            dev = tt_umd.TTDevice.create(pci_id)
+            dev.init_tt_device()
+            core = tt_umd.SocDescriptor(dev).get_cores(
+                tt_umd.CoreType.TENSIX, tt_umd.CoordSystem.TRANSLATED
+            )[0]
+
+            # Only asserting: deasserting would start RISCs with no program loaded.
+            dev.assert_risc_reset(core, tt_umd.RiscType.ALL)
+            self.assertEqual(
+                dev.get_risc_reset_state(core.x, core.y), tt_umd.RiscType.ALL
+            )

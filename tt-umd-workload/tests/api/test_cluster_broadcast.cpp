@@ -14,6 +14,7 @@
 #include <set>
 #include <string>
 #include <tuple>
+#include <unordered_map>
 #include <vector>
 
 #include "tests/test_utils/assembly_programs_for_tests.hpp"
@@ -276,11 +277,12 @@ INSTANTIATE_TEST_SUITE_P(
         return std::string(info.param == ExcludedChip::FIRST ? "FirstChip" : "LastChip");
     });
 
-// NOC0 exclusions the Ethernet broadcast refuses, whether or not its firmware could deliver the request.
+// Exclusions the Ethernet broadcast refuses, whether or not its firmware could deliver the request.
 struct UnsupportedExclusion {
     std::string name;
     std::set<size_t> rows_to_exclude;
     std::set<size_t> cols_to_exclude;
+    bool use_translated_coords;
 };
 
 class ClusterBroadcastWriteRefusal : public ClusterBroadcastFixture,
@@ -307,7 +309,7 @@ TEST_P(ClusterBroadcastWriteRefusal, UnsupportedExclusionThrows) {
             {},
             rows_to_exclude,
             cols_to_exclude,
-            /*use_translated_coords=*/false),
+            GetParam().use_translated_coords),
         error::UmdException<error::RuntimeError>);
 }
 
@@ -316,11 +318,17 @@ INSTANTIATE_TEST_SUITE_P(
     ClusterBroadcastWriteRefusal,
     ::testing::Values(
         // Only the non-Tensix rows are excluded, so the request targets both Tensix and DRAM cores.
-        UnsupportedExclusion{"TensixAndDramMix", {0, 6}, {}},
+        UnsupportedExclusion{"TensixAndDramMix", {0, 6}, {}, false},
         // NOC0 row 2 holds Tensix cores: some but not all Tensix rows are excluded.
-        UnsupportedExclusion{"PartialNoc0TensixRows", {0, 2, 6}, {0, 5}},
+        UnsupportedExclusion{"PartialNoc0TensixRows", {0, 2, 6}, {0, 5}, false},
         // Wormhole's NOC0 grid has 12 rows, so row 16 lies outside the coordinate space.
-        UnsupportedExclusion{"RowOutsideNoc0Grid", {0, 6, 16}, {0, 5}}),
+        UnsupportedExclusion{"RowOutsideNoc0Grid", {0, 6, 16}, {0, 5}, false},
+        // Wormhole's NOC0 grid has 10 columns, so column 16 lies outside the coordinate space.
+        UnsupportedExclusion{"ColumnOutsideNoc0Grid", {0, 6}, {0, 5, 16}, false},
+        // Translated rows start at 16, so row 5 lies outside the translated coordinate space.
+        UnsupportedExclusion{"RowOutsideTranslatedGrid", {5, 16, 17}, {16, 17}, true},
+        // Translated columns end well before 40, so column 40 lies outside the translated coordinate space.
+        UnsupportedExclusion{"ColumnOutsideTranslatedGrid", {16, 17}, {16, 17, 40}, true}),
     [](const ::testing::TestParamInfo<UnsupportedExclusion>& info) { return info.param.name; });
 
 class ClusterBroadcastWriteSingleRemote : public ClusterBroadcastFixture {
@@ -359,6 +367,49 @@ TEST_F(ClusterBroadcastWriteSingleRemote, ReportsWhatItWrote) {
         ASSERT_TRUE(broadcast);
     }
     expect_cores_hold(chip, tensix_cores_noc0(chip), broadcast ? data : zeros);
+}
+
+class ClusterBroadcastWriteFirmware : public ClusterBroadcastFixture {
+protected:
+    void SetUp() override { start_cluster(/*num_host_mem_channels=*/1); }
+};
+
+// A cluster of one MMIO chip and its remote chips (an N300, a TTSim wh_x2) broadcasts the whole Tensix grid through
+// the gateway's Ethernet firmware, silicon and simulation alike.
+TEST_F(ClusterBroadcastWriteFirmware, WholeTensixGridIsDeliveredByTheFirmware) {
+    const std::set<ChipId> mmio_chips = cluster_->get_target_mmio_device_ids();
+    const std::set<ChipId> remote_chips = cluster_->get_target_remote_device_ids();
+    if (remote_chips.empty() || mmio_chips.size() != 1) {
+        GTEST_SKIP() << "The cluster-wide Ethernet broadcast here needs one MMIO chip and remote chips.";
+    }
+    const ChipId mmio_chip = *mmio_chips.begin();
+    std::unordered_map<ChipId, ChipId> chip_to_mmio_chip;
+    for (ChipId chip : cluster_->get_target_device_ids()) {
+        chip_to_mmio_chip[chip] = mmio_chip;
+    }
+    EthernetBroadcast eth_broadcast(
+        cluster_->get_cluster_description()->get_chip_locations(),
+        chip_to_mmio_chip,
+        {{mmio_chip, cluster_->get_remote_chip(*remote_chips.begin())->get_remote_communication()}});
+    const std::vector<uint32_t> data = payload(1024);
+    zero_all_cores(data.size());
+    std::set<size_t> rows_to_exclude = NON_TENSIX_ROWS;
+    std::set<size_t> cols_to_exclude = NON_TENSIX_COLS;
+
+    const bool broadcast = eth_broadcast.broadcast_write_to_cluster(
+        data.data(),
+        data.size() * sizeof(uint32_t),
+        BROADCAST_ADDRESS,
+        {},
+        rows_to_exclude,
+        cols_to_exclude,
+        /*use_translated_coords=*/false);
+    cluster_->wait_for_non_mmio_flush();
+
+    ASSERT_TRUE(broadcast);
+    for (ChipId chip : cluster_->get_target_device_ids()) {
+        expect_cores_hold(chip, tensix_cores_noc0(chip), data);
+    }
 }
 
 // start_device puts every Tensix RISC of every chip, remote chips included, in soft reset, whatever state a

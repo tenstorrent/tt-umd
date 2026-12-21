@@ -6,15 +6,21 @@
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/un.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #include <algorithm>
+#include <cerrno>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <exception>
 #include <filesystem>
 #include <fstream>
+#include <optional>
 #include <set>
+#include <string>
 #include <unordered_set>
 #include <vector>
 
@@ -51,6 +57,13 @@ int count_directory(const std::vector<SimulationServerInfo>& servers, const std:
 unsigned mode_of(const std::filesystem::path& path) {
     return static_cast<unsigned>(std::filesystem::status(path).permissions()) & 07777;
 }
+
+// TMPDIR as this binary was launched, captured before any fixture replaces it: where a concurrent UMD
+// process of this user, started the same way, keeps its servers.
+const std::optional<std::string> simulation_connector_test_launch_tmpdir = [] {
+    const char* value = std::getenv("TMPDIR");
+    return value != nullptr ? std::optional<std::string>(value) : std::nullopt;
+}();
 
 }  // namespace
 
@@ -573,6 +586,37 @@ TEST_F(SimulationConnectorTest, PruneClearsUpAServerWhoseHostDiedBeforeServing) 
 
     EXPECT_EQ(count_directory(SimulationConnector::prune_dead_servers(), directory.path()), 1);
     EXPECT_FALSE(std::filesystem::exists(directory.path()));
+}
+
+// A concurrent UMD process sweeps the temp directory it was started with, while this test's servers
+// live in its own, so that sweep leaves them alone. Needs no simulator.
+TEST_F(SimulationConnectorTest, SweepOutsideTheTestsTempDirectoryLeavesItsServersAlone) {
+    test_utils::ServerDirectoryOfAnotherProcess directory;
+    directory.kill_owner();
+
+    const pid_t sweeper = ::fork();
+    ASSERT_NE(sweeper, -1) << std::strerror(errno);
+    if (sweeper == 0) {
+        try {
+            if (simulation_connector_test_launch_tmpdir.has_value()) {
+                ::setenv("TMPDIR", simulation_connector_test_launch_tmpdir->c_str(), 1);
+            } else {
+                ::unsetenv("TMPDIR");
+            }
+            SimulationConnector::prune_dead_servers();
+        } catch (const std::exception& error) {
+            std::fprintf(stderr, "Sweep outside the test's temp directory failed: %s\n", error.what());
+            ::_exit(1);
+        }
+        ::_exit(0);
+    }
+    int status = 0;
+    ASSERT_EQ(::waitpid(sweeper, &status, 0), sweeper);
+    ASSERT_TRUE(WIFEXITED(status)) << "sweeper killed by signal " << WTERMSIG(status);
+    ASSERT_EQ(WEXITSTATUS(status), 0);
+
+    EXPECT_TRUE(std::filesystem::is_directory(directory.path()));
+    EXPECT_EQ(count_directory(SimulationConnector::prune_dead_servers(), directory.path()), 1);
 }
 
 // A directory made by a UMD that predates claims has none to test, so its sockets decide: one whose

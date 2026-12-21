@@ -26,6 +26,18 @@
 
 namespace tt::umd {
 
+namespace {
+
+// A client request carries no NOC and the host serves it on NOC0, so a NOC1 access would reach the mirrored core.
+void require_client_access_on_noc0() {
+    UMD_ASSERT(
+        get_selected_noc_id() == NocId::NOC0,
+        error::RuntimeError,
+        "A simulation client can access the device over NOC0 only.");
+}
+
+}  // namespace
+
 SimulationProtocol::SimulationProtocol(tt::ARCH arch, std::filesystem::path simulator_directory) :
     arch_(arch), simulator_directory_(std::move(simulator_directory)) {}
 
@@ -230,11 +242,7 @@ void SimulationProtocol::noc_read_translated(tt_xy_pair core, uint64_t addr, voi
 }
 
 tt_xy_pair SimulationProtocol::client_request_core(tt_xy_pair core) {
-    // Sent as is, a coordinate resolved for another NOC would reach the tile mirrored to it on NOC0.
-    UMD_ASSERT(
-        get_selected_noc_id() == NocId::NOC0,
-        error::RuntimeError,
-        "A simulation client can access the device over NOC0 only.");
+    require_client_access_on_noc0();
     return core;
 }
 

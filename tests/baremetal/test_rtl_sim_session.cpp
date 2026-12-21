@@ -36,9 +36,11 @@
 #include "tt-umd/soc_arch_descriptor.hpp"
 #include "tt-umd/soc_descriptor.hpp"
 #include "tt-umd/topology/ip_block_layout.hpp"
-#include "tt-umd/tt_device/rtl_simulation_tt_device.hpp"
+#include "tt-umd/tt_device/tt_device.hpp"
 #include "tt-umd/types/core_coordinates.hpp"
 #include "tt-umd/types/io_window_config.hpp"
+#include "tt_device/protocol/rtl_sim_protocol.hpp"
+#include "tt_device/simulation_device_factory_internal.hpp"
 
 using namespace tt;
 using namespace tt::umd;
@@ -455,7 +457,7 @@ TEST_F(RtlSimSessionTest, DeviceTalksOverItsFirstAccessPoint) {
     const SocDescriptor soc_descriptor(
         std::make_shared<SocArchDescriptor>(test_utils::get_soc_desc_path("quasar_simulation_1x3.yaml")));
     const RtlSimDeviceAccess layout_device{IpDeviceId{0}, {{AccessPointId{0}, "ut_a"}, {AccessPointId{1}, "ut_b"}}};
-    auto device = std::make_unique<RtlSimulationTTDevice>(session, layout_device, dir_, soc_descriptor, 0);
+    std::unique_ptr<TTDevice> device = create_rtl_sim_tt_device(session, layout_device, dir_, soc_descriptor, 0);
     EXPECT_EQ(session->get_num_sockets(), 1);
 
     std::unique_ptr<MockRemote> remote;
@@ -470,36 +472,38 @@ TEST_F(RtlSimSessionTest, DeviceTalksOverItsFirstAccessPoint) {
 }
 
 // Fabric reads a device's access points and, with an ATT map named, a core's flat address through
-// each. The query does no IO, so the session needn't start.
+// each. The query does no IO, so the session needn't start. The Horizon maps name tiles in a Horizon
+// device's frame, so these devices open a Horizon SoC descriptor.
 TEST_F(RtlSimSessionTest, DeviceGivesItsAccessPointsFlatAddresses) {
     auto session = std::make_shared<RtlSimSession>(dir_, std::vector<std::string>{}, /*launch_simulator=*/false);
     const SocDescriptor soc_descriptor(
-        std::make_shared<SocArchDescriptor>(test_utils::get_soc_desc_path("quasar_simulation_2x3.yaml")));
+        std::make_shared<SocArchDescriptor>(test_utils::get_soc_desc_path("horizon_simulation_2x3.yaml")));
     const RtlSimDeviceAccess layout_device{IpDeviceId{1}, {{AccessPointId{2}, "ut_a"}, {AccessPointId{3}, "ut_b"}}};
     setenv("TT_UMD_NOC_ATT", "horizon_2x3", 1);
-    const RtlSimulationTTDevice device(session, layout_device, dir_, soc_descriptor, 0);
+    const std::unique_ptr<TTDevice> device = create_rtl_sim_tt_device(session, layout_device, dir_, soc_descriptor, 0);
     unsetenv("TT_UMD_NOC_ATT");
-    const CoreCoord tensix(0, 0, CoreType::TENSIX, CoordSystem::LITERAL);
+    const CoreCoord tensix(0, 0, CoreType::TENSIX, CoordSystem::NOC0);
 
-    EXPECT_EQ(device.get_access_points(), (std::vector<AccessPointId>{AccessPointId{2}, AccessPointId{3}}));
+    EXPECT_EQ(device->get_access_points(), (std::vector<AccessPointId>{AccessPointId{2}, AccessPointId{3}}));
     EXPECT_EQ(
-        device.get_flat_address(AccessPointId{3}, tensix, WindowFlags::UnicastWrite, IoOrdering::POSTED, 0x100),
+        device->get_flat_address(AccessPointId{3}, tensix, WindowFlags::UnicastWrite, IoOrdering::POSTED, 0x100),
         std::optional<uint64_t>(0x100'0000'0100));
     EXPECT_THROW(
-        device.get_flat_address(AccessPointId{0}, tensix, WindowFlags::UnicastWrite, IoOrdering::POSTED, 0x100),
+        device->get_flat_address(AccessPointId{0}, tensix, WindowFlags::UnicastWrite, IoOrdering::POSTED, 0x100),
         std::exception);
 }
 
 TEST_F(RtlSimSessionTest, DeviceWithoutAnAttMapHasNoFlatAddresses) {
     auto session = std::make_shared<RtlSimSession>(dir_, std::vector<std::string>{}, /*launch_simulator=*/false);
     const SocDescriptor soc_descriptor(
-        std::make_shared<SocArchDescriptor>(test_utils::get_soc_desc_path("quasar_simulation_2x3.yaml")));
-    const RtlSimulationTTDevice device(session, {IpDeviceId{0}, {{AccessPointId{0}, "ut_a"}}}, dir_, soc_descriptor, 0);
+        std::make_shared<SocArchDescriptor>(test_utils::get_soc_desc_path("horizon_simulation_2x3.yaml")));
+    const std::unique_ptr<TTDevice> device =
+        create_rtl_sim_tt_device(session, {IpDeviceId{0}, {{AccessPointId{0}, "ut_a"}}}, dir_, soc_descriptor, 0);
 
     EXPECT_EQ(
-        device.get_flat_address(
+        device->get_flat_address(
             AccessPointId{0},
-            CoreCoord(0, 0, CoreType::TENSIX, CoordSystem::LITERAL),
+            CoreCoord(0, 0, CoreType::TENSIX, CoordSystem::NOC0),
             WindowFlags::Bidirectional,
             IoOrdering::STRICT),
         std::nullopt);
@@ -510,19 +514,19 @@ TEST_F(RtlSimSessionTest, DeviceWithoutAnAttMapHasNoFlatAddresses) {
 TEST_F(RtlSimSessionTest, AccessPointsOfADeviceHaveTheirOwnFlatAddresses) {
     auto session = std::make_shared<RtlSimSession>(dir_, std::vector<std::string>{}, /*launch_simulator=*/false);
     const SocDescriptor soc_descriptor(
-        std::make_shared<SocArchDescriptor>(test_utils::get_soc_desc_path("quasar_simulation_2x3.yaml")));
+        std::make_shared<SocArchDescriptor>(test_utils::get_soc_desc_path("horizon_simulation_2x3.yaml")));
     const RtlSimDeviceAccess layout_device{
         IpDeviceId{1}, {{AccessPointId{2}, "ut_a", 0x20'4000'0000}, {AccessPointId{3}, "ut_a", 0x21'4000'0000}}};
     setenv("TT_UMD_NOC_ATT", "horizon_x2", 1);
-    const RtlSimulationTTDevice device(session, layout_device, dir_, soc_descriptor, 0);
+    const std::unique_ptr<TTDevice> device = create_rtl_sim_tt_device(session, layout_device, dir_, soc_descriptor, 0);
     unsetenv("TT_UMD_NOC_ATT");
-    const CoreCoord tensix(0, 0, CoreType::TENSIX, CoordSystem::LITERAL);
+    const CoreCoord tensix(0, 0, CoreType::TENSIX, CoordSystem::NOC0);
 
     EXPECT_EQ(
-        device.get_flat_address(AccessPointId{2}, tensix, WindowFlags::UnicastWrite, IoOrdering::POSTED, 0x100),
+        device->get_flat_address(AccessPointId{2}, tensix, WindowFlags::UnicastWrite, IoOrdering::POSTED, 0x100),
         std::optional<uint64_t>(0x20'4080'0100));
     EXPECT_EQ(
-        device.get_flat_address(AccessPointId{3}, tensix, WindowFlags::UnicastWrite, IoOrdering::POSTED, 0x100),
+        device->get_flat_address(AccessPointId{3}, tensix, WindowFlags::UnicastWrite, IoOrdering::POSTED, 0x100),
         std::optional<uint64_t>(0x21'4080'0100));
 }
 
@@ -535,16 +539,16 @@ TEST_P(RtlSimSessionColumnLayoutTest, AccessPointReachesItsColumn) {
     const auto [access_point, flat_address, address] = GetParam();
     auto session = std::make_shared<RtlSimSession>(dir_, std::vector<std::string>{}, /*launch_simulator=*/false);
     const SocDescriptor soc_descriptor(
-        std::make_shared<SocArchDescriptor>(test_utils::get_soc_desc_path("quasar_simulation_2x3.yaml")));
+        std::make_shared<SocArchDescriptor>(test_utils::get_soc_desc_path("horizon_simulation_2x3.yaml")));
     setenv("TT_UMD_NOC_ATT", "horizon_x2_columns", 1);
-    const RtlSimulationTTDevice device(
+    const std::unique_ptr<TTDevice> device = create_rtl_sim_tt_device(
         session, {IpDeviceId{0}, {{AccessPointId{access_point}, "ut_a", flat_address}}}, dir_, soc_descriptor, 0);
     unsetenv("TT_UMD_NOC_ATT");
 
     EXPECT_EQ(
-        device.get_flat_address(
+        device->get_flat_address(
             AccessPointId{access_point},
-            CoreCoord(0, 0, CoreType::TENSIX, CoordSystem::LITERAL),
+            CoreCoord(0, 0, CoreType::TENSIX, CoordSystem::NOC0),
             WindowFlags::UnicastWrite,
             IoOrdering::POSTED,
             0x5'0000),
@@ -574,7 +578,7 @@ TEST_P(RtlSimSessionFlatAddressTest, DeviceRejectsAFlatAddressItsMapDoesNotGive)
 
     EXPECT_THAT(
         [&] {
-            RtlSimulationTTDevice(
+            create_rtl_sim_tt_device(
                 session, {IpDeviceId{0}, {{AccessPointId{1}, "ut_a", GetParam()}}}, dir_, soc_descriptor, 0);
         },
         ::testing::ThrowsMessage<std::exception>(

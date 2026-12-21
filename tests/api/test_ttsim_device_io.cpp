@@ -17,8 +17,8 @@
 #include <vector>
 
 #include "pcie/io_window_reconfigure.hpp"
-#include "simulation/tt_sim_communicator.hpp"
 #include "tt-umd/io_window/io_window.hpp"
+#include "tt-umd/simulation/tt_sim_communicator.hpp"
 #include "tt-umd/soc_descriptor.hpp"
 #include "tt-umd/system_memory/system_memory_allocator.hpp"
 #include "tt-umd/system_memory/system_memory_buffer.hpp"

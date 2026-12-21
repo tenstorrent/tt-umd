@@ -171,7 +171,8 @@ target_sources(
         src/tt_device/simulation_device_factory.cpp
 )
 
-# The option selects sources and libraries only: no compile definition, so every header reads the same in both builds.
+# The option selects sources and libraries; no UMD source or header tests the definition, so every header reads the same
+# in both builds.
 if(TT_UMD_BUILD_SIMULATION)
     target_sources(
         tt-umd-base
@@ -202,6 +203,8 @@ if(TT_UMD_BUILD_SIMULATION)
             src/pcie/simulation_tlb_allocator.cpp
             ${FBS_GENERATED_HEADERS}
     )
+    # Exported only for downstream code (tt-metal) that still gates its simulation paths on it.
+    target_compile_definitions(tt-umd-base PUBLIC TT_UMD_BUILD_SIMULATION)
 else()
     target_sources(tt-umd-base PRIVATE src/simulation/simulation_backend_unavailable.cpp)
 endif()
@@ -302,6 +305,7 @@ if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.23)
                 api/tt-umd/simulation/simulator_paths.hpp
                 api/tt-umd/simulation/simulation_server_protocol.hpp
                 api/tt-umd/simulation/simulator_info.hpp
+                api/tt-umd/simulation/tt_sim_communicator.hpp
                 api/tt-umd/soc_arch_descriptor.hpp
                 api/tt-umd/soc_arch_descriptor_factory.hpp
                 api/tt-umd/soc_descriptor.hpp

@@ -610,7 +610,7 @@ jobs:
           TT_UMD_SIMULATOR: ${{ github.workspace }}/sim_wh_x8/libttsim.so
         run: |
           tt-metal/tt_metal/third_party/umd/build/test/umd/api/api_tests \
-            --gtest_filter="TestDeviceIOFixture.*:*TestMulticastWriteFixture.*"
+            --gtest_filter="*TestDeviceIOFixture.*:*TestMulticastWriteFixture.*"
 
       # On wh_x8, UMD reads the same Ethernet coordinates for chip 0 and its N300 partner (#4348), so the
       # broadcast must decline there rather than leave chip 0 unwritten.

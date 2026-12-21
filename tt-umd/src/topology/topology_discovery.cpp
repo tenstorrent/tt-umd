@@ -544,6 +544,7 @@ std::unique_ptr<ClusterDescriptor> TopologyDiscoveryBase::fill_cluster_descripto
         ChipInfo chip_info = tt_device->get_chip_info(options.noc);
         chip.board_type = chip_info.board_type;
         chip.board_id = chip_info.board_id;
+        chip.extended_board_id = tt_device->get_firmware_info_provider()->get_extended_board_id(options.noc);
         chip.noc_translation_enabled = chip_info.noc_translation_enabled;
         chip.harvesting_masks = chip_info.harvesting_masks;
         chip.asic_location = chip_info.asic_location;
@@ -833,8 +834,7 @@ bool TopologyDiscoveryBase::eth_heartbeat_running(TTDevice* tt_device, uint64_t 
 }
 
 EthTrainingStatus TopologyDiscoveryBase::get_eth_training_status(TTDevice* tt_device, const CoreCoord eth_core) {
-    return tt_device->get_device_firmware()->get_eth_core_training_status(
-        tt_device->get_soc_descriptor().translate_chip_coord_to_translated(eth_core, options.noc), options.noc);
+    return tt_device->get_eth_core_training_status(eth_core, options.noc);
 }
 
 }  // namespace tt::umd

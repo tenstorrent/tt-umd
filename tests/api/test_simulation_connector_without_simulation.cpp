@@ -11,8 +11,10 @@
 #include <filesystem>
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
 
+#include "simulation/simulation_server_socket.hpp"
 #include "tests/test_utils/fetch_local_files.hpp"
 #include "tests/test_utils/simulation_socket_test_utils.hpp"
 #include "tests/test_utils/simulator_layout.hpp"
@@ -35,6 +37,17 @@ TEST(SimulationConnectorWithoutSimulation, DiscoverNeedsSimulationSupport) {
     simulator.add_soc_descriptor("wormhole_b0_8x10.yaml");
     SimulationConnectorOptions options;
     options.simulator_directory = simulator.add_ttsim_library();
+
+    EXPECT_THROW(SimulationConnector::discover(options), error::UmdException<error::RuntimeError>);
+}
+
+// A directory a live host serves in makes discover() a client, which this build cannot be either.
+TEST(SimulationConnectorWithoutSimulation, DiscoverOfALiveServerDirectoryNeedsSimulationSupport) {
+    const ScopedServerDirectory directory(SimulationConnector::allocate_server_directory());
+    const auto host = SimulationServerSocket::create(SimulationServerSocket::default_socket_path(directory.path(), 0));
+    ASSERT_EQ(SimulationConnector::role_for(directory.path()), SimulationConnector::Role::Client);
+    SimulationConnectorOptions options;
+    options.simulator_directory = directory.path();
 
     EXPECT_THROW(SimulationConnector::discover(options), error::UmdException<error::RuntimeError>);
 }
@@ -84,4 +97,29 @@ TEST(SimulationConnectorWithoutSimulation, ServeNeedsSimulationSupport) {
     for (const auto& [chip, device] : devices) {
         EXPECT_FALSE(std::filesystem::exists(directory.path() / ("tt-umd-sim-" + std::to_string(chip) + ".sock")));
     }
+}
+
+// Left to claim its own directory, a refused serve() claims none: nothing is left behind in the
+// place server directories are claimed in.
+TEST(SimulationConnectorWithoutSimulation, ServeIntoAFreshDirectoryClaimsNothing) {
+    if (PCIDevice::enumerate_devices().empty()) {
+        GTEST_SKIP() << "Needs a Tenstorrent card to serve.";
+    }
+    const auto [cluster_descriptor, owned_devices] = TopologyDiscovery::discover();
+    std::map<tt::ChipId, TTDevice*> devices;
+    for (const auto& [chip, device] : owned_devices) {
+        devices.emplace(chip, device.get());
+    }
+    const ScopedServerDirectory claimed(SimulationConnector::allocate_server_directory());
+    const auto server_directories = [&claimed] {
+        std::set<std::filesystem::path> entries;
+        for (const auto& entry : std::filesystem::directory_iterator(claimed.path().parent_path())) {
+            entries.insert(entry.path());
+        }
+        return entries;
+    };
+    const std::set<std::filesystem::path> before = server_directories();
+
+    EXPECT_THROW(SimulationConnector::serve(devices, *cluster_descriptor), error::UmdException<error::RuntimeError>);
+    EXPECT_EQ(server_directories(), before);
 }

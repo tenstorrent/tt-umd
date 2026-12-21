@@ -124,6 +124,21 @@ TEST(SimulatorInfo, SimulatorArchIsKeptWhileTheSimulatorRuns) {
     EXPECT_EQ(get_simulator_arch(simulator_path), simulator_arch);
 }
 
+// Answering for an image without a soc_descriptor.yaml runs it, which the contract refuses while a simulator runs; the
+// copy is an image this process has never asked about.
+TEST(SimulatorInfo, SimulatorArchOfAnUnprobedImageIsRefusedWhileASimulatorRuns) {
+    const char* simulator_path = simulator_under_test();
+    if (simulator_path == nullptr || !std::filesystem::is_regular_file(simulator_path) ||
+        !find_simulator_soc_descriptor_path(simulator_path).empty()) {
+        GTEST_SKIP() << "TT_UMD_SIMULATOR does not name a TTSim library without a soc_descriptor.yaml.";
+    }
+    std::unique_ptr<Cluster> cluster = test_utils::make_default_test_cluster();
+    const SimulatorLayout simulator;
+
+    EXPECT_THROW(
+        get_simulator_arch(simulator.add_ttsim_library(simulator_path)), error::UmdException<error::RuntimeError>);
+}
+
 TEST(SimulatorInfo, TTSimDeviceIsBackedByTTSim) {
     const char* simulator_path = simulator_under_test();
     if (simulator_path == nullptr || !std::filesystem::is_regular_file(simulator_path)) {

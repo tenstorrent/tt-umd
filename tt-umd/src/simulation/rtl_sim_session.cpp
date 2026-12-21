@@ -23,6 +23,7 @@
 #include <set>
 #include <string_view>
 #include <system_error>
+#include <thread>
 #include <tt-logger/tt-logger.hpp>
 #include <utility>
 
@@ -189,6 +190,19 @@ RtlSimSession::~RtlSimSession() {
         ::send(supervisor_fd_, CLEAN_END.data(), CLEAN_END.size(), MSG_NOSIGNAL);
     }
     ::close(supervisor_fd_);
+    if (supervisor_pid_ == 0) {
+        return;
+    }
+    // Reap the supervisor whenever it ends, rather than block here while run.sh winds down.
+    try {
+        std::thread([pid = supervisor_pid_] { waitpid(pid, nullptr, 0); }).detach();
+    } catch (const std::system_error &e) {
+        log_debug(
+            tt::LogEmulationDriver,
+            "Simulator supervisor {} left unreaped, no thread to wait for it: {}",
+            supervisor_pid_,
+            e.what());
+    }
 }
 
 size_t RtlSimSession::add_socket(const std::string &name) {
@@ -271,6 +285,10 @@ void RtlSimSession::start(std::optional<std::chrono::milliseconds> ack_timeout) 
             buf_size = hosts_[i]->recv_from_device(&buf_ptr, static_cast<int>(step.count()));
             if (buf_size == 0 && supervisor_pid_ != 0) {
                 const std::optional<std::string> ended = launcher_end(supervisor_pid_);
+                if (ended.has_value()) {
+                    // Reaped, so its pid may already belong to another process.
+                    supervisor_pid_ = 0;
+                }
                 UMD_ASSERT(
                     !ended.has_value(),
                     error::RuntimeError,

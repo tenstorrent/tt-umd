@@ -753,6 +753,9 @@ void bind_tt_device(nb::module_ &m) {
         "Creates a simulation TTDevice from a simulator path. "
         "If the path ends with '.so', creates a TTDevice over the TTSim functional simulator. "
         "Otherwise, creates a TTDevice over the RTL simulator build in that directory.");
+    // TODO: remove once tt-exalens's umd_api.py stops checking isinstance against it. tt-exalens
+    // vendors UMD and uplifts on its own schedule, so the old class name stays as an alias until then.
+    m.attr("RtlSimulationTTDevice") = tt_device_class;
 #endif
 
     m.def(

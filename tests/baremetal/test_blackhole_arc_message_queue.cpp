@@ -376,6 +376,95 @@ TEST_P(BlackholeArcMessageQueueTest, GivesUpWithinTheTimeoutWhenTheRequestRingSt
     EXPECT_LT(elapsed.count(), 300);
 }
 
+// Four requests whose callers timed out are answered but unread, and four more are queued behind them with no caller
+// waiting, and the firmware takes no request while the response ring is full. Both rings are full and the request write
+// pointer has come round to the response read pointer, so the pointers alone look like nothing is owed, yet eight
+// responses are owed; the next request must still get its own response.
+TEST_P(BlackholeArcMessageQueueTest, FullRequestAndResponseRingsDoNotStallTheNextRequest) {
+    BlackholeArcApb apb(&protocol_, &pcie_);
+    auto queue = make_queue(apb);
+
+    set_pointers(/*request_wptr=*/0, /*request_rptr=*/4, /*response_wptr=*/4, /*response_rptr=*/0);
+    for (uint32_t slot = 0; slot < QUEUE_ENTRIES; slot++) {
+        write_response_slot(slot, 0xAAAA);
+    }
+    firmware_answers_ = {0xAAAA, 0xAAAA, 0xAAAA, 0xAAAA, 0xBBBB};
+    on_doorbell([this] { run_firmware_pass(); });
+
+    std::vector<uint32_t> return_values;
+    send(queue, return_values, {}, std::chrono::milliseconds(200));
+    ASSERT_EQ(return_values.size(), ENTRY_LEN - 1);
+    EXPECT_EQ(return_values[0], 0xBBBBu);
+}
+
+// One request whose caller gave up is in the firmware's handler and four more are queued behind it. When the handler
+// finishes, the firmware's pass fills the response ring and stops with one owed request still queued, so more
+// responses are owed than the ring holds. This request must still get its own response within its timeout.
+TEST_P(BlackholeArcMessageQueueTest, MoreOwedResponsesThanTheRingHoldsDoNotStallTheNextRequest) {
+    BlackholeArcApb apb(&protocol_, &pcie_);
+    auto queue = make_queue(apb);
+
+    set_pointers(/*request_wptr=*/5, /*request_rptr=*/1, /*response_wptr=*/0, /*response_rptr=*/0);
+    firmware_answers_ = {0xAAAA, 0xAAAA, 0xAAAA, 0xAAAA, 0xBBBB};
+    bool handler_in_flight = true;
+    const auto start = std::chrono::steady_clock::now();
+    // The handler finishes on its own shortly after the call starts, and its pass goes on to the queued requests.
+    before_read_ = [this, start, &handler_in_flight] {
+        if (handler_in_flight && std::chrono::steady_clock::now() - start >= std::chrono::milliseconds(20)) {
+            handler_in_flight = false;
+            write_response_slot(/*slot=*/0, 0xAAAA);
+            memory_[word_address(RESPONSE_WPTR_OFFSET)] = 1;
+            run_firmware_pass();
+        }
+    };
+    // Later passes run on doorbells; a doorbell while the handler runs adds nothing to the pass already under way.
+    on_doorbell([this, &handler_in_flight] {
+        if (!handler_in_flight) {
+            run_firmware_pass();
+        }
+    });
+
+    std::vector<uint32_t> return_values;
+    send(queue, return_values, {}, std::chrono::milliseconds(200));
+    ASSERT_EQ(return_values.size(), ENTRY_LEN - 1);
+    EXPECT_EQ(return_values[0], 0xBBBBu);
+}
+
+// Three late responses sit at pointers 6, 7 and 0, across the wrap of the pointers' 2 * entries range. All three must
+// be discarded and the read pointer left where this request's response lands.
+TEST_P(BlackholeArcMessageQueueTest, LateResponsesAcrossThePointerWrapAreDiscarded) {
+    BlackholeArcApb apb(&protocol_, &pcie_);
+    auto queue = make_queue(apb);
+
+    set_pointers(/*request_wptr=*/1, /*request_rptr=*/1, /*response_wptr=*/1, /*response_rptr=*/6);
+    write_response_slot(/*slot=*/2, 0xAAAA);
+    write_response_slot(/*slot=*/3, 0xAAAA);
+    write_response_slot(/*slot=*/0, 0xAAAA);
+    firmware_answers_ = {0xBBBB};
+    on_doorbell([this] { run_firmware_pass(); });
+
+    std::vector<uint32_t> return_values;
+    send(queue, return_values, {}, std::chrono::milliseconds(200));
+    ASSERT_EQ(return_values.size(), ENTRY_LEN - 1);
+    EXPECT_EQ(return_values[0], 0xBBBBu);
+}
+
+// The firmware took an earlier request whose handler never finishes, so the owed response never arrives. The call
+// still gives up within its own timeout.
+TEST_P(BlackholeArcMessageQueueTest, GivesUpWithinTheTimeoutWhenAnOwedResponseNeverArrives) {
+    BlackholeArcApb apb(&protocol_, &pcie_);
+    auto queue = make_queue(apb);
+
+    set_pointers(/*request_wptr=*/1, /*request_rptr=*/1, /*response_wptr=*/0, /*response_rptr=*/0);
+
+    std::vector<uint32_t> return_values;
+    const auto start = std::chrono::steady_clock::now();
+    EXPECT_THROW(send(queue, return_values, {}, std::chrono::milliseconds(200)), std::exception);
+    const auto elapsed =
+        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start);
+    EXPECT_LT(elapsed.count(), 300);
+}
+
 // The queue descriptor is read from ARC scratch and decoded into a base address and entry count.
 TEST_P(BlackholeArcMessageQueueTest, FactoryDecodesTheQueueDescriptor) {
     BlackholeArcApb apb(&protocol_, &pcie_);

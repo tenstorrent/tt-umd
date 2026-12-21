@@ -688,11 +688,7 @@ class RtlSimBlackholeNocAccessTest : public RtlSimBlackholeNoc1Test, public ::te
 
 TEST_P(RtlSimBlackholeNocAccessTest, ReadReachesTheTileAtItsNoc0Coordinate) {
     std::array<uint32_t, 4> data{};
-    {
-        // The NOC is named both in the call and as the thread's NOC, so the access is made over it either way.
-        const NocIdSwitcher noc(GetParam());
-        device_->read_data(data.data(), tensix_, 0x1000, sizeof(data), GetParam());
-    }
+    device_->read_data(data.data(), tensix_, 0x1000, sizeof(data), GetParam());
 
     // The mock answers core (0, 1) with 0x01xx'xxxx and core (1, 0) with 0x10xx'xxxx.
     EXPECT_EQ(data, (std::array<uint32_t, 4>{0x0100'1000, 0x0100'1004, 0x0100'1008, 0x0100'100C}));
@@ -700,11 +696,7 @@ TEST_P(RtlSimBlackholeNocAccessTest, ReadReachesTheTileAtItsNoc0Coordinate) {
 
 TEST_P(RtlSimBlackholeNocAccessTest, WriteReachesTheTileAtItsNoc0Coordinate) {
     const std::array<uint32_t, 4> data{1, 2, 3, 4};
-    {
-        // The NOC is named both in the call and as the thread's NOC, so the access is made over it either way.
-        const NocIdSwitcher noc(GetParam());
-        device_->write_data(data.data(), tensix_, 0x1000, sizeof(data), GetParam());
-    }
+    device_->write_data(data.data(), tensix_, 0x1000, sizeof(data), GetParam());
     wait_for_remote();
 
     const auto& received = stop_serving();
@@ -715,16 +707,13 @@ TEST_P(RtlSimBlackholeNocAccessTest, WriteReachesTheTileAtItsNoc0Coordinate) {
 // A range write over either NOC reaches both Tensix tiles of the grid, NOC0 (0, 1) and (1, 1), and no other tile.
 TEST_P(RtlSimBlackholeNocAccessTest, RangeWriteReachesEveryTensixInTheRange) {
     const uint32_t data = 0x1234'5678;
-    {
-        const NocIdSwitcher noc(GetParam());
-        device_->write_to_core_range(
-            &data,
-            sizeof(data),
-            CoreCoord(0, 1, CoreType::TENSIX, CoordSystem::NOC0),
-            CoreCoord(1, 1, CoreType::TENSIX, CoordSystem::NOC0),
-            0x1000,
-            GetParam());
-    }
+    device_->write_to_core_range(
+        &data,
+        sizeof(data),
+        CoreCoord(0, 1, CoreType::TENSIX, CoordSystem::NOC0),
+        CoreCoord(1, 1, CoreType::TENSIX, CoordSystem::NOC0),
+        0x1000,
+        GetParam());
     wait_for_remote();
 
     const auto& received = stop_serving();
@@ -746,10 +735,7 @@ TEST_P(RtlSimBlackholeNocAccessTest, ClientWriteReachesTheTileAtItsNoc0Coordinat
         0, std::make_unique<SimulationClient>(socket_path), fetch_device_info_from_host(identity_client));
 
     const std::array<uint32_t, 4> data{1, 2, 3, 4};
-    {
-        const NocIdSwitcher noc(GetParam());
-        client_device->write_data(data.data(), tensix_, 0x1000, sizeof(data), GetParam());
-    }
+    client_device->write_data(data.data(), tensix_, 0x1000, sizeof(data), GetParam());
     wait_for_remote();
 
     const auto& received = stop_serving();

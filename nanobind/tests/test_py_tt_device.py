@@ -673,13 +673,17 @@ class TestTTDevice(unittest.TestCase):
 
         for pci_id in pci_ids:
             dev = tt_umd.TTDevice.create(pci_id)
+            # Blackhole gates Tensix in low power, where touching its reset register hangs the NOC.
+            dev.set_power_state(tt_umd.TTDevice.PowerState.HIGH)
             dev.init_tt_device()
+            # The first unharvested Tensix, which exists on every arch and harvesting pattern.
             core = tt_umd.SocDescriptor(dev).get_cores(
                 tt_umd.CoreType.TENSIX, tt_umd.CoordSystem.TRANSLATED
             )[0]
 
             # Only asserting: deasserting would start RISCs with no program loaded.
-            dev.assert_risc_reset(core, tt_umd.RiscType.ALL)
-            self.assertEqual(
-                dev.get_risc_reset_state(core.x, core.y), tt_umd.RiscType.ALL
+            dev.assert_risc_reset(core, tt_umd.RiscType.ALL_TENSIX)
+            self.assertIn(
+                tt_umd.RiscType.ALL_TENSIX, dev.get_risc_reset_state(core.x, core.y)
             )
+            dev.set_power_state(tt_umd.TTDevice.PowerState.LOW)

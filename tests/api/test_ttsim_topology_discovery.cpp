@@ -732,8 +732,9 @@ TEST_F(TTSimEnumeratedTopology, TargetingChipZeroDiscoversItsWholeBoard) {
     EXPECT_EQ(devices.size(), chips_);
 }
 
-// A wormhole galaxy image is many boards, so selecting one chip narrows discovery to it. specs/ttsim/multichip.md:
-// a WH galaxy chip reports ASIC location 1 + chip / 4, so image chip 5 reports 2 where image chip 0 reports 1.
+// A wormhole galaxy image is many boards, so selecting one chip narrows discovery to it. Discovery numbers the image's
+// endpoints in bus order (specs/ttsim/multichip.md): chip 5 is the sixth bus, 0x06, which the image gives its chip 22,
+// and a WH galaxy chip reports ASIC location 1 + chip / 4, so 6.
 class TTSimEnumeratedGalaxy : public TTSimEnumeratedTopology {
 protected:
     void SetUp() override {
@@ -749,7 +750,8 @@ TEST_F(TTSimEnumeratedGalaxy, TargetedChipIsRenumberedFromZero) {
 
     EXPECT_EQ(cluster_desc->get_number_of_chips(), 1u);
     EXPECT_EQ(chips_of(devices), (std::set<tt::ChipId>{0}));
-    EXPECT_EQ(devices.at(0)->get_asic_location(), 2);
+    EXPECT_EQ(cluster_desc->get_chip_pci_bdfs().at(0), "0000:06:00.0");
+    EXPECT_EQ(devices.at(0)->get_asic_location(), 6);
 }
 
 TEST_F(TTSimEnumeratedTopology, UnknownTargetDeviceIsRefused) {

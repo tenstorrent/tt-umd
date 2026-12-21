@@ -35,6 +35,12 @@ bool TTSimCommunicator::s_sim_initialized_ = false;
 std::recursive_mutex TTSimCommunicator::s_shared_init_mutex_;
 std::mutex TTSimCommunicator::device_lock_;
 
+namespace {
+// Simulators started on a dlopen of their own (one chip per image), guarded by s_shared_init_mutex_. With
+// s_sim_initialized_ it tells whether any simulator runs in this process.
+int running_single_chip_simulators = 0;
+}  // namespace
+
 std::shared_ptr<void> TTSimCommunicator::adopt_shared_library(void *handle) {
     // libttsim_exit is resolved up front so the deleter never has to dlsym the handle it is about to
     // dlclose.  The shared mode requires the symbol, so it is non-null in practice.
@@ -162,7 +168,11 @@ void TTSimCommunicator::start_sim() {
         resolve_pci_bdf();
         return;
     }
-    pfn_libttsim_init_();
+    {
+        std::lock_guard<std::recursive_mutex> init_lock(s_shared_init_mutex_);
+        pfn_libttsim_init_();
+        running_single_chip_simulators++;
+    }
     resolve_pci_bdf();
 }
 
@@ -181,7 +191,9 @@ void TTSimCommunicator::shutdown() {
         // calling exit per chip would be wrong.
         return;
     }
+    std::lock_guard<std::recursive_mutex> init_lock(s_shared_init_mutex_);
     pfn_libttsim_exit_();
+    running_single_chip_simulators--;
 }
 
 void TTSimCommunicator::tile_write_bytes(uint32_t x, uint32_t y, uint64_t addr, const void *data, uint32_t size) {
@@ -274,14 +286,15 @@ const TTSimCommunicator::ImageProbe &TTSimCommunicator::probe_image(const std::f
         return cached->second;
     }
 
-    // This starts and stops an image of its own, so a simulator already running in this process
-    // would be re-initialized -- fatal inside the simulator -- and then torn down underneath the
-    // communicators still using it. Refuse instead, naming the ordering the caller has to keep.
+    // This starts and stops an image of its own. libttsim allows one running simulator per process:
+    // probing the image that already runs re-initializes it (fatal inside the simulator) and then
+    // tears it down underneath the communicators still using it, and starting any other image breaks
+    // the once-per-process contract. Refuse instead, naming the ordering the caller has to keep.
     UMD_ASSERT(
-        !s_sim_initialized_,
+        !s_sim_initialized_ && running_single_chip_simulators == 0,
         error::RuntimeError,
         "Probing a simulator image must happen before any simulator is brought up in this process: a "
-        "simulator is already initialized, and probing would re-initialize and then stop it.");
+        "simulator is already running, and libttsim allows only one per process.");
 
     void *handle = dlopen(simulator_path.c_str(), RTLD_LAZY);
     if (handle == nullptr) {

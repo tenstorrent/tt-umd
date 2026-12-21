@@ -8,6 +8,7 @@
 #include <fmt/format.h>
 #include <nng/nng.h>
 #include <spawn.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #include <algorithm>
@@ -16,6 +17,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <limits>
+#include <optional>
 #include <set>
 #include <system_error>
 #include <tt-logger/tt-logger.hpp>
@@ -29,7 +31,9 @@ namespace tt::umd {
 
 namespace {
 
-void spawn_simulator(const std::filesystem::path &simulator_directory) {
+constexpr std::chrono::milliseconds LAUNCHER_CHECK_INTERVAL{1000};
+
+pid_t spawn_simulator(const std::filesystem::path &simulator_directory) {
     std::string run_script = simulator_directory / "run.sh";
     UMD_ASSERT(
         std::filesystem::exists(run_script),
@@ -70,6 +74,19 @@ void spawn_simulator(const std::filesystem::path &simulator_directory) {
     posix_spawn_file_actions_destroy(&file_actions);
     UMD_ASSERT(rv == 0, error::RuntimeError, fmt::format("Failed to spawn simulator process: {}", std::strerror(rv)));
     log_info(tt::LogEmulationDriver, "Simulator process spawned with PID: {}", pid);
+    return pid;
+}
+
+// How the launcher @p pid ended, reaping it; nullopt while it still runs.
+std::optional<std::string> launcher_end(pid_t pid) {
+    int status = 0;
+    if (waitpid(pid, &status, WNOHANG) != pid) {
+        return std::nullopt;
+    }
+    if (WIFSIGNALED(status)) {
+        return fmt::format("was killed by signal {}", WTERMSIG(status));
+    }
+    return fmt::format("exited with status {}", WEXITSTATUS(status));
 }
 
 }  // namespace
@@ -136,7 +153,7 @@ void RtlSimSession::start(std::optional<std::chrono::milliseconds> ack_timeout) 
     }
 
     if (launch_simulator_) {
-        spawn_simulator(simulator_directory_);
+        launcher_pid_ = spawn_simulator(simulator_directory_);
     }
 
     for (auto &host : hosts_) {
@@ -150,7 +167,33 @@ void RtlSimSession::start(std::optional<std::chrono::milliseconds> ack_timeout) 
             sockets_[i],
             timeout_ms);
         void *buf_ptr = nullptr;
-        size_t buf_size = hosts_[i]->recv_from_device(&buf_ptr, timeout_ms);
+        size_t buf_size = 0;
+        // Wait in short steps to check on the launcher in between: a launcher that ended means the
+        // simulator will never ack, so the start fails right away rather than at the ack timeout.
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
+        while (buf_size == 0) {
+            // Read the clock once per step, so the step can't come out negative: NNG takes -1 and -2 as
+            // no timeout.
+            const auto remaining =
+                std::chrono::duration_cast<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now());
+            if (remaining <= std::chrono::milliseconds::zero()) {
+                break;
+            }
+            const auto step = std::min(LAUNCHER_CHECK_INTERVAL, remaining);
+            buf_size = hosts_[i]->recv_from_device(&buf_ptr, static_cast<int>(step.count()));
+            if (buf_size == 0 && launcher_pid_ != 0) {
+                const std::optional<std::string> ended = launcher_end(launcher_pid_);
+                UMD_ASSERT(
+                    !ended.has_value(),
+                    error::RuntimeError,
+                    fmt::format(
+                        "Simulator launcher {} {} before the simulator acked on socket '{}'; check the "
+                        "simulator log.",
+                        (simulator_directory_ / "run.sh").string(),
+                        ended.value_or(""),
+                        sockets_[i]));
+            }
+        }
         UMD_ASSERT(
             buf_size != 0,
             error::RuntimeError,

@@ -683,7 +683,8 @@ class TestTTDevice(unittest.TestCase):
 
             # Only asserting: deasserting would start RISCs with no program loaded.
             dev.assert_risc_reset(core, tt_umd.RiscType.ALL_TENSIX)
-            self.assertIn(
-                tt_umd.RiscType.ALL_TENSIX, dev.get_risc_reset_state(core.x, core.y)
+            state = dev.get_risc_reset_state(core.x, core.y)
+            self.assertEqual(
+                state & tt_umd.RiscType.ALL_TENSIX, tt_umd.RiscType.ALL_TENSIX
             )
             dev.set_power_state(tt_umd.TTDevice.PowerState.LOW)

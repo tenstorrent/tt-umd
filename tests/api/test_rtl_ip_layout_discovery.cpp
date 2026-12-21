@@ -26,9 +26,11 @@
 #include "tests/test_utils/fetch_local_files.hpp"
 #include "tests/test_utils/rtl_sim_mock_remote.hpp"
 #include "tests/test_utils/simulation_discovery.hpp"
+#include "tests/test_utils/simulation_socket_test_utils.hpp"
 #include "tests/test_utils/simulator_layout.hpp"
 #include "tt-umd-workload/cluster.hpp"
 #include "tt-umd/cluster_descriptor.hpp"
+#include "tt-umd/simulation/simulation_connector.hpp"
 #include "tt-umd/simulation/simulator_info.hpp"
 #include "tt-umd/soc_descriptor.hpp"
 #include "tt-umd/topology/topology_discovery.hpp"
@@ -41,6 +43,7 @@
 using namespace tt::umd;
 using tt::umd::test_utils::chips_of;
 using tt::umd::test_utils::MockRemote;
+using tt::umd::test_utils::ScopedServerDirectory;
 using tt::umd::test_utils::simulation_discovery_options;
 using tt::umd::test_utils::SimulatorLayout;
 
@@ -331,4 +334,34 @@ TEST_F(RtlOneChipDiscovery, ClusterOpensChipZero) {
     Cluster cluster(options);
 
     EXPECT_EQ(cluster.get_target_device_ids(), (std::set<tt::ChipId>{0}));
+}
+
+// A client attached to a host that serves the build reports the host's RTL simulator, as the host does.
+TEST_F(RtlIpLayoutDiscovery, ClientOfAServedBuildReportsTheRtlSimulator) {
+    simulate_device(0);
+    simulate_device(1);
+    setenv("TT_UMD_SIMULATOR_LAUNCH", "0", 1);
+    const ScopedServerDirectory server_directory(SimulationConnector::allocate_server_directory());
+    ClusterOptions host_options;
+    host_options.chip_type = ChipType::SIMULATION;
+    host_options.simulator_directory = layout_.directory();
+    host_options.serve_simulation_devices_over_sockets = true;
+    host_options.simulator_server_directory = server_directory.path();
+    const Cluster host(host_options);
+    ClusterOptions client_options;
+    client_options.chip_type = ChipType::SIMULATION;
+    client_options.simulator_directory = server_directory.path();
+    const Cluster client(client_options);
+
+    const auto connection = client.get_simulation_connection();
+
+    ASSERT_TRUE(connection.has_value());
+    EXPECT_EQ(connection->role, SimulationConnector::Role::Client);
+    EXPECT_EQ(connection->backend, SimulationBackendType::RTL);
+    EXPECT_EQ(connection->simulator, layout_.directory());
+    std::set<tt::ChipId> chips;
+    for (const auto& [chip, socket] : connection->sockets) {
+        chips.insert(chip);
+    }
+    EXPECT_EQ(chips, (std::set<tt::ChipId>{0, 1}));
 }

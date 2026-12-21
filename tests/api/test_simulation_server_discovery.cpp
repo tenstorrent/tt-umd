@@ -493,3 +493,28 @@ TEST(SimulationServerDirectory, DirectoryOfOnlyStaleSocketsIsRefused) {
         TopologyDiscovery::discover(simulation_discovery_options(directory.path())),
         error::UmdException<error::RuntimeError>);
 }
+
+// Another user's server directory: discovery must refuse it rather than attach to it or take it for an RTL build.
+TEST(SimulationServerDirectory, DirectoryTheCallerCannotReadIsRefused) {
+    const ScopedServerDirectory directory(SimulationConnector::allocate_server_directory());
+    leave_stale_socket(directory.path() / "tt-umd-sim-0.sock");
+
+    EXPECT_TRUE(test_utils::holds_for_a_user_who_may_not_read(directory.path(), [&directory] {
+        try {
+            TopologyDiscovery::discover(simulation_discovery_options(directory.path()));
+        } catch (const error::UmdException<error::RuntimeError>&) {
+            return true;
+        }
+        return false;
+    }));
+}
+
+// The answer of a cluster that is not a simulation cluster. Needs no simulator.
+TEST(SimulationServerDirectory, ClusterThatIsNotASimulationHasNoConnection) {
+    ClusterOptions options;
+    options.chip_type = ChipType::MOCK;
+    options.target_devices = {0};
+    const Cluster cluster(options);
+
+    EXPECT_EQ(cluster.get_simulation_connection(), std::nullopt);
+}

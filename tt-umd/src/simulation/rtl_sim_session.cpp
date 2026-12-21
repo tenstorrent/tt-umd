@@ -8,10 +8,12 @@
 #include <fmt/format.h>
 #include <nng/nng.h>
 #include <spawn.h>
+#include <sys/socket.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
 #include <algorithm>
+#include <cerrno>
 #include <charconv>
 #include <csignal>
 #include <cstdlib>
@@ -19,10 +21,13 @@
 #include <limits>
 #include <optional>
 #include <set>
+#include <string_view>
 #include <system_error>
+#include <thread>
 #include <tt-logger/tt-logger.hpp>
 #include <utility>
 
+#include "rtl_sim_supervisor_script.hpp"
 #include "simulation/rtl_sim_channel.hpp"
 #include "simulation_device_generated.h"
 #include "tt-umd/utils/error.hpp"
@@ -33,12 +38,34 @@ namespace {
 
 constexpr std::chrono::milliseconds LAUNCHER_CHECK_INTERVAL{1000};
 
-pid_t spawn_simulator(const std::filesystem::path &simulator_directory) {
-    std::string run_script = simulator_directory / "run.sh";
+// How long run.sh gets to wind down after SIGTERM, such as cancelling its CI pipeline, before SIGKILL.
+constexpr std::chrono::seconds LAUNCHER_STOP_GRACE{30};
+
+// The message that tells the supervisor the run ended cleanly.
+constexpr std::string_view CLEAN_END = "clean\n";
+
+struct Supervisor {
+    pid_t pid;
+    // This process's end of the supervisor's fd 3.
+    int fd;
+};
+
+Supervisor spawn_supervised_simulator(const std::filesystem::path &simulator_directory) {
+    const std::string run_script = simulator_directory / "run.sh";
     UMD_ASSERT(
         std::filesystem::exists(run_script),
         error::RuntimeError,
         fmt::format("Simulator binary not found at: {}", run_script));
+
+    // Close-on-exec, so this process's end reaches no other child; the supervisor's end is handed over
+    // as fd 3, which is why it must survive exec.
+    int ends[2];
+    UMD_ASSERT(
+        socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, ends) == 0,
+        error::RuntimeError,
+        fmt::format("Failed to create the simulator supervisor socket: {}", std::strerror(errno)));
+    const int supervisor_end = ends[1];
+    fcntl(supervisor_end, F_SETFD, 0);
 
     posix_spawn_file_actions_t file_actions;
     posix_spawn_file_actions_init(&file_actions);
@@ -52,9 +79,16 @@ pid_t spawn_simulator(const std::filesystem::path &simulator_directory) {
     // Each step runs only if the ones before it succeeded, so the simulator never starts without its
     // full setup and the cleanup below runs on every path.
     int rv = posix_spawn_file_actions_addopen(&file_actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0);
+    if (rv == 0 && supervisor_end != 3) {
+        rv = posix_spawn_file_actions_adddup2(&file_actions, supervisor_end, 3);
+        if (rv == 0) {
+            rv = posix_spawn_file_actions_addclose(&file_actions, supervisor_end);
+        }
+    }
     // A session of its own, so signals sent to UMD's process group, like a terminal's Ctrl+C, don't
-    // reach the simulator. An empty signal mask and default dispositions, so the simulator doesn't
-    // inherit signals that UMD's host application blocks or ignores, like SIGPIPE under Python.
+    // reach the simulator, and the supervisor's process group holds only run.sh and what it starts. An
+    // empty signal mask and default dispositions, so the simulator doesn't inherit signals that UMD's
+    // host application blocks or ignores, like SIGPIPE under Python.
     if (rv == 0) {
         rv = posix_spawnattr_setflags(
             &attributes, static_cast<short>(POSIX_SPAWN_SETSID | POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF));
@@ -65,16 +99,27 @@ pid_t spawn_simulator(const std::filesystem::path &simulator_directory) {
     if (rv == 0) {
         rv = posix_spawnattr_setsigdefault(&attributes, &all_signals);
     }
-    char *const argv[] = {run_script.data(), nullptr};
+    std::string shell = "/bin/sh";
+    std::string option = "-c";
+    std::string script = RTL_SIM_SUPERVISOR_SCRIPT;
+    std::string name = "tt-umd-simulator-supervisor";
+    std::string run_script_arg = run_script;
+    std::string grace = std::to_string(LAUNCHER_STOP_GRACE.count());
+    char *const argv[] = {
+        shell.data(), option.data(), script.data(), name.data(), run_script_arg.data(), grace.data(), nullptr};
     pid_t pid = 0;
     if (rv == 0) {
-        rv = posix_spawn(&pid, run_script.c_str(), &file_actions, &attributes, argv, environ);
+        rv = posix_spawn(&pid, shell.c_str(), &file_actions, &attributes, argv, environ);
     }
     posix_spawnattr_destroy(&attributes);
     posix_spawn_file_actions_destroy(&file_actions);
+    close(supervisor_end);
+    if (rv != 0) {
+        close(ends[0]);
+    }
     UMD_ASSERT(rv == 0, error::RuntimeError, fmt::format("Failed to spawn simulator process: {}", std::strerror(rv)));
     log_info(tt::LogEmulationDriver, "Simulator process spawned with PID: {}", pid);
-    return pid;
+    return {pid, ends[0]};
 }
 
 // How the launcher @p pid ended, reaping it; nullopt while it still runs.
@@ -102,6 +147,33 @@ RtlSimSession::RtlSimSession(
         "RtlSimSession socket names must be distinct.");
     for (const std::string &name : sockets) {
         add_socket(name);
+    }
+}
+
+RtlSimSession::~RtlSimSession() {
+    if (supervisor_fd_ < 0) {
+        return;
+    }
+    // A run whose devices all told the simulator to exit ends by itself; any other end has the
+    // supervisor stop run.sh.
+    const bool clean =
+        std::all_of(channels_.begin(), channels_.end(), [](const auto &channel) { return channel->sent_exit(); });
+    if (clean) {
+        ::send(supervisor_fd_, CLEAN_END.data(), CLEAN_END.size(), MSG_NOSIGNAL);
+    }
+    ::close(supervisor_fd_);
+    if (supervisor_pid_ == 0) {
+        return;
+    }
+    // Reap the supervisor whenever it ends, rather than block here while run.sh winds down.
+    try {
+        std::thread([pid = supervisor_pid_] { waitpid(pid, nullptr, 0); }).detach();
+    } catch (const std::system_error &e) {
+        log_debug(
+            tt::LogEmulationDriver,
+            "Simulator supervisor {} left unreaped, no thread to wait for it: {}",
+            supervisor_pid_,
+            e.what());
     }
 }
 
@@ -153,7 +225,9 @@ void RtlSimSession::start(std::optional<std::chrono::milliseconds> ack_timeout) 
     }
 
     if (launch_simulator_) {
-        launcher_pid_ = spawn_simulator(simulator_directory_);
+        const Supervisor supervisor = spawn_supervised_simulator(simulator_directory_);
+        supervisor_pid_ = supervisor.pid;
+        supervisor_fd_ = supervisor.fd;
     }
 
     for (auto &host : hosts_) {
@@ -181,8 +255,12 @@ void RtlSimSession::start(std::optional<std::chrono::milliseconds> ack_timeout) 
             }
             const auto step = std::min(LAUNCHER_CHECK_INTERVAL, remaining);
             buf_size = hosts_[i]->recv_from_device(&buf_ptr, static_cast<int>(step.count()));
-            if (buf_size == 0 && launcher_pid_ != 0) {
-                const std::optional<std::string> ended = launcher_end(launcher_pid_);
+            if (buf_size == 0 && supervisor_pid_ != 0) {
+                const std::optional<std::string> ended = launcher_end(supervisor_pid_);
+                if (ended.has_value()) {
+                    // Reaped, so its pid may already belong to another process.
+                    supervisor_pid_ = 0;
+                }
                 UMD_ASSERT(
                     !ended.has_value(),
                     error::RuntimeError,

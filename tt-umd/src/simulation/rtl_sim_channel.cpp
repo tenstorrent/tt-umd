@@ -86,8 +86,11 @@ void RtlSimChannel::detach(bool send_exit) {
     if (send_exit && started_) {
         log_info(tt::LogEmulationDriver, "Sending exit signal to remote...");
         send(create_message(DEVICE_COMMAND_EXIT, {0}, 0, 0, 0));
+        sent_exit_.store(true);
     }
 }
+
+bool RtlSimChannel::sent_exit() const { return sent_exit_.load(); }
 
 void RtlSimChannel::stop_receiving() {
     if (receiving_.exchange(false)) {

@@ -27,6 +27,7 @@
 #include <tt-logger/tt-logger.hpp>
 #include <utility>
 
+#include "rtl_sim_supervisor_script.hpp"
 #include "simulation/rtl_sim_channel.hpp"
 #include "simulation_device_generated.h"
 #include "tt-umd/utils/error.hpp"
@@ -42,35 +43,6 @@ constexpr std::chrono::seconds LAUNCHER_STOP_GRACE{30};
 
 // The message that tells the supervisor the run ended cleanly.
 constexpr std::string_view CLEAN_END = "clean\n";
-
-// Runs run.sh ($1) and exits with its status. The supervisor's fd 3 is one end of a socket whose other
-// end only this process holds, so the kernel closes it however this process ends. If it closes without
-// the clean end message, nothing will tell the simulator to exit, so the supervisor stops run.sh's whole
-// process group: SIGTERM, then SIGKILL once run.sh has ended or $2 seconds later.
-// run.sh runs in the foreground, since a non-interactive shell starts a background job with SIGINT and
-// SIGQUIT ignored. The shell catches SIGTERM, rather than ignoring it, to outlive the group's SIGTERM
-// and keep waiting for run.sh, which still starts with SIGTERM at its default.
-constexpr const char *SUPERVISOR_SCRIPT = R"(
-trap : TERM
-(
-    read -r end <&3
-    [ "$end" = clean ] && exit 0
-    trap '' TERM
-    kill -s TERM -- -$$
-    waited=0
-    while [ "$waited" -lt "$2" ] && kill -0 $$ 2>/dev/null; do
-        sleep 1
-        waited=$((waited + 1))
-    done
-    kill -s KILL -- -$$
-) &
-watcher=$!
-exec 3<&-
-"$1" 3<&-
-status=$?
-kill "$watcher" 2>/dev/null
-exit "$status"
-)";
 
 struct Supervisor {
     pid_t pid;
@@ -129,7 +101,7 @@ Supervisor spawn_supervised_simulator(const std::filesystem::path &simulator_dir
     }
     std::string shell = "/bin/sh";
     std::string option = "-c";
-    std::string script = SUPERVISOR_SCRIPT;
+    std::string script = RTL_SIM_SUPERVISOR_SCRIPT;
     std::string name = "tt-umd-simulator-supervisor";
     std::string run_script_arg = run_script;
     std::string grace = std::to_string(LAUNCHER_STOP_GRACE.count());

@@ -375,7 +375,9 @@ protected:
 };
 
 // A cluster of one MMIO chip and its remote chips (an N300, a TTSim wh_x2) broadcasts the whole Tensix grid through
-// the gateway's Ethernet firmware, silicon and simulation alike.
+// the gateway's Ethernet firmware, silicon and simulation alike. The firmware addresses chips by Ethernet coordinates,
+// so where the cluster description gives two chips the same coordinates (as UMD reads them on TTSim wh_x8, #4348) the
+// broadcast declines and writes nothing.
 TEST_F(ClusterBroadcastWriteFirmware, WholeTensixGridIsDeliveredByTheFirmware) {
     const std::set<ChipId> mmio_chips = cluster_->get_target_mmio_device_ids();
     const std::set<ChipId> remote_chips = cluster_->get_target_remote_device_ids();
@@ -387,8 +389,15 @@ TEST_F(ClusterBroadcastWriteFirmware, WholeTensixGridIsDeliveredByTheFirmware) {
     for (ChipId chip : cluster_->get_target_device_ids()) {
         chip_to_mmio_chip[chip] = mmio_chip;
     }
+    const std::unordered_map<ChipId, EthCoord>& chip_locations =
+        cluster_->get_cluster_description()->get_chip_locations();
+    std::set<EthCoord> distinct_locations;
+    for (const auto& [chip, location] : chip_locations) {
+        distinct_locations.insert(location);
+    }
+    const bool locations_are_unique = distinct_locations.size() == chip_locations.size();
     EthernetBroadcast eth_broadcast(
-        cluster_->get_cluster_description()->get_chip_locations(),
+        chip_locations,
         chip_to_mmio_chip,
         {{mmio_chip, cluster_->get_remote_chip(*remote_chips.begin())->get_remote_communication()}});
     const std::vector<uint32_t> data = payload(1024);
@@ -406,9 +415,10 @@ TEST_F(ClusterBroadcastWriteFirmware, WholeTensixGridIsDeliveredByTheFirmware) {
         /*use_translated_coords=*/false);
     cluster_->wait_for_non_mmio_flush();
 
-    ASSERT_TRUE(broadcast);
+    ASSERT_EQ(broadcast, locations_are_unique);
+    const std::vector<uint32_t> zeros(data.size(), 0);
     for (ChipId chip : cluster_->get_target_device_ids()) {
-        expect_cores_hold(chip, tensix_cores_noc0(chip), data);
+        expect_cores_hold(chip, tensix_cores_noc0(chip), broadcast ? data : zeros);
     }
 }
 

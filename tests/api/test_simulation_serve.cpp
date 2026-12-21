@@ -255,6 +255,28 @@ TEST_F(SimulationServerServing, ShutdownWithoutAHandlerIsOnlyAcknowledged) {
     EXPECT_EQ(readback, SERVED_PATTERN);
 }
 
+TEST_F(SimulationServerServing, FailedRequestIsAnsweredWithAnErrorAndServingGoesOn) {
+    const auto server = serve_all();
+    const tt::ChipId chip = devices_.begin()->first;
+    SimulationClient client(server->sockets().at(chip));
+    client.attach();
+    // A WRITE carrying fewer bytes than its size fails before it reaches the device, on any backend.
+    SimulationServerRequest malformed_write;
+    malformed_write.command = SimulationServerCommand::WRITE;
+    const CoreCoord core = first_tensix(chip);
+    malformed_write.x = static_cast<uint32_t>(core.x);
+    malformed_write.y = static_cast<uint32_t>(core.y);
+    malformed_write.address = SERVED_L1_ADDRESS;
+    malformed_write.size = 8;
+    malformed_write.data = {0xDE, 0xAD, 0xBE, 0xEF};
+
+    const SimulationServerResponse response = decode_response(client.transact(encode(malformed_write)));
+
+    EXPECT_NE(response.status, 0);
+    EXPECT_TRUE(response.data.empty());
+    EXPECT_EQ(request_device_info(client).status, 0);
+}
+
 TEST_F(SimulationServerServing, DestroyingTheServerRemovesItsSockets) {
     auto server = serve_all();
     const std::map<tt::ChipId, std::filesystem::path> sockets = server->sockets();

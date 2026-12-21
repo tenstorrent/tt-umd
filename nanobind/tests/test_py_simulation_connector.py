@@ -401,6 +401,24 @@ class TestSimulationConnectorServeSilicon(ServingTestCase):
             tt_umd.SimulationBackendType.TTSIM,
         )
 
+    def test_client_reads_what_a_served_remote_chip_wrote(self):
+        mmio_chips = self.cluster_descriptor.get_chips_with_mmio()
+        remote_chips = [
+            chip
+            for chip in self.cluster_descriptor.get_all_chips()
+            if chip not in mmio_chips
+        ]
+        if not remote_chips:
+            self.skipTest("No chip is reached through another (needs n300 or Galaxy).")
+        remote = remote_chips[0]
+
+        client_devices = self.attach_client()
+
+        self.assertEqual(
+            write_and_read_back(self.devices[remote], client_devices[remote]),
+            0xDEADBEEF,
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

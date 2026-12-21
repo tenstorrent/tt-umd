@@ -174,6 +174,17 @@ void ClusterDescriptor::add_chip(ChipId chip_id, ChipDescription chip) {
     if (chip.board_id.has_value()) {
         add_chip_to_board(chip_id, *chip.board_id);
     }
+    if (chip.extended_board_id.has_value()) {
+        // Checked here so that the getter's 20 hex digit format holds for every source, hand-edited YAML included.
+        const std::string &extended_board_id = *chip.extended_board_id;
+        UMD_ASSERT(
+            extended_board_id.size() == 20 &&
+                extended_board_id.find_first_not_of("0123456789abcdef") == std::string::npos,
+            error::RuntimeError,
+            fmt::format(
+                "Extended board ID '{}' of chip {} is not 20 lowercase hex digits.", extended_board_id, chip_id));
+        chip_extended_board_ids.emplace(chip_id, std::move(*chip.extended_board_id));
+    }
     // Placeholder ids are stable within the process but don't name a physical chip.
     chip_unique_ids.emplace(chip_id, chip.unique_id.value_or(static_cast<uint64_t>(chip_id) << 32));
     if (chip.eth_coord.has_value()) {
@@ -370,6 +381,7 @@ void ClusterDescriptor::apply_chip_id_remapping(
     remap_map_keys(remapped->chip_pcie_lane_counts, desc->chip_pcie_lane_counts, old_to_new);
     remap_map_keys(remapped->harvesting_masks_map, desc->harvesting_masks_map, old_to_new);
     remap_map_keys(remapped->asic_locations, desc->asic_locations, old_to_new);
+    remap_map_keys(remapped->chip_extended_board_ids, desc->chip_extended_board_ids, old_to_new);
     remap_map_keys(remapped->active_eth_channels, desc->active_eth_channels, old_to_new);
     remap_map_keys(remapped->idle_eth_channels, desc->idle_eth_channels, old_to_new);
     remap_map_keys(
@@ -567,6 +579,7 @@ std::unique_ptr<ClusterDescriptor> ClusterDescriptor::create_constrained_cluster
     desc->fw_bundle_version = full_cluster_desc->fw_bundle_version;
 
     desc->chip_to_board_id = filter_chip_collection(full_cluster_desc->chip_to_board_id, visible_chips);
+    desc->chip_extended_board_ids = filter_chip_collection(full_cluster_desc->chip_extended_board_ids, visible_chips);
     for (const auto &[chip_id, board_id] : desc->chip_to_board_id) {
         desc->board_to_chips[board_id].insert(chip_id);
     }
@@ -934,6 +947,12 @@ void load_chips_from_connectivity_descriptor(const YAML::Node &yaml, ClusterDesc
         }
     }
 
+    if (yaml["chip_extended_board_ids"]) {
+        for (const auto &[chip, extended_board_id] : yaml["chip_extended_board_ids"].as<std::map<int, std::string>>()) {
+            described_chip(description, chip).extended_board_id = extended_board_id;
+        }
+    }
+
     if (yaml["chip_pci_bdfs"]) {
         for (const auto &[chip, bdf] : yaml["chip_pci_bdfs"].as<std::map<int, std::string>>()) {
             described_chip(description, chip).pci_bdf = bdf;
@@ -1290,6 +1309,19 @@ std::string ClusterDescriptor::serialize() const {
     }
     out << YAML::EndMap;
 
+    // Only boards flashed with a 20-digit board ID have one, so descriptors of other systems leave the section out.
+    if (!chip_extended_board_ids.empty()) {
+        out << YAML::Key << "chip_extended_board_ids" << YAML::Value << YAML::BeginMap;
+        const std::map<ChipId, std::string> sorted_extended_board_ids(
+            chip_extended_board_ids.begin(), chip_extended_board_ids.end());
+        for (const auto &[chip_id, extended_board_id] : sorted_extended_board_ids) {
+            // UMD reads the value back as a string either way, but other YAML readers, such as Python's
+            // yaml.safe_load, would turn an ID made only of decimal digits into a number and drop leading zeros.
+            out << YAML::Key << chip_id << YAML::Value << YAML::DoubleQuoted << extended_board_id;
+        }
+        out << YAML::EndMap;
+    }
+
     out << YAML::Key << "chip_pci_bdfs" << YAML::Value << YAML::BeginMap;
     std::map<ChipId, std::string> pci_bdfs_map =
         std::map<ChipId, std::string>(chip_pci_bdfs.begin(), chip_pci_bdfs.end());
@@ -1378,6 +1410,14 @@ uint64_t ClusterDescriptor::get_board_id_for_chip(const ChipId chip) const {
         return it->second;
     }
     UMD_THROW(error::RuntimeError, fmt::format("Chip to board mapping for chip {} not found.", chip));
+}
+
+std::optional<std::string> ClusterDescriptor::get_extended_board_id_for_chip(const ChipId chip) const {
+    auto it = chip_extended_board_ids.find(chip);
+    if (it == chip_extended_board_ids.end()) {
+        return std::nullopt;
+    }
+    return it->second;
 }
 
 std::unordered_set<ChipId> ClusterDescriptor::get_board_chips(const uint64_t board_id) const {

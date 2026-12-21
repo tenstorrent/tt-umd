@@ -371,12 +371,6 @@ public:
     FirmwareBundleVersion get_firmware_version([[maybe_unused]] NocId noc = NocId::DEFAULT_NOC);
 
     /**
-     * Interface to the device's management firmware. Owned by the model, so never null; created
-     * with the device, initialized by init_device() through DeviceFirmware::init_firmware().
-     */
-    DeviceFirmware *get_device_firmware() const;
-
-    /**
      * @brief Waits for the device's management firmware to signal that it is fully initialized and operational.
      *
      * Part of init_device(), which also builds the SocDescriptor; call this alone only when the firmware
@@ -416,6 +410,14 @@ public:
         const CoreCoord eth_core,
         const std::chrono::milliseconds timeout_ms = timeout::ETH_TRAINING_TIMEOUT,
         NocId noc = NocId::DEFAULT_NOC);
+
+    /**
+     * @brief Reads the hardware link training status of a specific Ethernet core.
+     * @param eth_core The target Ethernet core coordinates.
+     * @param noc Physical network to route the transaction over. Defaults to NocId::DEFAULT_NOC.
+     * @return EthTrainingStatus The current training status of the specified core.
+     */
+    EthTrainingStatus get_eth_core_training_status(CoreCoord eth_core, NocId noc = NocId::DEFAULT_NOC);
 
     /**
      * @brief Waits for the specified DRAM channel to complete its hardware training and calibration.
@@ -716,6 +718,9 @@ private:
 
     void construct_soc_descriptor(const std::shared_ptr<SocArchDescriptor> &soc_arch_descriptor, NocId noc);
     void set_soc_descriptor(const SocDescriptor &soc_descriptor);
+
+    // Owned by the model, so never null; created with the device, initialized by init_device().
+    DeviceFirmware *get_device_firmware() const;
 
     xy_pair resolve_coordinate(CoreCoord core, NocId noc) const;
 

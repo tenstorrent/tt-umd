@@ -89,25 +89,32 @@ std::array<uint32_t, QuasarSmcMessageQueue::MESSAGE_WORDS> QuasarSmcMessageQueue
         fmt::format("The SMC at 0x{:x} has published no message queue in its queue info block.", smc_base_));
     const uint64_t queue = smc_base_ + (queue_pointer & SMC_LOCAL_OFFSET_MASK);
 
-    // Responses are not tagged with the request they answer. Dropping those already waiting keeps
-    // a timed-out caller's response from shifting every later caller's result by one.
-    const uint32_t response_wptr = read_word(device_protocol_, queue + RESPONSE_WPTR_OFFSET);
-    uint32_t response_rptr = read_word(device_protocol_, queue + RESPONSE_RPTR_OFFSET);
-    if (response_rptr != response_wptr) {
-        log_debug(LogUMD, "Discarding stale responses in the message queue of the SMC at 0x{:x}.", smc_base_);
-        response_rptr = response_wptr;
-        write_word(device_protocol_, queue + RESPONSE_RPTR_OFFSET, response_rptr);
+    // Only the host writes the request write pointer, so it is read once; the firmware advances the
+    // request read pointer as it takes requests and the response write pointer as it answers them.
+    // Besides a free request slot, this waits until fewer than four requests are unanswered, counting
+    // one the firmware has taken but not yet answered: the firmware takes no request while the four
+    // response slots are full, so a fifth answer due would leave this request untaken.
+    uint32_t request_wptr = read_word(device_protocol_, queue + REQUEST_WPTR_OFFSET);
+    uint32_t response_wptr = 0;
+    const auto start = std::chrono::steady_clock::now();
+    while (true) {
+        const uint32_t request_rptr = read_word(device_protocol_, queue + REQUEST_RPTR_OFFSET);
+        if ((request_wptr - request_rptr) % POINTER_MODULUS < SLOT_COUNT) {
+            response_wptr = read_word(device_protocol_, queue + RESPONSE_WPTR_OFFSET);
+            if ((request_wptr - response_wptr) % POINTER_MODULUS < SLOT_COUNT) {
+                break;
+            }
+        }
+        utils::check_timeout(
+            start, timeout, fmt::format("Timed out waiting for room in the SMC message queue at 0x{:x}.", queue));
     }
 
-    // Only the host writes the request write pointer, so it is read once; the firmware advances the
-    // read pointer as it takes requests.
-    uint32_t request_wptr = read_word(device_protocol_, queue + REQUEST_WPTR_OFFSET);
-    const auto start = std::chrono::steady_clock::now();
-    while ((request_wptr - read_word(device_protocol_, queue + REQUEST_RPTR_OFFSET)) % POINTER_MODULUS >= SLOT_COUNT) {
-        utils::check_timeout(
-            start,
-            timeout,
-            fmt::format("Timed out waiting for a free request slot in the SMC message queue at 0x{:x}.", queue));
+    // Answers to earlier calls that gave up are consumed to free their response slots. Answers given
+    // after the last read above belong to requests the wait already counted, so the four response
+    // slots hold the answers still due: at most three earlier requests and this one.
+    if (read_word(device_protocol_, queue + RESPONSE_RPTR_OFFSET) != response_wptr) {
+        log_debug(LogUMD, "Discarding stale responses in the message queue of the SMC at 0x{:x}.", smc_base_);
+        write_word(device_protocol_, queue + RESPONSE_RPTR_OFFSET, response_wptr);
     }
 
     device_protocol_->write_ctrl(
@@ -117,6 +124,7 @@ std::array<uint32_t, QuasarSmcMessageQueue::MESSAGE_WORDS> QuasarSmcMessageQueue
         SLOT_SIZE,
         NocId::NOC0,
         RegisterAccessWidth::BITS32);
+    const uint32_t request_index = request_wptr;
     request_wptr = (request_wptr + 1) % POINTER_MODULUS;
     write_word(device_protocol_, queue + REQUEST_WPTR_OFFSET, request_wptr);
 
@@ -131,7 +139,10 @@ std::array<uint32_t, QuasarSmcMessageQueue::MESSAGE_WORDS> QuasarSmcMessageQueue
         NocId::NOC0,
         RegisterAccessWidth::BITS64);
 
-    while (read_word(device_protocol_, queue + RESPONSE_WPTR_OFFSET) == response_rptr) {
+    // Responses carry no tag, but the firmware answers every request it takes exactly once, in
+    // order, so this request's response is the one that moves the response write pointer past its
+    // index. Responses to earlier requests that arrive meanwhile are skipped.
+    while (read_word(device_protocol_, queue + RESPONSE_WPTR_OFFSET) != request_wptr) {
         utils::check_timeout(
             start,
             timeout,
@@ -142,11 +153,11 @@ std::array<uint32_t, QuasarSmcMessageQueue::MESSAGE_WORDS> QuasarSmcMessageQueue
     device_protocol_->read_ctrl(
         response.data(),
         NO_CORE,
-        slot_address(queue, RESPONSE_SLOTS_OFFSET, response_rptr),
+        slot_address(queue, RESPONSE_SLOTS_OFFSET, request_index),
         SLOT_SIZE,
         NocId::NOC0,
         RegisterAccessWidth::BITS32);
-    write_word(device_protocol_, queue + RESPONSE_RPTR_OFFSET, (response_rptr + 1) % POINTER_MODULUS);
+    write_word(device_protocol_, queue + RESPONSE_RPTR_OFFSET, request_wptr);
 
     return response;
 }

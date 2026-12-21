@@ -40,14 +40,13 @@ public:
      * Sends one request and waits for the firmware's response.
      *
      * The queue is looked up on every call, so a call made before the firmware has published it
-     * fails rather than writing through a null pointer. Responses already waiting in the ring when
-     * the call starts, such as one an earlier call gave up on, are discarded rather than returned.
-     * A response to an earlier call that timed out can still arrive after that point and be
-     * returned in place of this call's own.
+     * fails rather than writing through a null pointer. The call returns the response to its own
+     * request; responses to earlier calls that gave up are discarded, whether already in the ring
+     * or arriving while it waits.
      *
      * @param header Request word 0, passed to the firmware unchanged.
      * @param args Request words 1 to 7, in order; words not given are sent as zero.
-     * @param timeout Bounds the wait for a free request slot and the response together. Zero waits
+     * @param timeout Bounds the wait for room in the queue and the response together. Zero waits
      *        without limit.
      * @returns The response's eight words as the firmware wrote them.
      * @throws error::RuntimeError if more than seven args are given, if the firmware has not

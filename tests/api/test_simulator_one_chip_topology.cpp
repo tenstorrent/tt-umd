@@ -5,8 +5,8 @@
 // Topology discovery of a simulator that declares no topology and has none to enumerate: a Quasar TTSim image, or an
 // RTL simulator build without an ip_layout.yaml. Discovery gives it one chip, chip 0. The suite runs when
 // TT_UMD_SIMULATOR names such a Quasar simulator and skips otherwise; TTSimDeclaredQuasar declares a topology beside a
-// copy of the Quasar TTSim image instead. RtlBuildTargetDevices needs no simulator: the
-// ids it selects are refused before anything is launched.
+// copy of the Quasar TTSim image instead. RtlBuildTargetDevices and RtlBuildArchRefusals need no simulator: the
+// ids and descriptors they pass are refused before anything is launched.
 
 #include <gtest/gtest.h>
 
@@ -220,4 +220,26 @@ TEST_F(RtlBuildTargetDevices, UnknownDeviceOfAnIpLayoutIsRefused) {
     EXPECT_THROW(
         TopologyDiscovery::discover(simulation_discovery_options(layout_.directory(), {2})),
         error::UmdException<error::RuntimeError>);
+}
+
+// The same scratch build, which ships a Quasar soc_descriptor.yaml: a descriptor of another architecture is refused
+// before anything is launched.
+using RtlBuildArchRefusals = RtlBuildTargetDevices;
+
+TEST_F(RtlBuildArchRefusals, SocDescriptorOfAnotherArchIsRefused) {
+    TopologyDiscoveryOptions options = simulation_discovery_options(layout_.directory());
+    options.soc_descriptor_path = test_utils::get_soc_desc_path("wormhole_b0_8x10.yaml");
+
+    EXPECT_THROW(TopologyDiscovery::discover(options), error::UmdException<error::RuntimeError>);
+}
+
+TEST_F(RtlBuildArchRefusals, ClusterRefusesACallerDescriptorOfAnotherArch) {
+    const std::unique_ptr<ClusterDescriptor> wormhole =
+        ClusterDescriptor::create_from_yaml(test_utils::get_cluster_desc_path("wormhole_N150.yaml"));
+    ClusterOptions options;
+    options.chip_type = ChipType::SIMULATION;
+    options.simulator_directory = layout_.directory();
+    options.cluster_descriptor = wormhole.get();
+
+    EXPECT_THROW(Cluster{options}, error::UmdException<error::RuntimeError>);
 }

@@ -414,6 +414,15 @@ jobs:
         run: |
           tt-metal/tt_metal/third_party/umd/build/test/umd/api/api_tests --gtest_filter="TTSimDiscoveryTest.*"
 
+      # Only a galaxy image is narrowed when one chip is selected; the whole image is still opened.
+      - name: Run UMD TTSimEnumeratedGalaxy on tt-sim wormhole x32
+        timeout-minutes: 5
+        env:
+          TT_UMD_SIMULATOR: ${{ github.workspace }}/sim_wh_x32/libttsim.so
+          TT_UMD_SIM_EXPECTED_CHIPS: 32
+        run: |
+          tt-metal/tt_metal/third_party/umd/build/test/umd/api/api_tests --gtest_filter="TTSimEnumeratedGalaxy.*"
+
       - name: Run UMD TTSimDeviceIOFixture on tt-sim blackhole
         timeout-minutes: 1
         env:
@@ -460,14 +469,16 @@ jobs:
           TT_UMD_SIMULATOR: ${{ github.workspace }}/sim_qsr/libttsim.so
         run: |
           tt-metal/tt_metal/third_party/umd/build/test/umd/api/api_tests \
-            --gtest_filter="OneChipSimulatorTopology.*:TTSimDeclaredQuasar.*:RtlBuildTargetDevices.*"
+            --gtest_filter="OneChipSimulatorTopology.*:TTSimDeclaredQuasar.*:RtlBuildTargetDevices.*:RtlBuildArchRefusals.*"
 
-      # RtlIpLayoutDiscovery fakes an RTL build with an ip_layout.yaml: a thread per socket plays the
-      # simulator, so it needs no simulator of its own. Closing each fake device takes ~5 s.
-      - name: Run UMD RTL ip_layout discovery against a fake simulator
-        timeout-minutes: 3
+      # RtlIpLayoutDiscovery and RtlOneChipDiscovery fake an RTL build, with and without an ip_layout.yaml: a
+      # thread per socket plays the simulator, so they need no simulator of their own. Closing each fake device
+      # takes ~5 s.
+      - name: Run UMD RTL discovery against a fake simulator
+        timeout-minutes: 4
         run: |
-          tt-metal/tt_metal/third_party/umd/build/test/umd/api/api_tests --gtest_filter="RtlIpLayoutDiscovery.*"
+          tt-metal/tt_metal/third_party/umd/build/test/umd/api/api_tests \
+            --gtest_filter="RtlIpLayoutDiscovery.*:RtlOneChipDiscovery.*"
 
       - name: Run UMD TTSimDeviceIOFixture on tt-sim quasar
         timeout-minutes: 1

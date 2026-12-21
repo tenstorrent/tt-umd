@@ -732,6 +732,26 @@ TEST_F(TTSimEnumeratedTopology, TargetingChipZeroDiscoversItsWholeBoard) {
     EXPECT_EQ(devices.size(), chips_);
 }
 
+// A wormhole galaxy image is many boards, so selecting one chip narrows discovery to it. specs/ttsim/multichip.md:
+// a WH galaxy chip reports ASIC location 1 + chip / 4, so image chip 5 reports 2 where image chip 0 reports 1.
+class TTSimEnumeratedGalaxy : public TTSimEnumeratedTopology {
+protected:
+    void SetUp() override {
+        TTSimEnumeratedTopology::SetUp();
+        if (!IsSkipped() && (chips_ <= 2 || arch_ != tt::ARCH::WORMHOLE_B0)) {
+            GTEST_SKIP() << "Only a wormhole galaxy image is narrowed to a selected chip.";
+        }
+    }
+};
+
+TEST_F(TTSimEnumeratedGalaxy, TargetedChipIsRenumberedFromZero) {
+    const auto [cluster_desc, devices] = TopologyDiscovery::discover(simulation_discovery_options(image_, {5}));
+
+    EXPECT_EQ(cluster_desc->get_number_of_chips(), 1u);
+    EXPECT_EQ(chips_of(devices), (std::set<tt::ChipId>{0}));
+    EXPECT_EQ(devices.at(0)->get_asic_location(), 2);
+}
+
 TEST_F(TTSimEnumeratedTopology, UnknownTargetDeviceIsRefused) {
     EXPECT_THROW(
         TopologyDiscovery::discover(simulation_discovery_options(image_, {99})),

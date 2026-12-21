@@ -109,6 +109,16 @@ class TestSimulationDiscovery(unittest.TestCase):
         self.assertGreaterEqual(len(devices), 1)
         self.assertEqual(len(devices), len(cluster_descriptor.get_all_chips()))
 
+    def test_target_devices_select_chip_zero(self):
+        """CI runs this class on the one-chip sim_bh image."""
+        options = self.discovery_options(self.simulator)
+        options.simulation.target_devices = {0}
+
+        cluster_descriptor, devices = tt_umd.TopologyDiscovery.discover(options)
+
+        self.assertEqual(len(devices), 1)
+        self.assertEqual(cluster_descriptor.get_all_chips(), {0})
+
     def test_unknown_target_device_raises(self):
         options = self.discovery_options(self.simulator)
         options.simulation.target_devices = {99}

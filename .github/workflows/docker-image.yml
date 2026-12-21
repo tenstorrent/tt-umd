@@ -49,6 +49,13 @@ jobs:
           # rebuild when that file changes and CI quietly serves the one built from the old content.
           # Every source here happens to be a shell script today; this does not depend on that.
           FILES="$DOCKERFILE"
+          # This step reads only COPY, so an ADD source (a file, URL or archive) would be left out of
+          # the hash and CI would serve a stale image. Fail instead of skipping it.
+          if ADD_LINES=$(grep -niE '^[[:space:]]*ADD[[:space:]]' "$DOCKERFILE"); then
+            echo "::error::$DOCKERFILE uses ADD, which this step cannot hash into the image tag;" \
+                 "use COPY or extend this step: $(echo "$ADD_LINES" | tr '\n' ' ')"
+            exit 1
+          fi
           # A COPY source is relative to the build context; flags and the destination are not
           # sources, and the destinations here are all absolute. A COPY --from line reads from another
           # stage or image, not the build context, so it has no source to hash and is skipped whole.

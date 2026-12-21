@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include <arpa/inet.h>
+#include <fcntl.h>
 #include <flatbuffers/flatbuffer_builder.h>
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
@@ -11,17 +12,22 @@
 #include <nng/nng.h>
 #include <nng/protocol/pair1/pair.h>
 #include <sys/socket.h>
+#include <sys/types.h>
 #include <unistd.h>
 
 #include <array>
 #include <atomic>
+#include <cctype>
 #include <chrono>
+#include <csignal>
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <sstream>
 #include <string>
 #include <thread>
@@ -59,6 +65,81 @@ int free_port() {
     EXPECT_TRUE(ok) << "could not reserve a local port";
     return ntohs(addr.sin_port);
 }
+
+// The pids of this process's children, running or zombie.
+std::set<pid_t> child_pids() {
+    std::set<pid_t> children;
+    for (const std::filesystem::directory_entry& entry : std::filesystem::directory_iterator("/proc")) {
+        const std::string name = entry.path().filename();
+        if (!std::isdigit(static_cast<unsigned char>(name[0]))) {
+            continue;
+        }
+        std::ifstream stat_file(entry.path() / "stat");
+        std::string stat;
+        // A process that ended since the listing has no stat left to read.
+        if (!std::getline(stat_file, stat)) {
+            continue;
+        }
+        // The parent's pid follows the state, after the command name, which may itself hold spaces.
+        std::istringstream fields(stat.substr(stat.rfind(')') + 1));
+        char state = 0;
+        pid_t parent = 0;
+        fields >> state >> parent;
+        if (parent == ::getpid()) {
+            children.insert(std::stoi(name));
+        }
+    }
+    return children;
+}
+
+// Keeps every fd but the standard ones from processes this one starts. close_range() could do it in one
+// call, but needs a newer kernel than CI has.
+void set_close_on_exec_on_inherited_fds() {
+    for (const std::filesystem::directory_entry& entry : std::filesystem::directory_iterator("/proc/self/fd")) {
+        const int fd = std::stoi(entry.path().filename());
+        if (fd > STDERR_FILENO) {
+            ::fcntl(fd, F_SETFD, ::fcntl(fd, F_GETFD) | FD_CLOEXEC);
+        }
+    }
+}
+
+// Whether process @p pid has ended. An orphan stays a zombie until init reaps it, which counts as ended.
+bool has_ended(pid_t pid) {
+    std::ifstream stat_file("/proc/" + std::to_string(pid) + "/stat");
+    std::string stat;
+    if (!std::getline(stat_file, stat)) {
+        return true;
+    }
+    // The state follows the command name, which may itself hold spaces.
+    return stat.at(stat.rfind(')') + 2) == 'Z';
+}
+
+// While alive, the process ignores SIGINT and the calling thread blocks SIGTERM, as a host application may.
+class HostSignalSettings {
+public:
+    HostSignalSettings() {
+        struct sigaction ignore = {};
+        ignore.sa_handler = SIG_IGN;
+        sigemptyset(&ignore.sa_mask);
+        sigaction(SIGINT, &ignore, &saved_sigint_);
+        sigset_t sigterm;
+        sigemptyset(&sigterm);
+        sigaddset(&sigterm, SIGTERM);
+        pthread_sigmask(SIG_BLOCK, &sigterm, &saved_mask_);
+    }
+
+    ~HostSignalSettings() {
+        pthread_sigmask(SIG_SETMASK, &saved_mask_, nullptr);
+        sigaction(SIGINT, &saved_sigint_, nullptr);
+    }
+
+    HostSignalSettings(const HostSignalSettings&) = delete;
+    HostSignalSettings& operator=(const HostSignalSettings&) = delete;
+
+private:
+    struct sigaction saved_sigint_ = {};
+    sigset_t saved_mask_{};
+};
 
 // What the mock remote answers a read of the word at @p addr on core (@p x, @p y): unique per core
 // and word, so a response handed to the wrong request is caught.
@@ -160,6 +241,7 @@ while [ -d "$dir" ]; do sleep 0.1; done
         }
         unsetenv("TT_SIMULATOR_LOCALHOST");
         unsetenv("TT_UMD_RTL_SIM_ACK_TIMEOUT_S");
+        unsetenv(HOST_DIR_VARIABLE);
         std::filesystem::remove_all(dir_);
     }
 
@@ -185,6 +267,9 @@ while [ -d "$dir" ]; do sleep 0.1; done
         }
         return std::filesystem::exists(dir_ / name);
     }
+
+    // Hands this test's directory to a death test's child, which has one of its own.
+    static constexpr const char* HOST_DIR_VARIABLE = "TT_UMD_TEST_RTL_SIM_HOST_DIR";
 
     std::filesystem::path dir_;
     std::vector<std::string> names_;
@@ -281,6 +366,118 @@ TEST_F(RtlSimSessionTest, StopsTheLauncherWhenTheSimulatorIsNotToldToExit) {
     }
 
     EXPECT_TRUE(waits_for_file("stopped"));
+}
+
+// The host process is killed while it waits for the simulator's ack, as on a CI timeout.
+TEST_F(RtlSimSessionTest, StopsTheLauncherWhenTheHostIsKilled) {
+    add_socket("ut_a");
+    // The host is a fresh process, since a forked one can't use NNG once this process has. It reruns
+    // this test up to EXPECT_EXIT, so it keeps the directory set here rather than setting its own.
+    setenv(HOST_DIR_VARIABLE, dir_.c_str(), /*overwrite=*/0);
+    GTEST_FLAG_SET(death_test_style, "threadsafe");
+
+    EXPECT_EXIT(
+        {
+            // Its own directory goes unused, and it never reaches TearDown() to remove it.
+            std::filesystem::remove_all(dir_);
+            dir_ = std::getenv(HOST_DIR_VARIABLE);
+            // EXPECT_EXIT waits until every holder of its status pipe has exited, so the launcher tree
+            // must not inherit it, or a run.sh left running would hang the test instead of failing it.
+            set_close_on_exec_on_inherited_fds();
+            RtlSimSession session(dir_, {"ut_a"});
+            std::thread host([&] { session.start(std::chrono::minutes(1)); });
+            if (!waits_for_file("launched_with")) {
+                std::_Exit(1);
+            }
+            std::raise(SIGKILL);
+        },
+        ::testing::KilledBySignal(SIGKILL),
+        "");
+    EXPECT_TRUE(waits_for_file("stopped"));
+}
+
+// What run.sh starts is stopped with it, so that a job it started, like a remote emulator run, doesn't
+// outlive the host either.
+TEST_F(RtlSimSessionTest, StopsEveryProcessTheLauncherStarted) {
+    add_socket("ut_a");
+    // Left alone, the background process runs until TearDown() removes the directory.
+    write_run_script(R"(dir=$(dirname "$0")
+(while [ -d "$dir" ]; do sleep 0.1; done) &
+echo $! > "$dir/background_pid.tmp"
+mv "$dir/background_pid.tmp" "$dir/background_pid"
+while [ -d "$dir" ]; do sleep 0.1; done
+)");
+    pid_t background = 0;
+    {
+        RtlSimSession session(dir_, {"ut_a"});
+        EXPECT_THROW(session.start(std::chrono::milliseconds(200)), std::exception);
+        ASSERT_TRUE(waits_for_file("background_pid"));
+        std::ifstream(dir_ / "background_pid") >> background;
+    }
+    ASSERT_GT(background, 0);
+
+    for (int attempt = 0; attempt < 100 && !has_ended(background); attempt++) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    }
+    EXPECT_TRUE(has_ended(background));
+}
+
+// run.sh can be stopped, and isn't hit by the terminal's Ctrl+C, whatever signals the host application
+// ignores or blocks. Only the stop signals are checked, since glibc can't reset its internal ones.
+TEST_F(RtlSimSessionTest, LaunchesWithDefaultSignals) {
+    add_socket("ut_a");
+    write_run_script(R"sh(dir=$(dirname "$0")
+grep -E '^Sig(Ign|Blk):' /proc/$$/status > "$dir/launched_as.tmp"
+echo "Session: $(cut -d ' ' -f 6 /proc/$$/stat)" >> "$dir/launched_as.tmp"
+mv "$dir/launched_as.tmp" "$dir/launched_as"
+while [ -d "$dir" ]; do sleep 0.1; done
+)sh");
+    {
+        const HostSignalSettings host_signals;
+        RtlSimSession session(dir_, {"ut_a"});
+        EXPECT_THROW(session.start(std::chrono::milliseconds(200)), std::exception);
+        ASSERT_TRUE(waits_for_file("launched_as"));
+    }
+
+    std::map<std::string, std::string> launched_as;
+    std::ifstream launched_as_file(dir_ / "launched_as");
+    std::string label;
+    std::string value;
+    while (launched_as_file >> label >> value) {
+        launched_as[label] = value;
+    }
+    ASSERT_EQ(launched_as.size(), 3u);
+    constexpr uint64_t stop_signals = (1ULL << (SIGINT - 1)) | (1ULL << (SIGQUIT - 1)) | (1ULL << (SIGTERM - 1));
+    EXPECT_EQ(std::stoull(launched_as["SigIgn:"], nullptr, 16) & stop_signals, 0u);
+    EXPECT_EQ(std::stoull(launched_as["SigBlk:"], nullptr, 16) & stop_signals, 0u);
+    EXPECT_NE(launched_as["Session:"], std::to_string(::getsid(0)));
+}
+
+// Each launcher is reaped once it ends, rather than staying this process's child as a zombie.
+TEST_F(RtlSimSessionTest, LeavesNoZombies) {
+    add_socket("ut_a");
+    const std::set<pid_t> earlier_children = child_pids();
+    for (int run = 0; run < 3; run++) {
+        RtlSimSession session(dir_, {"ut_a"});
+        EXPECT_THROW(session.start(std::chrono::milliseconds(200)), std::exception);
+    }
+
+    const auto children_left_by_the_sessions = [&] {
+        std::set<pid_t> left;
+        for (const pid_t pid : child_pids()) {
+            if (earlier_children.count(pid) == 0) {
+                left.insert(pid);
+            }
+        }
+        return left;
+    };
+    // Each launcher ends only after its run.sh has been stopped, so give them time.
+    std::set<pid_t> left = children_left_by_the_sessions();
+    for (int attempt = 0; attempt < 200 && !left.empty(); attempt++) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        left = children_left_by_the_sessions();
+    }
+    EXPECT_THAT(left, ::testing::IsEmpty());
 }
 
 TEST_F(RtlSimSessionTest, LetsTheLauncherFinishAfterTheSimulatorIsToldToExit) {

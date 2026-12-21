@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iostream>
 #include <memory>
 #include <optional>
@@ -26,6 +27,7 @@
 #include "tt-umd/types/arch.hpp"
 #include "tt-umd/types/cluster_descriptor_types.hpp"
 #include "tt-umd/types/core_coordinates.hpp"
+#include "tt-umd/types/noc_id.hpp"
 #include "tt-umd/types/xy_pair.hpp"
 #include "tt-umd/utils/common.hpp"
 #include "tt-umd/utils/error.hpp"
@@ -174,14 +176,54 @@ TEST(SocDescriptor, MemoryChannelsRejectNonMemoryCoreType) {
     EXPECT_THROW(soc_desc.get_num_memory_channels(CoreType::TENSIX), std::runtime_error);
 }
 
-// Quasar has no NOC1, so a SocDescriptor built from the arch rejects NOC1 translation.
-TEST(SocDescriptor, QuasarFromArchRejectsNoc1) {
+namespace {
+
+struct Noc1LookupCase {
+    std::string name;
+    std::function<void(const SocDescriptor&)> call;
+};
+
+}  // namespace
+
+class SocDescriptorQuasarNoNoc1 : public ::testing::TestWithParam<Noc1LookupCase> {};
+
+// Quasar has no NOC1, so a SocDescriptor lookup that has to resolve a core in NOC1 coordinates throws.
+TEST_P(SocDescriptorQuasarNoNoc1, Throws) {
     SocDescriptor soc_desc(std::make_shared<SocArchDescriptor>(tt::ARCH::QUASAR));
 
-    EXPECT_THROW(
-        soc_desc.translate_coord_to(CoreCoord(2, 2, CoreType::TENSIX, CoordSystem::NOC0), CoordSystem::NOC1),
-        error::UmdException<error::RuntimeError>);
+    EXPECT_THROW(GetParam().call(soc_desc), error::UmdException<error::RuntimeError>);
 }
+
+INSTANTIATE_TEST_SUITE_P(
+    NocLookups,
+    SocDescriptorQuasarNoNoc1,
+    ::testing::Values(
+        Noc1LookupCase{
+            "TranslateCoordToNoc1",
+            [](const SocDescriptor& soc) {
+                soc.translate_coord_to(CoreCoord(2, 2, CoreType::TENSIX, CoordSystem::NOC0), CoordSystem::NOC1);
+            }},
+        Noc1LookupCase{
+            "ChipCoordToTranslatedNoc1",
+            [](const SocDescriptor& soc) {
+                soc.translate_chip_coord_to_translated(
+                    CoreCoord(2, 2, CoreType::TENSIX, CoordSystem::NOC0), NocId::NOC1);
+            }},
+        Noc1LookupCase{
+            "BoundingRectangleNoc1", [](const SocDescriptor& soc) { soc.get_bounding_rectangle(CoordSystem::NOC1); }},
+        Noc1LookupCase{
+            "GetCoresNoc1", [](const SocDescriptor& soc) { soc.get_cores(CoreType::TENSIX, CoordSystem::NOC1); }},
+        Noc1LookupCase{
+            "GetCoordAtNoc1",
+            [](const SocDescriptor& soc) {
+                soc.get_coord_at({14, 9}, CoordSystem::NOC1);
+            }},
+        Noc1LookupCase{
+            "TranslateXyFromNoc1",
+            [](const SocDescriptor& soc) {
+                soc.translate_coord_to(tt_xy_pair(14, 9), CoordSystem::NOC1, CoordSystem::NOC0);
+            }}),
+    [](const ::testing::TestParamInfo<Noc1LookupCase>& info) { return info.param.name; });
 
 TEST(SocDescriptor, MemoryBankSizeQuasarDram) {
     SocDescriptor soc_desc(std::make_shared<SocArchDescriptor>(tt::ARCH::QUASAR));

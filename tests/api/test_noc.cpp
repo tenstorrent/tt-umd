@@ -485,8 +485,8 @@ TEST_P(TestNocTranslatedCoordinates, VerifyNocIdTranslatedCoordinatesMatch) {
         GTEST_SKIP() << "DRAM translated coordinate mapping on Blackhole needs investigation";
     }
 
-    // Quasar has no NOC1 coordinates to list.
-    if (arch == ARCH::QUASAR && coord_system == CoordSystem::NOC1) {
+    // Quasar has no NOC1: no NOC1 coordinates to list and no NOC1 to read over.
+    if (arch == ARCH::QUASAR && (coord_system == CoordSystem::NOC1 || noc_index == 1)) {
         GTEST_SKIP() << "Quasar has no NOC1";
     }
 

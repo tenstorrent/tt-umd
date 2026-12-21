@@ -69,6 +69,7 @@ inline std::vector<std::string> get_all_soc_descs() {
              "blackhole_140_arch.yaml",
              "blackhole_simulation_1x2.yaml",
              "blackhole_simulation_1x2_no_noc1.yaml",
+             "horizon_simulation_2x3.yaml",
              "quasar_simulation_1x1.yaml",
              "wormhole_b0_1x1.yaml",
              "wormhole_b0_1x1_no_noc1.yaml",

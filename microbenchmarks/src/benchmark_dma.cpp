@@ -11,8 +11,8 @@
 #include <vector>
 
 #include "tt-umd-workload/cluster.hpp"
-#include "tt-umd/system_memory/sysmem_buffer.hpp"
 #include "tt-umd/system_memory/system_memory_allocator.hpp"
+#include "tt-umd/system_memory/system_memory_buffer.hpp"
 #include "tt-umd/types/cluster_descriptor_types.hpp"
 #include "tt-umd/types/core_coordinates.hpp"
 #include "utils.hpp"
@@ -66,7 +66,8 @@ TEST_F(DMA, IOSpeed) {
 
     std::vector<uint8_t> data(max_batch_size);
     Chip* chip = cluster->get_chip(mmio_chip);
-    std::unique_ptr<SysmemBuffer> pinned_buffer = chip->get_system_memory_allocator()->allocate_buffer(max_batch_size);
+    std::unique_ptr<SystemMemoryBuffer> pinned_buffer =
+        chip->get_system_memory_allocator()->allocate_buffer(max_batch_size);
 
     const std::vector<std::string> context_variables = {"mode", "direction", "core", "coretype"};
     Bench bench;

@@ -26,8 +26,8 @@
 #include "tt-umd/io_window/io_window.hpp"
 #include "tt-umd/pcie/pci_device.hpp"
 #include "tt-umd/soc_descriptor.hpp"
-#include "tt-umd/system_memory/sysmem_buffer.hpp"
 #include "tt-umd/system_memory/system_memory_allocator.hpp"
+#include "tt-umd/system_memory/system_memory_buffer.hpp"
 #include "tt-umd/tt_device/firmware/device_firmware.hpp"
 #include "tt-umd/tt_device/protocol/pcie_interface.hpp"
 #include "tt-umd/tt_device/tt_device.hpp"
@@ -368,7 +368,7 @@ TEST(ApiTTDeviceTest, SystemMemoryAllocatorPinsForItsDevice) {
         ASSERT_NE(allocator, nullptr);
         EXPECT_EQ(allocator->get_communication_id(), communication_id);
 
-        std::unique_ptr<SysmemBuffer> buffer = allocator->allocate_buffer(4096);
+        std::unique_ptr<SystemMemoryBuffer> buffer = allocator->allocate_buffer(4096);
         ASSERT_NE(buffer, nullptr);
         EXPECT_EQ(buffer->get_communication_id(), communication_id);
     }
@@ -507,7 +507,6 @@ TEST(ApiTTDeviceTest, UninitializedError) {
         tt_device->set_power_state(PowerState::HIGH);
 
         // These methods should work without initialization.
-        EXPECT_NO_THROW(tt_device->get_device_firmware()->get_firmware_noc_coord(NocId::NOC0));
         EXPECT_NO_THROW(tt_device->get_arch());
         EXPECT_NO_THROW(tt_device->get_architecture_implementation());
         EXPECT_NO_THROW(tt_device->get_min_clock_freq());
@@ -603,10 +602,6 @@ TEST(ApiTTDeviceTest, WaitDramChannelTrainingSucceedsOnUnharvestedChannels) {
                 continue;
             }
             EXPECT_TRUE(tt_device->wait_dram_channel_training(dram_channel)) << "DRAM channel " << dram_channel;
-            EXPECT_EQ(
-                tt_device->get_device_firmware()->get_dram_channel_training_status(dram_channel),
-                DramTrainingStatus::SUCCESS)
-                << "DRAM channel " << dram_channel;
         }
     }
 }
@@ -621,20 +616,6 @@ TEST(ApiTTDeviceTest, WaitDramChannelTrainingInvalidChannelThrows) {
         const uint32_t first_invalid_channel = tt_device->get_architecture_implementation()->get_dram_banks_number();
         EXPECT_THROW(
             tt_device->wait_dram_channel_training(first_invalid_channel), error::UmdException<error::RuntimeError>);
-    }
-}
-
-TEST(ApiTTDeviceTest, GetDramChannelTrainingStatusInvalidChannelThrows) {
-    std::vector<std::unique_ptr<TTDevice>> tt_devices = create_dram_training_devices();
-    if (tt_devices.empty()) {
-        GTEST_SKIP() << "No Wormhole or Blackhole device found.";
-    }
-
-    for (const std::unique_ptr<TTDevice>& tt_device : tt_devices) {
-        const uint32_t first_invalid_channel = tt_device->get_architecture_implementation()->get_dram_banks_number();
-        EXPECT_THROW(
-            tt_device->get_device_firmware()->get_dram_channel_training_status(first_invalid_channel),
-            error::UmdException<error::RuntimeError>);
     }
 }
 

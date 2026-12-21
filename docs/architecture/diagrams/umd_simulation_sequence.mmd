@@ -2,7 +2,7 @@ sequenceDiagram
   autonumber
   participant CL as Cluster
   participant SC as SimulationChip
-  participant SD as SimulationTTDevice
+  participant SD as Simulated device (TTDevice + SimulationProtocol)
   participant COM as Communicator
   participant SIM as Simulator
   participant HOST as Simulation host (other process)
@@ -10,18 +10,18 @@ sequenceDiagram
   alt directory of live per-chip sockets: client
     CL->>SD: SimulationConnector::discover, per socket
     SD->>HOST: SimulationClient connect, GET_DEVICE_INFO, cluster descriptor
-    Note over SD: device class (TTSim or RTL) taken from the host's backend, no local simulator
-  else path is a .so: host, TTSimTTDevice
+    Note over SD: backend (TTSim or RTL) taken from the host's, no local simulator
+  else path is a .so: host, TTDevice over TTSimProtocol
     CL->>SD: simulation device factory
     SD->>COM: TTSimCommunicator
     COM->>SIM: dlopen libttsim (shared), dlsym
     SD->>SIM: libttsim_init, configure iATU + sysmem
-  else any other directory: host, RtlSimulationTTDevice
+  else any other directory: host, TTDevice over RtlSimProtocol
     CL->>SD: simulation device factory
     SD->>COM: RtlSimCommunicator in RtlSimSession
     COM->>COM: NNG listen, export NNG_SOCKET_ADDR
     COM->>SIM: spawn run.sh (skipped if TT_UMD_SIMULATOR_LAUNCH=0)
-    SIM-->>COM: ack (EXIT command), wait up to 60 min
+    SIM-->>COM: ack (EXIT command), wait up to 60 min, fail early if run.sh ends
     COM->>COM: start receive thread
   end
   Note over SD,HOST: A host can also serve its device on a socket (opt-in), which makes it the host clients attach to

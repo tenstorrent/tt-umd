@@ -39,7 +39,7 @@ std::unique_ptr<Pool> make_shared_pool(size_t slots, uint64_t uid, uint64_t harv
     if constexpr (std::is_constructible_v<Pool, size_t, uint64_t, uint64_t>) {
         return std::make_unique<Pool>(slots, uid, harvest_mask);
     } else {
-        UMD_THROW(error::RuntimeError, "SWEmuleTTDevice: this tt-emule dependency does not support TT_EMULE_CHIP_SHM");
+        UMD_THROW(error::RuntimeError, "SWEmule: this tt-emule dependency does not support TT_EMULE_CHIP_SHM");
     }
 }
 
@@ -138,7 +138,7 @@ void check_memory_end(Core& core, uint64_t addr, size_t size) {
     UMD_ASSERT(
         addr >= core.l1_size() || size <= core.l1_size() - addr,
         error::RuntimeError,
-        "SWEmuleTTDevice: access at " + std::to_string(addr) + " of " + std::to_string(size) +
+        "SWEmule: access at " + std::to_string(addr) + " of " + std::to_string(size) +
             " bytes runs past the core's memory");
 }
 
@@ -165,7 +165,7 @@ void check_in_memory(Core& core, uint64_t addr, size_t size) {
     UMD_ASSERT(
         addr <= core.l1_size() && size <= core.l1_size() - addr,
         error::RuntimeError,
-        "SWEmuleTTDevice: access at " + std::to_string(addr) + " of " + std::to_string(size) +
+        "SWEmule: access at " + std::to_string(addr) + " of " + std::to_string(size) +
             " bytes is outside the core's memory, and this tt-emule has no register window");
 }
 
@@ -218,7 +218,7 @@ uint64_t fold_harvest_masks(const HarvestingMasks& masks) {
     UMD_ASSERT(
         tensix_mask <= FIELD_MASK && dram_mask <= FIELD_MASK && eth_mask <= FIELD_MASK,
         error::RuntimeError,
-        "SWEmuleTTDevice: harvesting mask exceeds the " + std::to_string(FIELD_BITS) +
+        "SWEmule: harvesting mask exceeds the " + std::to_string(FIELD_BITS) +
             "-bit field width of the shared-segment key; widen the key before sharing this chip");
     return tensix_mask | (dram_mask << FIELD_BITS) | (eth_mask << (2 * FIELD_BITS));
 }
@@ -257,7 +257,7 @@ SWEmuleDeviceMemory::SWEmuleDeviceMemory(const SocDescriptor& soc_descriptor, st
         UMD_ASSERT(
             chip_uid.has_value(),
             error::RuntimeError,
-            "SWEmuleTTDevice: TT_EMULE_CHIP_SHM requests shared chip backing, but this chip has no unique id in the "
+            "SWEmule: TT_EMULE_CHIP_SHM requests shared chip backing, but this chip has no unique id in the "
             "cluster descriptor; a peer rank could never attach its L1");
         worker_pool_ = make_sized_shared_pool<tt_emule::L1Pool>(
             pool_size, static_cast<size_t>(l1_size_), *chip_uid, shm_harvest_mask_);
@@ -268,7 +268,7 @@ SWEmuleDeviceMemory::SWEmuleDeviceMemory(const SocDescriptor& soc_descriptor, st
     UMD_ASSERT(
         static_cast<size_t>(l1_size_) <= pool_slot_size(*worker_pool_),
         error::RuntimeError,
-        "SWEmuleTTDevice: worker_l1_size " + std::to_string(l1_size_) + " exceeds the L1Pool slot stride " +
+        "SWEmule: worker_l1_size " + std::to_string(l1_size_) + " exceeds the L1Pool slot stride " +
             std::to_string(pool_slot_size(*worker_pool_)) + "; adjacent cores' L1 would overlap");
 }
 
@@ -350,9 +350,9 @@ tt_emule::Core* SWEmuleDeviceMemory::get_core(tt_xy_pair translated_core_xy) {
         UMD_ASSERT(
             slot->second < worker_pool_->num_slots(),
             error::RuntimeError,
-            "SWEmuleTTDevice: slot " + std::to_string(slot->second) + " for core (" +
-                std::to_string(translated_core_xy.x) + "," + std::to_string(translated_core_xy.y) +
-                ") is outside the " + std::to_string(worker_pool_->num_slots()) + "-slot worker pool");
+            "SWEmule: slot " + std::to_string(slot->second) + " for core (" + std::to_string(translated_core_xy.x) +
+                "," + std::to_string(translated_core_xy.y) + ") is outside the " +
+                std::to_string(worker_pool_->num_slots()) + "-slot worker pool");
         core = std::make_unique<tt_emule::Core>(
             coord, worker_pool_->slot_ptr(slot->second), static_cast<size_t>(l1_size_));
     } else {

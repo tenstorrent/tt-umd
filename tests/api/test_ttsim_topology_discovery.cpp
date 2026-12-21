@@ -159,6 +159,31 @@ boards:
     - chips: [0]
 )";
 
+// The N300 image's topology with no chip harvested, so that a SoC descriptor with fewer cores than the chips have
+// still fits every chip's harvesting.
+constexpr const char* DECLARED_WORMHOLE_N300_UNHARVESTED = R"(arch:
+  0: wormhole_b0
+  1: wormhole_b0
+chips:
+  0: [0, 0, 0, 0]
+  1: [1, 0, 0, 0]
+chip_unique_ids:
+  0: 5550000
+  1: 5550001
+ethernet_connections:
+  - [{chip: 0, chan: 8}, {chip: 1, chan: 0}]
+  - [{chip: 0, chan: 9}, {chip: 1, chan: 1}]
+chips_with_mmio:
+  - 0: 0
+harvesting:
+  0: {noc_translation: true, harvest_mask: 0}
+  1: {noc_translation: true, harvest_mask: 0}
+boards:
+  - - board_id: 72058994491072686
+    - board_type: n300
+    - chips: [0, 1]
+)";
+
 constexpr const char* DECLARED_BLACKHOLE_UNHARVESTED = R"(arch:
   0: blackhole
 chips: {}
@@ -467,6 +492,22 @@ TEST_F(TTSimDeclaredTopology, DiscoveryBuildsDevicesFromTheShippedSocDescriptor)
     EXPECT_EQ(devices.at(0)->get_soc_descriptor().get_cores(shipped.core_type).size(), shipped.cores);
 }
 
+// The shipped wormhole_b0_1x1.yaml gives one Tensix core, so every chip Cluster opens, the remote one on an N300
+// included, has exactly one.
+TEST_F(TTSimDeclaredTopology, ClusterBuildsEveryChipFromTheShippedSocDescriptor) {
+    if (arch_ != tt::ARCH::WORMHOLE_B0) {
+        GTEST_SKIP() << "Only Wormhole ships a descriptor with fewer Tensix cores whose topology can be declared "
+                        "unharvested.";
+    }
+    const char* unharvested = chips_ == 1 ? DECLARED_WORMHOLE_UNHARVESTED : DECLARED_WORMHOLE_N300_UNHARVESTED;
+
+    Cluster cluster(simulation_cluster_options(declare(unharvested, "wormhole_b0_1x1.yaml")));
+
+    for (const auto& [chip, _] : declared_->unique_ids) {
+        EXPECT_EQ(cluster.get_soc_descriptor(chip).get_cores(tt::CoreType::TENSIX).size(), 1u) << "chip " << chip;
+    }
+}
+
 // The declaration harvests no Tensix core, but the image harvests some on chip 0, and the device's SoC descriptor
 // follows the image.
 TEST_F(TTSimDeclaredTopology, SocDescriptorHarvestingComesFromTheDevice) {
@@ -521,4 +562,20 @@ TEST_F(TTSimEnumeratedTopology, DiscoveryFindsEveryChipTheImageModels) {
 
     EXPECT_EQ(cluster_desc->get_number_of_chips(), chips_);
     EXPECT_EQ(devices.size(), chips_);
+}
+
+// A direct discover() of an image with no declared topology still builds its devices from the SoC descriptor shipped
+// beside the image, not from the built-in one.
+TEST_F(TTSimEnumeratedTopology, DiscoveryBuildsDevicesFromTheShippedSocDescriptor) {
+    if (chips_ != 1) {
+        GTEST_SKIP() << "The shipped descriptor with fewer cores cannot carry the Ethernet walk of a multi-chip image.";
+    }
+    const ShippedSocDescriptorCase& shipped = shipped_soc_descriptors().at(arch_);
+    const SimulatorLayout layout;
+    layout.add_soc_descriptor(shipped.soc_descriptor_name);
+
+    const auto [cluster_desc, devices] =
+        TopologyDiscovery::discover(simulation_discovery_options(layout.add_ttsim_library(image_)));
+
+    EXPECT_EQ(devices.at(0)->get_soc_descriptor().get_cores(shipped.core_type).size(), shipped.cores);
 }

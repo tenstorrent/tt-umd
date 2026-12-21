@@ -353,7 +353,7 @@ jobs:
         env:
           TT_UMD_SIMULATOR: ${{ github.workspace }}/sim_wh/libttsim.so
           DEVICE_IO_TESTS: "*TestDeviceIOFixture.*:*TestMulticastWriteFixture.*:TestDeviceIO.DMA*:\
-            SiliconAndSimulationCluster/ClusterReadWriteL1Test.*/Simulation"
+            SiliconAndSimulationCluster/ClusterReadWriteL1Test.*/Simulation:TestCluster.GetEthernetFirmware"
         run: |
           tt-metal/tt_metal/third_party/umd/build/test/umd/api/api_tests --gtest_filter="$DEVICE_IO_TESTS"
 
@@ -509,7 +509,7 @@ jobs:
         timeout-minutes: 1
         env:
           TT_UMD_SIMULATOR: ${{ github.workspace }}/sim_qsr/libttsim.so
-          DEVICE_IO_TESTS: "*TestDeviceIOFixture.*-CoreTypes/TestDeviceIOFixture.DynamicTLB_RW/DRAM"
+          DEVICE_IO_TESTS: "*TestDeviceIOFixture.*:SiliconAndSimulationCluster/ClusterReadWriteL1Test.ReadWriteEveryDramChannel/Simulation-CoreTypes/TestDeviceIOFixture.DynamicTLB_RW/DRAM"
         run: |
           tt-metal/tt_metal/third_party/umd/build/test/umd/api/api_tests --gtest_filter="$DEVICE_IO_TESTS"
 
@@ -550,7 +550,7 @@ jobs:
         env:
           TT_UMD_SIMULATOR: ${{ github.workspace }}/sim_wh_x2/libttsim.so
         run: |
-          tt-metal/tt_metal/third_party/umd/build/test/umd/api/api_tests --gtest_filter="*TestDeviceIOFixture.*:*TestMulticastWriteFixture.*"
+          tt-metal/tt_metal/third_party/umd/build/test/umd/api/api_tests --gtest_filter="*TestDeviceIOFixture.*:*TestMulticastWriteFixture.*:TestCluster.GetEthernetFirmware"
 
       - name: Run UMD TTSimDeviceIOFixture on tt-sim wormhole x2
         timeout-minutes: 1
@@ -729,7 +729,7 @@ jobs:
         env:
           TT_UMD_SIMULATOR: ${{ github.workspace }}/sim_wh/libttsim.so
           DEVICE_IO_TESTS: "*TestDeviceIOFixture.*:*TestMulticastWriteFixture.*:TestDeviceIO.DMA*:\
-            SiliconAndSimulationCluster/ClusterReadWriteL1Test.*/Simulation"
+            SiliconAndSimulationCluster/ClusterReadWriteL1Test.*/Simulation:TestCluster.GetEthernetFirmware"
         run: |
           build/test/umd/api/api_tests --gtest_filter="$DEVICE_IO_TESTS"
 
@@ -810,7 +810,7 @@ jobs:
         timeout-minutes: 1
         env:
           TT_UMD_SIMULATOR: ${{ github.workspace }}/sim_qsr/libttsim.so
-          DEVICE_IO_TESTS: "*TestDeviceIOFixture.*-CoreTypes/TestDeviceIOFixture.DynamicTLB_RW/DRAM"
+          DEVICE_IO_TESTS: "*TestDeviceIOFixture.*:SiliconAndSimulationCluster/ClusterReadWriteL1Test.ReadWriteEveryDramChannel/Simulation-CoreTypes/TestDeviceIOFixture.DynamicTLB_RW/DRAM"
         run: |
           build/test/umd/api/api_tests --gtest_filter="$DEVICE_IO_TESTS"
 
@@ -832,7 +832,7 @@ jobs:
         env:
           TT_UMD_SIMULATOR: ${{ github.workspace }}/sim_wh_x2/libttsim.so
         run: |
-          build/test/umd/api/api_tests --gtest_filter="*TestDeviceIOFixture.*:*TestMulticastWriteFixture.*"
+          build/test/umd/api/api_tests --gtest_filter="*TestDeviceIOFixture.*:*TestMulticastWriteFixture.*:TestCluster.GetEthernetFirmware"
 
       - name: Run UMD TTSimDeviceIOFixture on tt-sim wormhole x2
         timeout-minutes: 1

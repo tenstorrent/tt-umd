@@ -89,7 +89,7 @@ private:
     bool launch_simulator_;
     bool started_ = false;
     // The process that runs run.sh, and this process's end of its socket; 0 and -1 when this session
-    // doesn't launch run.sh.
+    // doesn't launch run.sh. The pid is also 0 once start() has reaped the process.
     pid_t supervisor_pid_ = 0;
     int supervisor_fd_ = -1;
 };

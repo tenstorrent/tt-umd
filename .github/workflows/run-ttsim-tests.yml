@@ -469,7 +469,7 @@ jobs:
         run: |
           tt-metal/tt_metal/third_party/umd/build/test/umd/api/api_tests --gtest_filter="$DEVICE_IO_TESTS"
 
-      # TTSim models no topology for Quasar, so discovery gives it one chip unless one is declared
+      # The Quasar image is one chip, enumerated as an unconnected chip unless a topology is declared
       # (TTSimDeclaredQuasar). RtlBuildTargetDevices needs no simulator: the chips it selects of a
       # scratch RTL build are refused before one is launched.
       - name: Run UMD one-chip simulator discovery on tt-sim quasar

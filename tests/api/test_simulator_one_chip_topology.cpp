@@ -2,11 +2,11 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-// Topology discovery of a simulator that declares no topology and has none to enumerate: a Quasar TTSim image, or an
-// RTL simulator build without an ip_layout.yaml. Discovery gives it one chip, chip 0. The suite runs when
-// TT_UMD_SIMULATOR names such a Quasar simulator and skips otherwise; TTSimDeclaredQuasar declares a topology beside a
-// copy of the Quasar TTSim image instead. RtlBuildTargetDevices and RtlBuildArchRefusals need no simulator: the
-// ids and descriptors they pass are refused before anything is launched.
+// Topology discovery of a one-chip Quasar simulator that declares no topology: a Quasar TTSim image, enumerated as an
+// unconnected chip, or an RTL simulator build without an ip_layout.yaml, which has nothing to enumerate. Discovery
+// gives it one chip, chip 0. The suite runs when TT_UMD_SIMULATOR names such a Quasar simulator and skips otherwise;
+// TTSimDeclaredQuasar declares a topology beside a copy of the Quasar TTSim image instead. RtlBuildTargetDevices and
+// RtlBuildArchRefusals need no simulator: the ids and descriptors they pass are refused before anything is launched.
 
 #include <gtest/gtest.h>
 
@@ -55,7 +55,7 @@ protected:
             GTEST_SKIP() << "The simulator declares its topology.";
         }
         if (get_simulator_arch(simulator_) != tt::ARCH::QUASAR) {
-            GTEST_SKIP() << "Only Quasar simulators are discovered as one chip without a declared topology.";
+            GTEST_SKIP() << "Only Quasar simulators model one chip without a declared topology.";
         }
     }
 
@@ -70,24 +70,29 @@ TEST_F(OneChipSimulatorTopology, DiscoveryFindsQuasarChipZero) {
     EXPECT_EQ(std::set<tt::ChipId>(chips.begin(), chips.end()), (std::set<tt::ChipId>{0}));
     EXPECT_EQ(chips_of(devices), (std::set<tt::ChipId>{0}));
     EXPECT_EQ(cluster_desc->get_arch(0), tt::ARCH::QUASAR);
-}
-
-TEST_F(OneChipSimulatorTopology, NocTranslationIsOnForTTSimAndOffForRtl) {
-    const auto [cluster_desc, devices] = TopologyDiscovery::discover(simulation_discovery_options(simulator_));
-
-    // The device is returned as built, so its own SoC descriptor agrees with the cluster descriptor.
+    // No firmware reports the enumerated chip's ASIC ID, so its unique id is no identity.
     if (is_ttsim_) {
-        EXPECT_TRUE(cluster_desc->get_noc_translation_table_en().at(0));
-        EXPECT_TRUE(devices.at(0)->get_soc_descriptor().noc_translation_enabled);
-    } else {
-        EXPECT_FALSE(cluster_desc->get_noc_translation_table_en().at(0));
-        EXPECT_FALSE(devices.at(0)->get_soc_descriptor().noc_translation_enabled);
+        EXPECT_FALSE(cluster_desc->has_authentic_chip_unique_ids());
     }
 }
 
-// These simulators model no firmware to initialize the device from, so it keeps the SoC descriptor discovery built it
+TEST_F(OneChipSimulatorTopology, NocTranslationIsOffForRtl) {
+    if (is_ttsim_) {
+        GTEST_SKIP() << "A TTSim device reports its own NOC translation.";
+    }
+    const auto [cluster_desc, devices] = TopologyDiscovery::discover(simulation_discovery_options(simulator_));
+
+    // The device is returned as built, so its own SoC descriptor agrees with the cluster descriptor.
+    EXPECT_FALSE(cluster_desc->get_noc_translation_table_en().at(0));
+    EXPECT_FALSE(devices.at(0)->get_soc_descriptor().noc_translation_enabled);
+}
+
+// An RTL build models no firmware to initialize the device from, so it keeps the SoC descriptor discovery built it
 // from: here quasar_simulation_1x3.yaml, with one Tensix core.
 TEST_F(OneChipSimulatorTopology, DeviceKeepsTheSocDescriptorItWasBuiltFrom) {
+    if (is_ttsim_) {
+        GTEST_SKIP() << "An enumerated TTSim image builds its devices from the SoC descriptor it ships.";
+    }
     TopologyDiscoveryOptions options = simulation_discovery_options(simulator_);
     options.soc_descriptor_path = test_utils::get_soc_desc_path("quasar_simulation_1x3.yaml");
 

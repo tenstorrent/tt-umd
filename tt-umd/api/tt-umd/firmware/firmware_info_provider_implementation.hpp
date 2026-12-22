@@ -47,6 +47,8 @@ public:
     // telemetry block. Some 18.4-18.7 features have no new-telemetry equivalent and are read from
     // that block, so the address is kept for as long as those reads can happen. Without it the block
     // is assumed to be at SmBusArcTelemetryReader::DEFAULT_TELEMETRY_NOC_ADDR.
+    //
+    // noc_id is the NOC the firmware version is read on.
     static std::unique_ptr<FirmwareInfoProvider> create_firmware_info_provider(
         tt::ARCH arch,
         DeviceProtocol* device_protocol,
@@ -54,7 +56,8 @@ public:
         xy_pair arc_core_noc1,
         FirmwareTelemetryReader* telemetry,
         ArcReader read_arc,
-        std::optional<uint64_t> legacy_telemetry_noc_addr = std::nullopt);
+        std::optional<uint64_t> legacy_telemetry_noc_addr = std::nullopt,
+        NocId noc_id = NocId::DEFAULT_NOC);
 
     FirmwareInfoProviderImplementation(
         FirmwareBundleVersion firmware_version,
@@ -257,12 +260,12 @@ private:
     static FirmwareFeatures create_blackhole_19_18_base();
 
     // Engine methods for reading and transforming telemetry data.
-    uint32_t read_raw_telemetry(const FeatureKey& key) const;
+    uint32_t read_raw_telemetry(const FeatureKey& key, NocId noc_id) const;
 
-    bool is_feature_available(FirmwareFeature feature) const;
+    bool is_feature_available(FirmwareFeature feature, NocId noc_id) const;
 
     // Reads the raw telemetry word behind a feature once, or std::nullopt if the feature is not available.
-    std::optional<uint32_t> read_raw(FirmwareFeature feature) const;
+    std::optional<uint32_t> read_raw(FirmwareFeature feature, NocId noc_id) const;
 
     // Decodes a raw telemetry word with a feature's converter. Several features can be packed into one telemetry word;
     // reading the word once with read_raw() and decoding each of them with convert_raw() guarantees that all of them
@@ -271,7 +274,7 @@ private:
     std::optional<T> convert_raw(FirmwareFeature feature, uint32_t raw) const;
 
     template <typename T>
-    std::optional<T> read_scalar(FirmwareFeature feature) const;
+    std::optional<T> read_scalar(FirmwareFeature feature, NocId noc_id) const;
 
     /**
      * @brief Maximum number of fans supported by the device.

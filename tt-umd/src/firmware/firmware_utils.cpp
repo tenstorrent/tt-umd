@@ -129,7 +129,8 @@ void set_tdp_limit(TTDevice* tt_device, const uint32_t tdp_limit_watts) {
 
     // Firmware refuses a limit above chip_limits.max_tdp_limit through an exit code that send_message drops,
     // so the outcome is read back: firmware rewrites the limit only once it has accepted one.
-    std::optional<uint32_t> applied_limit = tt_device->get_firmware_info_provider()->get_tdp_limit();
+    std::optional<uint32_t> applied_limit =
+        tt_device->get_firmware_info_provider()->get_tdp_limit(get_selected_noc_id());
     UMD_ASSERT(
         !applied_limit.has_value() || applied_limit.value() == tdp_limit_watts,
         error::RuntimeError,

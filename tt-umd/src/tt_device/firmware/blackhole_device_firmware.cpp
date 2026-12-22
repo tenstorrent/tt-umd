@@ -92,7 +92,7 @@ void BlackholeDeviceFirmware::init_firmware(std::chrono::milliseconds timeout_ms
     // The telemetry reader and info provider read state the firmware publishes, so this is the
     // earliest point they can exist.
     firmware_telemetry_reader_ = ArcTelemetryReader::create_arc_telemetry_reader(
-        device_protocol_, tt::ARCH::BLACKHOLE, arc_core_noc0_, arc_core_noc1_);
+        device_protocol_, tt::ARCH::BLACKHOLE, arc_core_noc0_, arc_core_noc1_, std::nullopt, noc_id);
 
     firmware_info_provider_ = FirmwareInfoProviderImplementation::create_firmware_info_provider(
         tt::ARCH::BLACKHOLE,
@@ -100,9 +100,11 @@ void BlackholeDeviceFirmware::init_firmware(std::chrono::milliseconds timeout_ms
         arc_core_noc0_,
         arc_core_noc1_,
         firmware_telemetry_reader_.get(),
-        [this](void* mem_ptr, uint64_t arc_addr_offset, size_t size, NocId noc_id) {
-            read_from_arc_apb(mem_ptr, arc_addr_offset, size, noc_id);
-        });
+        [this](void* mem_ptr, uint64_t arc_addr_offset, size_t size, NocId arc_noc_id) {
+            read_from_arc_apb(mem_ptr, arc_addr_offset, size, arc_noc_id);
+        },
+        std::nullopt,
+        noc_id);
 }
 
 FirmwareTelemetryReader* BlackholeDeviceFirmware::get_firmware_telemetry_reader() const {
@@ -152,7 +154,7 @@ void BlackholeDeviceFirmware::set_clock_state(ClockState state, NocId noc_id) {
     switch (state) {
         case ClockState::BUSY:
             msg_code = static_cast<uint32_t>(blackhole::ArcMessageType::AICLK_GO_BUSY);
-            target_aiclk = firmware_info_provider_->get_max_clock_freq().value_or(0);
+            target_aiclk = firmware_info_provider_->get_max_clock_freq(noc_id).value_or(0);
             break;
         case ClockState::IDLE:
             msg_code = static_cast<uint32_t>(blackhole::ArcMessageType::AICLK_GO_LONG_IDLE);
@@ -177,14 +179,14 @@ void BlackholeDeviceFirmware::set_clock_state(ClockState state, NocId noc_id) {
 
     // Only warns on timeout: firmware holds AICLK at max while any other client requests it, so an idle request
     // may legitimately never reach the idle value.
-    wait_for_aiclk_value(target_aiclk);
+    wait_for_aiclk_value(target_aiclk, noc_id);
 }
 
 void BlackholeDeviceFirmware::log_aiclk_timeout_warning(
-    uint32_t target_aiclk, uint32_t observed_aiclk, std::chrono::milliseconds timeout_ms) {
+    uint32_t target_aiclk, uint32_t observed_aiclk, std::chrono::milliseconds timeout_ms, NocId noc_id) {
     std::string arb_max_info;
-    if (firmware_telemetry_reader_->is_entry_available(TelemetryTag::AICLK_ARB_MAX)) {
-        const uint32_t arb_max = firmware_telemetry_reader_->read_entry(TelemetryTag::AICLK_ARB_MAX);
+    if (firmware_telemetry_reader_->is_entry_available(TelemetryTag::AICLK_ARB_MAX, noc_id)) {
+        const uint32_t arb_max = firmware_telemetry_reader_->read_entry(TelemetryTag::AICLK_ARB_MAX, noc_id);
         arb_max_info = fmt::format(
             ", AICLK clamped by max-arbiter index {} at {} MHz", (arb_max >> 16) & 0xFFFF, arb_max & 0xFFFF);
     }
@@ -195,11 +197,12 @@ void BlackholeDeviceFirmware::log_aiclk_timeout_warning(
         timeout_ms.count(),
         target_aiclk,
         observed_aiclk,
-        firmware_info_provider_->get_asic_temperature().value_or(0.0),
+        firmware_info_provider_->get_asic_temperature(noc_id).value_or(0.0),
         arb_max_info);
 
-    if (firmware_telemetry_reader_->is_entry_available(TelemetryTag::UPDATE_TELEM_SPEED)) {
-        const uint32_t update_telem_speed_ms = firmware_telemetry_reader_->read_entry(TelemetryTag::UPDATE_TELEM_SPEED);
+    if (firmware_telemetry_reader_->is_entry_available(TelemetryTag::UPDATE_TELEM_SPEED, noc_id)) {
+        const uint32_t update_telem_speed_ms =
+            firmware_telemetry_reader_->read_entry(TelemetryTag::UPDATE_TELEM_SPEED, noc_id);
         if (timeout_ms.count() <= update_telem_speed_ms) {
             log_warning(
                 LogUMD,
@@ -211,19 +214,20 @@ void BlackholeDeviceFirmware::log_aiclk_timeout_warning(
     }
 }
 
-void BlackholeDeviceFirmware::wait_for_aiclk_value(uint32_t target_aiclk, std::chrono::milliseconds timeout_ms) {
+void BlackholeDeviceFirmware::wait_for_aiclk_value(
+    uint32_t target_aiclk, NocId noc_id, std::chrono::milliseconds timeout_ms) {
     constexpr double AICLK_TOLERANCE_PERCENT = 5.0;
 
     // read_entry() throws a bare error on a missing entry; check availability up front to fail with
     // a message that names the missing telemetry.
-    if (!firmware_telemetry_reader_->is_entry_available(TelemetryTag::AICLK)) {
+    if (!firmware_telemetry_reader_->is_entry_available(TelemetryTag::AICLK, noc_id)) {
         UMD_THROW(error::RuntimeError, "AICLK telemetry not available for Blackhole device.");
     }
 
     uint32_t aiclk = 0;
     const bool settled = utils::poll_until(
         [&] {
-            aiclk = firmware_telemetry_reader_->read_entry(TelemetryTag::AICLK);
+            aiclk = firmware_telemetry_reader_->read_entry(TelemetryTag::AICLK, noc_id);
             return is_within_percentage(aiclk, target_aiclk, AICLK_TOLERANCE_PERCENT);
         },
         timeout_ms,
@@ -231,7 +235,7 @@ void BlackholeDeviceFirmware::wait_for_aiclk_value(uint32_t target_aiclk, std::c
         std::chrono::microseconds(100));
 
     if (!settled) {
-        log_aiclk_timeout_warning(target_aiclk, aiclk, timeout_ms);
+        log_aiclk_timeout_warning(target_aiclk, aiclk, timeout_ms, noc_id);
         return;
     }
 
@@ -255,31 +259,31 @@ ChipInfo BlackholeDeviceFirmware::get_chip_info(NocId noc_id) {
     ChipInfo chip_info;
 
     chip_info.noc_translation_enabled = get_noc_translation_enabled(noc_id);
-    chip_info.board_id = firmware_info_provider_->get_board_id().value_or(0);
+    chip_info.board_id = firmware_info_provider_->get_board_id(noc_id).value_or(0);
     chip_info.board_type = get_board_type_from_board_id(chip_info.board_id);
     if (chip_info.board_type == BoardType::CUSTOM_BOARD) {
         log_warning(LogUMD, "Board ID {:#x} is not a known board, treating it as a custom board.", chip_info.board_id);
     }
-    chip_info.asic_location = firmware_info_provider_->get_asic_location().value_or(0);
+    chip_info.asic_location = firmware_info_provider_->get_asic_location(noc_id).value_or(0);
 
     chip_info.harvesting_masks.tensix_harvesting_mask = CoordinateManager::shuffle_tensix_harvesting_mask(
         tt::ARCH::BLACKHOLE,
-        firmware_telemetry_reader_->is_entry_available(TelemetryTag::ENABLED_TENSIX_COL)
-            ? (~firmware_telemetry_reader_->read_entry(TelemetryTag::ENABLED_TENSIX_COL) & 0x3FFF)
+        firmware_telemetry_reader_->is_entry_available(TelemetryTag::ENABLED_TENSIX_COL, noc_id)
+            ? (~firmware_telemetry_reader_->read_entry(TelemetryTag::ENABLED_TENSIX_COL, noc_id) & 0x3FFF)
             : 0);
     chip_info.harvesting_masks.dram_harvesting_mask =
-        firmware_telemetry_reader_->is_entry_available(TelemetryTag::ENABLED_GDDR)
-            ? (~firmware_telemetry_reader_->read_entry(TelemetryTag::ENABLED_GDDR) & 0xFF)
+        firmware_telemetry_reader_->is_entry_available(TelemetryTag::ENABLED_GDDR, noc_id)
+            ? (~firmware_telemetry_reader_->read_entry(TelemetryTag::ENABLED_GDDR, noc_id) & 0xFF)
             : 0;
 
     chip_info.harvesting_masks.eth_harvesting_mask =
-        firmware_telemetry_reader_->is_entry_available(TelemetryTag::ENABLED_ETH)
-            ? (~firmware_telemetry_reader_->read_entry(TelemetryTag::ENABLED_ETH) & 0x3FFF)
+        firmware_telemetry_reader_->is_entry_available(TelemetryTag::ENABLED_ETH, noc_id)
+            ? (~firmware_telemetry_reader_->read_entry(TelemetryTag::ENABLED_ETH, noc_id) & 0x3FFF)
             : 0;
 
     chip_info.harvesting_masks.pcie_harvesting_mask = 0;
-    if (firmware_telemetry_reader_->is_entry_available(TelemetryTag::PCIE_USAGE)) {
-        uint32_t pcie_usage = firmware_telemetry_reader_->read_entry(TelemetryTag::PCIE_USAGE);
+    if (firmware_telemetry_reader_->is_entry_available(TelemetryTag::PCIE_USAGE, noc_id)) {
+        uint32_t pcie_usage = firmware_telemetry_reader_->read_entry(TelemetryTag::PCIE_USAGE, noc_id);
 
         uint32_t pcie0_usage = pcie_usage & 0x3;
         uint32_t pcie1_usage = (pcie_usage >> 2) & 0x3;
@@ -296,9 +300,9 @@ ChipInfo BlackholeDeviceFirmware::get_chip_info(NocId noc_id) {
     }
 
     chip_info.harvesting_masks.l2cpu_harvesting_mask = 0;
-    if (firmware_telemetry_reader_->is_entry_available(TelemetryTag::ENABLED_L2CPU)) {
+    if (firmware_telemetry_reader_->is_entry_available(TelemetryTag::ENABLED_L2CPU, noc_id)) {
         chip_info.harvesting_masks.l2cpu_harvesting_mask = CoordinateManager::shuffle_l2cpu_harvesting_mask(
-            tt::ARCH::BLACKHOLE, firmware_telemetry_reader_->read_entry(TelemetryTag::ENABLED_L2CPU));
+            tt::ARCH::BLACKHOLE, firmware_telemetry_reader_->read_entry(TelemetryTag::ENABLED_L2CPU, noc_id));
     }
 
     return chip_info;

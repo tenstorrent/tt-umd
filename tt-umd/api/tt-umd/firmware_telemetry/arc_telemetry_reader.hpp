@@ -33,12 +33,15 @@ public:
     // telemetry block. Reading that block is how the firmware version is established, which is what
     // decides between the readers, so a caller that can ask the firmware should: without it the
     // block is assumed to be at SmBusArcTelemetryReader::DEFAULT_TELEMETRY_NOC_ADDR.
+    //
+    // noc_id is the NOC the telemetry table is read on while waiting for it.
     static std::unique_ptr<ArcTelemetryReader> create_arc_telemetry_reader(
         DeviceProtocol* device_protocol,
         const tt::ARCH arch,
         const tt_xy_pair arc_core_noc0,
         const tt_xy_pair arc_core_noc1,
-        std::optional<uint64_t> legacy_telemetry_noc_addr = std::nullopt);
+        std::optional<uint64_t> legacy_telemetry_noc_addr = std::nullopt,
+        NocId noc_id = NocId::DEFAULT_NOC);
 
 protected:
     ArcTelemetryReader(DeviceProtocol* device_protocol, const tt_xy_pair arc_core_noc0, const tt_xy_pair arc_core_noc1);
@@ -47,11 +50,12 @@ protected:
     // register only after the whole table has been populated, so a non-zero pointer register
     // guarantees that all entries are present. Re-reads the pointer until it becomes non-zero or
     // the timeout expires, then initializes the table once.
-    virtual void wait_for_telemetry_initialized(std::chrono::milliseconds timeout_ms = timeout::TELEMETRY_INIT_TIMEOUT);
+    virtual void wait_for_telemetry_initialized(
+        NocId noc_id, std::chrono::milliseconds timeout_ms = timeout::TELEMETRY_INIT_TIMEOUT);
 
-    virtual void get_telemetry_address() = 0;
+    virtual void get_telemetry_address(NocId noc_id) = 0;
 
-    void initialize_telemetry();
+    void initialize_telemetry(NocId noc_id);
 
     // Address of the telemetry table struct on ARC core.
     uint64_t telemetry_table_addr{0};

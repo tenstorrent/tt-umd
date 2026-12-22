@@ -19,6 +19,7 @@
 #include "tt-kmd-lib/tt_kmd_lib.h"
 #include "tt-umd/tt_device/tt_device.hpp"
 #include "tt-umd/tt_device/tt_device_error.hpp"
+#include "tt-umd/types/noc_id.hpp"
 #include "tt-umd/types/telemetry.hpp"
 #include "tt-umd/utils/error.hpp"
 
@@ -35,7 +36,8 @@ void warn_if_firmware_events_unattached(DeviceEventKey key, const TTDevice& devi
 
     std::optional<bool> events_enabled;
     try {
-        events_enabled = device.get_firmware_info_provider()->is_capability_enabled(FirmwareCapability::DEVICE_EVENTS);
+        events_enabled = device.get_firmware_info_provider()->is_capability_enabled(
+            FirmwareCapability::DEVICE_EVENTS, get_selected_noc_id());
     } catch (const error::UmdException<error::UninitializedDeviceError>&) {
         // Firmware not initialized yet has nothing to compare against.
         return;

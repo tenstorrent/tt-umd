@@ -23,12 +23,13 @@ public:
     static constexpr uint64_t DEFAULT_TELEMETRY_NOC_ADDR = 0x820078d60;
 
     // telemetry_base_noc_addr: base of the legacy telemetry block in NOC address space, as reported
-    // by the firmware that published it.
+    // by the firmware that published it. noc_id is the NOC the block is read on while waiting for it.
     SmBusArcTelemetryReader(
         DeviceProtocol* device_protocol,
         const tt_xy_pair arc_core_noc0,
         const tt_xy_pair arc_core_noc1,
-        uint64_t telemetry_base_noc_addr = DEFAULT_TELEMETRY_NOC_ADDR);
+        uint64_t telemetry_base_noc_addr = DEFAULT_TELEMETRY_NOC_ADDR,
+        NocId noc_id = NocId::DEFAULT_NOC);
 
     uint32_t read_entry(const uint8_t telemetry_tag, [[maybe_unused]] NocId noc_id = NocId::DEFAULT_NOC) override;
 
@@ -40,9 +41,9 @@ protected:
     // Uses the legacy tag index because TelemetryTag::FLASH_BUNDLE_VERSION=28 maps to a
     // different slot in the SMBus flat array.
     void wait_for_telemetry_initialized(
-        std::chrono::milliseconds timeout_ms = timeout::TELEMETRY_INIT_TIMEOUT) override;
+        NocId noc_id, std::chrono::milliseconds timeout_ms = timeout::TELEMETRY_INIT_TIMEOUT) override;
 
-    void get_telemetry_address() override;
+    void get_telemetry_address(NocId noc_id) override;
 
 private:
     const uint64_t telemetry_base_noc_addr;

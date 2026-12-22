@@ -126,7 +126,7 @@ void WormholeDeviceFirmware::init_firmware(std::chrono::milliseconds timeout_ms,
     // The telemetry reader and info provider read state the firmware publishes, so this is the
     // earliest point they can exist.
     firmware_telemetry_reader_ = ArcTelemetryReader::create_arc_telemetry_reader(
-        device_protocol_, tt::ARCH::WORMHOLE_B0, arc_core_noc0_, arc_core_noc1_, legacy_telemetry_noc_addr);
+        device_protocol_, tt::ARCH::WORMHOLE_B0, arc_core_noc0_, arc_core_noc1_, legacy_telemetry_noc_addr, noc_id);
 
     firmware_info_provider_ = FirmwareInfoProviderImplementation::create_firmware_info_provider(
         tt::ARCH::WORMHOLE_B0,
@@ -134,10 +134,11 @@ void WormholeDeviceFirmware::init_firmware(std::chrono::milliseconds timeout_ms,
         arc_core_noc0_,
         arc_core_noc1_,
         firmware_telemetry_reader_.get(),
-        [this](void* mem_ptr, uint64_t arc_addr_offset, size_t size, NocId noc_id) {
-            read_from_arc_csm(mem_ptr, arc_addr_offset, size, noc_id);
+        [this](void* mem_ptr, uint64_t arc_addr_offset, size_t size, NocId arc_noc_id) {
+            read_from_arc_csm(mem_ptr, arc_addr_offset, size, arc_noc_id);
         },
-        legacy_telemetry_noc_addr);
+        legacy_telemetry_noc_addr,
+        noc_id);
 }
 
 FirmwareTelemetryReader* WormholeDeviceFirmware::get_firmware_telemetry_reader() const {
@@ -421,7 +422,7 @@ void WormholeDeviceFirmware::set_clock_state(ClockState state, NocId noc_id) {
     switch (state) {
         case ClockState::BUSY:
             msg_code |= architecture_impl_->get_firmware_message_go_busy();
-            target_aiclk = firmware_info_provider_->get_max_clock_freq().value_or(0);
+            target_aiclk = firmware_info_provider_->get_max_clock_freq(noc_id).value_or(0);
             break;
         case ClockState::IDLE:
             msg_code |= architecture_impl_->get_firmware_message_go_idle();
@@ -441,10 +442,10 @@ void WormholeDeviceFirmware::set_clock_state(ClockState state, NocId noc_id) {
 }
 
 void WormholeDeviceFirmware::log_aiclk_timeout_warning(
-    uint32_t target_aiclk, uint32_t observed_aiclk, std::chrono::milliseconds timeout_ms) {
+    uint32_t target_aiclk, uint32_t observed_aiclk, std::chrono::milliseconds timeout_ms, NocId noc_id) {
     std::string arb_max_info;
-    if (firmware_telemetry_reader_->is_entry_available(TelemetryTag::AICLK_ARB_MAX)) {
-        const uint32_t arb_max = firmware_telemetry_reader_->read_entry(TelemetryTag::AICLK_ARB_MAX);
+    if (firmware_telemetry_reader_->is_entry_available(TelemetryTag::AICLK_ARB_MAX, noc_id)) {
+        const uint32_t arb_max = firmware_telemetry_reader_->read_entry(TelemetryTag::AICLK_ARB_MAX, noc_id);
         arb_max_info = fmt::format(
             ", AICLK clamped by max-arbiter index {} at {} MHz", (arb_max >> 16) & 0xFFFF, arb_max & 0xFFFF);
     }
@@ -455,11 +456,12 @@ void WormholeDeviceFirmware::log_aiclk_timeout_warning(
         timeout_ms.count(),
         target_aiclk,
         observed_aiclk,
-        firmware_info_provider_->get_asic_temperature().value_or(0.0),
+        firmware_info_provider_->get_asic_temperature(noc_id).value_or(0.0),
         arb_max_info);
 
-    if (firmware_telemetry_reader_->is_entry_available(TelemetryTag::UPDATE_TELEM_SPEED)) {
-        const uint32_t update_telem_speed_ms = firmware_telemetry_reader_->read_entry(TelemetryTag::UPDATE_TELEM_SPEED);
+    if (firmware_telemetry_reader_->is_entry_available(TelemetryTag::UPDATE_TELEM_SPEED, noc_id)) {
+        const uint32_t update_telem_speed_ms =
+            firmware_telemetry_reader_->read_entry(TelemetryTag::UPDATE_TELEM_SPEED, noc_id);
         if (timeout_ms.count() <= update_telem_speed_ms) {
             log_warning(
                 LogUMD,
@@ -493,7 +495,7 @@ void WormholeDeviceFirmware::wait_for_aiclk_value(
         std::chrono::microseconds(100));
 
     if (!settled) {
-        log_aiclk_timeout_warning(target_aiclk, aiclk, timeout_ms);
+        log_aiclk_timeout_warning(target_aiclk, aiclk, timeout_ms, noc_id);
         return;
     }
 
@@ -523,12 +525,12 @@ ChipInfo WormholeDeviceFirmware::get_chip_info(NocId noc_id) {
     ChipInfo chip_info;
 
     chip_info.noc_translation_enabled = get_noc_translation_enabled(noc_id);
-    chip_info.board_id = firmware_info_provider_->get_board_id().value_or(0);
+    chip_info.board_id = firmware_info_provider_->get_board_id(noc_id).value_or(0);
     chip_info.board_type = get_board_type_from_board_id(chip_info.board_id);
     if (chip_info.board_type == BoardType::CUSTOM_BOARD) {
         log_warning(LogUMD, "Board ID {:#x} is not a known board, treating it as a custom board.", chip_info.board_id);
     }
-    chip_info.asic_location = firmware_info_provider_->get_asic_location().value_or(0);
+    chip_info.asic_location = firmware_info_provider_->get_asic_location(noc_id).value_or(0);
 
     // Wormhole reports harvesting through an ARC message rather than telemetry, and only the tensix
     // mask is available.
@@ -572,7 +574,7 @@ bool WormholeDeviceFirmware::wait_eth_core_training(
     // UBB (6U) systems are known to leave links in training, so the timeout is only logged
     // there; every other board treats it as an error.
     if (firmware_info_provider_ != nullptr &&
-        get_board_type_from_board_id(firmware_info_provider_->get_board_id().value_or(0)) == BoardType::UBB) {
+        get_board_type_from_board_id(firmware_info_provider_->get_board_id(noc_id).value_or(0)) == BoardType::UBB) {
         log_warning(
             LogUMD,
             "ETH training timed out after {} ms, on eth core {}, {}. Continuing for UBB board.",

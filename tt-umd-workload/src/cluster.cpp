@@ -904,7 +904,7 @@ void Cluster::broadcast_write_to_cluster(
     bool use_translated_coords,
     bool is_reg_write) {
     if (ethernet_broadcast_ != nullptr) {
-        const bool broadcast_by_firmware = ethernet_broadcast_->broadcast_write_to_cluster(
+        const bool broadcast_by_firmware = ethernet_broadcast_->try_broadcast_write_to_cluster(
             mem_ptr,
             size_in_bytes,
             address,

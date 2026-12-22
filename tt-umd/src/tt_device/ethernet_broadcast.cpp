@@ -311,7 +311,24 @@ bool EthernetBroadcast::firmware_delivers_exactly(
            rows_to_exclude_virtual == non_tensix_rows && cols_to_exclude_virtual == non_tensix_cols;
 }
 
-bool EthernetBroadcast::broadcast_write_to_cluster(
+void EthernetBroadcast::broadcast_write_to_cluster(
+    const void* mem_ptr,
+    size_t size_in_bytes,
+    uint64_t address,
+    const std::set<ChipId>& chips_to_exclude,
+    std::set<size_t>& rows_to_exclude,
+    std::set<size_t>& columns_to_exclude,
+    bool use_translated_coords) {
+    const bool delivered = try_broadcast_write_to_cluster(
+        mem_ptr, size_in_bytes, address, chips_to_exclude, rows_to_exclude, columns_to_exclude, use_translated_coords);
+    UMD_ASSERT(
+        delivered,
+        error::RuntimeError,
+        "The Ethernet firmware of the gateway chips cannot deliver this broadcast to exactly the requested chips and "
+        "cores.");
+}
+
+bool EthernetBroadcast::try_broadcast_write_to_cluster(
     const void* mem_ptr,
     size_t size_in_bytes,
     uint64_t address,

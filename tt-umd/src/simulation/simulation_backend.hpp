@@ -13,6 +13,7 @@
 #include <string>
 #include <vector>
 
+#include "tt-umd/simulation/simulation_server_protocol.hpp"
 #include "tt-umd/types/arch.hpp"
 #include "tt-umd/types/cluster_descriptor_types.hpp"
 

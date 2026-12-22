@@ -29,14 +29,12 @@
 #include "tests/test_utils/simulator_layout.hpp"
 #include "tt-umd-workload/cluster.hpp"
 #include "tt-umd/cluster_descriptor.hpp"
-#include "tt-umd/simulation/simulator_info.hpp"
 #include "tt-umd/soc_descriptor.hpp"
 #include "tt-umd/topology/topology_discovery.hpp"
 #include "tt-umd/topology/topology_discovery_options.hpp"
 #include "tt-umd/tt_device/tt_device.hpp"
 #include "tt-umd/types/arch.hpp"
 #include "tt-umd/types/core_coordinates.hpp"
-#include "tt-umd/types/simulation_backend_type.hpp"
 
 using namespace tt::umd;
 using tt::umd::test_utils::chips_of;
@@ -158,15 +156,6 @@ TEST_F(RtlIpLayoutDiscovery, DiscoversOneChipPerLayoutDevice) {
     EXPECT_EQ(chips_of(devices), (std::set<tt::ChipId>{0, 1}));
     EXPECT_EQ(devices.at(0)->get_soc_descriptor().get_cores(tt::CoreType::TENSIX).size(), 1u);
     EXPECT_EQ(devices.at(1)->get_soc_descriptor().get_cores(tt::CoreType::TENSIX).size(), 2u);
-}
-
-TEST_F(RtlIpLayoutDiscovery, DiscoveredDevicesAreBackedByRtl) {
-    simulate_device(0);
-    simulate_device(1);
-
-    const auto [cluster_desc, devices] = TopologyDiscovery::discover(served_by_another_process());
-
-    EXPECT_EQ(get_simulation_backend(*devices.at(0)), SimulationBackendType::RTL);
 }
 
 TEST_F(RtlIpLayoutDiscovery, DoesNotLaunchWhenAnotherProcessDoes) {

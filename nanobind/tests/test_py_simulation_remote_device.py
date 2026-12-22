@@ -30,7 +30,7 @@ def shm_lock_files():
 
 # A lock is set up once per name in a process, and a simulated gateway's device id is the same for every gateway a
 # process opens on the image, so each scenario runs in a fresh interpreter: a remote device an earlier scenario built
-# would have set up the same locks as private and hidden a file this one should have created.
+# would already have set up the same locks and hidden a file this one would wrongly create.
 def run_in_fresh_interpreter(scenario):
     with concurrent.futures.ProcessPoolExecutor(
         max_workers=1, mp_context=multiprocessing.get_context("spawn")
@@ -44,7 +44,7 @@ def remote_device_from_coord():
     gateway = tt_umd.create_simulation_tt_device(os.environ["TT_UMD_SIMULATOR"])
     lock_files_before = shm_lock_files()
     remote = tt_umd.create_remote_tt_device_from_coord(
-        gateway, rack=0, shelf=0, x=1, y=0, shared_across_processes=False
+        gateway, rack=0, shelf=0, x=1, y=0
     )
     return remote.is_remote(), shm_lock_files() - lock_files_before
 
@@ -57,9 +57,7 @@ def remote_device_from_cluster_descriptor():
         )
     lock_files_before = shm_lock_files()
     # The N300 descriptor places chip 1 where wh_x2 models its Ethernet-only chip.
-    remote = tt_umd.create_remote_tt_device(
-        gateway, cluster_descriptor, 1, shared_across_processes=False
-    )
+    remote = tt_umd.create_remote_tt_device(gateway, cluster_descriptor, 1)
     return remote.is_remote(), shm_lock_files() - lock_files_before
 
 
@@ -68,18 +66,16 @@ def remote_device_from_cluster_descriptor():
 class TestSimulationRemoteDevice(unittest.TestCase):
     """Needs a multichip image with an Ethernet-only chip 1 at (x=1, y=0), such as ttsim's wh_x2.
 
-    A simulated gateway lives in this process only, so its creator declares the remote chip's locks private, and
-    nothing may outlive the process in /dev/shm.
+    A gateway simulated in this process is reachable from no other process, and neither is the chip behind it, so
+    a remote device built through it must leave no lock file in /dev/shm to outlive the process.
     """
 
-    def test_remote_device_declared_private_leaves_no_lock_file(self):
+    def test_remote_device_from_coord_leaves_no_lock_file(self):
         self.assertEqual(
             run_in_fresh_interpreter(remote_device_from_coord), (True, set())
         )
 
-    def test_remote_device_from_cluster_descriptor_declared_private_leaves_no_lock_file(
-        self,
-    ):
+    def test_remote_device_from_cluster_descriptor_leaves_no_lock_file(self):
         self.assertEqual(
             run_in_fresh_interpreter(remote_device_from_cluster_descriptor),
             (True, set()),

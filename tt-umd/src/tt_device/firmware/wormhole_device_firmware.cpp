@@ -32,6 +32,8 @@
 #include "tt-umd/utils/error.hpp"
 #include "tt-umd/utils/lock_manager.hpp"
 #include "tt-umd/utils/timeouts.hpp"
+#include "tt_device/remote_communication_internal.hpp"
+#include "utils/lock_manager_internal.hpp"
 
 namespace tt::umd {
 
@@ -83,18 +85,17 @@ WormholeDeviceFirmware::WormholeDeviceFirmware(
     // The type has to describe the same device as device_id_, which for a remote device is the local one the messages
     // travel through. get_io_device_type() answers for this device instead, and calls it PCIe, which over a simulated
     // gateway would name the lock after PCIe device -1.
-    const IODeviceType lock_device_type =
-        remote_interface_ != nullptr
-            ? remote_interface_->get_remote_communication()->get_local_device()->get_communication_device_type()
-            : get_io_device_type();
-    // A remote chip is reachable from other processes exactly when its RemoteCommunication is, and its creator
-    // decided that.
-    LockManager::initialize_mutex(
-        remote_interface_ != nullptr ? MutexType::REMOTE_ARC_MSG : MutexType::ARC_MSG,
-        device_id_,
-        lock_device_type,
-        remote_interface_ != nullptr ? remote_interface_->get_remote_communication()->is_shared_across_processes()
-                                     : shared_across_processes);
+    if (remote_interface_ != nullptr) {
+        TTDevice* gateway = remote_interface_->get_remote_communication()->get_local_device();
+        // Other processes reach the remote chip only if they can reach the gateway it sits behind.
+        initialize_chip_mutex(
+            MutexType::REMOTE_ARC_MSG,
+            device_id_,
+            gateway->get_communication_device_type(),
+            /*shared_across_processes=*/!is_simulated_in_this_process(*gateway));
+    } else {
+        initialize_chip_mutex(MutexType::ARC_MSG, device_id_, get_io_device_type(), shared_across_processes);
+    }
 
     // The ARC core is at a fixed NOC0 coordinate on Wormhole, so both coordinates are known without
     // reading anything from the device.

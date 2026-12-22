@@ -20,6 +20,7 @@
 #include "tt-umd/pcie/pci_device.hpp"
 #include "tt-umd/utils/kmd_mutex.hpp"
 #include "tt-umd/utils/lock_manager.hpp"
+#include "utils/lock_manager_internal.hpp"
 
 using namespace tt::umd;
 
@@ -64,13 +65,41 @@ TEST(TestLockManager, ChipSpecificPcieLockIsHeldInBothBackends) {
     shm_lock.unlock();
 }
 
-// A device the caller declares private to this process has only this process's threads to lock out. Its locks must
-// still exclude those threads, but must leave no file in /dev/shm: such a device is named after this process, so a file
-// would outlive it with nothing left to use or remove it.
+// A device that presents a PCIe surface with no /dev/tenstorrent node behind it opts out of the KMD half of the
+// lock. Two things have to hold for that to be safe, and neither needs hardware to check: setting the lock up must
+// not reach for a KMD node, and the shared memory half must keep the very name the KMD-backed path registers under,
+// so that a caller which did take the KMD half still contends with this one.
+TEST(TestLockManager, ChipSpecificPcieLockCanOptOutOfKmd) {
+    // A device number no hardware has, for two reasons. The registry keeps whichever lock was registered under a name
+    // first, so sharing a number with the test above would hand this one that test's composite lock instead. And it
+    // is what makes the opt-out observable: taking the KMD half here would have to open /dev/tenstorrent/250.
+    constexpr int device_num = 250;
+
+    RobustMutex shm_lock(mem_barrier_lock_name(device_num));
+    shm_lock.initialize();
+
+    ASSERT_NO_THROW(LockManager::initialize_mutex(
+        MutexType::MEM_BARRIER, device_num, IODeviceType::PCIe, /* kmd_lock_available= */ false))
+        << "Opting out should not open a KMD lock device";
+
+    {
+        auto lock = LockManager::acquire_mutex(MutexType::MEM_BARRIER, device_num, IODeviceType::PCIe);
+
+        EXPECT_TRUE(shm_lock.probe_lock(std::chrono::seconds(0)).has_value())
+            << "Shared memory lock should be held, under the name the KMD-backed path registers under";
+    }
+
+    EXPECT_FALSE(shm_lock.probe_lock(std::chrono::seconds(0)).has_value())
+        << "Shared memory lock should have been released";
+    shm_lock.unlock();
+}
+
+// A chip specific lock set up as not shared across processes guards a device only this process can reach, such as a
+// chip simulated in it. It must still exclude this process's threads, but must leave no file in /dev/shm: such a device
+// is named after this process, so a file would outlive it with nothing left to use or remove it.
 struct PrivateDeviceLockCase {
     std::string name;
     IODeviceType device_type;
-    bool shared_across_processes;
     // Device ids no hardware has, distinct per case and per test: the registry keeps whichever lock was registered
     // under a name first, so sharing one would hand a test another test's lock. For PCIe it also makes taking a KMD
     // lock observable, since that would have to open /dev/tenstorrent/<id>.
@@ -91,8 +120,8 @@ TEST_P(TestLockManagerPrivateDevice, LockLeavesNoSharedMemoryFile) {
     std::error_code ignored;
     std::filesystem::remove(shm_file, ignored);
 
-    ASSERT_NO_THROW(LockManager::initialize_mutex(
-        MutexType::MEM_BARRIER, param.no_file_device_id, param.device_type, param.shared_across_processes))
+    ASSERT_NO_THROW(initialize_chip_mutex(
+        MutexType::MEM_BARRIER, param.no_file_device_id, param.device_type, /*shared_across_processes=*/false))
         << "A private lock should not open a KMD lock device";
     {
         auto lock = LockManager::acquire_mutex(MutexType::MEM_BARRIER, param.no_file_device_id, param.device_type);
@@ -104,8 +133,8 @@ TEST_P(TestLockManagerPrivateDevice, LockLeavesNoSharedMemoryFile) {
 
 TEST_P(TestLockManagerPrivateDevice, LockExcludesAnotherThread) {
     const auto& param = GetParam();
-    LockManager::initialize_mutex(
-        MutexType::MEM_BARRIER, param.exclusion_device_id, param.device_type, param.shared_across_processes);
+    initialize_chip_mutex(
+        MutexType::MEM_BARRIER, param.exclusion_device_id, param.device_type, /*shared_across_processes=*/false);
 
     {
         auto held = LockManager::acquire_mutex(MutexType::MEM_BARRIER, param.exclusion_device_id, param.device_type);
@@ -132,8 +161,8 @@ TEST_P(TestLockManagerPrivateDevice, LockExcludesAnotherThread) {
 
 TEST_P(TestLockManagerPrivateDevice, ProbeReportsAFreeLockAsFree) {
     const auto& param = GetParam();
-    LockManager::initialize_mutex(
-        MutexType::MEM_BARRIER, param.probe_device_id, param.device_type, param.shared_across_processes);
+    initialize_chip_mutex(
+        MutexType::MEM_BARRIER, param.probe_device_id, param.device_type, /*shared_across_processes=*/false);
 
     EXPECT_FALSE(LockManager::probe_mutex(MutexType::MEM_BARRIER, param.probe_device_id, param.device_type).has_value())
         << "A lock nobody holds should be reported as free";
@@ -147,32 +176,34 @@ INSTANTIATE_TEST_SUITE_P(
     TestLockManager,
     TestLockManagerPrivateDevice,
     ::testing::Values(
-        // A simulated device presents a PCIe surface, so only the caller can say it is private.
+        // A simulated device presents a PCIe surface, so its type alone cannot say it is private.
+        PrivateDeviceLockCase{"Pcie", IODeviceType::PCIe, 270, 280, 290, "/dev/shm/TT_UMD_LOCK.MEM_BARRIER_270_PCIe"},
+        PrivateDeviceLockCase{"Jtag", IODeviceType::JTAG, 271, 281, 291, "/dev/shm/TT_UMD_LOCK.MEM_BARRIER_271_JTAG"},
         PrivateDeviceLockCase{
-            "PcieDeclaredPrivate",
-            IODeviceType::PCIe,
-            false,
-            270,
-            280,
-            290,
-            "/dev/shm/TT_UMD_LOCK.MEM_BARRIER_270_PCIe"},
-        PrivateDeviceLockCase{
-            "JtagDeclaredPrivate",
-            IODeviceType::JTAG,
-            false,
-            271,
-            281,
-            291,
-            "/dev/shm/TT_UMD_LOCK.MEM_BARRIER_271_JTAG"},
-        PrivateDeviceLockCase{
-            "UndefinedDeclaredPrivate",
-            IODeviceType::UNDEFINED,
-            false,
-            272,
-            282,
-            292,
-            "/dev/shm/TT_UMD_LOCK.MEM_BARRIER_272_Undefined"}),
+            "Undefined", IODeviceType::UNDEFINED, 272, 282, 292, "/dev/shm/TT_UMD_LOCK.MEM_BARRIER_272_Undefined"}),
     [](const ::testing::TestParamInfo<PrivateDeviceLockCase>& info) { return info.param.name; });
+
+// A chip specific lock set up as shared across processes is the one LockManager::initialize_mutex() sets up: on a JTAG
+// device that is the shared memory lock, which another process contends with by name.
+TEST(TestLockManager, SharedChipLockIsHeldInSharedMemory) {
+    // A device id no other test here registers, so the registry hands back this test's lock.
+    constexpr int device_id = 274;
+
+    RobustMutex shm_lock("MEM_BARRIER_274_JTAG");
+    shm_lock.initialize();
+
+    initialize_chip_mutex(MutexType::MEM_BARRIER, device_id, IODeviceType::JTAG, /*shared_across_processes=*/true);
+    {
+        auto lock = LockManager::acquire_mutex(MutexType::MEM_BARRIER, device_id, IODeviceType::JTAG);
+
+        EXPECT_TRUE(shm_lock.probe_lock(std::chrono::seconds(0)).has_value())
+            << "Shared memory lock should be held, so that other processes serialize against it";
+    }
+
+    EXPECT_FALSE(shm_lock.probe_lock(std::chrono::seconds(0)).has_value())
+        << "Shared memory lock should have been released";
+    shm_lock.unlock();
+}
 
 // A private PCIe lock is backed by this process alone, so taking and probing it must work with no KMD device behind
 // the id: a simulated device has none.
@@ -180,7 +211,7 @@ TEST(TestLockManager, PrivatePcieLockNeedsNoKmdDevice) {
     // No hardware has this id, so anything that opened its KMD node would throw.
     ASSERT_FALSE(std::filesystem::exists("/dev/tenstorrent/273"));
     ASSERT_NO_THROW(
-        LockManager::initialize_mutex(MutexType::ARC_MSG, 273, IODeviceType::PCIe, /*shared_across_processes=*/false));
+        initialize_chip_mutex(MutexType::ARC_MSG, 273, IODeviceType::PCIe, /*shared_across_processes=*/false));
 
     {
         std::unique_lock<MutexInterface> lock;

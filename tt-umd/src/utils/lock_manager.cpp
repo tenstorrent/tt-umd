@@ -17,6 +17,7 @@
 #include "tt-umd-utils/robust_mutex.hpp"
 #include "tt-umd/utils/error.hpp"
 #include "tt-umd/utils/kmd_mutex.hpp"
+#include "utils/lock_manager_internal.hpp"
 
 namespace tt::umd {
 
@@ -230,14 +231,12 @@ void LockManager::initialize_mutex(MutexType mutex_type) {
 }
 
 void LockManager::initialize_mutex(
-    MutexType mutex_type, int device_id, IODeviceType device_type, bool shared_across_processes) {
-    // Every backend registers the lock under the same name, so the acquire and probe functions below find it whichever
-    // one was chosen here.
-    if (!shared_across_processes) {
-        initialize_in_process_mutex(get_mutex_name(mutex_type, device_id, device_type));
-    } else if (device_type == IODeviceType::PCIe) {
+    MutexType mutex_type, int device_id, IODeviceType device_type, bool kmd_lock_available) {
+    if (device_type == IODeviceType::PCIe && kmd_lock_available) {
         initialize_kmd_mutex(mutex_type, device_id);
     } else {
+        // The name is the one initialize_kmd_mutex() would have used, so a caller that opted out of
+        // the KMD half still contends with anything holding the shared memory half under that name.
         initialize_robust_mutex(get_mutex_name(mutex_type, device_id, device_type));
     }
 }
@@ -271,10 +270,6 @@ std::optional<std::pair<pid_t, pid_t>> LockManager::probe_mutex(
     return probe_and_release(get_initialized_mutex(get_mutex_name(mutex_type, device_id, device_type)));
 }
 
-void LockManager::initialize_in_process_mutex(const std::string& mutex_name) {
-    add_mutex(mutex_name, std::make_unique<InProcessMutex>());
-}
-
 void LockManager::initialize_robust_mutex(const std::string& mutex_name) {
     add_mutex(mutex_name, std::make_unique<RobustMutex>(mutex_name));
 }
@@ -288,6 +283,16 @@ void LockManager::initialize_kmd_mutex(MutexType mutex_type, int pci_device_num)
         std::make_unique<CompositeMutex>(
             std::make_unique<RobustMutex>(mutex_name),
             std::make_unique<KmdMutex>(pci_device_num, get_kmd_lock_index(mutex_type))));
+}
+
+void initialize_chip_mutex(
+    MutexType mutex_type, int device_id, IODeviceType device_type, bool shared_across_processes) {
+    if (shared_across_processes) {
+        LockManager::initialize_mutex(mutex_type, device_id, device_type);
+        return;
+    }
+    // Registered under the name a shared lock would have, so LockManager looks it up like any other.
+    add_mutex(get_mutex_name(mutex_type, device_id, device_type), std::make_unique<InProcessMutex>());
 }
 
 }  // namespace tt::umd

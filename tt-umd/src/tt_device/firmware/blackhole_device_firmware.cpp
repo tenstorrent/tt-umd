@@ -31,6 +31,7 @@
 #include "tt-umd/utils/error.hpp"
 #include "tt-umd/utils/lock_manager.hpp"
 #include "tt-umd/utils/timeouts.hpp"
+#include "utils/lock_manager_internal.hpp"
 
 namespace tt::umd {
 
@@ -56,7 +57,7 @@ BlackholeDeviceFirmware::BlackholeDeviceFirmware(
     device_id_ = device_protocol_->get_mmio_id();
 
     // acquire_mutex() throws unless the mutex was initialized first, so claim it up front.
-    LockManager::initialize_mutex(MutexType::ARC_MSG, device_id_, get_io_device_type(), shared_across_processes);
+    initialize_chip_mutex(MutexType::ARC_MSG, device_id_, get_io_device_type(), shared_across_processes);
 
     // Resolve both ARC coordinates once. The NOC translation state they depend on is fixed for the
     // device's lifetime and is read over BAR, so this does not need the firmware to be up.

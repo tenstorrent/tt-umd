@@ -140,12 +140,8 @@ std::unique_ptr<TTDevice> TopologyDiscoveryWormhole::create_remote_device(
     }
     EthCoord remote_device_eth_coord = eth_coord.has_value() ? eth_coord.value() : EthCoord{0, 0, 0, 0};
 
-    // A simulated chip lives in this process only, so no other process needs locking out of its traffic.
-    std::unique_ptr<RemoteCommunication> remote_communication = RemoteCommunication::create_remote_communication(
-        gateway_device,
-        remote_device_eth_coord,
-        /*host_mem_channels=*/nullptr,
-        /*shared_across_processes=*/!options.simulation.has_value());
+    std::unique_ptr<RemoteCommunication> remote_communication =
+        RemoteCommunication::create_remote_communication(gateway_device, remote_device_eth_coord);
     remote_communication->set_remote_transfer_ethernet_cores(
         gateway_device->get_soc_descriptor().get_eth_xy_pairs_for_channels(
             gateway_eth_channels, CoordSystem::TRANSLATED));

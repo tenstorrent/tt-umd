@@ -38,7 +38,6 @@
 #include "tt-umd/tt_device/tt_device.hpp"
 #include "tt-umd/types/arch.hpp"
 #include "tt-umd/types/core_coordinates.hpp"
-#include "tt-umd/utils/error.hpp"
 
 using namespace tt::umd;
 using tt::umd::test_utils::chips_of;
@@ -225,16 +224,15 @@ TEST_F(RtlIpLayoutDiscovery, ClusterLeavesLaunchingToAnotherProcess) {
     EXPECT_FALSE(launched_within(std::chrono::seconds(2)));
 }
 
-// An RTL simulator publishes no firmware telemetry: its devices' provider reports no clock, so the TTDevice clock query
-// throws.
+// An RTL simulator publishes no firmware telemetry, so its devices report no clock rather than failing to.
 TEST_F(RtlIpLayoutDiscovery, DiscoveredDeviceReportsNoClock) {
     simulate_device(0);
     simulate_device(1);
 
     const auto [cluster_desc, devices] = TopologyDiscovery::discover(served_by_another_process());
 
+    EXPECT_EQ(devices.at(0)->get_clock_freq(), 0u);
     EXPECT_EQ(devices.at(0)->get_firmware_info_provider()->get_clock_freq(), std::nullopt);
-    EXPECT_THROW(devices.at(0)->get_clock_freq(), error::UmdException<error::RuntimeError>);
 }
 
 // The cross-process locks of a device are named after its communication id, so each device needs one set and distinct

@@ -510,6 +510,8 @@ TEST(ApiTTDeviceTest, UninitializedError) {
         EXPECT_NO_THROW(tt_device->get_arch());
         EXPECT_NO_THROW(tt_device->get_architecture_implementation());
         EXPECT_NO_THROW(tt_device->get_min_clock_freq());
+        // No firmware telemetry is read before initialization, so no AICLK is reported.
+        EXPECT_EQ(tt_device->get_clock_freq(), 0u);
         EXPECT_NO_THROW(tt_device->is_remote());
         EXPECT_NO_THROW(tt_device->get_refclk_counter());
         EXPECT_NO_THROW(tt_device->get_communication_device_id());
@@ -524,7 +526,6 @@ TEST(ApiTTDeviceTest, UninitializedError) {
         EXPECT_THROW(tt_device->get_board_type(), err);
         EXPECT_THROW(tt_device->get_asic_location(), err);
         EXPECT_THROW(tt_device->get_asic_temperature(), err);
-        EXPECT_THROW(tt_device->get_clock_freq(), err);
         EXPECT_THROW(tt_device->get_max_clock_freq(), err);
         EXPECT_THROW(tt_device->get_firmware_version(), err);
 

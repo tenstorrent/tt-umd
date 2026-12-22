@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <map>
 #include <memory>
+#include <optional>
 #include <set>
 #include <tt-logger/tt-logger.hpp>
 #include <tuple>
@@ -19,11 +20,11 @@
 
 #include "simulation/simulation_backend.hpp"
 #include "tt-umd/arch/wormhole_implementation.hpp"
+#include "tt-umd/simulation/simulation_server_protocol.hpp"
 #include "tt-umd/tt_device/remote_communication.hpp"
 #include "tt-umd/types/arch.hpp"
 #include "tt-umd/types/cluster_descriptor_types.hpp"
 #include "tt-umd/types/noc_id.hpp"
-#include "tt-umd/types/simulation_backend_type.hpp"
 #include "tt-umd/utils/error.hpp"
 
 namespace tt::umd {
@@ -34,7 +35,9 @@ namespace tt::umd {
 // rows, which EthernetBroadcast cannot tell. So behind it only a NOC0 broadcast to every chip and precisely the Tensix
 // grid is delivered exactly: releases that ignore the header write exactly that, and those that honor it accept it.
 static bool delivers_only_whole_tensix_grid_broadcasts(TTDevice& gateway) {
-    return simulation_backend().get_backend_type(gateway) == SimulationBackendType::TTSIM;
+    const std::optional<SimulationBackend::DeviceConnection> connection =
+        simulation_backend().get_device_connection(gateway);
+    return connection.has_value() && connection->backend == SimulationBackendType::TTSIM;
 }
 
 static bool tensix_or_eth_in_broadcast(const std::set<size_t>& cols_to_exclude) {

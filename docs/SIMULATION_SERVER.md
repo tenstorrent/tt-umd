@@ -235,9 +235,7 @@ for (auto& [chip_id, device] : result.devices) {
 it (as a host, the build you named; as a client, the one the host reports it runs), its backend and
 arch, and -- for a host that serves -- the directory and per-chip sockets it serves on. That last
 part matters when you leave `server_directory` empty: UMD allocates one, and this is the only place
-it tells you which. `Cluster::get_simulation_connection()`, which reports the same thing for a
-cluster, is deprecated: `get_simulation_backend(device)` tells what backs a device, and a `Server`
-reports its own directory and sockets.
+it tells you which. `Cluster::get_simulation_connection()` reports the same thing for a cluster.
 
 ### From Python
 

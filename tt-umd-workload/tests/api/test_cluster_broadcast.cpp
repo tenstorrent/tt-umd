@@ -22,7 +22,6 @@
 #include "tests/test_utils/setup_risc_cores.hpp"
 #include "tt-umd-workload/chip/remote_chip.hpp"
 #include "tt-umd-workload/cluster.hpp"
-#include "tt-umd/simulation/simulator_info.hpp"
 #include "tt-umd/soc_descriptor.hpp"
 #include "tt-umd/tt_device/ethernet_broadcast.hpp"
 #include "tt-umd/tt_device/tt_device.hpp"
@@ -378,7 +377,7 @@ TEST_F(ClusterBroadcastWriteSingleRemote, DeliversOrWritesNothing) {
     const bool broadcast = delivered(eth_broadcast, data, rows_to_exclude, cols_to_exclude);
     cluster_->wait_for_non_mmio_flush(chip);
 
-    if (!get_simulation_backend(*remote_chip->get_tt_device()).has_value()) {
+    if (!cluster_->get_simulation_connection().has_value()) {
         ASSERT_TRUE(broadcast);
     }
     expect_cores_hold(chip, tensix_cores_noc0(chip), broadcast ? data : zeros);

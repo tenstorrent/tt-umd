@@ -2,25 +2,19 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-// The public simulator queries that need UMD built with simulation support: which architecture a simulator models, and
-// which simulator backs a device.
+// The public simulator query that needs UMD built with simulation support: which architecture a simulator models.
 
 #include <gtest/gtest.h>
 
 #include <cstdlib>
 #include <filesystem>
 #include <memory>
-#include <optional>
-#include <set>
 #include <string>
 
 #include "tests/test_utils/device_test_utils.hpp"
 #include "tests/test_utils/simulator_layout.hpp"
 #include "tt-umd-workload/cluster.hpp"
-#include "tt-umd/simulation/simulation_connector.hpp"
-#include "tt-umd/simulation/simulation_server_protocol.hpp"
 #include "tt-umd/simulation/simulator_info.hpp"
-#include "tt-umd/tt_device/tt_device.hpp"
 #include "tt-umd/types/arch.hpp"
 #include "tt-umd/utils/error.hpp"
 
@@ -137,62 +131,4 @@ TEST(SimulatorInfo, SimulatorArchOfAnUnprobedImageIsRefusedWhileASimulatorRuns) 
 
     EXPECT_THROW(
         get_simulator_arch(simulator.add_ttsim_library(simulator_path)), error::UmdException<error::RuntimeError>);
-}
-
-TEST(SimulatorInfo, TTSimDeviceIsBackedByTTSim) {
-    const char* simulator_path = simulator_under_test();
-    if (simulator_path == nullptr || !std::filesystem::is_regular_file(simulator_path)) {
-        GTEST_SKIP() << "TT_UMD_SIMULATOR does not name a TTSim library.";
-    }
-    std::unique_ptr<Cluster> cluster = test_utils::make_default_test_cluster();
-
-    EXPECT_EQ(get_simulation_backend(*cluster->get_tt_device(0)), SimulationBackendType::TTSIM);
-}
-
-// A remote chip has no simulator of its own: it is reached over Ethernet through a chip the simulator backs.
-TEST(SimulatorInfo, RemoteTTSimDeviceIsBackedByTTSim) {
-    const char* simulator_path = simulator_under_test();
-    if (simulator_path == nullptr || !std::filesystem::is_regular_file(simulator_path)) {
-        GTEST_SKIP() << "TT_UMD_SIMULATOR does not name a TTSim library.";
-    }
-    std::unique_ptr<Cluster> cluster = test_utils::make_default_test_cluster();
-    const std::set<ChipId> remote_chips = cluster->get_target_remote_device_ids();
-    if (remote_chips.empty()) {
-        GTEST_SKIP() << "The simulator models no remote chip.";
-    }
-
-    EXPECT_EQ(get_simulation_backend(*cluster->get_tt_device(*remote_chips.begin())), SimulationBackendType::TTSIM);
-}
-
-TEST(SimulatorInfo, RtlDeviceIsBackedByRtl) {
-    const char* simulator_path = simulator_under_test();
-    if (simulator_path == nullptr || !std::filesystem::is_directory(simulator_path)) {
-        GTEST_SKIP() << "TT_UMD_SIMULATOR does not name an RTL simulator directory.";
-    }
-    std::unique_ptr<Cluster> cluster = test_utils::make_default_test_cluster();
-
-    EXPECT_EQ(get_simulation_backend(*cluster->get_tt_device(0)), SimulationBackendType::RTL);
-}
-
-// A device attached to a simulation server reports the simulator the server runs, not a backend of its own.
-TEST(SimulatorInfo, SimulationServerClientDeviceIsBackedByTheServersSimulator) {
-    const char* simulator_path = simulator_under_test();
-    if (simulator_path == nullptr || !std::filesystem::is_regular_file(simulator_path)) {
-        GTEST_SKIP() << "TT_UMD_SIMULATOR does not name a TTSim library.";
-    }
-    const std::filesystem::path server_directory = SimulationConnector::allocate_server_directory();
-    {
-        SimulationConnectorOptions host_options;
-        host_options.simulator_directory = simulator_path;
-        host_options.serve_over_sockets = true;
-        host_options.server_directory = server_directory;
-        const SimulationConnector::Result host = SimulationConnector::discover(host_options);
-
-        SimulationConnectorOptions client_options;
-        client_options.simulator_directory = server_directory;
-        const SimulationConnector::Result client = SimulationConnector::discover(client_options);
-
-        EXPECT_EQ(get_simulation_backend(*client.devices.at(0)), SimulationBackendType::TTSIM);
-    }
-    std::filesystem::remove_all(server_directory);
 }

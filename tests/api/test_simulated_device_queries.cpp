@@ -26,7 +26,6 @@
 #include "tt-umd/topology/topology_discovery.hpp"
 #include "tt-umd/tt_device/tt_device.hpp"
 #include "tt-umd/types/arch.hpp"
-#include "tt-umd/utils/error.hpp"
 #include "tt-umd/utils/semver.hpp"
 
 using namespace tt::umd;
@@ -103,13 +102,12 @@ TEST_F(SimulatedDeviceQueries, TTSimWormholeOrBlackholeGatewayReportsA1000MHzClo
     EXPECT_EQ(gateway().get_clock_freq(), 1000u);
 }
 
-// TTDevice::get_clock_freq has no "no clock" value: without AICLK telemetry it throws.
-TEST_F(SimulatedDeviceQueries, GatewayWithoutFirmwareTelemetryThrowsOnClockQuery) {
+TEST_F(SimulatedDeviceQueries, GatewayWithoutFirmwareTelemetryReportsNoClock) {
     if (reports_firmware_telemetry(gateway())) {
         GTEST_SKIP() << "The simulator publishes firmware telemetry.";
     }
 
-    EXPECT_THROW(gateway().get_clock_freq(), error::UmdException<error::RuntimeError>);
+    EXPECT_EQ(gateway().get_clock_freq(), 0u);
 }
 
 // Only TTSim Wormhole images model a chip reached over Ethernet, and their telemetry carries the 1000 MHz clock.
@@ -215,9 +213,7 @@ protected:
 };
 
 // A client reaches the device through the host's socket, which carries no firmware telemetry.
-TEST_F(SimulationServerClientQueries, ClientThrowsOnClockQuery) {
-    EXPECT_THROW(client().get_clock_freq(), error::UmdException<error::RuntimeError>);
-}
+TEST_F(SimulationServerClientQueries, ClientReportsNoClock) { EXPECT_EQ(client().get_clock_freq(), 0u); }
 
 TEST_F(SimulationServerClientQueries, ClientHasNoClockFrequency) {
     EXPECT_EQ(client().get_firmware_info_provider()->get_clock_freq(), std::nullopt);

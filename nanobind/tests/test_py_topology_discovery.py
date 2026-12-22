@@ -93,7 +93,7 @@ class TestSimulationDiscoveryOptions(unittest.TestCase):
 
 
 class TestSimulationDiscovery(unittest.TestCase):
-    """Discovery of the Wormhole or Blackhole TTSim image TT_UMD_SIMULATOR names."""
+    """Discovery of the TTSim image TT_UMD_SIMULATOR names."""
 
     def setUp(self):
         simulator = os.environ.get("TT_UMD_SIMULATOR")
@@ -101,8 +101,6 @@ class TestSimulationDiscovery(unittest.TestCase):
             self.skipTest("TT_UMD_SIMULATOR does not name a TTSim library.")
         self.simulator = simulator
         self.arch = tt_umd.get_simulator_arch(self.simulator)
-        if self.arch not in (tt_umd.ARCH.WORMHOLE_B0, tt_umd.ARCH.BLACKHOLE):
-            self.skipTest("TTSim models neither ARC nor Ethernet for Quasar.")
 
     def discovery_options(self, simulator_path):
         simulation = tt_umd.SimulationDiscoveryOptions()
@@ -143,16 +141,11 @@ class TestSimulationDiscovery(unittest.TestCase):
         shutil.copyfile(self.simulator, library)
         # The copy ships its architecture's SoC descriptor, so discovery reads the architecture from that file
         # instead of running the image after other simulators are up in this process.
-        if self.arch == tt_umd.ARCH.WORMHOLE_B0:
-            soc_descriptor, other_arch = (
-                "wormhole_b0_8x10.yaml",
-                DECLARED_BLACKHOLE_P150,
-            )
-        else:
-            soc_descriptor, other_arch = (
-                "blackhole_140_arch.yaml",
-                DECLARED_WORMHOLE_N150,
-            )
+        soc_descriptor, other_arch = {
+            tt_umd.ARCH.WORMHOLE_B0: ("wormhole_b0_8x10.yaml", DECLARED_BLACKHOLE_P150),
+            tt_umd.ARCH.BLACKHOLE: ("blackhole_140_arch.yaml", DECLARED_WORMHOLE_N150),
+            tt_umd.ARCH.QUASAR: ("quasar_32_arch.yaml", DECLARED_WORMHOLE_N150),
+        }[self.arch]
         shutil.copyfile(
             find_soc_descriptor(soc_descriptor),
             Path(directory.name) / "soc_descriptor.yaml",

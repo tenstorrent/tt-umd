@@ -55,7 +55,7 @@ protected:
             GTEST_SKIP() << "The simulator declares its topology.";
         }
         if (get_simulator_arch(simulator_) != tt::ARCH::QUASAR) {
-            GTEST_SKIP() << "Only Quasar simulators model one chip without a declared topology.";
+            GTEST_SKIP() << "This suite covers Quasar simulators.";
         }
     }
 
@@ -70,10 +70,16 @@ TEST_F(OneChipSimulatorTopology, DiscoveryFindsQuasarChipZero) {
     EXPECT_EQ(std::set<tt::ChipId>(chips.begin(), chips.end()), (std::set<tt::ChipId>{0}));
     EXPECT_EQ(chips_of(devices), (std::set<tt::ChipId>{0}));
     EXPECT_EQ(cluster_desc->get_arch(0), tt::ARCH::QUASAR);
-    // No firmware reports the enumerated chip's ASIC ID, so its unique id is no identity.
-    if (is_ttsim_) {
-        EXPECT_FALSE(cluster_desc->has_authentic_chip_unique_ids());
+}
+
+TEST_F(OneChipSimulatorTopology, EnumeratedTTSimChipHasNoUniqueId) {
+    if (!is_ttsim_) {
+        GTEST_SKIP() << "Only a TTSim image is enumerated.";
     }
+    const auto [cluster_desc, devices] = TopologyDiscovery::discover(simulation_discovery_options(simulator_));
+
+    // No firmware reports the enumerated chip's ASIC ID, so its unique id is no identity.
+    EXPECT_FALSE(cluster_desc->has_authentic_chip_unique_ids());
 }
 
 TEST_F(OneChipSimulatorTopology, NocTranslationIsOffForRtl) {
@@ -146,8 +152,8 @@ TEST_F(OneChipSimulatorTopology, ClusterOpensTheOneChip) {
     EXPECT_EQ(cluster.get_target_device_ids(), (std::set<tt::ChipId>{0}));
 }
 
-// A copy of the Quasar TTSim image with a one-chip topology declared beside it: a declaration takes the place of the
-// one-chip fallback for Quasar as for any architecture.
+// A copy of the Quasar TTSim image with a one-chip topology declared beside it: a declaration takes the place of
+// enumeration, as for any architecture.
 class TTSimDeclaredQuasar : public ::testing::Test {
 protected:
     void SetUp() override {

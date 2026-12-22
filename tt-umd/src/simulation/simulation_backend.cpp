@@ -154,16 +154,6 @@ public:
         return std::nullopt;
     }
 
-    // Every simulated device, local or attached to a simulation server as a client, talks through a
-    // SimulationProtocol, which knows the simulator it reaches.
-    std::optional<SimulationBackendType> get_backend_type(TTDevice& tt_device) const override {
-        if (const auto* simulation_protocol =
-                dynamic_cast<const SimulationProtocol*>(tt_device.get_device_protocol())) {
-            return simulation_protocol->backend_type();
-        }
-        return std::nullopt;
-    }
-
     std::optional<DeviceConnection> get_device_connection(TTDevice& tt_device) const override {
         const auto* simulation_protocol = dynamic_cast<const SimulationProtocol*>(tt_device.get_device_protocol());
         if (simulation_protocol == nullptr) {

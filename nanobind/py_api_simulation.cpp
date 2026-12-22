@@ -73,6 +73,10 @@ void bind_simulation_connector(nb::module_ &m) {
                 self.sockets.size());
         });
 
+    nb::enum_<SimulationBackendType>(m, "SimulationBackendType")
+        .value("TTSIM", SimulationBackendType::TTSIM, "The functional simulator (a libttsim .so).")
+        .value("RTL", SimulationBackendType::RTL, "An RTL simulator build.");
+
     // discover()'s Python return type, spelled out so the generated stubs type the unpacked tuple.
     using DiscoverResult = nb::
         typed<nb::tuple, SimulationConnector::Connection, nb::typed<nb::dict, tt::ChipId, TTDevice>, ClusterDescriptor>;
@@ -266,10 +270,6 @@ void bind_simulation_connector(nb::module_ &) {}
 #endif
 
 void bind_simulation(nb::module_ &m) {
-    nb::enum_<SimulationBackendType>(m, "SimulationBackendType")
-        .value("TTSIM", SimulationBackendType::TTSIM, "The functional simulator (a libttsim .so).")
-        .value("RTL", SimulationBackendType::RTL, "An RTL simulator build.");
-
     m.def(
         "get_simulator_arch",
         &get_simulator_arch,
@@ -286,16 +286,6 @@ void bind_simulation(nb::module_ &m) {
         nb::arg("simulator_path"),
         "The soc_descriptor.yaml the simulator at simulator_path ships (beside a TTSim .so, or inside an RTL simulator "
         "directory), or an empty string when it ships none.");
-
-    m.def(
-        "get_simulation_backend",
-        &get_simulation_backend,
-        nb::arg("device"),
-        "Which simulator backs device, whether it runs in this process or in a simulation server device is attached "
-        "to; a remote device is backed by whatever backs the device it is reached through. None for a device no "
-        "simulator backs, such as silicon reached through the KMD, and for every device when UMD was built without "
-        "simulation support. A device attached to a simulation server that serves a device no simulator backs "
-        "answers TTSIM, because the server protocol has no other kind.");
 
     bind_simulation_connector(m);
 }

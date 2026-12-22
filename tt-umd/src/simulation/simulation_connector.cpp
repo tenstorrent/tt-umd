@@ -26,6 +26,7 @@
 #include "tt-umd/simulation/simulation_client.hpp"
 #include "tt-umd/simulation/simulation_device_identity.hpp"
 #include "tt-umd/simulation/simulation_server_protocol.hpp"
+#include "tt-umd/tt_device/remote_communication.hpp"
 #include "tt-umd/tt_device/simulation_device_factory.hpp"
 #include "tt-umd/tt_device/tt_device.hpp"
 #include "tt-umd/utils/error.hpp"
@@ -156,6 +157,16 @@ struct ServedTopology {
     std::string cluster_descriptor_yaml;
     std::function<void()> shutdown_handler;
 };
+
+// A device reached through another chip runs on no simulator itself, so it is backed by whatever backs that chip.
+std::optional<SimulationBackendType> get_backend_type_of(TTDevice& device) {
+    if (device.is_remote()) {
+        return get_backend_type_of(*device.get_remote_communication()->get_local_device());
+    }
+    const std::optional<SimulationBackend::DeviceConnection> connection =
+        simulation_backend().get_device_connection(device);
+    return connection.has_value() ? std::optional<SimulationBackendType>(connection->backend) : std::nullopt;
+}
 
 // The identity a client builds its device from. A device reached through another chip runs on no simulator directly,
 // so it is described without a simulator path, and with the backend of the device it is reached through.

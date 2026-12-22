@@ -26,15 +26,6 @@ namespace {
 // headers that predate the macro.
 constexpr unsigned long HWCAP_ISA_V = 1UL << 21;
 
-// Widest byte count one e8/LMUL=8 vector holds: VLMAX(e8, m8) == VLEN, so always a multiple of 8.
-// Capping each iteration here keeps vl equal to the requested AVL, which matters because vsetvli
-// is free to return any vl >= ceil(AVL/2) when VLMAX < AVL < 2*VLMAX -- a value that need not be a
-// multiple of 8, and so could not be converted to a 64-bit element count without losing bytes.
-__attribute__((target("arch=+v"))) inline std::size_t max_bytes() {
-    static const std::size_t cached = __riscv_vsetvlmax_e8m8();
-    return cached;
-}
-
 }  // namespace
 
 // Stores never take a vector form, so this disables the vector loads in memcpy_from_device and
@@ -60,8 +51,13 @@ __attribute__((target("arch=+v"))) void block_from_device(
     std::uint8_t* dest, const volatile std::uint8_t* src, std::size_t bytes) {
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast)
     const auto* s = reinterpret_cast<const std::uint64_t*>(const_cast<const std::uint8_t*>(src));
+    // Widest byte count one e8/LMUL=8 vector holds: VLMAX(e8, m8) == VLEN, so always a multiple of 8.
+    // Capping each iteration here keeps vl equal to the requested AVL, which matters because vsetvli
+    // is free to return any vl >= ceil(AVL/2) when VLMAX < AVL < 2*VLMAX -- a value that need not be a
+    // multiple of 8, and so could not be converted to a 64-bit element count without losing bytes.
+    const std::size_t max_chunk = __riscv_vsetvlmax_e8m8();
     for (std::size_t remaining = bytes; remaining > 0;) {
-        const std::size_t chunk = std::min(remaining, max_bytes());
+        const std::size_t chunk = std::min(remaining, max_chunk);
         const std::size_t elements = chunk / sizeof(std::uint64_t);
         const vuint64m8_t data = __riscv_vle64_v_u64m8(s, elements);
         __riscv_vse8_v_u8m8(dest, __riscv_vreinterpret_v_u64m8_u8m8(data), chunk);

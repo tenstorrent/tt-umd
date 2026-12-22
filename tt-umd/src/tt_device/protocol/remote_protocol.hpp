@@ -34,6 +34,8 @@ public:
         const void* mem_ptr, tt_xy_pair core, uint64_t addr, size_t size, NocId noc_id, IoOrdering ordering) override;
     void read_data(
         void* mem_ptr, tt_xy_pair core, uint64_t addr, size_t size, NocId noc_id, IoOrdering ordering) override;
+    using DeviceProtocol::read_ctrl;
+    using DeviceProtocol::write_ctrl;
     void write_ctrl(
         const void* mem_ptr, tt_xy_pair core, uint64_t addr, size_t size, NocId noc_id, RegisterAccessWidth width)
         override;

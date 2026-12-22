@@ -294,9 +294,6 @@ public:
         ChipId mmio_chip, const std::unordered_set<CoreCoord>& active_eth_cores_per_chip);
 
     /**
-     * Deprecated: get_simulation_backend(const TTDevice&) tells what backs a chip's device, and the
-     * SimulationConnector::Server serving devices reports its directory and sockets.
-     *
      * What simulation this cluster is connected to: whether this process hosts the simulation or
      * attached to one another process hosts, which simulator sits behind it, and -- for a host that
      * serves -- the directory and sockets it serves on, including one UMD allocated itself.

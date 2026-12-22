@@ -132,7 +132,7 @@ bool RemoteProtocol::write_to_core_range(
     }
 
     // False when the Ethernet firmware can't write exactly this range; the caller then unicasts.
-    return ethernet_broadcast_->broadcast_write_to_cluster(
+    return ethernet_broadcast_->try_broadcast_write_to_cluster(
         mem_ptr, size_in_bytes, address, {}, rows_to_exclude, columns_to_exclude, use_translated_coords);
 }
 

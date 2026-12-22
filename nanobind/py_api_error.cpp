@@ -96,16 +96,15 @@ void bind_error(nb::module_ &m) {
         .def("message", nb::overload_cast<>(&NocHangError::message, nb::const_), release_gil(), "Get the error message")
         .def_prop_ro("data", nb::overload_cast<>(&NocHangError::data, nb::const_), "Get the error data");
 
-    // PcieHangData.
-    nb::class_<PcieHangData, TTDeviceData>(error_module, "PcieHangData")
+    // BusHangData.
+    nb::class_<BusHangData, TTDeviceData>(error_module, "BusHangData")
         .def(nb::init<>(), release_gil())
-        .def_rw("data_read", &PcieHangData::data_read);
+        .def_rw("data_read", &BusHangData::data_read);
 
-    // PcieHangError.
-    nb::class_<PcieHangError>(error_module, "PcieHangError")
-        .def(
-            "message", nb::overload_cast<>(&PcieHangError::message, nb::const_), release_gil(), "Get the error message")
-        .def_prop_ro("data", nb::overload_cast<>(&PcieHangError::data, nb::const_), "Get the error data");
+    // BusHangError.
+    nb::class_<BusHangError>(error_module, "BusHangError")
+        .def("message", nb::overload_cast<>(&BusHangError::message, nb::const_), release_gil(), "Get the error message")
+        .def_prop_ro("data", nb::overload_cast<>(&BusHangError::data, nb::const_), "Get the error data");
 
     // UninitializedDeviceError. Its data is a plain TTDeviceData (no dedicated data struct).
     nb::class_<UninitializedDeviceError>(error_module, "UninitializedDeviceError")

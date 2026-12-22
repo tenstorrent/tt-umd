@@ -11,17 +11,16 @@
 #include <utility>
 
 #include "tt-umd-utils/internal/polling.hpp"
-#include "tt-umd/arc/arc_telemetry_reader.hpp"
-#include "tt-umd/arc/firmware_telemetry_reader.hpp"
-#include "tt-umd/arc/smbus_arc_telemetry_reader.hpp"
 #include "tt-umd/arch/architecture_implementation.hpp"
 #include "tt-umd/arch/architecture_registers.hpp"
 #include "tt-umd/arch/wormhole_implementation.hpp"
 #include "tt-umd/coordinates/coordinate_manager.hpp"
 #include "tt-umd/firmware/firmware_info_provider.hpp"
 #include "tt-umd/firmware/firmware_info_provider_implementation.hpp"
+#include "tt-umd/firmware_telemetry/arc_telemetry_reader.hpp"
+#include "tt-umd/firmware_telemetry/firmware_telemetry_reader.hpp"
+#include "tt-umd/firmware_telemetry/smbus_arc_telemetry_reader.hpp"
 #include "tt-umd/tt_device/protocol/device_protocol.hpp"
-#include "tt-umd/tt_device/protocol/jtag_interface.hpp"
 #include "tt-umd/tt_device/protocol/pcie_interface.hpp"
 #include "tt-umd/tt_device/protocol/remote_interface.hpp"
 #include "tt-umd/tt_device/remote_communication.hpp"
@@ -37,39 +36,35 @@
 namespace tt::umd {
 
 // How this class picks a route for ARC accesses: a non-null RemoteInterface means the device is
-// reached over ethernet through a gateway, a non-null JtagInterface means it is reached over JTAG,
-// and otherwise it is reached over PCIe. Inferring the route from which optional interface is
-// present is sound because a TTDevice is built for exactly one communication protocol. The routing
-// itself lives in WormholeArcWindow.
+// reached over ethernet through a gateway, and otherwise it is reached over PCIe. Inferring the route
+// from which optional interface is present is sound because a TTDevice is built for exactly one
+// communication protocol. The routing itself lives in WormholeArcWindow.
 
 WormholeDeviceFirmware::WormholeDeviceFirmware(
     DeviceProtocol* device_protocol,
     PcieInterface* pcie_interface,
-    JtagInterface* jtag_interface,
     RemoteInterface* remote_interface,
     ArchitectureImplementation* architecture_impl,
     bool kmd_lock_available) :
     device_protocol_(device_protocol),
     pcie_interface_(pcie_interface),
-    jtag_interface_(jtag_interface),
     remote_interface_(remote_interface),
     architecture_impl_(architecture_impl),
-    arc_apb_(WormholeArcWindow::arc_apb(device_protocol, pcie_interface, jtag_interface, remote_interface)),
-    arc_csm_(WormholeArcWindow::arc_csm(device_protocol, pcie_interface, jtag_interface, remote_interface)) {
+    arc_apb_(WormholeArcWindow::arc_apb(device_protocol, pcie_interface, remote_interface)),
+    arc_csm_(WormholeArcWindow::arc_csm(device_protocol, pcie_interface, remote_interface)) {
     UMD_ASSERT(device_protocol_ != nullptr, error::RuntimeError, "WormholeDeviceFirmware requires a DeviceProtocol.");
     UMD_ASSERT(
         architecture_impl_ != nullptr,
         error::RuntimeError,
         "WormholeDeviceFirmware requires an ArchitectureImplementation.");
-    const int transports = (pcie_interface_ != nullptr) + (jtag_interface_ != nullptr) + (remote_interface_ != nullptr);
     UMD_ASSERT(
-        transports == 1,
+        (pcie_interface_ != nullptr) != (remote_interface_ != nullptr),
         error::RuntimeError,
-        "WormholeDeviceFirmware requires exactly one of a PcieInterface, a JtagInterface or a RemoteInterface, since "
-        "which one is present is how it picks the route for an access.");
+        "WormholeDeviceFirmware requires exactly one of a PcieInterface or a RemoteInterface, since which one is "
+        "present is how it picks the route for an access.");
 
     // Read after the checks above, not in the member initialiser list: that runs first, so a null
-    // protocol faulted there before the assert could report it.
+    // protocol would fault there before the assert could report it.
     device_id_ = device_protocol_->get_mmio_id();
 
     // Wormhole serializes all ARC traffic on one system-wide mutex rather than a per-device one. The case that would
@@ -86,8 +81,8 @@ WormholeDeviceFirmware::WormholeDeviceFirmware(
     // Both are claimed up front because acquire_mutex() throws unless the lock was initialized first, and which of the
     // two is taken is decided per message.
     // The type has to describe the same device as device_id_, which for a remote device is the local one the messages
-    // travel through. get_io_device_type() answers for this device instead, and calls anything that is not JTAG PCIe,
-    // which over a simulated gateway would name the lock after PCIe device -1.
+    // travel through. get_io_device_type() answers for this device instead, and calls it PCIe, which over a simulated
+    // gateway would name the lock after PCIe device -1.
     LockManager::initialize_mutex(
         remote_interface_ != nullptr ? MutexType::REMOTE_ARC_MSG : MutexType::ARC_MSG,
         device_id_,
@@ -106,9 +101,7 @@ WormholeDeviceFirmware::WormholeDeviceFirmware(
 
 WormholeDeviceFirmware::~WormholeDeviceFirmware() = default;
 
-IODeviceType WormholeDeviceFirmware::get_io_device_type() const {
-    return jtag_interface_ != nullptr ? IODeviceType::JTAG : IODeviceType::PCIe;
-}
+IODeviceType WormholeDeviceFirmware::get_io_device_type() const { return IODeviceType::PCIe; }
 
 void WormholeDeviceFirmware::init_firmware(std::chrono::milliseconds timeout_ms, NocId noc_id) {
     // TODO: temporary. init_firmware() does two jobs - waiting for the firmware and building what
@@ -141,6 +134,9 @@ void WormholeDeviceFirmware::init_firmware(std::chrono::milliseconds timeout_ms,
         arc_core_noc0_,
         arc_core_noc1_,
         firmware_telemetry_reader_.get(),
+        [this](void* mem_ptr, uint64_t arc_addr_offset, size_t size, NocId noc_id) {
+            read_from_arc_csm(mem_ptr, arc_addr_offset, size, noc_id);
+        },
         legacy_telemetry_noc_addr);
 }
 
@@ -153,13 +149,8 @@ FirmwareInfoProvider* WormholeDeviceFirmware::get_firmware_info_provider() const
 }
 
 void WormholeDeviceFirmware::wait_firmware_ready(std::chrono::milliseconds timeout_ms, NocId noc_id) {
-    // Deliberate difference from the deleted TTDevice wait: its JTAG reads were pinned to the NOC0
-    // ARC coordinate over the default NOC whatever NOC the caller asked for. Every read here uses
-    // noc_id consistently, coordinate and routing both; with the default NOC0 the two are
-    // bit-identical on every transport.
     // One throwaway read before the poll, so a dead ARC APB path faults on an access that is
-    // clearly a probe rather than partway into the boot-status loop. This was
-    // TTDevice::probe_arc(), moved here with its only caller.
+    // clearly a probe rather than partway into the boot-status loop.
     uint32_t dummy;
     read_from_arc_apb(&dummy, wormhole::ARC_RESET_SCRATCH_OFFSET, sizeof(dummy), noc_id);
 
@@ -334,7 +325,7 @@ DeviceCommandResult WormholeDeviceFirmware::send_device_command(
     // On a remote device the writes above travel over ethernet; make sure they have landed before the
     // trigger bit is set. A no-op for a local device.
     if (remote_interface_ != nullptr) {
-        remote_interface_->wait_for_non_mmio_flush();
+        remote_interface_->wait_for_non_mmio_flush(noc_id);
     }
 
     uint32_t misc = 0;
@@ -343,10 +334,10 @@ DeviceCommandResult WormholeDeviceFirmware::send_device_command(
     while (misc & (1 << 16)) {
         utils::check_timeout(
             trigger_start,
-            timeout::ARC_TRIGGER_CLEAR_TIMEOUT,
+            timeout::FIRMWARE_TRIGGER_CLEAR_TIMEOUT,
             fmt::format(
                 "Timed out after waiting {} ms for ARC to clear trigger bit on device {}",
-                timeout::ARC_TRIGGER_CLEAR_TIMEOUT.count(),
+                timeout::FIRMWARE_TRIGGER_CLEAR_TIMEOUT.count(),
                 device_id_));
         read_from_arc_apb(&misc, wormhole::ARC_RESET_ARC_MISC_CNTL_OFFSET, sizeof(uint32_t), noc_id);
     }
@@ -377,7 +368,7 @@ DeviceCommandResult WormholeDeviceFirmware::send_device_command(
                 pcie_interface_->bar_read32(get_architecture_registers(tt::ARCH::WORMHOLE_B0).noc_node_id_bar_offset) ==
                     HANG_READ_VALUE) {
                 UMD_THROW(
-                    error::PcieHangError, get_io_device_type(), device_id_, tt::ARCH::WORMHOLE_B0, HANG_READ_VALUE);
+                    error::BusHangError, get_io_device_type(), device_id_, tt::ARCH::WORMHOLE_B0, HANG_READ_VALUE);
             }
             log_warning(LogUMD, "On device {}, message code {:#x} not recognized by FW", device_id_, msg_code);
             exit_code = HANG_READ_VALUE;
@@ -402,7 +393,7 @@ uint64_t WormholeDeviceFirmware::get_legacy_telemetry_noc_addr(NocId noc_id) {
     const DeviceCommandResult result = send_device_command(
         wormhole::ARC_MSG_COMMON_PREFIX | static_cast<uint32_t>(wormhole::arc_message_type::GET_SMBUS_TELEMETRY_ADDR),
         {0, 0},
-        timeout::ARC_MESSAGE_TIMEOUT,
+        timeout::FIRMWARE_MESSAGE_TIMEOUT,
         noc_id);
 
     // Firmware that does not recognize the message leaves no answer behind, so there is nothing to
@@ -416,17 +407,11 @@ uint64_t WormholeDeviceFirmware::get_legacy_telemetry_noc_addr(NocId noc_id) {
 }
 
 void WormholeDeviceFirmware::set_power_state(PowerState state, NocId noc_id) {
-    // Power domains are only controllable over PCIe; JTAG and remote devices have no PcieInterface,
-    // which matches what TTDevice::set_power_state did by returning early for them.
-    if (pcie_interface_ == nullptr) {
-        return;
-    }
-    pcie_interface_->set_power_state(state);
+    // Wormhole has no power domains to control.
 }
 
 void WormholeDeviceFirmware::set_clock_state(ClockState state, NocId noc_id) {
-    // The BUSY branch reads the info provider before send_device_command can run its own pre-init
-    // check, so refuse here with the same error the deleted TTDevice path produced.
+    // The BUSY branch reads the info provider, which exists only once init_firmware() has run.
     if (firmware_info_provider_ == nullptr) {
         UMD_THROW(error::UninitializedDeviceError, get_io_device_type(), device_id_, tt::ARCH::WORMHOLE_B0);
     }
@@ -446,7 +431,7 @@ void WormholeDeviceFirmware::set_clock_state(ClockState state, NocId noc_id) {
             UMD_THROW(error::RuntimeError, "Unrecognized clock state.");
     }
 
-    DeviceCommandResult result = send_device_command(msg_code, {0, 0}, timeout::ARC_MESSAGE_TIMEOUT, noc_id);
+    DeviceCommandResult result = send_device_command(msg_code, {0, 0}, timeout::FIRMWARE_MESSAGE_TIMEOUT, noc_id);
     UMD_ASSERT(
         result.exit_code == 0,
         error::RuntimeError,
@@ -491,7 +476,7 @@ void WormholeDeviceFirmware::wait_for_aiclk_value(
     constexpr double AICLK_TOLERANCE_PERCENT = 5.0;
 
     // Polls the telemetry copy rather than the live ARC readout: telemetry lags a clock change, so
-    // returning only once it has caught up keeps every later get_clock read consistent with the
+    // returning only once it has caught up keeps every later get_clock_freq read consistent with the
     // state just set. Read through the provider, which maps the tag per firmware version.
     uint32_t aiclk = 0;
     const bool settled = utils::poll_until(
@@ -540,6 +525,9 @@ ChipInfo WormholeDeviceFirmware::get_chip_info(NocId noc_id) {
     chip_info.noc_translation_enabled = get_noc_translation_enabled(noc_id);
     chip_info.board_id = firmware_info_provider_->get_board_id().value_or(0);
     chip_info.board_type = get_board_type_from_board_id(chip_info.board_id);
+    if (chip_info.board_type == BoardType::CUSTOM_BOARD) {
+        log_warning(LogUMD, "Board ID {:#x} is not a known board, treating it as a custom board.", chip_info.board_id);
+    }
     chip_info.asic_location = firmware_info_provider_->get_asic_location().value_or(0);
 
     // Wormhole reports harvesting through an ARC message rather than telemetry, and only the tensix
@@ -547,7 +535,7 @@ ChipInfo WormholeDeviceFirmware::get_chip_info(NocId noc_id) {
     DeviceCommandResult result = send_device_command(
         wormhole::ARC_MSG_COMMON_PREFIX | static_cast<uint32_t>(wormhole::arc_message_type::ARC_GET_HARVESTING),
         {0, 0},
-        timeout::ARC_MESSAGE_TIMEOUT,
+        timeout::FIRMWARE_MESSAGE_TIMEOUT,
         noc_id);
     if (result.exit_code != 0) {
         UMD_THROW(
@@ -639,10 +627,9 @@ EthTrainingStatus WormholeDeviceFirmware::get_eth_core_training_status(tt_xy_pai
     return static_cast<EthTrainingStatus>(training_status);
 }
 
-bool WormholeDeviceFirmware::wait_dram_channel_training(
-    uint32_t dram_channel, std::chrono::milliseconds timeout_ms, NocId noc_id) {
-    // The status comes from the info provider, which exists only once init_firmware() has run; the
-    // deleted TTDevice path threw the same error through its facade getter.
+std::optional<DramTrainingStatus> WormholeDeviceFirmware::read_dram_channel_training_status(
+    uint32_t dram_channel, NocId noc_id) {
+    // The status comes from the info provider, which exists only once init_firmware() has run.
     if (firmware_info_provider_ == nullptr) {
         UMD_THROW(error::UninitializedDeviceError, get_io_device_type(), device_id_, tt::ARCH::WORMHOLE_B0);
     }
@@ -657,26 +644,43 @@ bool WormholeDeviceFirmware::wait_dram_channel_training(
                 dram_banks_number - 1));
     }
 
-    // Missing status ends the poll early, but is not a success.
-    bool status_unavailable = false;
+    const std::vector<DramTrainingStatus> dram_training_status =
+        firmware_info_provider_->get_dram_training_status(dram_banks_number, noc_id);
+    if (dram_training_status.empty()) {
+        return std::nullopt;
+    }
+    return dram_training_status.at(dram_channel);
+}
+
+DramTrainingStatus WormholeDeviceFirmware::get_dram_channel_training_status(uint32_t dram_channel, NocId noc_id) {
+    const std::optional<DramTrainingStatus> status = read_dram_channel_training_status(dram_channel, noc_id);
+    if (!status.has_value()) {
+        UMD_THROW(error::RuntimeError, fmt::format("DRAM channel {} training status is not available.", dram_channel));
+    }
+    return status.value();
+}
+
+bool WormholeDeviceFirmware::wait_dram_channel_training(
+    uint32_t dram_channel, std::chrono::milliseconds timeout_ms, NocId noc_id) {
+    // Whether the status is reported is fixed for the running firmware, so one read settles it; this keeps
+    // the wait's warning-and-false answer for such firmware, where polling the getter would throw.
+    if (!read_dram_channel_training_status(dram_channel, noc_id).has_value()) {
+        log_warning(LogUMD, "DRAM training status is not available, breaking the wait for DRAM training.");
+        return false;
+    }
+
     const bool done = utils::poll_until(
         [&]() {
-            std::vector<DramTrainingStatus> dram_training_status =
-                firmware_info_provider_->get_dram_training_status(dram_banks_number);
-
-            if (dram_training_status.empty()) {
-                status_unavailable = true;
-                return true;
-            }
+            const DramTrainingStatus status = get_dram_channel_training_status(dram_channel, noc_id);
 
             // Wormhole cannot retrain a channel, so a reported failure is terminal.
-            if (dram_training_status.at(dram_channel) == DramTrainingStatus::FAIL) {
+            if (status == DramTrainingStatus::FAIL) {
                 UMD_THROW(
                     error::RuntimeError,
                     fmt::format("DRAM training failed for channel {}; Wormhole cannot retrain it.", dram_channel));
             }
 
-            return dram_training_status.at(dram_channel) == DramTrainingStatus::SUCCESS;
+            return status == DramTrainingStatus::SUCCESS;
         },
         timeout_ms,
         timeout::FIRMWARE_BUSY_POLL_WINDOW,
@@ -688,26 +692,25 @@ bool WormholeDeviceFirmware::wait_dram_channel_training(
             error::RuntimeError,
             fmt::format("DRAM training for channel {} timed out after {} ms", dram_channel, timeout_ms.count()));
     }
-    if (status_unavailable) {
-        log_warning(LogUMD, "DRAM training status is not available, breaking the wait for DRAM training.");
-        return false;
-    }
     return true;
 }
 
 uint64_t WormholeDeviceFirmware::get_refclk_counter(NocId noc_id) {
-    // Moved verbatim from TTDevice::get_refclk_counter, including its long-standing quirk: high2 is
-    // never read back, so the wrap guard never fires. Kept as-is; fixing it is a behavior change.
-    uint32_t high1_addr = 0;
-    uint32_t high2_addr = 0;
-    uint32_t low_addr = 0;
-    read_from_arc_apb(&high1_addr, architecture_impl_->get_reset_unit_refclk_high_offset(), sizeof(high1_addr), noc_id);
-    read_from_arc_apb(&low_addr, architecture_impl_->get_reset_unit_refclk_low_offset(), sizeof(low_addr), noc_id);
-    read_from_arc_apb(&high1_addr, architecture_impl_->get_reset_unit_refclk_high_offset(), sizeof(high1_addr), noc_id);
-    if (high2_addr > high1_addr) {
-        read_from_arc_apb(&low_addr, architecture_impl_->get_reset_unit_refclk_low_offset(), sizeof(low_addr), noc_id);
+    // The 64-bit counter is read as two 32-bit words, so the low word can wrap between the reads.
+    // Reading high on both sides of low detects that: if it changed, low is re-read to pair with
+    // the newer high word.
+    const uint64_t high_offset = architecture_impl_->get_reset_unit_refclk_high_offset();
+    const uint64_t low_offset = architecture_impl_->get_reset_unit_refclk_low_offset();
+    uint32_t high1 = 0;
+    uint32_t high2 = 0;
+    uint32_t low = 0;
+    read_from_arc_apb(&high1, high_offset, sizeof(high1), noc_id);
+    read_from_arc_apb(&low, low_offset, sizeof(low), noc_id);
+    read_from_arc_apb(&high2, high_offset, sizeof(high2), noc_id);
+    if (high2 != high1) {
+        read_from_arc_apb(&low, low_offset, sizeof(low), noc_id);
     }
-    return (static_cast<uint64_t>(high2_addr) << 32) | low_addr;
+    return (static_cast<uint64_t>(high2) << 32) | low;
 }
 
 void WormholeDeviceFirmware::read_from_arc_apb(void* mem_ptr, uint64_t arc_addr_offset, size_t size, NocId noc_id) {
@@ -721,32 +724,6 @@ void WormholeDeviceFirmware::write_to_arc_apb(
 
 void WormholeDeviceFirmware::read_from_arc_csm(void* mem_ptr, uint64_t arc_addr_offset, size_t size, NocId noc_id) {
     arc_csm_.read(mem_ptr, arc_addr_offset, size, get_firmware_noc_coord(noc_id), noc_id);
-}
-
-std::optional<uint64_t> WormholeDeviceFirmware::get_runtime_telemetry_buffer_address(NocId noc_id) {
-    if (firmware_info_provider_ == nullptr) {
-        UMD_THROW(error::UninitializedDeviceError, get_io_device_type(), device_id_, tt::ARCH::WORMHOLE_B0);
-    }
-    if (firmware_info_provider_->get_firmware_version(noc_id) < FirmwareBundleVersion(19, 13, 0)) {
-        return std::nullopt;
-    }
-    uint32_t address = 0;
-    read_from_arc_csm(&address, wormhole::RUNTIME_TELEMETRY_ADDR_OFFSET, sizeof(address), noc_id);
-    // Firmware publishes an ARC-local address; without ARC_NOC_ADDRESS_START the ARC tile routes the
-    // access to DRAM instead of CSM. 0 means unpublished and is passed through unchanged.
-    return address == 0 ? 0 : wormhole::ARC_NOC_ADDRESS_START + address;
-}
-
-std::optional<uint32_t> WormholeDeviceFirmware::get_runtime_telemetry_buffer_size(NocId noc_id) {
-    if (firmware_info_provider_ == nullptr) {
-        UMD_THROW(error::UninitializedDeviceError, get_io_device_type(), device_id_, tt::ARCH::WORMHOLE_B0);
-    }
-    if (firmware_info_provider_->get_firmware_version(noc_id) < FirmwareBundleVersion(19, 13, 0)) {
-        return std::nullopt;
-    }
-    uint32_t size = 0;
-    read_from_arc_csm(&size, wormhole::RUNTIME_TELEMETRY_SIZE_OFFSET, sizeof(size), noc_id);
-    return size;
 }
 
 }  // namespace tt::umd

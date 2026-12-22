@@ -1,7 +1,7 @@
 # YAML Schema for Tenstorrent Cluster Descriptors
 # This schema defines the structure and validation rules for cluster descriptor YAML files
 # used in tt-umd for describing Tenstorrent AI accelerator cluster configurations.
-# See examples in ./tests/cluster_descriptor_examples
+# See examples in ./descriptors/cluster_descriptor_examples
 
 $schema: https://json-schema.org/draft/2020-12/schema
 title: Tenstorrent Cluster Descriptor Schema
@@ -154,6 +154,7 @@ properties:
     enum:
       - PCIe
       - JTAG
+      - AXI
 
   # Harvesting information for each chip
   harvesting:
@@ -229,8 +230,10 @@ properties:
                   - ubb
                   - ubb_blackhole
                   - ubb_blackhole_cf
+                  - ubb_blackhole_2
                   - ubb_wormhole
                   - quasar
+                  - custom_board
                 description: Type of the board
             required: [board_type]
             additionalProperties: false
@@ -253,6 +256,16 @@ properties:
         type: integer
         minimum: 0
         description: ASIC location index
+    additionalProperties: false
+
+  # Board IDs in the 20-digit format, only for chips on boards flashed with one
+  chip_extended_board_ids:
+    type: object
+    description: Maps Chip ID to the 20-digit board ID of its board, as 20 hex digits
+    patternProperties:
+      "^[0-9]+$":
+        type: string
+        pattern: "^[0-9a-f]{20}$"
     additionalProperties: false
 
   # PCI Bus:Device.Function addresses

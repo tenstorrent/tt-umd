@@ -14,7 +14,8 @@ namespace tt::umd {
 
 static_assert(!std::is_abstract<MockChip>(), "MockChip must be non-abstract.");
 
-MockChip::MockChip(const SocDescriptor& soc_descriptor) : Chip(soc_descriptor.arch), soc_descriptor_(soc_descriptor) {}
+MockChip::MockChip(const SocDescriptor& soc_descriptor) :
+    Chip(soc_descriptor.get_arch()), soc_descriptor_(soc_descriptor) {}
 
 bool MockChip::is_mmio_capable() const { return false; }
 
@@ -24,11 +25,11 @@ void MockChip::close_device() {}
 
 TTDevice* MockChip::get_tt_device() { return nullptr; }
 
-SysmemManager* MockChip::get_sysmem_manager() { return nullptr; }
+SystemMemoryAllocator* MockChip::get_system_memory_allocator() { return nullptr; }
 
-int MockChip::get_num_host_channels() { return 0; }
+size_t MockChip::get_num_host_channels() { return 0; }
 
-int MockChip::get_host_channel_size(std::uint32_t channel) { return 0; }
+size_t MockChip::get_host_channel_size(std::uint32_t channel) { return 0; }
 
 void MockChip::write_to_sysmem(uint16_t channel, const void* src, uint64_t sysmem_dest, uint32_t size) {}
 

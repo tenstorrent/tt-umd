@@ -55,6 +55,13 @@ static const std::unordered_map<tt_xy_pair, tt_xy_pair> ROUTER_NOC1_TO_TRANSLATE
 
 // clang-format on
 
+static void assert_memory_core_type(const CoreType core_type) {
+    UMD_ASSERT(
+        core_type == CoreType::DRAM || core_type == CoreType::L3,
+        error::RuntimeError,
+        fmt::format("Core type {} has no memory channels.", to_str(core_type)));
+}
+
 void SocDescriptor::write_coords(void *out, const CoreCoord &core) const {
     YAML::Emitter *emitter = static_cast<YAML::Emitter *>(out);
 
@@ -73,7 +80,7 @@ void SocDescriptor::write_core_locations(void *out, const CoreType &core_type) c
 void SocDescriptor::serialize_dram_cores(void *out, const std::vector<std::vector<CoreCoord>> &cores) const {
     YAML::Emitter *emitter = static_cast<YAML::Emitter *>(out);
 
-    const uint32_t num_noc_ports = cores.empty() ? 0 : cores[0].size();
+    const size_t num_noc_ports = cores.empty() ? 0 : cores[0].size();
 
     for (const auto &dram_cores : cores) {
         // Insert the dram core if it's within the given grid.
@@ -269,12 +276,34 @@ xy_pair SocDescriptor::translate_chip_coord_to_translated(const CoreCoord core, 
     return translate_chip_coord_to_translated_coord(core, noc_id).to_pair();
 }
 
-int SocDescriptor::get_num_dram_channels() const { return get_grid_size(CoreType::DRAM).x; }
+int SocDescriptor::get_num_dram_channels() const { return get_num_memory_channels(CoreType::DRAM); }
 
 CoreCoord SocDescriptor::get_dram_core_for_channel(
     int dram_chan, int subchannel, const CoordSystem coord_system) const {
-    const CoreCoord logical_dram_coord = CoreCoord(dram_chan, subchannel, CoreType::DRAM, CoordSystem::LOGICAL);
-    return translate_coord_to(logical_dram_coord, coord_system);
+    return get_memory_core_for_channel(CoreType::DRAM, dram_chan, subchannel, coord_system);
+}
+
+int SocDescriptor::get_num_memory_channels(CoreType type) const {
+    assert_memory_core_type(type);
+    return static_cast<int>(get_grid_size(type).x);
+}
+
+CoreCoord SocDescriptor::get_memory_core_for_channel(
+    CoreType type, int channel, int subchannel, const CoordSystem coord_system) const {
+    assert_memory_core_type(type);
+    return translate_coord_to(CoreCoord(channel, subchannel, type, CoordSystem::LOGICAL), coord_system);
+}
+
+std::pair<int, int> SocDescriptor::get_memory_channel_for_core(
+    const CoreCoord &core_coord, const CoordSystem coord_system) const {
+    assert_memory_core_type(core_coord.core_type);
+    const CoreCoord logical_core = translate_coord_to(core_coord, CoordSystem::LOGICAL);
+    return std::make_pair(logical_core.x, logical_core.y);
+}
+
+uint64_t SocDescriptor::get_memory_bank_size(const CoreType type) const {
+    assert_memory_core_type(type);
+    return type == CoreType::DRAM ? dram_bank_size : arch_desc_->get_l3_bank_size();
 }
 
 std::unordered_set<CoreCoord> SocDescriptor::translate_coords_to(
@@ -316,7 +345,7 @@ std::unordered_set<tt_xy_pair> SocDescriptor::get_eth_xy_pairs_for_channels(
 }
 
 uint32_t SocDescriptor::get_eth_channel_for_core(const CoreCoord &core_coord, const CoordSystem coord_system) const {
-    return translate_coord_to(core_coord, CoordSystem::LOGICAL).y;
+    return static_cast<uint32_t>(translate_coord_to(core_coord, CoordSystem::LOGICAL).y);
 }
 
 std::pair<int, int> SocDescriptor::get_dram_channel_for_core(
@@ -379,6 +408,10 @@ std::string SocDescriptor::serialize() const {
     // Fill in the rest that are static to our device.
     out << YAML::Key << "worker_l1_size" << YAML::Value << worker_l1_size;
     out << YAML::Key << "dram_bank_size" << YAML::Value << dram_bank_size;
+    // Omitted for architectures without L3, so their serialized descriptors keep the keys they always had.
+    if (arch_desc_->get_l3_bank_size() != 0) {
+        out << YAML::Key << "l3_bank_size" << YAML::Value << arch_desc_->get_l3_bank_size();
+    }
     out << YAML::Key << "eth_l1_size" << YAML::Value << eth_l1_size;
     out << YAML::Key << "arch_name" << YAML::Value << tt::arch_to_str(arch);
 
@@ -438,11 +471,6 @@ std::vector<CoreCoord> SocDescriptor::translate_coordinates(
         translated_cores.push_back(translate_coord_to(core, coord_system));
     }
     return translated_cores;
-}
-
-bool SocDescriptor::is_core_of_type(const tt_xy_pair &core, CoreType core_type, CoordSystem coord_system) const {
-    const auto &cores = get_cores(core_type, coord_system);
-    return std::any_of(cores.begin(), cores.end(), [&core](const auto &c) { return c.x == core.x && c.y == core.y; });
 }
 
 std::vector<CoreCoord> SocDescriptor::get_cores(
@@ -529,23 +557,28 @@ tt_xy_pair SocDescriptor::get_harvested_grid_size(const CoreType core_type) cons
     return coordinate_manager->get_harvested_grid_size(core_type);
 }
 
-std::vector<std::vector<CoreCoord>> SocDescriptor::get_dram_cores() const {
-    const std::vector<CoreCoord> dram_cores = coordinate_manager->get_cores(CoreType::DRAM);
-    const tt_xy_pair dram_grid_size = coordinate_manager->get_grid_size(CoreType::DRAM);
+std::vector<std::vector<CoreCoord>> SocDescriptor::get_dram_cores() const { return get_memory_cores(CoreType::DRAM); }
 
-    std::vector<std::vector<CoreCoord>> dram_cores_per_bank(dram_grid_size.x);
-    for (size_t bank = 0; bank < dram_grid_size.x; bank++) {
-        for (size_t noc_port = 0; noc_port < dram_grid_size.y; noc_port++) {
-            dram_cores_per_bank[bank].push_back(dram_cores[bank * dram_grid_size.y + noc_port]);
+std::vector<std::vector<CoreCoord>> SocDescriptor::get_memory_cores(CoreType type) const {
+    assert_memory_core_type(type);
+    const std::vector<CoreCoord> cores = coordinate_manager->get_cores(type);
+    const tt_xy_pair channel_grid_size = coordinate_manager->get_grid_size(type);
+
+    std::vector<std::vector<CoreCoord>> cores_per_channel(channel_grid_size.x);
+    for (size_t channel = 0; channel < channel_grid_size.x; channel++) {
+        for (size_t subchannel = 0; subchannel < channel_grid_size.y; subchannel++) {
+            cores_per_channel[channel].push_back(cores[channel * channel_grid_size.y + subchannel]);
         }
     }
-    return dram_cores_per_bank;
+    return cores_per_channel;
 }
 
-uint32_t SocDescriptor::get_num_eth_channels() const { return coordinate_manager->get_num_eth_channels(); }
+uint32_t SocDescriptor::get_num_eth_channels() const {
+    return static_cast<uint32_t>(coordinate_manager->get_num_eth_channels());
+}
 
 uint32_t SocDescriptor::get_num_harvested_eth_channels() const {
-    return coordinate_manager->get_num_harvested_eth_channels();
+    return static_cast<uint32_t>(coordinate_manager->get_num_harvested_eth_channels());
 }
 
 std::pair<CoreCoord, CoreCoord> SocDescriptor::get_bounding_rectangle(
@@ -557,19 +590,19 @@ std::pair<CoreCoord, CoreCoord> SocDescriptor::get_bounding_rectangle(
             fmt::format("Cannot compute bounding rectangle: no cores of type {} found.", to_str(core_type)));
     }
 
-    CoreCoord upper_left = cores.front();
-    CoreCoord lower_right = cores.front();
+    // Extremes are taken per axis, so a corner need not be one of the cores when the set is not a full grid.
+    size_t min_x = cores.front().x;
+    size_t min_y = cores.front().y;
+    size_t max_x = cores.front().x;
+    size_t max_y = cores.front().y;
     for (const CoreCoord &core : cores) {
-        // Upper-left: smallest x, then smallest y. Lower-right: largest x, then largest y.
-        if (core.x < upper_left.x || (core.x == upper_left.x && core.y < upper_left.y)) {
-            upper_left = core;
-        }
-        if (core.x > lower_right.x || (core.x == lower_right.x && core.y > lower_right.y)) {
-            lower_right = core;
-        }
+        min_x = std::min(min_x, core.x);
+        min_y = std::min(min_y, core.y);
+        max_x = std::max(max_x, core.x);
+        max_y = std::max(max_y, core.y);
     }
 
-    return {upper_left, lower_right};
+    return {CoreCoord(min_x, min_y, core_type, coord_system), CoreCoord(max_x, max_y, core_type, coord_system)};
 }
 
 }  // namespace tt::umd

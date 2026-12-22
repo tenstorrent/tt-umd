@@ -32,25 +32,21 @@ protected:
 
     uint32_t bar_address() const { return wormhole::ARC_APB_BAR0_XBAR_OFFSET_START + APB_OFFSET; }
 
-    WormholeArcWindow over_pcie() { return WormholeArcWindow::arc_apb(&protocol_, &pcie_, nullptr, nullptr); }
+    WormholeArcWindow over_pcie() { return WormholeArcWindow::arc_apb(&protocol_, &pcie_, nullptr); }
 
-    WormholeArcWindow over_jtag() { return WormholeArcWindow::arc_apb(&protocol_, nullptr, &jtag_, nullptr); }
-
-    WormholeArcWindow over_remote() { return WormholeArcWindow::arc_apb(&protocol_, nullptr, nullptr, &remote_); }
+    WormholeArcWindow over_remote() { return WormholeArcWindow::arc_apb(&protocol_, nullptr, &remote_); }
 
     NiceMock<MockDeviceProtocol> protocol_;
     NiceMock<MockPcieInterface> pcie_;
-    NiceMock<MockJtagInterface> jtag_;
     NiceMock<MockRemoteInterface> remote_;
 };
 
 // Which interface is present is how the window picks its route, so it cannot be built with an
 // ambiguous set. Giving none leaves no route at all; giving two makes the null checks meaningless.
 TEST_F(WormholeArcApbWindowTest, RequiresExactlyOneTransport) {
-    EXPECT_THROW(WormholeArcWindow::arc_apb(&protocol_, nullptr, nullptr, nullptr), error::UmdBaseException);
-    EXPECT_THROW(WormholeArcWindow::arc_apb(&protocol_, &pcie_, &jtag_, nullptr), error::UmdBaseException);
-    EXPECT_THROW(WormholeArcWindow::arc_apb(&protocol_, &pcie_, nullptr, &remote_), error::UmdBaseException);
-    EXPECT_THROW(WormholeArcWindow::arc_apb(nullptr, &pcie_, nullptr, nullptr), error::UmdBaseException);
+    EXPECT_THROW(WormholeArcWindow::arc_apb(&protocol_, nullptr, nullptr), error::UmdBaseException);
+    EXPECT_THROW(WormholeArcWindow::arc_apb(&protocol_, &pcie_, &remote_), error::UmdBaseException);
+    EXPECT_THROW(WormholeArcWindow::arc_apb(nullptr, &pcie_, nullptr), error::UmdBaseException);
 }
 
 // A remote device is reached over the NOC, and the APB window holds registers, so the access has to
@@ -59,7 +55,7 @@ TEST_F(WormholeArcApbWindowTest, RemoteReadIsARegisterAccessKeepingSize) {
     auto window = over_remote();
 
     EXPECT_CALL(protocol_, read_ctrl(_, ARC_CORE, noc_address(), 16, NocId::NOC0, RegisterAccessWidth::BITS32));
-    EXPECT_CALL(protocol_, read_data(_, _, _, _, _)).Times(0);
+    EXPECT_CALL(protocol_, read_data(_, _, _, _, _, _)).Times(0);
 
     std::array<uint32_t, 4> values{};
     window.read(values.data(), APB_OFFSET, sizeof(values), ARC_CORE, NocId::NOC0);
@@ -69,32 +65,10 @@ TEST_F(WormholeArcApbWindowTest, RemoteWriteIsARegisterAccessKeepingSize) {
     auto window = over_remote();
 
     EXPECT_CALL(protocol_, write_ctrl(_, ARC_CORE, noc_address(), 16, NocId::NOC1, RegisterAccessWidth::BITS32));
-    EXPECT_CALL(protocol_, write_data(_, _, _, _, _)).Times(0);
+    EXPECT_CALL(protocol_, write_data(_, _, _, _, _, _)).Times(0);
 
     std::array<uint32_t, 4> values{};
     window.write(values.data(), APB_OFFSET, sizeof(values), ARC_CORE, NocId::NOC1);
-}
-
-// A device opened over JTAG has no PcieInterface, so the access goes over the NOC, one word at a
-// time. WormholeTTDevice pinned this branch to NOC0; the window uses what the caller passed.
-TEST_F(WormholeArcApbWindowTest, JtagReadUsesTheCallersCoreAndNoc) {
-    auto window = over_jtag();
-
-    EXPECT_CALL(
-        protocol_, read_ctrl(_, ARC_CORE, noc_address(), sizeof(uint32_t), NocId::NOC1, RegisterAccessWidth::BITS32));
-
-    uint32_t value = 0;
-    window.read(&value, APB_OFFSET, sizeof(value), ARC_CORE, NocId::NOC1);
-}
-
-TEST_F(WormholeArcApbWindowTest, JtagWriteUsesTheCallersCoreAndNoc) {
-    auto window = over_jtag();
-
-    EXPECT_CALL(
-        protocol_, write_ctrl(_, ARC_CORE, noc_address(), sizeof(uint32_t), NocId::NOC1, RegisterAccessWidth::BITS32));
-
-    uint32_t value = 0xABCD;
-    window.write(&value, APB_OFFSET, sizeof(value), ARC_CORE, NocId::NOC1);
 }
 
 // A local PCIe device goes through the BAR, which never touches the NOC.
@@ -119,18 +93,14 @@ TEST_F(WormholeArcApbWindowTest, PcieWriteGoesThroughTheBar) {
     window.write(&value, APB_OFFSET, sizeof(value), ARC_CORE, NocId::NOC0);
 }
 
-// The JTAG and BAR routes always move one word, so a size they cannot honor is rejected instead of
-// overrunning or short-changing the caller's buffer.
-TEST_F(WormholeArcApbWindowTest, NonWordSizeIsRejectedOnTheWordSizedRoutes) {
+// The BAR route always moves one word, so a size it cannot honor is rejected instead of overrunning
+// or short-changing the caller's buffer.
+TEST_F(WormholeArcApbWindowTest, NonWordSizeIsRejectedOnTheBarRoute) {
     uint32_t value = 0;
 
     auto pcie_window = over_pcie();
     EXPECT_THROW(pcie_window.read(&value, APB_OFFSET, 2, ARC_CORE, NocId::NOC0), error::UmdBaseException);
     EXPECT_THROW(pcie_window.write(&value, APB_OFFSET, 8, ARC_CORE, NocId::NOC0), error::UmdBaseException);
-
-    auto jtag_window = over_jtag();
-    EXPECT_THROW(jtag_window.read(&value, APB_OFFSET, 2, ARC_CORE, NocId::NOC0), error::UmdBaseException);
-    EXPECT_THROW(jtag_window.write(&value, APB_OFFSET, 8, ARC_CORE, NocId::NOC0), error::UmdBaseException);
 }
 
 // The window bound covers the whole transfer, not just its first byte: a word access starting at
@@ -174,15 +144,12 @@ protected:
 
     uint32_t bar_address() const { return wormhole::ARC_CSM_BAR0_XBAR_OFFSET_START + CSM_OFFSET; }
 
-    WormholeArcWindow over_pcie() { return WormholeArcWindow::arc_csm(&protocol_, &pcie_, nullptr, nullptr); }
+    WormholeArcWindow over_pcie() { return WormholeArcWindow::arc_csm(&protocol_, &pcie_, nullptr); }
 
-    WormholeArcWindow over_jtag() { return WormholeArcWindow::arc_csm(&protocol_, nullptr, &jtag_, nullptr); }
-
-    WormholeArcWindow over_remote() { return WormholeArcWindow::arc_csm(&protocol_, nullptr, nullptr, &remote_); }
+    WormholeArcWindow over_remote() { return WormholeArcWindow::arc_csm(&protocol_, nullptr, &remote_); }
 
     NiceMock<MockDeviceProtocol> protocol_;
     NiceMock<MockPcieInterface> pcie_;
-    NiceMock<MockJtagInterface> jtag_;
     NiceMock<MockRemoteInterface> remote_;
 };
 
@@ -191,7 +158,7 @@ protected:
 TEST_F(WormholeArcCsmWindowTest, RemoteReadIsADataAccess) {
     auto window = over_remote();
 
-    EXPECT_CALL(protocol_, read_data(_, ARC_CORE, noc_address(), 16, NocId::NOC0));
+    EXPECT_CALL(protocol_, read_data(_, ARC_CORE, noc_address(), 16, NocId::NOC0, _));
     EXPECT_CALL(protocol_, read_ctrl(_, _, _, _, _, _)).Times(0);
 
     std::array<uint32_t, 4> values{};
@@ -201,24 +168,11 @@ TEST_F(WormholeArcCsmWindowTest, RemoteReadIsADataAccess) {
 TEST_F(WormholeArcCsmWindowTest, RemoteWriteIsADataAccess) {
     auto window = over_remote();
 
-    EXPECT_CALL(protocol_, write_data(_, ARC_CORE, noc_address(), 16, NocId::NOC0));
+    EXPECT_CALL(protocol_, write_data(_, ARC_CORE, noc_address(), 16, NocId::NOC0, _));
     EXPECT_CALL(protocol_, write_ctrl(_, _, _, _, _, _)).Times(0);
 
     std::array<uint32_t, 4> values{};
     window.write(values.data(), CSM_OFFSET, sizeof(values), ARC_CORE, NocId::NOC0);
-}
-
-// The memory-vs-registers distinction is a remote-route one only: JTAG reaches every window over
-// the register path, as the TTDevice-era CSM accessor this replaced did.
-TEST_F(WormholeArcCsmWindowTest, JtagReadStaysOnTheRegisterPath) {
-    auto window = over_jtag();
-
-    EXPECT_CALL(
-        protocol_, read_ctrl(_, ARC_CORE, noc_address(), sizeof(uint32_t), NocId::NOC1, RegisterAccessWidth::BITS32));
-    EXPECT_CALL(protocol_, read_data(_, _, _, _, _)).Times(0);
-
-    uint32_t value = 0;
-    window.read(&value, CSM_OFFSET, sizeof(value), ARC_CORE, NocId::NOC1);
 }
 
 TEST_F(WormholeArcCsmWindowTest, PcieReadGoesThroughTheCsmBarOffset) {
@@ -251,7 +205,7 @@ TEST_F(WormholeArcCsmWindowTest, AccessIsBoundedByTheCsmWindow) {
         window.read(&value, WINDOW_SIZE - sizeof(value) + 1, sizeof(value), ARC_CORE, NocId::NOC0),
         error::UmdBaseException);
 
-    EXPECT_CALL(protocol_, read_data(_, _, _, _, _));
+    EXPECT_CALL(protocol_, read_data(_, _, _, _, _, _));
     window.read(&value, WINDOW_SIZE - sizeof(value), sizeof(value), ARC_CORE, NocId::NOC0);
 }
 

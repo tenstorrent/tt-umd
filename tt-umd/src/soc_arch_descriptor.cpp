@@ -25,32 +25,6 @@ namespace tt::umd {
 
 SocArchDescriptor::SocArchDescriptor(tt::ARCH arch_enum) {
     arch_ = arch_enum;
-    // Explicit non-virtual call: dispatch during construction always resolves to this class, and
-    // qualifying makes that intent clear (see the init() declaration).
-    SocArchDescriptor::init();
-}
-
-SocArchDescriptor::SocArchDescriptor(const std::string& soc_descriptor_path) {
-    device_descriptor_file_path_ = soc_descriptor_path;
-    SocArchDescriptor::init();
-}
-
-void SocArchDescriptor::init() {
-    // When constructed from a YAML descriptor the file path is set; otherwise populate from the
-    // hardcoded architecture constants selected by arch_.
-    if (!device_descriptor_file_path_.empty()) {
-        std::ifstream soc_descriptor_file(device_descriptor_file_path_);
-        if (soc_descriptor_file.fail()) {
-            UMD_THROW(
-                error::RuntimeError, "SoC descriptor file does not exist at path: " + device_descriptor_file_path_);
-        }
-        soc_descriptor_file.close();
-        YAML::Node device_descriptor_yaml = YAML::LoadFile(device_descriptor_file_path_);
-        load_from_yaml(device_descriptor_yaml);
-        build_derived_data();
-        return;
-    }
-
     switch (arch_) {
         case tt::ARCH::WORMHOLE_B0:
             grid_size_ = wormhole::GRID_SIZE;
@@ -104,7 +78,18 @@ void SocArchDescriptor::init() {
         default:
             UMD_THROW(error::RuntimeError, "Invalid architecture for creating SocArchDescriptor.");
     }
+    build_derived_data();
+}
 
+SocArchDescriptor::SocArchDescriptor(const std::string& soc_descriptor_path) {
+    device_descriptor_file_path_ = soc_descriptor_path;
+    std::ifstream soc_descriptor_file(device_descriptor_file_path_);
+    if (soc_descriptor_file.fail()) {
+        UMD_THROW(error::RuntimeError, "SoC descriptor file does not exist at path: " + device_descriptor_file_path_);
+    }
+    soc_descriptor_file.close();
+    YAML::Node device_descriptor_yaml = YAML::LoadFile(device_descriptor_file_path_);
+    load_from_yaml(device_descriptor_yaml);
     build_derived_data();
 }
 
@@ -130,11 +115,6 @@ tt_xy_pair SocArchDescriptor::get_grid_size_from_path(const std::string& soc_des
 }
 
 void SocArchDescriptor::build_derived_data() {
-    // Clear derived data in case this is called more than once.
-    cores_.clear();
-    dram_core_channel_map_.clear();
-    ethernet_core_channel_map_.clear();
-
     // Build core descriptor map.
     for (const auto& firmware_core : firmware_cores_) {
         CoreDescriptor core_descriptor;
@@ -173,8 +153,8 @@ void SocArchDescriptor::build_derived_data() {
         current_ethernet_channel++;
     }
 
-    std::set<int> worker_routing_coords_x;
-    std::set<int> worker_routing_coords_y;
+    std::set<std::size_t> worker_routing_coords_x;
+    std::set<std::size_t> worker_routing_coords_y;
     for (const auto& tensix_core : tensix_cores_) {
         CoreDescriptor core_descriptor;
         core_descriptor.coord = tensix_core;
@@ -241,7 +221,7 @@ tt_xy_pair format_node(const std::string& str) {
 }
 
 // Trimming helpers for YAML parsing.
-static const char* ws = " \t\n\r\f\v";
+constexpr const char* ws = " \t\n\r\f\v";
 
 static inline std::string& rtrim(std::string& s, const char* t = ws) {
     auto pos = s.find_last_not_of(t);
@@ -317,6 +297,9 @@ void SocArchDescriptor::load_from_yaml(YAML::Node& device_descriptor_yaml) {
     worker_l1_size_ = device_descriptor_yaml["worker_l1_size"].as<uint32_t>();
     eth_l1_size_ = device_descriptor_yaml["eth_l1_size"].as<uint32_t>();
     dram_bank_size_ = device_descriptor_yaml["dram_bank_size"].as<uint64_t>();
+    if (device_descriptor_yaml["l3_bank_size"].IsDefined()) {
+        l3_bank_size_ = device_descriptor_yaml["l3_bank_size"].as<uint64_t>();
+    }
 
     if (device_descriptor_yaml["features"].IsDefined()) {
         auto features = device_descriptor_yaml["features"];

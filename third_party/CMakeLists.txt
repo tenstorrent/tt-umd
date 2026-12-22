@@ -13,7 +13,7 @@ include(${PROJECT_SOURCE_DIR}/cmake/CPM.cmake)
 ####################################################################################################################
 # google test
 ####################################################################################################################
-if(TT_UMD_BUILD_TESTS)
+if(TT_UMD_BUILD_TESTS OR TT_UMD_BUILD_MICROBENCHMARKS)
     CPMAddPackage(
         NAME GTest
         GITHUB_REPOSITORY google/googletest
@@ -100,35 +100,17 @@ if(TT_UMD_BUILD_SIMULATION)
 endif()
 
 ###################################################################################################################
-# libuv (for process management)
-###################################################################################################################
-if(TT_UMD_BUILD_SIMULATION)
-    CPMAddPackage(
-        NAME libuv
-        GITHUB_REPOSITORY libuv/libuv
-        GIT_TAG v1.51.0
-        SYSTEM YES
-        OPTIONS
-            "CMAKE_MESSAGE_LOG_LEVEL NOTICE"
-            "LIBUV_BUILD_TESTS OFF"
-            "LIBUV_BUILD_SHARED OFF"
-            "BUILD_SHARED_LIBS OFF"
-    )
-endif()
-
-###################################################################################################################
 # fmt : https://github.com/fmtlib/fmt
 ###################################################################################################################
 
 CPMAddPackage(NAME fmt GITHUB_REPOSITORY fmtlib/fmt GIT_TAG 11.1.4 SYSTEM YES FIND_PACKAGE_ARGUMENTS GLOBAL)
 
 ###################################################################################################################
-# nanobench (for uBenchmarking)
+# nanobench (for microbenchmarks)
 ###################################################################################################################
-if(MASTER_PROJECT)
+if(TT_UMD_BUILD_TESTS OR TT_UMD_BUILD_MICROBENCHMARKS)
     CPMAddPackage(NAME nanobench GITHUB_REPOSITORY martinus/nanobench GIT_TAG v4.6.0 SYSTEM YES)
 endif()
-
 ####################################################################################################################
 # spdlog
 ####################################################################################################################

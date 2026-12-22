@@ -6,7 +6,6 @@
 
 #include <fmt/format.h>
 
-#include <algorithm>
 #include <filesystem>
 #include <map>
 #include <memory>
@@ -23,10 +22,10 @@
 #include "tt-umd/simulation/simulation_client.hpp"
 #include "tt-umd/simulation/simulation_device_identity.hpp"
 #include "tt-umd/simulation/simulation_server_protocol.hpp"
-#include "tt-umd/tt_device/rtl_simulation_tt_device.hpp"
-#include "tt-umd/tt_device/simulation_tt_device.hpp"
-#include "tt-umd/tt_device/tt_sim_tt_device.hpp"
+#include "tt-umd/tt_device/simulation_device_factory.hpp"
 #include "tt-umd/utils/error.hpp"
+#include "tt_device/protocol/simulation_protocol.hpp"
+#include "tt_device/simulation_device_factory_internal.hpp"
 
 namespace tt::umd {
 
@@ -64,6 +63,17 @@ Classification classify(const std::filesystem::path& simulator_path) {
         std::filesystem::is_directory(simulator_path, ec),
         error::RuntimeError,
         fmt::format("Simulator path is neither a .so file nor a directory: {}", simulator_path.string()));
+    // A directory that cannot be listed would read as one with no sockets, i.e. an RTL build to
+    // host, and fail later on an unrelated missing file. Most likely it is another user's server.
+    std::filesystem::directory_iterator listing(simulator_path, ec);
+    UMD_ASSERT(
+        !ec,
+        error::RuntimeError,
+        fmt::format(
+            "Cannot read simulator directory {}: {}. A simulation server directory is private to the user who "
+            "started the server.",
+            simulator_path.string(),
+            ec.message()));
     // A directory that holds per-chip simulation sockets means a host is already serving there, so
     // attach as a client; any other directory is an RTL build we host.
     const auto sockets = SimulationServerSocket::sockets_in_directory(simulator_path);
@@ -100,38 +110,14 @@ Classification classify(const std::filesystem::path& simulator_path) {
     return {SimulationConnector::Role::Client, std::nullopt, std::move(live_sockets)};
 }
 
-// A server is gone when it published sockets and not one of them still has a listener: the host
-// that bound them died without tearing them down. A directory with no socket at all is not gone --
-// it reads exactly like a host that has claimed its directory and not bound yet -- so neither the
-// listing nor the sweep may act on it.
-bool is_server_gone(const SimulationServerInfo& server) {
-    return !server.sockets.empty() &&
-           std::none_of(server.sockets.begin(), server.sockets.end(), [](const auto& socket) {
-               return SimulationServerSocket::is_live(socket.second);
-           });
-}
-
-// Clears up after a server that is gone. Best-effort and quiet when it fails: simulation sockets
-// are cross-user by design, and another user's directory cannot be removed from the temp
-// directory, which every scan would otherwise report.
-bool remove_server_directory(const SimulationServerInfo& server) {
-    std::error_code ec;
-    std::filesystem::remove_all(server.directory, ec);
-    if (ec) {
-        log_debug(LogUMD, "Could not remove {}: {}", server.directory.string(), ec.message());
-        return false;
-    }
-    return true;
-}
-
 // Host path: bring up the in-process backend (the direct hot path). Serving, if requested, is
 // started afterwards by the caller, once the host's topology is known -- it is part of what is served.
-std::unique_ptr<SimulationTTDevice> make_host_device(
+std::unique_ptr<TTDevice> make_host_device(
     SimulationBackendType backend, const std::filesystem::path& simulator_directory, int num_host_mem_channels) {
     if (backend == SimulationBackendType::TTSIM) {
-        return TTSimTTDevice::create(simulator_directory, num_host_mem_channels);
+        return create_tt_sim_tt_device(simulator_directory, /*chip_id=*/0, num_host_mem_channels);
     }
-    return RtlSimulationTTDevice::create(simulator_directory, num_host_mem_channels);
+    return create_simulation_tt_device(simulator_directory, num_host_mem_channels);
 }
 
 // The topology the opened devices sit in. A simulator build, or a host serving one, may ship a
@@ -153,16 +139,16 @@ std::shared_ptr<ClusterDescriptor> build_topology(
     return ClusterDescriptor::create_mock_cluster(chip_ids, arch, noc_translation_enabled);
 }
 
-// Client path: build the device class the host reports over the wire. A client runs no local
-// backend, so the class mostly just names the device; the backend kind still comes from the host so
-// the right class is instantiated (and so this stays correct if the classes diverge).
+// Client path: build the device for the backend the host reports over the wire. A client runs no
+// local backend, so the backend mostly just names the device; it still comes from the host so the
+// right device is built (and so this stays correct if the backends diverge).
 std::unique_ptr<TTDevice> make_client_device(
     ChipId chip_id, std::unique_ptr<SimulationClient> client, const SimulationServerDeviceInfo& info) {
     switch (info.backend_type) {
         case SimulationBackendType::TTSIM:
-            return TTSimTTDevice::create_client(chip_id, std::move(client), info);
+            return create_tt_sim_client_tt_device(chip_id, std::move(client), info);
         case SimulationBackendType::RTL:
-            return RtlSimulationTTDevice::create_client(chip_id, std::move(client), info);
+            return create_rtl_sim_client_tt_device(chip_id, std::move(client), info);
     }
     // A value outside the enum means a corrupt/incompatible reply from the host; fail loudly rather
     // than silently defaulting to a backend class.
@@ -189,19 +175,17 @@ SimulationConnector::ServerScan SimulationConnector::scan_servers() {
     ServerScan scan;
     for (const auto& [index, directory] : SimulationServerSocket::list_server_directories()) {
         SimulationServerInfo server{index, directory, SimulationServerSocket::sockets_in_directory(directory)};
-        if (!is_server_gone(server)) {
-            scan.live.push_back(std::move(server));
-            continue;
+        switch (SimulationServerSocket::sweep_server_directory(directory)) {
+            case SimulationServerSocket::SweepResult::Live:
+                scan.live.push_back(std::move(server));
+                break;
+            case SimulationServerSocket::SweepResult::Removed:
+                scan.removed.push_back(std::move(server));
+                break;
+            case SimulationServerSocket::SweepResult::Unremovable:
+                // Not a server anything can attach to, and not cleared up either: in neither half.
+                break;
         }
-        // Asked again immediately before removing: the probe above and the removal are not one
-        // operation, and a host may bind a stale socket in between (SimulationServerSocket::create
-        // reclaims one). This narrows that window; only a claim on the directory itself would
-        // close it.
-        if (is_server_gone(server) && remove_server_directory(server)) {
-            scan.removed.push_back(std::move(server));
-        }
-        // A server that is gone and could not be removed is in neither half: not a server anything
-        // can attach to, and not ours to clear up.
     }
     return scan;
 }
@@ -293,7 +277,7 @@ SimulationConnector::Result SimulationConnector::discover(const SimulationConnec
     // private in-process (the direct hot path). When requested, serve in a dedicated server
     // directory -- the caller's, or a fresh one -- so two hosts never collide even when they serve
     // the same chip id; create() throws if a live host already owns this chip's socket there.
-    const ChipId chip_id = 0;
+    constexpr ChipId chip_id = 0;
     std::unique_ptr<SimulationServerSocket> socket;
     if (options.serve_over_sockets) {
         const std::filesystem::path server_directory = options.server_directory.empty()
@@ -310,16 +294,15 @@ SimulationConnector::Result SimulationConnector::discover(const SimulationConnec
     // value() rather than operator*: classify() always sets a backend for the host role, and this
     // makes that invariant explicit instead of reading an empty optional if it ever stops holding.
     const SimulationBackendType backend = classification.backend.value();
-    std::unique_ptr<SimulationTTDevice> device =
-        make_host_device(backend, simulator_path, options.num_host_mem_channels);
-    SimulationTTDevice& host_device = *device;
+    std::unique_ptr<TTDevice> device = make_host_device(backend, simulator_path, options.num_host_mem_channels);
+    TTDevice& host_device = *device;
     devices.emplace(chip_id, std::move(device));
 
     result.connection.role = Role::Host;
     result.connection.simulator = simulator_path;
     result.connection.backend = backend;
     const SocDescriptor& soc_descriptor = devices.at(chip_id)->get_soc_descriptor();
-    result.connection.arch = soc_descriptor.arch;
+    result.connection.arch = soc_descriptor.get_arch();
     // The host's topology is what the simulator build describes, never one a caller hands in: the
     // simulator was not configured from it, so it could name chips that have no device here.
     if (options.cluster_descriptor != nullptr) {
@@ -330,10 +313,14 @@ SimulationConnector::Result SimulationConnector::discover(const SimulationConnec
             simulator_path.string());
     }
     result.cluster_descriptor = build_topology(
-        describe_cluster(simulator_path).yaml, devices, result.connection.arch, soc_descriptor.noc_translation_enabled);
+        describe_cluster(simulator_path).yaml,
+        devices,
+        result.connection.arch,
+        soc_descriptor.get_noc_translation_enabled());
     // Serve that same topology, so every client that attaches sees the cluster this host reports.
     if (socket) {
-        host_device.adopt_socket(std::move(socket), result.cluster_descriptor->serialize());
+        dynamic_cast<SimulationProtocol&>(*host_device.get_device_protocol())
+            .adopt_socket(std::move(socket), soc_descriptor, result.cluster_descriptor->serialize());
     }
     return result;
 }

@@ -15,6 +15,7 @@
 #include <iterator>
 #include <limits>
 #include <memory>
+#include <numeric>
 #include <optional>
 #include <random>
 #include <set>
@@ -69,9 +70,7 @@ TEST_P(TestDeviceIOFixture, SimpleIOAllTargets) {
     // Initialize random data.
     size_t data_size = 1024;
     std::vector<uint8_t> data(data_size, 0);
-    for (int i = 0; i < data_size; i++) {
-        data[i] = i % 256;
-    }
+    std::iota(data.begin(), data.end(), uint8_t{0});
 
     // Setup memory barrier addresses.
     // Some default values are set during construction of UMD, but you can override them.
@@ -130,7 +129,7 @@ TEST_P(TestDeviceIOFixture, RemoteFlush) {
             continue;
         }
 
-        if (soc_desc.arch != tt::ARCH::WORMHOLE_B0) {
+        if (soc_desc.get_arch() != tt::ARCH::WORMHOLE_B0) {
             std::cout << "Skipping remote chip " << chip_id << " because it is not a wormhole_b0 chip." << std::endl;
             continue;
         }
@@ -158,9 +157,7 @@ TEST_P(TestDeviceIOFixture, SimpleIOSpecificDevices) {
     // Initialize random data.
     size_t data_size = 1024;
     std::vector<uint8_t> data(data_size, 0);
-    for (int i = 0; i < data_size; i++) {
-        data[i] = i % 256;
-    }
+    std::iota(data.begin(), data.end(), uint8_t{0});
 
     // Setup memory barrier addresses.
     // Some default values are set during construction of UMD, but you can override them.
@@ -207,7 +204,7 @@ TEST_P(TestDeviceIOFixture, DynamicTLB_RW) {
     std::vector<uint32_t> zeros = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
     std::vector<uint32_t> readback_vec = zeros;
 
-    static const uint32_t num_loops = 100;
+    static constexpr uint32_t num_loops = 100;
 
     for (const ChipId chip : cluster->get_target_device_ids()) {
         std::uint32_t address = SAFE_IO_L1_ADDRESS;
@@ -253,8 +250,8 @@ TEST_F(TestDeviceIOFixture, TestDmaMulticastWrite) {
     const CoreCoord start_tensix = CoreCoord(0, 0, CoreType::TENSIX, CoordSystem::LOGICAL);
     const CoreCoord end_tensix = CoreCoord(grid_size.x - 1, grid_size.y - 1, CoreType::TENSIX, CoordSystem::LOGICAL);
 
-    const uint64_t address = 0;
-    const size_t data_size = 256;
+    constexpr uint64_t address = 0;
+    constexpr size_t data_size = 256;
     std::vector<uint8_t> write_data(data_size, 0);
     for (std::size_t i = 0; i < data_size; i++) {
         write_data[i] = (uint8_t)i;
@@ -302,7 +299,7 @@ TEST_P(TestMulticastWriteFixture, TestMulticastWrite) {
         ClusterOptions{.num_host_mem_ch_per_mmio_device = sysmem_enabled ? 1 : 0});
 
     const ChipId first_chip = *cluster->get_target_device_ids().begin();
-    if (use_noc0 && cluster->get_soc_descriptor(first_chip).arch == tt::ARCH::BLACKHOLE) {
+    if (use_noc0 && cluster->get_soc_descriptor(first_chip).get_arch() == tt::ARCH::BLACKHOLE) {
         GTEST_SKIP() << "Blackhole does not support NOC0 multicast.";
     }
 
@@ -362,7 +359,7 @@ TEST_P(TestMulticastWriteFixture, TestMulticastWrite) {
             }
             ASSERT_NE(bystander_tensix_core.core_type, CoreType::UNSPECIFIED)
                 << "No bystander TENSIX core found on chip " << chip_id;
-            tt_device->read_from_device(bystander_original.data(), bystander_tensix_core, address, data_size);
+            tt_device->read_data(bystander_original.data(), bystander_tensix_core, address, data_size);
         }
 
         // Fill up values from other chips, before we multicast, to have values to compare against afterwards.
@@ -375,12 +372,12 @@ TEST_P(TestMulticastWriteFixture, TestMulticastWrite) {
             other_chip_bystander_originals[i].resize(num_words);
             cluster->get_chip(bystander_chip)
                 ->get_tt_device()
-                ->read_from_device(other_chip_bystander_originals[i].data(), bystander_core, address, data_size);
+                ->read_data(other_chip_bystander_originals[i].data(), bystander_core, address, data_size);
         }
 
         for (const CoreCoord& core : representative_cores) {
             std::vector<uint32_t> original(num_words);
-            tt_device->read_from_device(original.data(), core, address, data_size);
+            tt_device->read_data(original.data(), core, address, data_size);
 
             std::vector<uint32_t> write_data = original;
             for (uint32_t& v : write_data) {
@@ -391,16 +388,16 @@ TEST_P(TestMulticastWriteFixture, TestMulticastWrite) {
                 soc_desc.translate_coord_to(core, use_noc0 ? CoordSystem::NOC0 : CoordSystem::TRANSLATED);
             if (full_grid) {
                 log_info(LogUMD, "Multicast to full grid from coord {} on chip {}", multicast_coord.str(), chip_id);
-                tt_device->noc_multicast_write(write_data.data(), data_size, address);
+                tt_device->write_to_core_range(write_data.data(), data_size, address);
                 tt_device->wait_for_non_mmio_flush();
             } else {
                 log_info(LogUMD, "Multicast to core {} on chip {}", multicast_coord.str(), chip_id);
-                tt_device->noc_multicast_write(write_data.data(), data_size, multicast_coord, multicast_coord, address);
+                tt_device->write_to_core_range(write_data.data(), data_size, multicast_coord, multicast_coord, address);
                 tt_device->wait_for_non_mmio_flush();
             }
 
             std::vector<uint32_t> readback(num_words);
-            tt_device->read_from_device(readback.data(), core, address, data_size);
+            tt_device->read_data(readback.data(), core, address, data_size);
 
             // We expect from multicast API to affect only TENSIX cores, and no other cores.
             if (core.core_type == CoreType::TENSIX) {
@@ -408,7 +405,7 @@ TEST_P(TestMulticastWriteFixture, TestMulticastWrite) {
                                                 << " should have received the multicast write.";
                 if (!full_grid) {
                     std::vector<uint32_t> bystander_readback(num_words, 0);
-                    tt_device->read_from_device(bystander_readback.data(), bystander_tensix_core, address, data_size);
+                    tt_device->read_data(bystander_readback.data(), bystander_tensix_core, address, data_size);
                     EXPECT_EQ(bystander_original, bystander_readback)
                         << "Bystander TENSIX core " << bystander_tensix_core.str() << " on chip " << chip_id
                         << " should not have been modified by the multicast write targeting " << multicast_coord.str();
@@ -428,7 +425,7 @@ TEST_P(TestMulticastWriteFixture, TestMulticastWrite) {
             std::vector<uint32_t> bystander_readback(num_words);
             cluster->get_chip(bystander_chip)
                 ->get_tt_device()
-                ->read_from_device(bystander_readback.data(), bystander_core, address, data_size);
+                ->read_data(bystander_readback.data(), bystander_core, address, data_size);
             EXPECT_EQ(other_chip_bystander_originals[i], bystander_readback)
                 << "Other-chip bystander core " << bystander_core.str() << " on chip " << bystander_chip
                 << " should not have been modified by multicast write on chip " << chip_id;
@@ -470,13 +467,11 @@ TEST_P(ClusterReadWriteL1Test, ReadWriteL1) {
         cluster->start_device({.init_device = true});
     }
 
-    auto test_size = cluster->get_soc_descriptor(0).worker_l1_size - SAFE_IO_L1_ADDRESS;
+    auto test_size = cluster->get_soc_descriptor(0).get_worker_l1_size() - SAFE_IO_L1_ADDRESS;
 
     std::vector<uint8_t> zero_data(test_size, 0);
     std::vector<uint8_t> data(test_size, 0);
-    for (int i = 0; i < test_size; i++) {
-        data[i] = i % 256;
-    }
+    std::iota(data.begin(), data.end(), uint8_t{0});
 
     // Set elements to 1 since the first readback will be of zero data, so want to confirm that
     // elements actually changed.
@@ -518,7 +513,7 @@ TEST_P(ClusterReadWriteL1Test, ReadWriteL1AcrossItsRange) {
     for (auto chip_id : cluster->get_target_device_ids()) {
         const SocDescriptor& soc_desc = cluster->get_soc_descriptor(chip_id);
         const CoreCoord tensix_core = soc_desc.get_cores(CoreType::TENSIX)[0];
-        const uint64_t l1_size = static_cast<uint64_t>(soc_desc.worker_l1_size);
+        const uint64_t l1_size = static_cast<uint64_t>(soc_desc.get_worker_l1_size());
         // Room for the block at SAFE_IO_L1_ADDRESS and the one at the top without the two overlapping.
         ASSERT_GT(l1_size, SAFE_IO_L1_ADDRESS + 2 * BLOCK_SIZE);
 
@@ -540,7 +535,7 @@ TEST_P(ClusterReadWriteL1Test, ReadWriteDramAcrossItsRange) {
         const SocDescriptor& soc_desc = cluster->get_soc_descriptor(chip_id);
         const std::vector<CoreCoord>& dram_cores = soc_desc.get_cores(CoreType::DRAM);
         ASSERT_FALSE(dram_cores.empty());
-        const uint64_t bank_size = soc_desc.dram_bank_size;
+        const uint64_t bank_size = soc_desc.get_dram_bank_size();
         // Room for the block at the bottom of the bank and the one at the top without the two overlapping.
         ASSERT_GT(bank_size, 2 * BLOCK_SIZE);
 
@@ -628,8 +623,8 @@ TEST_F(TestDeviceIOFixture, SysmemReadWrite) {
     constexpr size_t ONE_GIG = 1ULL << 30;
     constexpr uint64_t ALIGNMENT = sizeof(uint32_t);
 
-    uint32_t channels;
-    uint32_t channels_to_test;
+    uint16_t channels;
+    uint16_t channels_to_test;
     if (is_simulation_test()) {
         channels = 4;
         channels_to_test = 1;
@@ -642,7 +637,7 @@ TEST_F(TestDeviceIOFixture, SysmemReadWrite) {
 
     std::unique_ptr<Cluster> cluster =
         test_utils::make_default_test_cluster(ClusterOptions{.num_host_mem_ch_per_mmio_device = channels});
-    if (cluster->get_soc_descriptor(0).arch == tt::ARCH::QUASAR) {
+    if (cluster->get_soc_descriptor(0).get_arch() == tt::ARCH::QUASAR) {
         GTEST_SKIP() << "Skipping the test for quasar since Sysmem is not supported yet.";
     }
 
@@ -678,7 +673,7 @@ TEST_F(TestDeviceIOFixture, SysmemReadWrite) {
         // host_base 0) surfaces as a readback mismatch instead of coincidentally matching.
         const uint32_t chip_pattern = 0xDEAD'BEEFu + static_cast<uint32_t>(mmio_chip_id);
 
-        for (uint32_t channel = 0; channel < channels_to_test; channel++) {
+        for (uint16_t channel = 0; channel < channels_to_test; channel++) {
             uint8_t* sysmem = static_cast<uint8_t*>(cluster->host_dma_address(/*offset=*/0, mmio_chip_id, channel));
 
             ASSERT_NE(sysmem, nullptr);
@@ -787,7 +782,7 @@ TEST_F(TestDeviceIOFixture, RegReadWrite) {
 
     const CoreCoord tensix_core = cluster->get_soc_descriptor(0).get_cores(CoreType::TENSIX)[0];
 
-    const size_t l1_size = cluster->get_soc_descriptor(0).worker_l1_size;
+    const size_t l1_size = cluster->get_soc_descriptor(0).get_worker_l1_size();
 
     std::vector<uint8_t> zeros(l1_size - SAFE_IO_L1_ADDRESS, 0);
 
@@ -832,13 +827,11 @@ TEST_F(TestDeviceIOFixture, WriteDataReadReg) {
 
     const CoreCoord tensix_core = cluster->get_soc_descriptor(0).get_cores(CoreType::TENSIX)[0];
 
-    const size_t l1_size = cluster->get_soc_descriptor(0).worker_l1_size;
+    const size_t l1_size = cluster->get_soc_descriptor(0).get_worker_l1_size();
     const size_t test_size = l1_size - SAFE_IO_L1_ADDRESS;
 
     std::vector<uint32_t> write_data_l1(test_size / 4, 0);
-    for (size_t i = 0; i < test_size / 4; i++) {
-        write_data_l1[i] = i;
-    }
+    std::iota(write_data_l1.begin(), write_data_l1.end(), uint32_t{0});
 
     cluster->write_to_device(
         write_data_l1.data(), write_data_l1.size() * sizeof(uint32_t), 0, tensix_core, SAFE_IO_L1_ADDRESS);
@@ -861,8 +854,7 @@ TEST_F(TestDeviceIOFixture, WriteDataReadReg) {
 // The register accessors on the TTDevice itself, rather than through Cluster. The two are not the
 // same path: a Chip may answer register access without ever entering TTDevice's register accessors
 // (SimulationChip delegates them to the bulk path a layer above), so only a direct call exercises
-// the TTDevice-level implementation -- the shared one on silicon, the simulation override on a
-// simulation backend.
+// the TTDevice-level implementation over the device's protocol.
 TEST_F(TestDeviceIOFixture, TTDeviceRegReadWrite) {
     std::unique_ptr<Cluster> cluster = test_utils::make_default_test_cluster();
 
@@ -870,15 +862,15 @@ TEST_F(TestDeviceIOFixture, TTDeviceRegReadWrite) {
     const CoreCoord tensix_core = cluster->get_soc_descriptor(0).get_cores(CoreType::TENSIX)[0];
 
     constexpr uint32_t written_value = 0xABCD1234;
-    tt_device->write_to_device_reg(&written_value, tensix_core, SAFE_IO_L1_ADDRESS, sizeof(written_value));
+    tt_device->write_ctrl(&written_value, tensix_core, SAFE_IO_L1_ADDRESS, sizeof(written_value));
 
     uint32_t reg_readback = 0;
-    tt_device->read_from_device_reg(&reg_readback, tensix_core, SAFE_IO_L1_ADDRESS, sizeof(reg_readback));
+    tt_device->read_ctrl(&reg_readback, tensix_core, SAFE_IO_L1_ADDRESS, sizeof(reg_readback));
     EXPECT_EQ(written_value, reg_readback);
 
     // The bulk path must observe the same memory, whether or not it is the same transport.
     uint32_t bulk_readback = 0;
-    tt_device->read_from_device(&bulk_readback, tensix_core, SAFE_IO_L1_ADDRESS, sizeof(bulk_readback));
+    tt_device->read_data(&bulk_readback, tensix_core, SAFE_IO_L1_ADDRESS, sizeof(bulk_readback));
     EXPECT_EQ(written_value, bulk_readback);
 }
 
@@ -908,16 +900,14 @@ TEST(TestDeviceIO, SmnReadWriteRoundTrip) {
     constexpr size_t data_size = 256;
     constexpr uint64_t addr = SAFE_IO_L1_ADDRESS;
     std::vector<uint8_t> write_data(data_size, 0);
-    for (size_t i = 0; i < data_size; i++) {
-        write_data[i] = i % 256;
-    }
+    std::iota(write_data.begin(), write_data.end(), uint8_t{0});
 
     // Selecting SYSTEM_NOC routes write_to_device/read_from_device through the SMN path.
     NocIdSwitcher noc_switcher(NocId::SYSTEM_NOC);
-    tt_device->write_to_device(write_data.data(), core, addr, data_size, NocId::SYSTEM_NOC);
+    tt_device->write_data(write_data.data(), core, addr, data_size, NocId::SYSTEM_NOC);
 
     std::vector<uint8_t> read_data(data_size, 0);
-    tt_device->read_from_device(read_data.data(), core, addr, data_size, NocId::SYSTEM_NOC);
+    tt_device->read_data(read_data.data(), core, addr, data_size, NocId::SYSTEM_NOC);
 
     EXPECT_EQ(write_data, read_data);
 }
@@ -941,7 +931,7 @@ void read_data_based_on_architecture(Cluster& cluster, CoreCoord core, void* mem
  * to 0x0 in several DRAM cores, then reading them back and verifying.
  */
 TEST(TestDeviceIO, DMA1) {
-    const ChipId chip = 0;
+    constexpr ChipId chip = 0;
     std::unique_ptr<Cluster> cluster_ptr = test_utils::make_default_test_cluster();
     Cluster& cluster = *cluster_ptr;
 
@@ -950,7 +940,7 @@ TEST(TestDeviceIO, DMA1) {
     std::vector<CoreCoord> dram_cores;
     dram_cores.reserve(dram_count);
     for (size_t i = 0; i < dram_count; ++i) {
-        dram_cores.push_back(soc_descriptor.get_dram_core_for_channel(i, 0, CoordSystem::NOC0));
+        dram_cores.push_back(soc_descriptor.get_dram_core_for_channel(static_cast<int>(i), 0, CoordSystem::NOC0));
     }
 
     // 16.5 MiB: Larger than the largest WH TLB window; this forces chunking
@@ -990,7 +980,7 @@ TEST(TestDeviceIO, DMA1) {
  * MMIO instead of DMA.
  */
 TEST(TestDeviceIO, DMA2) {
-    const ChipId chip = 0;
+    constexpr ChipId chip = 0;
     std::unique_ptr<Cluster> cluster_ptr = test_utils::make_default_test_cluster();
     Cluster& cluster = *cluster_ptr;
 
@@ -999,12 +989,12 @@ TEST(TestDeviceIO, DMA2) {
     std::vector<CoreCoord> dram_cores;
     dram_cores.reserve(dram_count);
     for (size_t i = 0; i < dram_count; ++i) {
-        dram_cores.push_back(soc_descriptor.get_dram_core_for_channel(i, 0, CoordSystem::NOC0));
+        dram_cores.push_back(soc_descriptor.get_dram_core_for_channel(static_cast<int>(i), 0, CoordSystem::NOC0));
     }
 
     // Constraints for random size generation.
-    const size_t MIN_BUF_SIZE = 4;
-    const size_t MAX_BUF_SIZE = 0x2000000;
+    constexpr size_t MIN_BUF_SIZE = 4;
+    constexpr size_t MAX_BUF_SIZE = 0x2000000;
 
     // Setup random number generation.
     std::random_device rd;
@@ -1018,7 +1008,7 @@ TEST(TestDeviceIO, DMA2) {
         std::vector<uint8_t> data;  // Store the actual data written for verification.
     };
 
-    const size_t ITERATIONS = 25;
+    constexpr size_t ITERATIONS = 25;
     for (size_t i = 0; i < ITERATIONS; ++i) {
         std::vector<DmaOpInfo> write_ops;
         write_ops.reserve(dram_cores.size());

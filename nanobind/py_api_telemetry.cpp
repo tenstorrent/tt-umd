@@ -6,17 +6,19 @@
 #include <nanobind/stl/map.h>
 #include <nanobind/stl/optional.h>
 #include <nanobind/stl/pair.h>
+#include <nanobind/stl/string.h>
 #include <nanobind/stl/unique_ptr.h>
 #include <nanobind/stl/unordered_map.h>
 #include <nanobind/stl/vector.h>
 
-#include "tt-umd/arc/arc_telemetry_reader.hpp"
-#include "tt-umd/arc/firmware_telemetry_reader.hpp"
-#include "tt-umd/arc/smbus_arc_telemetry_reader.hpp"
 #include "tt-umd/firmware/firmware_info_provider.hpp"
-#include "tt-umd/firmware/firmware_info_provider_implementation.hpp"
 #include "tt-umd/firmware/firmware_utils.hpp"
+#include "tt-umd/firmware_telemetry/arc_telemetry_reader.hpp"
+#include "tt-umd/firmware_telemetry/firmware_telemetry_reader.hpp"
+#include "tt-umd/firmware_telemetry/smbus_arc_telemetry_reader.hpp"
+#include "tt-umd/soc_descriptor.hpp"
 #include "tt-umd/tt_device/tt_device.hpp"
+#include "tt-umd/types/core_coordinates.hpp"
 #include "tt-umd/types/gddr_telemetry.hpp"
 #include "tt-umd/types/noc_id.hpp"
 #include "tt-umd/types/telemetry.hpp"
@@ -225,10 +227,12 @@ void bind_telemetry(nb::module_& m) {
         .def(
             "__init__",
             [](SmBusArcTelemetryReader* self, TTDevice* tt_device) {
+                const SocDescriptor& soc_descriptor = tt_device->get_soc_descriptor();
+                const CoreCoord arc_core = soc_descriptor.get_cores(tt::CoreType::ARC).at(0);
                 new (self) SmBusArcTelemetryReader(
                     tt_device->get_device_protocol(),
-                    tt_device->get_arc_core(NocId::NOC0),
-                    tt_device->get_arc_core(NocId::NOC1));
+                    soc_descriptor.translate_chip_coord_to_translated(arc_core, NocId::NOC0),
+                    soc_descriptor.translate_chip_coord_to_translated(arc_core, NocId::NOC1));
             },
             nb::arg("tt_device"),
             release_gil())
@@ -259,6 +263,11 @@ void bind_telemetry(nb::module_& m) {
             nb::arg("noc_id") = NocId::DEFAULT_NOC,
             release_gil())
         .def("get_board_id", &FirmwareInfoProvider::get_board_id, nb::arg("noc_id") = NocId::DEFAULT_NOC, release_gil())
+        .def(
+            "get_extended_board_id",
+            &FirmwareInfoProvider::get_extended_board_id,
+            nb::arg("noc_id") = NocId::DEFAULT_NOC,
+            release_gil())
         .def(
             "get_eth_fw_version",
             &FirmwareInfoProvider::get_eth_fw_version_semver,
@@ -370,15 +379,11 @@ void bind_telemetry(nb::module_& m) {
             release_gil())
         .def_static(
             "create_firmware_info_provider",
-            [](TTDevice* tt_device) {
-                return FirmwareInfoProviderImplementation::create_firmware_info_provider(
-                    tt_device->get_arch(),
-                    tt_device->get_device_protocol(),
-                    tt_device->get_arc_core(NocId::NOC0),
-                    tt_device->get_arc_core(NocId::NOC1),
-                    tt_device->get_firmware_telemetry_reader());
-            },
+            // The device's own provider is the one built with its ARC access, so hand that out rather than a copy.
+            [](TTDevice* tt_device) { return tt_device->get_firmware_info_provider(); },
             nb::arg("tt_device"),
+            nb::rv_policy::reference,
+            nb::keep_alive<0, 1>(),
             release_gil());
 
     m.def(

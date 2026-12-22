@@ -4,22 +4,25 @@
 
 #pragma once
 
+#include <mutex>
+
 #include "tt-umd/tt_device/reset/risc_reset.hpp"
+#include "tt-umd/types/arch.hpp"
 
 namespace tt::umd {
-class ArchitectureImplementation;
 class DeviceProtocol;
+struct TensixSoftResetLayout;
 
 /**
  * @brief RiscReset for architectures with one soft-reset register per tile: each operation is a
  * read-modify-write of that register over the device protocol, with the register address and the
- * RiscType-to-bits mapping served by the ArchitectureImplementation.
+ * RiscType-to-bits mapping of the given architecture.
  *
- * The interfaces are non-owning and must outlive this object.
+ * The protocol is non-owning and must outlive this object.
  */
 class ClassicTileRiscReset : public RiscReset {
 public:
-    ClassicTileRiscReset(DeviceProtocol* device_protocol, ArchitectureImplementation* architecture_impl);
+    ClassicTileRiscReset(DeviceProtocol* device_protocol, tt::ARCH arch);
 
     void assert_risc_reset(tt_xy_pair core, RiscType selected_riscs, NocId noc_id = NocId::DEFAULT_NOC) override;
 
@@ -33,7 +36,9 @@ private:
     void write_reset_register(tt_xy_pair core, uint32_t value, NocId noc_id);
 
     DeviceProtocol* device_protocol_ = nullptr;
-    ArchitectureImplementation* architecture_impl_ = nullptr;
+    const TensixSoftResetLayout& soft_reset_layout_;
+    // Serializes each read-modify-write so concurrent resets of different RISCs on one tile keep each other's bits.
+    std::mutex reset_register_mutex_;
 };
 
 }  // namespace tt::umd

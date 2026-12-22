@@ -48,17 +48,22 @@ if(MASTER_PROJECT)
     include(sccache)
 endif()
 
-option(TT_UMD_BUILD_TESTS "Enables build of tt_umd tests" OFF)
-option(TT_UMD_BUILD_SIMULATION "Enables build of tt_umd simulation harnessing" OFF)
-option(TT_UMD_BUILD_PYTHON "Enables build of tt_umd python bindings" OFF)
-option(TT_UMD_BUILD_TOOLS "Enables build of tt_umd tools" ON)
-option(TT_UMD_BUILD_EXAMPLES "Enables build of tt_umd examples" OFF)
+option(TT_UMD_BUILD_TESTS "Enables build of tt-umd tests" OFF)
+option(TT_UMD_BUILD_MICROBENCHMARKS "Enables build of tt-umd microbenchmarks" OFF)
+option(TT_UMD_BUILD_SIMULATION "Enables build of tt-umd simulation harnessing" OFF)
+option(TT_UMD_BUILD_PYTHON "Enables build of tt-umd python bindings" OFF)
+option(TT_UMD_BUILD_TOOLS "Enables build of tt-umd tools" ON)
+option(TT_UMD_BUILD_EXAMPLES "Enables build of tt-umd examples" OFF)
 # The RDMA dma-buf test and example need libibverbs and RDMA hardware, so they are opt-in rather
 # than auto-detected: with this ON, missing or too-old libibverbs is a configure error rather than
 # a silent skip, so a host that cannot build them says so instead of quietly producing nothing.
 option(TT_UMD_BUILD_RDMA "Enables build of the RDMA dma-buf test and example (requires libibverbs)" OFF)
-option(TT_UMD_BUILD_ALL "Enables build of all tt_umd components (tests, simulation, python, tools, examples)" OFF)
-option(TT_UMD_BUILD_STATIC "Enables build of tt_umd as a static library" OFF)
+option(
+    TT_UMD_BUILD_ALL
+    "Enables build of all tt-umd components (tests, simulation, python, microbenchmarks, tools, examples)"
+    OFF
+)
+option(TT_UMD_BUILD_STATIC "Enables build of tt-umd as a static library" OFF)
 option(TT_UMD_ENABLE_TRACY "Enable Tracy profiling support" OFF)
 option(TT_UMD_BUILD_EMULE "Enable software emulation chip (SWEmuleChip)" OFF)
 set(TT_EMULE_PATH "" CACHE PATH "Local path to tt-emule source (overrides CPM fetch from GitHub)")
@@ -94,6 +99,7 @@ if(TT_UMD_BUILD_ALL)
     set(TT_UMD_BUILD_PYTHON ON CACHE BOOL "Enabled by TT_UMD_BUILD_ALL" FORCE)
     set(TT_UMD_BUILD_TOOLS ON CACHE BOOL "Enabled by TT_UMD_BUILD_ALL" FORCE)
     set(TT_UMD_BUILD_EXAMPLES ON CACHE BOOL "Enabled by TT_UMD_BUILD_ALL" FORCE)
+    set(TT_UMD_BUILD_MICROBENCHMARKS ON CACHE BOOL "Enabled by TT_UMD_BUILD_ALL" FORCE)
 endif()
 
 # Control compile time logging
@@ -125,12 +131,28 @@ add_custom_target(umd_all_generated_files)
 # Configure clang-tidy AFTER third_party so dependencies are not linted
 option(TT_UMD_ENABLE_CLANG_TIDY "Enable clang-tidy checks during the build" ON)
 if(TT_UMD_ENABLE_CLANG_TIDY)
+    # The clang-tidy version CI checks .clang-tidy against; preferred over the unversioned one.
+    set(tt_umd_clang_tidy_version 20)
     find_program(
         CLANG_TIDY_EXE
         NAMES
+            clang-tidy-${tt_umd_clang_tidy_version}
             clang-tidy
-            clang-tidy-20
     )
+    if(CLANG_TIDY_EXE)
+        execute_process(
+            COMMAND
+                ${CLANG_TIDY_EXE} --version
+            OUTPUT_VARIABLE clang_tidy_version_output
+        )
+        # .clang-tidy enables all checks, so checks added in newer versions fail the build.
+        if(clang_tidy_version_output MATCHES "version ([0-9]+)" AND CMAKE_MATCH_1 GREATER tt_umd_clang_tidy_version)
+            message(
+                WARNING
+                "clang-tidy ${CMAKE_MATCH_1} is newer than ${tt_umd_clang_tidy_version}; point CLANG_TIDY_EXE at clang-tidy-${tt_umd_clang_tidy_version} or set TT_UMD_ENABLE_CLANG_TIDY=OFF."
+            )
+        endif()
+    endif()
     # These flags are needed because clang-tidy might reference warning options in
     # .clang-tidy config file that aren't supported by your actual compiler
     # version, and without these flags the build would fail with "unknown warning
@@ -157,6 +179,9 @@ add_compile_options(
     "$<$<STREQUAL:${CMAKE_SYSTEM_PROCESSOR},x86_64>:-march=${TT_X86_MARCH}>"
     -Wall
     -Wno-sign-compare
+    -Wconversion
+    # Clang's -Wconversion also covers signedness changes; like -Wno-sign-compare, signedness is not enforced.
+    -Wno-sign-conversion
 )
 
 # Fixed this warning on clang, but not yet gcc
@@ -189,6 +214,10 @@ if(TT_UMD_BUILD_RDMA)
     include(${PROJECT_SOURCE_DIR}/cmake/ibverbs.cmake)
 endif()
 
+if(TT_UMD_BUILD_MICROBENCHMARKS)
+    add_subdirectory(microbenchmarks)
+endif()
+
 if(TT_UMD_BUILD_EXAMPLES)
     add_subdirectory(examples)
 endif()
@@ -218,6 +247,7 @@ set(_umd_summary_vars
     TT_UMD_BUILD_STATIC
     TT_UMD_BUILD_TESTS
     TT_UMD_BUILD_TOOLS
+    TT_UMD_BUILD_MICROBENCHMARKS
     TT_UMD_ENABLE_CLANG_TIDY
     TT_UMD_ENABLE_LOGGING
     TT_UMD_ENABLE_TRACY

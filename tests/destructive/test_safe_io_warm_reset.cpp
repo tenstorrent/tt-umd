@@ -5,7 +5,7 @@
 // Safe-I/O warm-reset tests.
 //
 // KMD invalidates a device's PCIe mappings when it resets the device, so any host dereference of
-// those mappings afterwards raises SIGBUS. The safe API (TTDevice::create(..., use_safe_api=true))
+// those mappings afterwards raises SIGBUS. The safe API (create_tt_device(..., use_safe_api=true))
 // exists to turn that into a catchable error: it installs a process-wide SIGBUS handler and puts
 // every window into IoSafety::Enabled, where each operation runs under a sigsetjmp guard that
 // converts the signal into SigbusError.
@@ -62,6 +62,7 @@
 #include "tt-umd/pcie/pci_device.hpp"
 #include "tt-umd/soc_descriptor.hpp"
 #include "tt-umd/tt_device/tt_device.hpp"
+#include "tt-umd/tt_device/tt_device_factory.hpp"
 #include "tt-umd/types/cluster_descriptor_types.hpp"
 #include "tt-umd/types/communication_protocol.hpp"
 #include "tt-umd/types/core_coordinates.hpp"
@@ -108,8 +109,8 @@ bool wait_for_condition(Predicate predicate, const std::chrono::milliseconds tim
 // a Cluster's descriptor: the board type needs one initialised device, whereas building a Cluster
 // runs a full topology discovery.
 bool is_galaxy_board(int pci_device_id) {
-    auto tt_device = TTDevice::create(pci_device_id);
-    tt_device->init_tt_device();
+    auto tt_device = create_tt_device(pci_device_id);
+    tt_device->init_device();
     return is_galaxy_board_type(tt_device->get_board_type());
 }
 
@@ -178,9 +179,9 @@ protected:
     // and selects IoSafety::Enabled for the windows these devices do I/O through.
     void open_safe_devices() {
         for (int pci_device_id : pci_device_ids_) {
-            auto tt_device = TTDevice::create(pci_device_id, IODeviceType::PCIe, /*use_safe_api=*/true);
-            tt_device->set_power_state(TTDevice::PowerState::BUSY);
-            tt_device->init_tt_device();
+            auto tt_device = create_tt_device(pci_device_id, IODeviceType::PCIe, /*use_safe_api=*/true);
+            tt_device->set_power_state(PowerState::HIGH);
+            tt_device->init_device();
             tensix_core_ = tt_device->get_soc_descriptor().get_cores(CoreType::TENSIX, CoordSystem::TRANSLATED)[0];
             tt_devices_[pci_device_id] = std::move(tt_device);
         }
@@ -200,8 +201,8 @@ protected:
     void verify_io_works() {
         Payload readback{};
         for (auto& [pci_device_id, tt_device] : tt_devices_) {
-            tt_device->write_to_device(IO_PAYLOAD.data(), tensix_core_, SAFE_IO_L1_ADDRESS, IO_BYTES);
-            tt_device->read_from_device(readback.data(), tensix_core_, SAFE_IO_L1_ADDRESS, IO_BYTES);
+            tt_device->write_data(IO_PAYLOAD.data(), tensix_core_, SAFE_IO_L1_ADDRESS, IO_BYTES);
+            tt_device->read_data(readback.data(), tensix_core_, SAFE_IO_L1_ADDRESS, IO_BYTES);
             ASSERT_EQ(readback, IO_PAYLOAD) << "Safe-API I/O did not work on PCI device " << pci_device_id
                                             << " before the reset; the test would prove nothing.";
         }
@@ -218,12 +219,12 @@ protected:
             // Write and read reconfigure the window identically but end in different transfer
             // routines, so both directions are checked.
             try {
-                tt_device->write_to_device(IO_PAYLOAD.data(), core, SAFE_IO_L1_ADDRESS, IO_BYTES);
+                tt_device->write_data(IO_PAYLOAD.data(), core, SAFE_IO_L1_ADDRESS, IO_BYTES);
             } catch (const error::SigbusError&) {
                 ++sigbus_count;
             }
             try {
-                tt_device->read_from_device(readback.data(), core, SAFE_IO_L1_ADDRESS, IO_BYTES);
+                tt_device->read_data(readback.data(), core, SAFE_IO_L1_ADDRESS, IO_BYTES);
             } catch (const error::SigbusError&) {
                 ++sigbus_count;
             }
@@ -243,8 +244,8 @@ protected:
             for (auto& device_entry : tt_devices_) {
                 TTDevice* tt_device = device_entry.second.get();
                 try {
-                    tt_device->write_to_device(IO_PAYLOAD.data(), tensix_core_, SAFE_IO_L1_ADDRESS, IO_BYTES);
-                    tt_device->read_from_device(readback.data(), tensix_core_, SAFE_IO_L1_ADDRESS, IO_BYTES);
+                    tt_device->write_data(IO_PAYLOAD.data(), tensix_core_, SAFE_IO_L1_ADDRESS, IO_BYTES);
+                    tt_device->read_data(readback.data(), tensix_core_, SAFE_IO_L1_ADDRESS, IO_BYTES);
                 } catch (const error::SigbusError&) {
                     return true;
                 }

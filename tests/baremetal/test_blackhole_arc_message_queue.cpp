@@ -11,9 +11,9 @@
 #include <vector>
 
 #include "tests/test_utils/protocol_mocks.hpp"
-#include "tt-umd/arc/blackhole_arc_message_queue.hpp"
 #include "tt-umd/arch/blackhole_implementation.hpp"
 #include "tt-umd/tt_device/firmware/blackhole_arc_apb.hpp"
+#include "tt-umd/tt_device/firmware/blackhole_arc_message_queue.hpp"
 #include "tt-umd/types/blackhole_arc.hpp"
 
 using namespace tt::umd;
@@ -41,7 +41,7 @@ constexpr uint32_t RESPONSE_WPTR_OFFSET = 5;
 constexpr uint64_t QUEUE_BASE = 0x40000;
 constexpr uint64_t QUEUE_ENTRIES = 4;
 
-uint64_t word_address(uint32_t word_offset) { return QUEUE_BASE + word_offset * sizeof(uint32_t); }
+uint64_t word_address(size_t word_offset) { return QUEUE_BASE + word_offset * sizeof(uint32_t); }
 
 // Both dimensions the queue actually reads: the NOC each call routes over, and whether NOC
 // translation is on -- together they decide which ARC core get_arc_core() returns.
@@ -60,15 +60,15 @@ protected:
     void SetUp() override {
         // Back the protocol's data path with a plain word-addressed map, so the queue's pointer and
         // entry accesses round-trip instead of reading garbage.
-        ON_CALL(protocol_, read_data(_, _, _, _, _))
-            .WillByDefault(Invoke([this](void* dst, tt_xy_pair, uint64_t addr, size_t size, NocId) {
+        ON_CALL(protocol_, read_data(_, _, _, _, _, _))
+            .WillByDefault(Invoke([this](void* dst, tt_xy_pair, uint64_t addr, size_t size, NocId, IoOrdering) {
                 auto* out = static_cast<uint32_t*>(dst);
                 for (size_t i = 0; i < size / sizeof(uint32_t); i++) {
                     out[i] = memory_[addr + i * sizeof(uint32_t)];
                 }
             }));
-        ON_CALL(protocol_, write_data(_, _, _, _, _))
-            .WillByDefault(Invoke([this](const void* src, tt_xy_pair, uint64_t addr, size_t size, NocId) {
+        ON_CALL(protocol_, write_data(_, _, _, _, _, _))
+            .WillByDefault(Invoke([this](const void* src, tt_xy_pair, uint64_t addr, size_t size, NocId, IoOrdering) {
                 const auto* in = static_cast<const uint32_t*>(src);
                 for (size_t i = 0; i < size / sizeof(uint32_t); i++) {
                     memory_[addr + i * sizeof(uint32_t)] = in[i];
@@ -98,16 +98,15 @@ protected:
     uint32_t send(
         BlackholeArcMessageQueue& queue, std::vector<uint32_t>& return_values, const std::vector<uint32_t>& args = {}) {
         return queue.send_message(
-            static_cast<ArcMessageType>(blackhole::ArcMessageType::AICLK_GO_BUSY),
+            static_cast<uint32_t>(blackhole::ArcMessageType::AICLK_GO_BUSY),
             return_values,
             args,
-            timeout::ARC_MESSAGE_TIMEOUT,
+            timeout::FIRMWARE_MESSAGE_TIMEOUT,
             noc());
     }
 
     NiceMock<MockDeviceProtocol> protocol_;
     NiceMock<MockPcieInterface> pcie_;
-    NiceMock<MockJtagInterface> jtag_;
     std::map<uint64_t, uint32_t> memory_;
 };
 
@@ -120,7 +119,7 @@ INSTANTIATE_TEST_SUITE_P(
     });
 
 TEST_P(BlackholeArcMessageQueueTest, SendMessagePushesRequestAndReturnsResponse) {
-    BlackholeArcApb apb(&protocol_, &pcie_, /*jtag_interface=*/nullptr);
+    BlackholeArcApb apb(&protocol_, &pcie_);
     auto queue = make_queue(apb);
 
     publish_response(/*status=*/0, /*payload=*/0x1234, /*return_values=*/{0xAA, 0xBB});
@@ -148,8 +147,22 @@ TEST_P(BlackholeArcMessageQueueTest, SendMessagePushesRequestAndReturnsResponse)
     EXPECT_EQ(memory_[word_address(RESPONSE_RPTR_OFFSET)], 1u);
 }
 
+// Messages with submessages carry the submessage ID in byte 1 of the first word, so the whole word
+// has to reach firmware, not only the message code.
+TEST_P(BlackholeArcMessageQueueTest, SendMessageKeepsTheSubmessageByte) {
+    BlackholeArcApb apb(&protocol_, &pcie_);
+    auto queue = make_queue(apb);
+
+    publish_response(/*status=*/0, /*payload=*/0, /*return_values=*/{});
+
+    std::vector<uint32_t> return_values;
+    queue.send_message(0x191, return_values, {}, timeout::FIRMWARE_MESSAGE_TIMEOUT, noc());
+
+    EXPECT_EQ(memory_[word_address(HEADER_LEN)], 0x191u);
+}
+
 TEST_P(BlackholeArcMessageQueueTest, SendMessageTriggersFirmwareInterrupt) {
-    BlackholeArcApb apb(&protocol_, &pcie_, /*jtag_interface=*/nullptr);
+    BlackholeArcApb apb(&protocol_, &pcie_);
     auto queue = make_queue(apb);
 
     publish_response(/*status=*/0, /*payload=*/0, /*return_values=*/{});
@@ -165,19 +178,19 @@ TEST_P(BlackholeArcMessageQueueTest, SendMessageTriggersFirmwareInterrupt) {
 // The queue holds no NOC state: the ARC core it targets is derived per call, and with translation
 // off the two NOCs really do resolve to different cores.
 TEST_P(BlackholeArcMessageQueueTest, TargetsTheArcCoreForTheRequestedNoc) {
-    BlackholeArcApb apb(&protocol_, &pcie_, /*jtag_interface=*/nullptr);
+    BlackholeArcApb apb(&protocol_, &pcie_);
     auto queue = make_queue(apb);
 
     publish_response(/*status=*/0, /*payload=*/0, /*return_values=*/{});
 
-    EXPECT_CALL(protocol_, read_data(_, arc_core(), _, _, noc())).Times(AtLeast(1));
+    EXPECT_CALL(protocol_, read_data(_, arc_core(), _, _, noc(), _)).Times(AtLeast(1));
 
     std::vector<uint32_t> return_values;
     send(queue, return_values);
 }
 
 TEST_P(BlackholeArcMessageQueueTest, SendMessageRejectsMoreThanSevenArguments) {
-    BlackholeArcApb apb(&protocol_, &pcie_, /*jtag_interface=*/nullptr);
+    BlackholeArcApb apb(&protocol_, &pcie_);
     auto queue = make_queue(apb);
 
     std::vector<uint32_t> return_values;
@@ -185,7 +198,7 @@ TEST_P(BlackholeArcMessageQueueTest, SendMessageRejectsMoreThanSevenArguments) {
 }
 
 TEST_P(BlackholeArcMessageQueueTest, SendMessageThrowsOnFirmwareErrorStatus) {
-    BlackholeArcApb apb(&protocol_, &pcie_, /*jtag_interface=*/nullptr);
+    BlackholeArcApb apb(&protocol_, &pcie_);
     auto queue = make_queue(apb);
 
     // 0xFF is the "message not recognized" status.
@@ -197,7 +210,7 @@ TEST_P(BlackholeArcMessageQueueTest, SendMessageThrowsOnFirmwareErrorStatus) {
 
 // The queue descriptor is read from ARC scratch and decoded into a base address and entry count.
 TEST_P(BlackholeArcMessageQueueTest, FactoryDecodesTheQueueDescriptor) {
-    BlackholeArcApb apb(&protocol_, &pcie_, /*jtag_interface=*/nullptr);
+    BlackholeArcApb apb(&protocol_, &pcie_);
 
     constexpr uint32_t CONTROL_BLOCK_ADDR = 0x50000;
     constexpr uint32_t FIRST_QUEUE_BASE = 0x60000;
@@ -213,12 +226,7 @@ TEST_P(BlackholeArcMessageQueueTest, FactoryDecodesTheQueueDescriptor) {
     memory_[CONTROL_BLOCK_ADDR + sizeof(uint32_t)] = ENTRIES_PER_QUEUE;
 
     auto queue = BlackholeArcMessageQueue::get_blackhole_arc_message_queue(
-        &protocol_,
-        /*jtag_interface=*/nullptr,
-        &apb,
-        noc_translation_enabled(),
-        BlackholeArcMessageQueueIndex::APPLICATION,
-        noc());
+        &protocol_, &apb, noc_translation_enabled(), BlackholeArcMessageQueueIndex::APPLICATION, noc());
     ASSERT_NE(queue, nullptr);
 
     // Queue N starts after N whole queues: each is a header plus a request and a response ring.
@@ -228,40 +236,19 @@ TEST_P(BlackholeArcMessageQueueTest, FactoryDecodesTheQueueDescriptor) {
 
     // Reading the request write pointer must land at the start of the selected queue. The queue
     // makes several other reads while sending; only the pointer read is of interest here.
-    EXPECT_CALL(protocol_, read_data(_, _, _, _, _)).Times(AnyNumber());
-    EXPECT_CALL(protocol_, read_data(_, _, expected_base, sizeof(uint32_t), _)).Times(AtLeast(1));
+    EXPECT_CALL(protocol_, read_data(_, _, _, _, _, _)).Times(AnyNumber());
+    EXPECT_CALL(protocol_, read_data(_, _, expected_base, sizeof(uint32_t), _, _)).Times(AtLeast(1));
 
     // Publish a response at the selected queue so pop_response returns immediately.
     memory_[expected_base + RESPONSE_WPTR_OFFSET * sizeof(uint32_t)] = 1;
 
     std::vector<uint32_t> return_values;
     queue->send_message(
-        static_cast<ArcMessageType>(blackhole::ArcMessageType::AICLK_GO_BUSY),
+        static_cast<uint32_t>(blackhole::ArcMessageType::AICLK_GO_BUSY),
         return_values,
         {},
-        timeout::ARC_MESSAGE_TIMEOUT,
+        timeout::FIRMWARE_MESSAGE_TIMEOUT,
         noc());
-}
-
-// Over JTAG the descriptor is read as two 32-bit MMIO accesses instead of one 64-bit NOC read.
-TEST_P(BlackholeArcMessageQueueTest, FactoryReadsTheDescriptorOverJtagWhenPresent) {
-    BlackholeArcApb apb(&protocol_, /*pcie_interface=*/nullptr, &jtag_);
-
-    constexpr uint32_t CONTROL_BLOCK_ADDR = 0x50000;
-    constexpr uint32_t FIRST_QUEUE_BASE = 0x60000;
-    constexpr uint32_t ENTRIES_PER_QUEUE = 2;
-
-    ON_CALL(protocol_, read_ctrl(_, _, _, _, _, _))
-        .WillByDefault(Invoke([](void* dst, tt_xy_pair, uint64_t, size_t, NocId, RegisterAccessWidth) {
-            *static_cast<uint32_t*>(dst) = CONTROL_BLOCK_ADDR;
-        }));
-    EXPECT_CALL(jtag_, mmio_read32(CONTROL_BLOCK_ADDR)).WillOnce(Return(FIRST_QUEUE_BASE));
-    EXPECT_CALL(jtag_, mmio_read32(CONTROL_BLOCK_ADDR + 4)).WillOnce(Return(ENTRIES_PER_QUEUE));
-    EXPECT_CALL(protocol_, read_data(_, _, _, _, _)).Times(0);
-
-    auto queue = BlackholeArcMessageQueue::get_blackhole_arc_message_queue(
-        &protocol_, &jtag_, &apb, noc_translation_enabled(), BlackholeArcMessageQueueIndex::KMD, noc());
-    EXPECT_NE(queue, nullptr);
 }
 
 }  // namespace

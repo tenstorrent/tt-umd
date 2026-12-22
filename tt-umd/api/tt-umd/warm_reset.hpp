@@ -11,33 +11,38 @@
 #include <string>
 #include <vector>
 
+#include "tt-umd/types/noc_id.hpp"
 #include "tt-umd/utils/timeouts.hpp"
 
 namespace tt::umd {
 
 class WarmReset {
 public:
+    // noc_id is accepted for API stability but not honored yet: resets still use the thread's selected NOC.
     static bool warm_reset(
         std::vector<int> pci_device_ids = {},
         bool reset_m3 = false,
         bool secondary_bus_reset = true,
-        std::chrono::milliseconds m3_delay = timeout::WARM_RESET_M3_TIMEOUT);
+        std::chrono::milliseconds m3_delay = timeout::WARM_RESET_M3_TIMEOUT,
+        NocId noc_id = NocId::DEFAULT_NOC);
 
-    // Resets devices identified by their UMD chip IDs (indices into the list returned by
-    // PCIDevice::enumerate_devices(), corresponding to /dev/tenstorrent/<N> device numbers).
+    // Resets devices identified by their UMD chip IDs (indices into the list of device numbers as
+    // returned by enumerate_tt_devices(), i.e. the N of the driver's character device).
     // These are equivalent to chip_id values from Cluster::get_target_mmio_device_ids().
     // This differs from warm_reset() which takes raw PCI device IDs directly.
     static bool warm_reset_chip_id(
         const std::vector<int>& chip_ids = {},
         bool reset_m3 = false,
         bool secondary_bus_reset = true,
-        std::chrono::milliseconds m3_delay = timeout::WARM_RESET_M3_TIMEOUT);
+        std::chrono::milliseconds m3_delay = timeout::WARM_RESET_M3_TIMEOUT,
+        NocId noc_id = NocId::DEFAULT_NOC);
 
     static bool warm_reset_pci_bdfs(
         const std::vector<std::string>& pci_bdfs = {},
         bool reset_m3 = false,
         bool secondary_bus_reset = true,
-        std::chrono::milliseconds m3_delay = timeout::WARM_RESET_M3_TIMEOUT);
+        std::chrono::milliseconds m3_delay = timeout::WARM_RESET_M3_TIMEOUT,
+        NocId noc_id = NocId::DEFAULT_NOC);
 
     static bool ubb_warm_reset(const std::chrono::milliseconds timeout_ms = timeout::UBB_WARM_RESET_TIMEOUT);
 
@@ -47,7 +52,6 @@ public:
 
 private:
     static constexpr auto POST_RESET_WAIT = std::chrono::milliseconds(2'000);
-    static constexpr auto UBB_POST_RESET_WAIT = std::chrono::milliseconds(30'000);
 
     static bool warm_reset_blackhole_legacy(std::vector<int> pci_device_ids);
 
@@ -60,6 +64,10 @@ private:
         bool secondary_bus_reset = true);
 
     static bool galaxy_ubb_ipmi_reset(int ubb_num, int dev_num, int op_mode, int reset_time);
+
+    // Resets all devices over IPMI and waits for them to come back, resetting the PCIe link first if reset_pcie_link
+    // is set. Returns false if the reset command fails or a device does not reappear.
+    static bool ubb_ipmi_reset_and_wait_for_devices(std::chrono::milliseconds timeout_ms, bool reset_pcie_link);
 };
 
 /**

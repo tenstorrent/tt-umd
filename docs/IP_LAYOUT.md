@@ -83,7 +83,7 @@ devices:
 
 ## Opening a layout
 
-A build with an `ip_layout.yaml` opens as one chip per device: `create_rtl_sim_ip_layout_tt_devices()` creates one `RtlSimulationTTDevice` per device, with its device's SoC descriptor and all its access points, in one `RtlSimSession`. Each device picks the access point it talks over, its first for now, and only those sockets are served. Devices talking over the same `host_access` share that socket: its requests take one turn at a time, and the remote is told to exit once the last of them closes.
+A build with an `ip_layout.yaml` opens as one chip per device: `create_rtl_sim_ip_layout_tt_devices()` creates one `TTDevice` per device, over an `RtlSimProtocol`, with its device's SoC descriptor and all its access points, in one `RtlSimSession`. Each device picks the access point it talks over, its first for now, and only those sockets are served. Devices talking over the same `host_access` share that socket: its requests take one turn at a time, and the remote is told to exit once the last of them closes.
 
 ## Core resets
 
@@ -98,11 +98,11 @@ ip_variant: horizon
 With an ATT map named in `TT_UMD_NOC_ATT`, a device has flat addresses: the global addresses another device's kernels use to reach its tiles. Fabric reads them, by access point; the device's own IO is unaffected.
 
 - `TTDevice::get_access_points()` lists the access points the device owns, as ordinals of `ip_layout.yaml`.
-- `TTDevice::get_flat_address(access_point, core, flags, ordering, offset)` gives the flat address of `offset` in `core`'s memory, for an IoWindow with `flags` (`WindowFlags`) and `ordering` (`IoOrdering`). It is `nullopt` when the device has no map, or the map has no window for those flags. The maps carried today have unicast windows only.
+- `TTDevice::get_flat_address(access_point, core, flags, ordering, offset)` gives the flat address of `offset` in `core`'s memory, for an IoWindow with `flags` (`WindowFlags`) and `ordering` (`IoOrdering`). It is `nullopt` when the device has no map, or the map has no window for those flags. The maps carried today have unicast windows; the horizon_x2 maps also have an atomic window for writes to a worker's L1.
 
-A map has one table for every access point, or one per access point of the build's `ip_layout.yaml`, in its order; a device's own IO resolves through the table of the access point it talks over. `horizon_x2` (two whole Horizon devices behind linked crossbars, aether `horizon_x2`) gives each NOC2AXI its own range over its whole device, so a device's two access points give different addresses: Tensix (0,0)'s L1 is at `0x10_4020_0000` through device 0's NOC2AXI 0 and at `0x11_4020_0000` through its NOC2AXI 1. The build programs the matching tables, `tests/att_maps/horizon_x2_per_noc2axi.yaml`, through its `ATT_CONFIG`.
+A map has one table for every access point, or one per access point of the build's `ip_layout.yaml`, in its order; a device's own IO resolves through the table of the access point it talks over. `horizon_x2` (two whole Horizon devices behind linked crossbars, aether `horizon_x2`) gives each NOC2AXI its own range over its whole device, so a device's two access points give different addresses: Tensix (0,0)'s L1 is at `0x10_4080_0000` through device 0's NOC2AXI 0 and at `0x11_4080_0000` through its NOC2AXI 1. The build programs the matching tables, `descriptors/att_maps/horizon_x2_per_noc2axi.yaml`, through its `ATT_CONFIG`.
 
-`horizon_x2_columns` splits both devices by column: each column is a device with a 1x3 soc descriptor at x = 0, mapped only by its own NOC2AXI, in that NOC2AXI's range (tables: `tests/att_maps/horizon_x2_columns.yaml`). Its tables follow the access points of this layout, in this order, so a build lists all of them even when its processes open only some devices (`TT_VISIBLE_DEVICES`):
+`horizon_x2_columns` splits both devices by column: each column is a device with a 1x3 soc descriptor at x = 0, mapped only by its own NOC2AXI, in that NOC2AXI's range (tables: `descriptors/att_maps/horizon_x2_columns.yaml`). Its tables follow the access points of this layout, in this order, so a build lists all of them even when its processes open only some devices (`TT_VISIBLE_DEVICES`):
 
 ```yaml
 access_points:

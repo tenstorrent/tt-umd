@@ -47,7 +47,8 @@ void bind_simulation(nb::module_ &m) {
         .def_rw(
             "server_directory",
             &SimulationConnectorOptions::server_directory,
-            "Host path only: the directory to serve the per-chip sockets in. Empty means allocate a fresh one.")
+            "Host path only: the directory to serve the per-chip sockets in. Empty means allocate a fresh one. "
+            "Hosting fails if another live process has claimed it.")
         .def_rw(
             "cluster_descriptor",
             &SimulationConnectorOptions::cluster_descriptor,
@@ -122,7 +123,8 @@ void bind_simulation(nb::module_ &m) {
             nb::arg("simulator_directory"),
             release_gil(),
             "Host or client, decided from the path: a directory holding live simulation sockets means a host already "
-            "serves there, so attach to it; anything else is a simulator build to host.")
+            "serves there, so attach to it; anything else is a simulator build to host. Raises when the path is a "
+            "directory the caller cannot read (e.g. another user's server directory).")
         .def_static(
             "discover",
             [](const SimulationConnectorOptions &options) {
@@ -134,13 +136,16 @@ void bind_simulation(nb::module_ &m) {
             release_gil(),
             "Opens the simulated devices for these options. Returns (connection, {chip_id: TTDevice}, "
             "cluster_descriptor) -- the connection says which role this process took and what simulator is behind "
-            "it, and the cluster descriptor is the topology those devices sit in.")
+            "it, and the cluster descriptor is the topology those devices sit in. Raises, like role_for, when the "
+            "simulator directory cannot be read.")
         .def_static(
             "allocate_server_directory",
             &SimulationConnector::allocate_server_directory,
             release_gil(),
             "Claims a fresh directory for one simulation server (the lowest free index) and returns it, so a caller "
-            "can report the location before it starts serving there. The claim is atomic.")
+            "can report the location before it starts serving there. The claim is atomic, and held until this process "
+            "exits: only this process (or a child it forks) can host there, so to host from another process, let this "
+            "one exit first. The directory is private to the calling user.")
         .def_static(
             "scan_servers",
             []() {
@@ -148,21 +153,21 @@ void bind_simulation(nb::module_ &m) {
                 return std::make_pair(std::move(scan.live), std::move(scan.removed));
             },
             release_gil(),
-            "One pass over every server directory. Returns (live, removed) -- the servers still open, and the ones "
-            "whose host was gone, which this removed. Both come from one scan, so a caller acting on both sees one "
-            "consistent view.")
+            "One pass over the calling user's server directories. Returns (live, removed) -- the servers still open, "
+            "and the ones whose host was gone, which this removed. Both come from one scan, so a caller acting on "
+            "both sees one consistent view.")
         .def_static(
             "list_servers",
             &SimulationConnector::list_servers,
             release_gil(),
-            "The simulation servers currently open on this machine, ordered by index. A server whose host is gone "
-            "is left out, and what it left on disk is cleared up.")
+            "The calling user's simulation servers currently open on this machine, ordered by index. A server whose "
+            "claiming process has exited is left out, and what it left on disk is cleared up.")
         .def_static(
             "prune_dead_servers",
             &SimulationConnector::prune_dead_servers,
             release_gil(),
             "The same sweep list_servers() does, reporting the other half: the servers whose host was gone, now "
-            "removed. A directory that has published no socket yet is never swept.");
+            "removed. A directory is swept only once the process that claimed it has exited.");
 }
 
 #else

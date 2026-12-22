@@ -17,12 +17,15 @@
 #include <utility>
 
 #include "tt-umd/tt_device/protocol/device_protocol.hpp"
+#include "tt-umd/tt_device/protocol/dma_interface.hpp"
 #include "tt-umd/tt_device/protocol/pcie_interface.hpp"
+#include "tt-umd/tt_device/protocol/peer_dma_interface.hpp"
 #include "tt-umd/types/arch.hpp"
 #include "tt-umd/types/dma.hpp"
+#include "tt-umd/types/io_window_config.hpp"
 #include "tt-umd/types/xy_pair.hpp"
 #include "tt-umd/utils/lock_manager.hpp"
-#include "tt_device/protocol/dma_interface.hpp"
+#include "tt_device/protocol/io_window_factory.hpp"
 #include "tt_device/protocol/pcie_dma/dma_transfer.hpp"
 
 namespace tt {
@@ -31,27 +34,37 @@ enum class ARCH;
 
 namespace tt::umd {
 
+class IoWindow;
 class PCIDevice;
-class TlbWindow;
+class SiliconTlbWindow;
 struct tlb_data;
-enum class WindowFlags : uint32_t;
+enum TlbMapping : uint8_t;
 
 /**
- * PcieProtocol implements DeviceProtocol, PcieInterface, and DmaInterface for PCIe-connected
- * devices.
+ * PcieProtocol implements DeviceProtocol, PcieInterface, DmaInterface, IoWindowFactory and PeerDmaInterface for
+ * PCIe-connected devices.
  *
  * Provides PCIe-based device I/O including DMA transfers, register access,
  * and multicast writes.
  */
-class PcieProtocol : public DeviceProtocol, public PcieInterface, public DmaInterface {
+class PcieProtocol : public DeviceProtocol,
+                     public PcieInterface,
+                     public DmaInterface,
+                     public IoWindowFactory,
+                     public PeerDmaInterface {
 public:
-    explicit PcieProtocol(std::unique_ptr<PCIDevice> pci_device, bool use_safe_api = false);
+    // io_timeout_hang_check is consulted with the in-flight op's NOC when an MMIO op overruns its timeout:
+    // true confirms a hung NOC and aborts the op, false lets it continue.
+    PcieProtocol(
+        std::unique_ptr<PCIDevice> pci_device, bool use_safe_api, std::function<bool(NocId)> io_timeout_hang_check);
 
     ~PcieProtocol() override;
 
     // DeviceProtocol interface.
-    void write_data(const void* mem_ptr, tt_xy_pair core, uint64_t addr, size_t size, NocId noc_id) override;
-    void read_data(void* mem_ptr, tt_xy_pair core, uint64_t addr, size_t size, NocId noc_id) override;
+    void write_data(
+        const void* mem_ptr, tt_xy_pair core, uint64_t addr, size_t size, NocId noc_id, IoOrdering ordering) override;
+    void read_data(
+        void* mem_ptr, tt_xy_pair core, uint64_t addr, size_t size, NocId noc_id, IoOrdering ordering) override;
     void write_ctrl(
         const void* mem_ptr, tt_xy_pair core, uint64_t addr, size_t size, NocId noc_id, RegisterAccessWidth width)
         override;
@@ -64,12 +77,24 @@ public:
 
     // PcieInterface.
     void set_power_state(PowerState state) override;
+    bool supports_power_state_requests() const override;
+    void set_power_state(uint16_t flags, uint16_t valid_flags) override;
     void bar_write32(uint32_t addr, uint32_t data) override;
     uint32_t bar_read32(uint32_t addr) override;
     int get_numa_node() const override;
     std::optional<uint32_t> get_lane_count() const override;
-    int export_dmabuf(tt_xy_pair core, uint64_t addr, size_t size, uint64_t ordering, NocId noc_id) override;
-    void set_io_timeout_callback(const std::function<bool(NocId)>& hang_check) override;
+    std::optional<int> get_physical_slot() const override;
+    PcieDeviceInfo get_device_info() const override;
+
+    // IoWindowFactory. The window sits over one of this device's TLBs and carries io_timeout_hang_check like the
+    // protocol's own windows, so an overrun aborts only on a confirmed NOC hang.
+    std::unique_ptr<IoWindow> create_io_window(
+        TargetIoWindowConfig target, HostIoWindowConfig host, IoOrdering ordering) override;
+
+    // Builds a 32-bit NOC register reader for a hang detector to probe NOC liveness with. It is safe to call
+    // from io_timeout_hang_check, inside a timed-out op: it reads through its own window and lock, and a hung
+    // NOC shows up in the value read rather than as an error.
+    std::function<uint32_t(tt_xy_pair core, uint64_t addr, NocId noc)> make_noc_probe_reader();
 
     // DmaInterface.
     [[nodiscard]] bool dma_read(void* dst, uint64_t src_addr, size_t size, tt_xy_pair core, NocId noc_id) override;
@@ -91,9 +116,27 @@ public:
     [[nodiscard]] DmaTransferState dma_read_zero_copy_check() override;
     [[nodiscard]] size_t dma_zero_copy_max_size(uint64_t device_addr) const override;
 
+    // PeerDmaInterface.
+    int export_window(tt_xy_pair core, uint64_t addr, size_t size, IoOrdering ordering, NocId noc_id) override;
+    std::unique_ptr<PeerWindow> export_window_to_device(
+        int device_id,
+        tt_xy_pair core,
+        uint64_t addr,
+        size_t size,
+        IoOrdering ordering,
+        NocId noc_id,
+        WindowFlags flags) override;
+
 private:
-    TlbWindow* get_cached_tlb_window();
-    TlbWindow* get_cached_dma_tlb_window(const tlb_data& config);
+    // A size of 0 takes the smallest window still free.
+    std::unique_ptr<SiliconTlbWindow> allocate_tlb_window(size_t size, TlbMapping mapping);
+
+    // Data IO goes through a write-combining window, register IO and multicast through an uncached one, each
+    // created on first use and reconfigured for every transfer.
+    SiliconTlbWindow* get_cached_wc_window();
+    SiliconTlbWindow* get_cached_uc_window();
+    SiliconTlbWindow* get_cached_window(std::unique_ptr<SiliconTlbWindow>& window, TlbMapping mapping);
+    SiliconTlbWindow* get_cached_dma_tlb_window(const tlb_data& config);
 
     static DmaTransferStrategy create_dma_strategy(tt::ARCH arch);
     static size_t get_dma_tlb_size(tt::ARCH arch);
@@ -144,18 +187,18 @@ private:
     std::unique_ptr<PCIDevice> pci_device_;
     DmaTransferStrategy dma_strategy_;
     bool use_safe_api_;
-    std::mutex io_lock_;
+    // Each guards its cached window, so data IO and register IO don't wait on each other.
+    std::mutex wc_io_lock_;
+    std::mutex uc_io_lock_;
     // Keeps threads of this process off the DMA engine and the DMA TLB window.
     std::mutex dma_mutex_;
     std::optional<InFlightDma> in_flight_dma_;
     // Notified when in_flight_dma_ is cleared, to wake blocking transfers waiting for the engine.
     std::condition_variable dma_idle_;
-    std::unique_ptr<TlbWindow> cached_tlb_window_;
-    std::unique_ptr<TlbWindow> cached_dma_tlb_window_;
-
-    // Hang check consulted on an IO-op timeout; empty until a HangDetector is wired in (see
-    // TTDevice::wire_hang_detector).
-    std::function<bool(NocId)> hang_check_;
+    std::unique_ptr<SiliconTlbWindow> cached_wc_window_;
+    std::unique_ptr<SiliconTlbWindow> cached_uc_window_;
+    std::unique_ptr<SiliconTlbWindow> cached_dma_tlb_window_;
+    std::function<bool(NocId)> io_timeout_hang_check_;
 };
 
 }  // namespace tt::umd

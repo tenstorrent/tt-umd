@@ -3,11 +3,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Tests for the simulation multichip core infrastructure:
-// - SocDescriptor::is_core_of_type (moved from a local helper in tt_sim_tt_device.cpp)
 // - TTSimProtocol's process-qualified MMIO id
-// - TTSimCommunicator shared dlopen / select_chip_if_needed patterns
+// - TTSimCommunicator shared dlopen pattern
 //
-// The SocDescriptor and MMIO id tests run on any CI host (no hardware required).
+// The MMIO id tests run on any CI host (no hardware required).
 // The communicator tests require TT_UMD_SIMULATOR and are skipped otherwise.
 
 #include <gtest/gtest.h>
@@ -33,126 +32,33 @@
 #include "tt-umd/types/xy_pair.hpp"
 
 #ifdef TT_UMD_BUILD_SIMULATION
-#include <dlfcn.h>
-#include <fcntl.h>
 #include <fmt/format.h>
 #include <unistd.h>
 
 #include <exception>
 #include <functional>
 
-#include "simulation/eth_ipc.hpp"
 #include "simulation/simulator_paths.hpp"
 #include "tt-umd-workload/chip/chip.hpp"
 #include "tt-umd-workload/chip/remote_chip.hpp"
 #include "tt-umd-workload/cluster.hpp"
 #include "tt-umd-workload/simulation/simulation_chip.hpp"
-#include "tt-umd/chip_helpers/sysmem_manager.hpp"
 #include "tt-umd/cluster_descriptor.hpp"
+#include "tt-umd/firmware_telemetry/firmware_telemetry_reader.hpp"
 #include "tt-umd/simulation/tt_sim_communicator.hpp"
-#include "tt-umd/tt_device/protocol/tt_sim_protocol.hpp"
 #include "tt-umd/tt_device/remote_communication.hpp"
-#include "tt-umd/tt_device/tt_sim_tt_device.hpp"
+#include "tt-umd/tt_device/simulation_device_factory.hpp"
+#include "tt-umd/types/telemetry.hpp"
 #include "tt-umd/utils/error.hpp"
+#include "tt_device/protocol/tt_sim_protocol.hpp"
+#include "tt_device/simulation_device_factory_internal.hpp"
 #endif
 
 using namespace tt;
 using namespace tt::umd;
 
 // ---------------------------------------------------------------------------
-// SocDescriptor::is_core_of_type
-// ---------------------------------------------------------------------------
-
-// Return a ChipInfo that satisfies per-arch harvesting constraints so that
-// SocDescriptor construction does not throw.
-//
-// Blackhole: BlackholeCoordinateManager requires exactly 2 or NUM_ETH_CHANNELS
-// ETH cores harvested on a full grid.  Use the minimal valid case (2 channels).
-static ChipInfo make_valid_chip_info(ARCH arch) {
-    ChipInfo info{};
-    if (arch == ARCH::BLACKHOLE) {
-        info.harvesting_masks.eth_harvesting_mask = 0x3;  // harvest channels 0 & 1
-    }
-    return info;
-}
-
-class IsCoreOfTypeTest : public ::testing::TestWithParam<ARCH> {};
-
-TEST_P(IsCoreOfTypeTest, DramCoreIsIdentifiedCorrectly) {
-    const ARCH arch = GetParam();
-    const std::string sdesc_path = test_utils::get_soc_descriptor_path(arch);
-    SocDescriptor soc(std::make_shared<SocArchDescriptor>(sdesc_path), make_valid_chip_info(arch));
-
-    // Every core returned by get_cores(DRAM, TRANSLATED) must satisfy is_core_of_type.
-    auto dram_cores = soc.get_cores(CoreType::DRAM, CoordSystem::TRANSLATED);
-    ASSERT_FALSE(dram_cores.empty()) << "Expected at least one DRAM core for arch " << arch_to_str(arch);
-
-    for (const auto& core : dram_cores) {
-        tt_xy_pair xy{core.x, core.y};
-        EXPECT_TRUE(soc.is_core_of_type(xy, CoreType::DRAM, CoordSystem::TRANSLATED))
-            << "DRAM core (" << xy.x << ", " << xy.y << ") not recognized by is_core_of_type";
-    }
-}
-
-TEST_P(IsCoreOfTypeTest, TensixCoreIsNotDram) {
-    const ARCH arch = GetParam();
-    const std::string sdesc_path = test_utils::get_soc_descriptor_path(arch);
-    SocDescriptor soc(std::make_shared<SocArchDescriptor>(sdesc_path), make_valid_chip_info(arch));
-
-    auto tensix_cores = soc.get_cores(CoreType::TENSIX, CoordSystem::TRANSLATED);
-    if (tensix_cores.empty()) {
-        GTEST_SKIP() << "No TENSIX cores for arch " << arch_to_str(arch);
-    }
-
-    for (const auto& core : tensix_cores) {
-        tt_xy_pair xy{core.x, core.y};
-        EXPECT_FALSE(soc.is_core_of_type(xy, CoreType::DRAM, CoordSystem::TRANSLATED))
-            << "TENSIX core (" << xy.x << ", " << xy.y << ") wrongly identified as DRAM";
-    }
-}
-
-TEST_P(IsCoreOfTypeTest, EthCoreIsIdentifiedCorrectly) {
-    const ARCH arch = GetParam();
-    const std::string sdesc_path = test_utils::get_soc_descriptor_path(arch);
-    SocDescriptor soc(std::make_shared<SocArchDescriptor>(sdesc_path), make_valid_chip_info(arch));
-
-    auto eth_cores = soc.get_cores(CoreType::ETH, CoordSystem::TRANSLATED);
-    if (eth_cores.empty()) {
-        GTEST_SKIP() << "No ETH cores for arch " << arch_to_str(arch);
-    }
-
-    for (const auto& core : eth_cores) {
-        tt_xy_pair xy{core.x, core.y};
-        EXPECT_TRUE(soc.is_core_of_type(xy, CoreType::ETH, CoordSystem::TRANSLATED))
-            << "ETH core (" << xy.x << ", " << xy.y << ") not recognized by is_core_of_type";
-    }
-}
-
-TEST_P(IsCoreOfTypeTest, GarbageXYIsNotAnyKnownType) {
-    const ARCH arch = GetParam();
-    const std::string sdesc_path = test_utils::get_soc_descriptor_path(arch);
-    SocDescriptor soc(std::make_shared<SocArchDescriptor>(sdesc_path), make_valid_chip_info(arch));
-
-    // Use an absurdly large coordinate that cannot belong to any real core.
-    tt_xy_pair garbage{9999, 9999};
-    EXPECT_FALSE(soc.is_core_of_type(garbage, CoreType::DRAM, CoordSystem::TRANSLATED));
-    EXPECT_FALSE(soc.is_core_of_type(garbage, CoreType::TENSIX, CoordSystem::TRANSLATED));
-    EXPECT_FALSE(soc.is_core_of_type(garbage, CoreType::ETH, CoordSystem::TRANSLATED));
-    EXPECT_FALSE(soc.is_core_of_type(garbage, CoreType::ARC, CoordSystem::TRANSLATED));
-    EXPECT_FALSE(soc.is_core_of_type(garbage, CoreType::PCIE, CoordSystem::TRANSLATED));
-}
-
-// QUASAR is included because is_core_of_type's DRAM-teleport path in
-// tt_sim_tt_device.cpp special-cases it, and a quasar_simulation_1x1.yaml
-// descriptor is available in the repo.
-INSTANTIATE_TEST_SUITE_P(
-    AllArchs,
-    IsCoreOfTypeTest,
-    ::testing::Values(ARCH::WORMHOLE_B0, ARCH::BLACKHOLE, ARCH::QUASAR),
-    [](const ::testing::TestParamInfo<ARCH>& info) { return arch_to_str(info.param); });
-
-// ---------------------------------------------------------------------------
-// TTSimCommunicator: shared dlopen and chip selection
+// TTSimCommunicator: shared dlopen
 // These tests require a running simulator (TT_UMD_SIMULATOR env var).
 // ---------------------------------------------------------------------------
 
@@ -310,12 +216,12 @@ TEST(TTSimScanPciEndpoints, EmptyConfigSpaceFindsNothing) {
 // is loaded, rather than misrouting config reads later.
 TEST(TTSimCommunicatorBdf, RefusesABdfThatIsNotAFunctionZeroEndpoint) {
     const std::filesystem::path unused = "/nonexistent/libttsim.so";
-    EXPECT_THROW(TTSimCommunicator(unused, false, 0, 2, 2, bdf_of(0x40, 1) | 1), std::exception);
-    EXPECT_THROW(TTSimCommunicator(unused, false, 0, 2, 2, 0x10000), std::exception);
+    EXPECT_THROW(TTSimCommunicator(unused, 0, 2, bdf_of(0x40, 1) | 1), std::exception);
+    EXPECT_THROW(TTSimCommunicator(unused, 0, 2, 0x10000), std::exception);
 
-    TTSimCommunicator linear(unused, false, 0, 2, 2);
+    TTSimCommunicator linear(unused, 0, 2);
     EXPECT_EQ(linear.get_pci_bdf(), std::nullopt);
-    TTSimCommunicator sparse(unused, false, 0, 2, 2, bdf_of(0xC0, 8));
+    TTSimCommunicator sparse(unused, 0, 2, bdf_of(0xC0, 8));
     EXPECT_EQ(sparse.get_pci_bdf(), bdf_of(0xC0, 8));
 }
 
@@ -331,13 +237,13 @@ protected:
     const char* simulator_path_ = nullptr;
 };
 
-// Verify that TTSimTTDevice::create produces a non-null device.
+// Verify that create_simulation_tt_device produces a non-null device.
 TEST_F(TTSimCommunicatorTest, CreateSimDevice) {
-    auto device = TTSimTTDevice::create(simulator_path_);
+    auto device = create_simulation_tt_device(simulator_path_);
     ASSERT_NE(device, nullptr);
     // The device should have a valid soc descriptor.
     const auto& soc = device->get_soc_descriptor();
-    EXPECT_NE(soc.arch, ARCH::Invalid);
+    EXPECT_NE(soc.get_arch(), ARCH::Invalid);
 }
 
 // The endpoint count must come from the image itself: it is what tells UMD how many chips a
@@ -372,11 +278,11 @@ TEST_F(TTSimCommunicatorTest, EnumerateMmioDeviceBdfs) {
     }
 }
 
-// Verify that write_to_device after close_device() is a no-op (closed_ guard).
+// Verify that write_data after close_device() is a no-op (closed_ guard).
 // Also verifies that a second close_device() and the destructor do not
 // double-call pfn_libttsim_exit_ (shutdown() honours closed_).
 TEST_F(TTSimCommunicatorTest, WriteAfterCloseIsNoOp) {
-    auto device = TTSimTTDevice::create(simulator_path_);
+    auto device = create_simulation_tt_device(simulator_path_);
     ASSERT_NE(device, nullptr);
 
     const auto& soc = device->get_soc_descriptor();
@@ -389,21 +295,21 @@ TEST_F(TTSimCommunicatorTest, WriteAfterCloseIsNoOp) {
 
     // Write a sentinel before close.
     uint32_t sentinel = 0xCAFEBABE;
-    device->write_to_device(&sentinel, target, 0, sizeof(sentinel));
+    device->write_data(&sentinel, target, 0, sizeof(sentinel));
 
-    device->close_device();
+    get_tt_sim_protocol(*device)->close_device();
 
-    // write_to_device after close must not crash (closed_ guard makes it a no-op).
+    // write_data after close must not crash (closed_ guard makes it a no-op).
     uint32_t after_close = 0xDEADBEEF;
-    EXPECT_NO_THROW(device->write_to_device(&after_close, target, 0, sizeof(after_close)));
+    EXPECT_NO_THROW(device->write_data(&after_close, target, 0, sizeof(after_close)));
 
     // A second close_device() must not crash either (shutdown() checks closed_).
-    EXPECT_NO_THROW(device->close_device());
+    EXPECT_NO_THROW(get_tt_sim_protocol(*device)->close_device());
     // Destructor also calls shutdown() — again honoured by the closed_ guard.
 }
 
-// Two TTSimTTDevice instances with distinct chip_ids writing and reading back
-// independently. Exercises select_chip_if_needed for each I/O call.
+// Two TTSim devices with distinct chip_ids writing and reading back
+// independently.
 TEST_F(TTSimCommunicatorTest, TwoDevicesIndependentIO) {
     // Enumerate before bringing anything up: the simulator aborts the process rather than throwing
     // when asked to start twice, so a single-endpoint image has to be detected up front.
@@ -413,26 +319,21 @@ TEST_F(TTSimCommunicatorTest, TwoDevicesIndependentIO) {
                      << " endpoint(s); multi-device I/O needs at least two.";
     }
     const size_t num_chips = bdfs.size();
-    const auto endpoint_count = static_cast<uint32_t>(bdfs.size());
 
-    // The endpoint count selects shared-BDF addressing: the two devices share one image, each
+    // A chip count above one selects shared-BDF addressing: the two devices share one image, each
     // reaching its own endpoint by the BDF enumeration found it at.
-    auto dev_0 = TTSimTTDevice::create_for_chip(
+    auto dev_0 = create_tt_sim_tt_device(
         simulator_path_,
         static_cast<ChipId>(0),
         /*num_host_mem_channels=*/0,
-        /*copy_sim_binary=*/false,
         num_chips,
-        endpoint_count,
         bdfs[0]);
     ASSERT_NE(dev_0, nullptr);
-    auto dev_1 = TTSimTTDevice::create_for_chip(
+    auto dev_1 = create_tt_sim_tt_device(
         simulator_path_,
         static_cast<ChipId>(1),
         /*num_host_mem_channels=*/0,
-        /*copy_sim_binary=*/false,
         num_chips,
-        endpoint_count,
         bdfs[1]);
     ASSERT_NE(dev_1, nullptr);
 
@@ -446,24 +347,24 @@ TEST_F(TTSimCommunicatorTest, TwoDevicesIndependentIO) {
 
     // Write a pattern to device 0.
     uint32_t pattern_0 = 0xDEAD0000;
-    dev_0->write_to_device(&pattern_0, target, 0, sizeof(pattern_0));
+    dev_0->write_data(&pattern_0, target, 0, sizeof(pattern_0));
 
     // Write a different pattern to device 1 at the same address.
     uint32_t pattern_1 = 0xBEEF0001;
-    dev_1->write_to_device(&pattern_1, target, 0, sizeof(pattern_1));
+    dev_1->write_data(&pattern_1, target, 0, sizeof(pattern_1));
 
     // Read back from device 0 — should still see pattern_0.
     uint32_t readback_0 = 0;
-    dev_0->read_from_device(&readback_0, target, 0, sizeof(readback_0));
+    dev_0->read_data(&readback_0, target, 0, sizeof(readback_0));
     EXPECT_EQ(readback_0, pattern_0);
 
     // Read back from device 1 — should see pattern_1.
     uint32_t readback_1 = 0;
-    dev_1->read_from_device(&readback_1, target, 0, sizeof(readback_1));
+    dev_1->read_data(&readback_1, target, 0, sizeof(readback_1));
     EXPECT_EQ(readback_1, pattern_1);
 
-    dev_0->close_device();
-    dev_1->close_device();
+    get_tt_sim_protocol(*dev_0)->close_device();
+    get_tt_sim_protocol(*dev_1)->close_device();
 }
 
 // ---------------------------------------------------------------------------
@@ -481,7 +382,7 @@ protected:
         }
         simulator_path_ = simulator_path;
 
-        if (std::filesystem::exists(SimulationChip::get_cluster_descriptor_path_from_simulator_path(simulator_path_))) {
+        if (std::filesystem::exists(get_simulator_cluster_descriptor_path(simulator_path_))) {
             GTEST_SKIP() << "A cluster_descriptor.yaml sits beside this simulator, so its topology is declared "
                             "rather than discovered.";
         }
@@ -637,11 +538,28 @@ TEST_F(TTSimDiscoveryTest, HarvestingComesFromTheDevice) {
     ASSERT_FALSE(cluster_desc->get_all_chips().empty());
 
     for (const ChipId chip : cluster_desc->get_all_chips()) {
-        // TTSim models ETH tiles 12 and 13 as harvested, so its ENABLED_ETH telemetry reads 0x0FFF
-        // and the mask UMD derives from it is 0x3000. Asserting the derived value is what keeps
-        // discovery honest about reading harvesting from the device instead of assuming it.
-        EXPECT_EQ(cluster_desc->get_harvesting_masks(chip).eth_harvesting_mask, 0x3000u)
+        // The images harvest one of two ETH channel sets: 12 and 13 (ENABLED_ETH 0x0FFF), or 5 and 8
+        // as on silicon (0x3EDF). Pinning the mask each one must produce is what keeps discovery
+        // honest about reading harvesting from the device instead of assuming it.
+        FirmwareTelemetryReader* telemetry = cluster.get_chip(chip)->get_tt_device()->get_firmware_telemetry_reader();
+        ASSERT_NE(telemetry, nullptr) << "chip " << chip;
+        const uint32_t enabled_eth = telemetry->read_entry(TelemetryTag::ENABLED_ETH);
+        uint32_t expected_eth_harvesting_mask = 0;
+        switch (enabled_eth) {
+            case 0x0FFF:
+                expected_eth_harvesting_mask = 0x3000;
+                break;
+            case 0x3EDF:
+                expected_eth_harvesting_mask = 0x120;
+                break;
+            default:
+                FAIL() << "chip " << chip << " reports ENABLED_ETH " << fmt::format("0x{:04X}", enabled_eth)
+                       << ", which this test has no expected ETH harvesting mask for";
+        }
+        EXPECT_EQ(cluster_desc->get_harvesting_masks(chip).eth_harvesting_mask, expected_eth_harvesting_mask)
             << "chip " << chip << " ETH harvesting did not come from telemetry";
+        EXPECT_EQ(cluster.get_soc_descriptor(chip).harvesting_masks.eth_harvesting_mask, expected_eth_harvesting_mask)
+            << "chip " << chip << " SoC descriptor ETH harvesting did not come from telemetry";
 
         // Whatever the image harvests, the descriptor and the SoC descriptor built from it have to
         // tell the same story about how many Tensix columns survived. The mask is what discovery
@@ -691,8 +609,8 @@ TEST_F(TTSimDiscoveryTest, RemoteChipsAreBuiltAsRemoteChips) {
         RemoteCommunication* remote_communication = cluster.get_chip(chip)->get_tt_device()->get_remote_communication();
         ASSERT_NE(remote_communication, nullptr)
             << "remote chip " << chip << " has no RemoteCommunication to flush through";
-        EXPECT_TRUE(remote_communication->has_sysmem_manager())
-            << "remote chip " << chip << " is not wired to its gateway's sysmem manager";
+        EXPECT_TRUE(remote_communication->has_host_mem_channels())
+            << "remote chip " << chip << " is not wired to its gateway's host memory channels";
     }
 }
 
@@ -719,6 +637,51 @@ TEST_F(TTSimDiscoveryTest, RemoteChipsTunnelOverEveryActiveGatewayLink) {
     }
 }
 
+// A topology declared by a cluster descriptor still has to be one the image models: every MMIO chip it
+// names is opened on one of the image's PCI endpoints.
+TEST_F(TTSimDiscoveryTest, DescriptorWithMoreMmioChipsThanEndpointsIsRefused) {
+    if (arch_ != ARCH::BLACKHOLE || TTSimCommunicator::enumerate_mmio_device_bdfs(simulator_path_).size() != 1) {
+        GTEST_SKIP() << "Needs a one-endpoint Blackhole image to pair with a two-MMIO-chip P300 descriptor.";
+    }
+    const std::unique_ptr<ClusterDescriptor> cluster_desc =
+        ClusterDescriptor::create_from_yaml(test_utils::get_cluster_desc_path("blackhole_P300_both_mmio.yaml"));
+
+    ClusterOptions options;
+    options.chip_type = ChipType::SIMULATION;
+    options.simulator_directory = simulator_path_;
+    options.cluster_descriptor = cluster_desc.get();
+    options.num_host_mem_ch_per_mmio_device = 1;
+    EXPECT_THROW(Cluster cluster(options), std::exception);
+}
+
+// A descriptor's remote chips are reached over the image's ethernet links, so they need no endpoint:
+// wh_x2 models an N300, one endpoint for two chips.
+TEST_F(TTSimDiscoveryTest, DescriptorRemoteChipsNeedNoEndpoint) {
+    if (arch_ != ARCH::WORMHOLE_B0 || expected_chips_ != 2u ||
+        TTSimCommunicator::enumerate_mmio_device_bdfs(simulator_path_).size() != 1) {
+        GTEST_SKIP() << "Needs wh_x2, the N300 image.";
+    }
+    const std::unique_ptr<ClusterDescriptor> cluster_desc =
+        ClusterDescriptor::create_from_yaml(test_utils::get_cluster_desc_path("wormhole_N300.yaml"));
+
+    ClusterOptions options;
+    options.chip_type = ChipType::SIMULATION;
+    options.simulator_directory = simulator_path_;
+    options.cluster_descriptor = cluster_desc.get();
+    options.num_host_mem_ch_per_mmio_device = 1;
+    Cluster cluster(options);
+
+    EXPECT_NE(dynamic_cast<SimulationChip*>(cluster.get_chip(0)), nullptr);
+    ASSERT_NE(dynamic_cast<RemoteChip*>(cluster.get_chip(1)), nullptr);
+
+    const CoreCoord core = cluster.get_soc_descriptor(1).get_cores(CoreType::TENSIX).front();
+    constexpr uint32_t written = 0xC0DE0001;
+    cluster.write_to_device(&written, sizeof(written), 1, core, 0x10000);
+    uint32_t read = 0;
+    cluster.read_from_device(&read, 1, core, 0x10000, sizeof(read));
+    EXPECT_EQ(read, written);
+}
+
 // Discovery has to build its devices before the descriptor that says how many chips each MMIO chip
 // serves exists, so it sizes their sysmem provisionally and the cluster corrects it afterwards. Left
 // to auto-detect, every MMIO chip ends up with one channel per chip the busiest gateway serves --
@@ -732,7 +695,7 @@ TEST_F(TTSimDiscoveryTest, AutoDetectedHostMemChannelsCoverEveryChipServed) {
     ClusterDescriptor* cluster_desc = cluster.get_cluster_description();
     ASSERT_NE(cluster_desc, nullptr);
 
-    // MAX_HOST_MEM_CHANNELS lives in a private header; the auto-detect caps at it.
+    // The auto-detect caps at HostMemChannels::MAX_CHANNELS.
     constexpr size_t max_host_mem_channels = 4;
     size_t max_chips_per_mmio = 0;
     for (const auto& [_, chips] : cluster_desc->get_chips_grouped_by_closest_mmio()) {
@@ -742,9 +705,7 @@ TEST_F(TTSimDiscoveryTest, AutoDetectedHostMemChannelsCoverEveryChipServed) {
     ASSERT_GT(expected_channels, 0u);
 
     for (const auto& [chip, _] : cluster_desc->get_chips_with_mmio()) {
-        SysmemManager* sysmem_manager = cluster.get_chip(chip)->get_sysmem_manager();
-        ASSERT_NE(sysmem_manager, nullptr) << "MMIO chip " << chip << " has no sysmem manager";
-        EXPECT_EQ(sysmem_manager->get_num_host_mem_channels(), expected_channels)
+        EXPECT_EQ(cluster.get_num_host_channels(chip), expected_channels)
             << "MMIO chip " << chip << " kept the provisional channel count discovery built it with";
     }
 }
@@ -763,94 +724,9 @@ TEST_F(TTSimDiscoveryTest, ExplicitHostMemChannelsAreHonoured) {
     ASSERT_FALSE(cluster_desc->get_chips_with_mmio().empty());
 
     for (const auto& [chip, _] : cluster_desc->get_chips_with_mmio()) {
-        SysmemManager* sysmem_manager = cluster.get_chip(chip)->get_sysmem_manager();
-        ASSERT_NE(sysmem_manager, nullptr) << "MMIO chip " << chip << " has no sysmem manager";
-        EXPECT_EQ(sysmem_manager->get_num_host_mem_channels(), 1u)
+        EXPECT_EQ(cluster.get_num_host_channels(chip), 1u)
             << "MMIO chip " << chip << " did not keep the explicitly requested channel count";
     }
 }
 
 #endif  // TT_UMD_BUILD_SIMULATION
-
-#ifdef TT_UMD_BUILD_SIMULATION
-TEST_F(TTSimCommunicatorTest, EthernetDescriptorsDetachBeforeOwnerClosesThem) {
-    auto first_comm = std::make_unique<TTSimCommunicator>(simulator_path_, false, 0, 2);
-    first_comm->initialize();
-    first_comm->start_sim();
-    if (!first_comm->supports_eth_link_fd()) {
-        GTEST_SKIP() << "Simulator lacks checked Ethernet FD attach/detach capability";
-    }
-    auto second_comm = std::make_unique<TTSimCommunicator>(simulator_path_, false, 1, 2);
-    second_comm->initialize();
-    second_comm->start_sim();
-    ASSERT_TRUE(second_comm->supports_eth_link_fd());
-
-    struct Session {
-        char path[32] = "/tmp/umd-eth-owner-XXXXXX";
-
-        ~Session() {
-            std::error_code error;
-            std::filesystem::remove_all(path, error);
-        }
-    } session;
-
-    ASSERT_NE(mkdtemp(session.path), nullptr);
-    auto first = std::make_unique<EthIpcEndpoint>(session.path, "first", "second");
-    auto second = std::make_unique<EthIpcEndpoint>(session.path, "second", "first");
-    const auto deadline = EthIpcEndpoint::Clock::now() + std::chrono::seconds(2);
-    first->connect(deadline);
-    second->connect(deadline);
-    EthIpcEndpoint::handshake({first.get(), second.get()}, deadline);
-    const int read_fd = first->read_fd();
-    const int write_fd = first->write_fd();
-    void* device = first_comm->get_dev_handle();
-    first_comm->configure_eth_link_fd(0, std::move(first));
-    second_comm->configure_eth_link_fd(0, std::move(second));
-    EXPECT_GE(fcntl(read_fd, F_GETFD), 0);
-    EXPECT_GE(fcntl(write_fd, F_GETFD), 0);
-
-    auto rejected = std::make_unique<EthIpcEndpoint>(session.path, "rejected", "second");
-    const int rejected_fd = rejected->read_fd();
-    EXPECT_THROW(first_comm->configure_eth_link_fd(0, std::move(rejected)), std::exception);
-    EXPECT_EQ(fcntl(rejected_fd, F_GETFD), -1);
-    EXPECT_EQ(errno, EBADF);
-    EXPECT_FALSE(std::filesystem::exists(std::string(session.path) + "/rejected"));
-
-    // A second communicator keeps the shared simulator and device registry alive.
-    first_comm.reset();
-    EXPECT_EQ(fcntl(read_fd, F_GETFD), -1);
-    EXPECT_EQ(errno, EBADF);
-    EXPECT_EQ(fcntl(write_fd, F_GETFD), -1);
-    EXPECT_EQ(errno, EBADF);
-    EXPECT_FALSE(std::filesystem::exists(std::string(session.path) + "/first"));
-
-    // Reattaching to that surviving device proves its old borrowed descriptors
-    // were detached, rather than merely closed while still stored in libttsim.
-    void* handle = dlopen(simulator_path_, RTLD_NOW | RTLD_NOLOAD);
-    ASSERT_NE(handle, nullptr);
-    auto close_library = [](void* value) { dlclose(value); };
-    std::unique_ptr<void, decltype(close_library)> library(handle, close_library);
-    auto attach = reinterpret_cast<int (*)(void*, uint32_t, int, int)>(dlsym(handle, "libttsim_attach_eth_link_fd"));
-    auto detach = reinterpret_cast<int (*)(void*, uint32_t)>(dlsym(handle, "libttsim_detach_eth_link_fd"));
-    ASSERT_NE(attach, nullptr);
-    ASSERT_NE(detach, nullptr);
-
-    struct Pipe {
-        int fd[2] = {-1, -1};
-
-        ~Pipe() {
-            if (fd[0] >= 0) {
-                close(fd[0]);
-            }
-            if (fd[1] >= 0) {
-                close(fd[1]);
-            }
-        }
-    } pipe;
-
-    ASSERT_EQ(pipe2(pipe.fd, O_NONBLOCK | O_CLOEXEC), 0);
-    ASSERT_EQ(attach(device, 0, pipe.fd[1], pipe.fd[0]), 0);
-    ASSERT_EQ(detach(device, 0), 0);
-    second_comm.reset();
-}
-#endif

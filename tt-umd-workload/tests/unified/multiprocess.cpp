@@ -29,6 +29,7 @@
 #include "tt-umd/pcie/pci_device.hpp"
 #include "tt-umd/soc_descriptor.hpp"
 #include "tt-umd/tt_device/tt_device.hpp"
+#include "tt-umd/tt_device/tt_device_factory.hpp"
 #include "tt-umd/types/arch.hpp"
 #include "tt-umd/types/cluster_descriptor_types.hpp"
 #include "tt-umd/types/core_coordinates.hpp"
@@ -39,14 +40,14 @@ using namespace tt::umd;
  * Helper that reads data from a device core using the appropriate mechanism for the
  * current architecture. On Wormhole B0, PCIe DMA reads are required/preferred, so
  * dma_read is used. On other architectures (including Blackhole), the standard
- * read_from_device path is used instead.
+ * read_data path is used instead.
  */
 void read_data_based_on_architecture(
     TTDevice& tt_device, CoreCoord core, void* mem_ptr, uint64_t address, size_t size) {
     if (tt_device.get_arch() == tt::ARCH::WORMHOLE_B0) {
         tt_device.dma_read(mem_ptr, address, size, core);
     } else {
-        tt_device.read_from_device(mem_ptr, core, address, size);
+        tt_device.read_data(mem_ptr, core, address, size);
     }
 }
 
@@ -62,12 +63,12 @@ static void test_read_write_all_tensix_cores_impl(
     std::cout << " Starting test_read_write_all_tensix_cores for cluster " << reinterpret_cast<uint64_t>(cluster)
               << " thread_id " << thread_id << std::endl;
 
-    const auto l1_size = cluster->get_soc_descriptor(0).worker_l1_size;
+    const auto l1_size = cluster->get_soc_descriptor(0).get_worker_l1_size();
     const auto available_size = l1_size - reserved_size;
     const auto chunk_size = available_size / NUM_PARALLEL;
 
     const std::vector<uint32_t> vector_to_write = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9};
-    const uint32_t data_size = vector_to_write.size() * sizeof(uint32_t);
+    const size_t data_size = vector_to_write.size() * sizeof(uint32_t);
     std::vector<uint32_t> readback_vec = {};
     readback_vec.reserve(vector_to_write.size());
 
@@ -229,9 +230,9 @@ TEST(Multiprocess, WorkloadVSMonitor) {
 
     auto low_level_monitor_thread = std::thread([&] {
         std::cout << "Creating low level monitor cluster" << std::endl;
-        std::unique_ptr<TTDevice> tt_device = TTDevice::create(pci_device_ids.at(0));
-        tt_device->set_power_state(TTDevice::PowerState::BUSY);
-        tt_device->init_tt_device();
+        std::unique_ptr<TTDevice> tt_device = create_tt_device(pci_device_ids.at(0));
+        tt_device->set_power_state(PowerState::HIGH);
+        tt_device->init_device();
 
         const SocDescriptor& soc_desc = tt_device->get_soc_descriptor();
         CoreCoord arc_core = soc_desc.get_cores(CoreType::ARC, CoordSystem::TRANSLATED)[0];
@@ -239,10 +240,10 @@ TEST(Multiprocess, WorkloadVSMonitor) {
         std::cout << "Running only reads for low level monitor cluster, without device start " << std::endl;
         for (int loop = 0; loop < NUM_LOOPS; loop++) {
             uint32_t example_read;
-            tt_device->read_from_device(&example_read, arc_core, 0x8003042C, sizeof(uint32_t));
+            tt_device->read_data(&example_read, arc_core, 0x8003042C, sizeof(uint32_t));
         }
         std::cout << "Destroying low level monitor cluster" << std::endl;
-        tt_device->set_power_state(TTDevice::PowerState::IDLE);
+        tt_device->set_power_state(PowerState::LOW);
     });
 
     workload_thread.join();
@@ -255,9 +256,9 @@ TEST(Multiprocess, LongLivedMonitor) {
 
     auto low_level_monitor_thread = std::thread([&] {
         std::cout << "Creating low level monitor cluster" << std::endl;
-        std::unique_ptr<TTDevice> tt_device = TTDevice::create(pci_device_ids.at(0));
-        tt_device->set_power_state(TTDevice::PowerState::BUSY);
-        tt_device->init_tt_device();
+        std::unique_ptr<TTDevice> tt_device = create_tt_device(pci_device_ids.at(0));
+        tt_device->set_power_state(PowerState::HIGH);
+        tt_device->init_device();
 
         const SocDescriptor& soc_desc = tt_device->get_soc_descriptor();
         CoreCoord arc_core = soc_desc.get_cores(CoreType::ARC, CoordSystem::TRANSLATED)[0];
@@ -265,10 +266,10 @@ TEST(Multiprocess, LongLivedMonitor) {
         std::cout << "Running only reads for low level monitor cluster, without device start " << std::endl;
         for (int loop = 0; loop < NUM_LOOPS; loop++) {
             uint32_t example_read;
-            tt_device->read_from_device(&example_read, arc_core, 0x8003042C, sizeof(uint32_t));
+            tt_device->read_data(&example_read, arc_core, 0x8003042C, sizeof(uint32_t));
         }
         std::cout << "Destroying low level monitor cluster" << std::endl;
-        tt_device->set_power_state(TTDevice::PowerState::IDLE);
+        tt_device->set_power_state(PowerState::LOW);
     });
 
     for (int i = 0; i < NUM_PARALLEL; i++) {
@@ -283,9 +284,9 @@ TEST(Multiprocess, LongLivedMonitor) {
 }
 
 TEST(Multiprocess, ClusterAndTTDeviceTest) {
-    const uint64_t address_thread0 = 0x1000;
+    constexpr uint64_t address_thread0 = 0x1000;
     const uint64_t address_thread1 = address_thread0 + 0x100;
-    const uint32_t num_loops = 1000;
+    constexpr uint32_t num_loops = 1000;
 
     std::unique_ptr<Cluster> cluster = test_utils::make_default_test_cluster();
 
@@ -298,10 +299,10 @@ TEST(Multiprocess, ClusterAndTTDeviceTest) {
             std::vector<uint32_t> data_write_t0 = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10};
             std::vector<uint32_t> data_read(data_write_t0.size(), 0);
             for (uint32_t loop = 0; loop < num_loops; loop++) {
-                tt_device->write_to_device(
+                tt_device->write_data(
                     data_write_t0.data(), tensix_core, address_thread0, data_write_t0.size() * sizeof(uint32_t));
 
-                tt_device->read_from_device(
+                tt_device->read_data(
                     data_read.data(), tensix_core, address_thread0, data_read.size() * sizeof(uint32_t));
 
                 ASSERT_EQ(data_write_t0, data_read);
@@ -339,10 +340,10 @@ TEST(Multiprocess, DMAWriteReadRaceCondition) {
 
     // Use the first available PCI device for this test.
     const int test_device_id = pci_device_ids.at(0);
-    const int num_processes = 4;
-    const int num_iterations = 500;
-    const uint64_t test_address = 0x1000;
-    const size_t data_size = 1024;  // 1KB data per operation
+    constexpr int num_processes = 4;
+    constexpr int num_iterations = 500;
+    constexpr uint64_t test_address = 0x1000;
+    constexpr size_t data_size = 1024;  // 1KB data per operation
 
     std::cout << "Testing DMA race condition on PCI device " << test_device_id << std::endl;
 
@@ -355,9 +356,9 @@ TEST(Multiprocess, DMAWriteReadRaceCondition) {
                       << std::endl;
 
             // Each process creates its own TTDevice object with the same PCIDevice.
-            std::unique_ptr<TTDevice> tt_device = TTDevice::create(test_device_id);
-            tt_device->set_power_state(TTDevice::PowerState::BUSY);
-            tt_device->init_tt_device();
+            std::unique_ptr<TTDevice> tt_device = create_tt_device(test_device_id);
+            tt_device->set_power_state(PowerState::HIGH);
+            tt_device->init_device();
 
             const SocDescriptor& soc_desc = tt_device->get_soc_descriptor();
             CoreCoord tensix_core = soc_desc.get_cores(CoreType::TENSIX, CoordSystem::TRANSLATED)[0];
@@ -398,7 +399,7 @@ TEST(Multiprocess, DMAWriteReadRaceCondition) {
 
             std::cout << "Process " << process_id << ": Completed " << num_iterations << " DMA operations successfully"
                       << std::endl;
-            tt_device->set_power_state(TTDevice::PowerState::IDLE);
+            tt_device->set_power_state(PowerState::LOW);
         }));
     }
 
@@ -430,9 +431,9 @@ TEST(Multiprocess, DISABLED_DMAWriteReadRaceConditionProcessIsolation) {
             std::cout << "Process " << process_id << " with pid " << pid << ": Starting DMA operations" << std::endl;
 
             // Each process creates its own TTDevice object with the same PCIDevice.
-            std::unique_ptr<TTDevice> tt_device = TTDevice::create(test_device_id);
-            tt_device->set_power_state(TTDevice::PowerState::BUSY);
-            tt_device->init_tt_device();
+            std::unique_ptr<TTDevice> tt_device = create_tt_device(test_device_id);
+            tt_device->set_power_state(PowerState::HIGH);
+            tt_device->init_device();
 
             const SocDescriptor& soc_desc = tt_device->get_soc_descriptor();
             CoreCoord tensix_core = soc_desc.get_cores(CoreType::TENSIX, CoordSystem::TRANSLATED)[0];
@@ -559,8 +560,9 @@ protected:
         }
     };
 
-    static uint32_t encode_tag(uint32_t worker_id, uint32_t noc_x, uint32_t noc_y, uint32_t iteration) {
-        return ((worker_id & 0xF) << 28) | ((noc_x & 0x3F) << 22) | ((noc_y & 0x3F) << 16) | (iteration & 0xFFFF);
+    static uint32_t encode_tag(size_t worker_id, size_t noc_x, size_t noc_y, size_t iteration) {
+        return static_cast<uint32_t>(
+            ((worker_id & 0xF) << 28) | ((noc_x & 0x3F) << 22) | ((noc_y & 0x3F) << 16) | (iteration & 0xFFFF));
     }
 
     static DecodedTag decode_tag(uint32_t word) {
@@ -570,8 +572,8 @@ protected:
     static void run_worker(int worker_id, int pci_device_id, WorkerResult* result, pthread_barrier_t* start_barrier) {
         CoreCoord core;
         {
-            std::unique_ptr<TTDevice> probe_device = TTDevice::create(pci_device_id);
-            probe_device->init_tt_device();
+            std::unique_ptr<TTDevice> probe_device = create_tt_device(pci_device_id);
+            probe_device->init_device();
             std::vector<CoreCoord> cores =
                 probe_device->get_soc_descriptor().get_cores(CoreType::TENSIX, CoordSystem::TRANSLATED);
             CoreCoord translated_core = cores.at(worker_id % cores.size());
@@ -589,15 +591,13 @@ protected:
         // window back to KMD, which then hands the id to another worker while its config still
         // points at the previous owner's core.
         for (int iteration = 0; iteration < NUM_ITERATIONS; iteration++) {
-            std::unique_ptr<TTDevice> tt_device = TTDevice::create(pci_device_id);
+            std::unique_ptr<TTDevice> tt_device = create_tt_device(pci_device_id);
+            tt_device->set_power_state(PowerState::HIGH);
 
-            std::fill(
-                payload.begin(),
-                payload.end(),
-                encode_tag(static_cast<uint32_t>(worker_id), core.x, core.y, static_cast<uint32_t>(iteration)));
+            std::fill(payload.begin(), payload.end(), encode_tag(worker_id, core.x, core.y, iteration));
             std::fill(readback.begin(), readback.end(), 0);
 
-            tt_device->write_to_device(payload.data(), core, SCRATCH_ADDR, NUM_BYTES);
+            tt_device->write_data(payload.data(), core, SCRATCH_ADDR, NUM_BYTES);
             tt_device->dma_read(readback.data(), SCRATCH_ADDR, NUM_BYTES, core);
 
             // Readback should exactly match what we just wrote; a mismatch's tag reveals whether

@@ -23,12 +23,17 @@ namespace {
 
 // As the communicator builds its messages: a size of 0 stands for the payload's size.
 flatbuffers::FlatBufferBuilder create_message(
-    DEVICE_COMMAND command, const std::vector<uint32_t> &data, uint32_t x, uint64_t addr, uint64_t size) {
+    DEVICE_COMMAND command, const std::vector<uint32_t> &data, uint64_t x, uint64_t addr, uint64_t size) {
     flatbuffers::FlatBufferBuilder builder;
     auto payload = builder.CreateVector(data);
     const tt_vcs_core core(x, 0);
     builder.Finish(CreateDeviceRequestResponse(
-        builder, command, payload, &core, addr, size == 0 ? data.size() * sizeof(uint32_t) : size));
+        builder,
+        command,
+        payload,
+        &core,
+        addr,
+        static_cast<uint32_t>(size == 0 ? data.size() * sizeof(uint32_t) : size)));
     return builder;
 }
 
@@ -81,8 +86,11 @@ void RtlSimChannel::detach(bool send_exit) {
     if (send_exit && started_) {
         log_info(tt::LogEmulationDriver, "Sending exit signal to remote...");
         send(create_message(DEVICE_COMMAND_EXIT, {0}, 0, 0, 0));
+        sent_exit_.store(true);
     }
 }
+
+bool RtlSimChannel::sent_exit() const { return sent_exit_.load(); }
 
 void RtlSimChannel::stop_receiving() {
     if (receiving_.exchange(false)) {

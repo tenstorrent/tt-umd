@@ -75,14 +75,11 @@ public:
         return true;
     }
 
-    std::optional<uint64_t> get_runtime_telemetry_buffer_address(
-        [[maybe_unused]] NocId noc_id = NocId::DEFAULT_NOC) override {
-        return std::nullopt;
-    }
-
-    std::optional<uint32_t> get_runtime_telemetry_buffer_size(
-        [[maybe_unused]] NocId noc_id = NocId::DEFAULT_NOC) override {
-        return std::nullopt;
+    // Memory is usable as soon as the device is reachable, so there is no training to report on: like the
+    // wait above, every channel counts as trained.
+    DramTrainingStatus get_dram_channel_training_status(
+        [[maybe_unused]] uint32_t dram_channel, [[maybe_unused]] NocId noc_id = NocId::DEFAULT_NOC) override {
+        return DramTrainingStatus::SUCCESS;
     }
 
     /**

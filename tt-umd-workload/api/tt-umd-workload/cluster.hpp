@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <initializer_list>
 #include <map>
 #include <memory>
 #include <optional>
@@ -24,11 +25,13 @@
 
 #include "tt-umd-workload/chip/chip.hpp"
 #include "tt-umd-workload/chip/remote_chip.hpp"
+#include "tt-umd-workload/cluster_device_event_listener.hpp"
 #include "tt-umd/cluster_descriptor.hpp"
 #include "tt-umd/soc_descriptor.hpp"
 #ifdef TT_UMD_BUILD_SIMULATION
 #include "tt-umd/simulation/simulation_connector.hpp"
 #endif  // TT_UMD_BUILD_SIMULATION
+#include "tt-umd/device_events/device_event_listener.hpp"
 #include "tt-umd/topology/topology_discovery.hpp"
 #include "tt-umd/topology/topology_discovery_options.hpp"
 #include "tt-umd/tt_device/remote_communication.hpp"
@@ -91,12 +94,6 @@ struct ClusterOptions {
     std::optional<uint32_t> num_host_mem_ch_per_mmio_device = std::nullopt;
 
     /**
-     * If set, this soc descriptor will be used to construct devices on this cluster. If not set, the default soc
-     * descriptor based on architecture will be used.
-     */
-    std::string sdesc_path;
-
-    /**
      * Used to constrain Cluster by specifying which chips should be present.
      * For chip_type == ChipType::MOCK, used to specify list of mock chips.
      * Uses logical IDs.
@@ -133,17 +130,13 @@ struct ClusterOptions {
      * Host SIMULATION chip type only: the directory this host serves its per-chip sockets in.
      * Empty means allocate a fresh one, so distinct hosts on the same machine never collide; set it
      * to serve in a specific directory (e.g. one the caller pre-allocated to report to the user).
+     * Hosting fails if another live process has claimed it.
      */
     std::filesystem::path simulator_server_directory = "";
 
-    /**
-     * I/O device type to use for the cluster.
-     * This determines how the cluster will communicate with the underlying hardware.
-     */
-    IODeviceType io_device_type = IODeviceType::PCIe;
-
     /*
-     * Options related to topology discovery. Only applicable for SILICON chip type.
+     * Options related to topology discovery. Its transport (io_device_type) and SoC descriptor path
+     * (soc_descriptor_path) apply to every chip type; the rest only to SILICON.
      */
     TopologyDiscoveryOptions topology_discovery_options = {};
 };
@@ -272,7 +265,7 @@ public:
         CoreCoord core_start,
         uint64_t addr,
         HostIoWindowConfig host = {},
-        IoOrdering ordering = IoOrdering::Strict,
+        IoOrdering ordering = IoOrdering::STRICT,
         std::optional<CoreCoord> core_end = std::nullopt,
         WindowFlags flags = WindowFlags::None,
         std::optional<NocId> noc = std::nullopt);
@@ -291,12 +284,6 @@ public:
         ChipId mmio_chip, const std::unordered_set<CoreCoord>& active_eth_cores_per_chip);
 
 #ifdef TT_UMD_BUILD_SIMULATION
-    // Passthroughs to libttsim_switch_register_fabric_* for wiring mock
-    // multichip fabric topologies under craq-sim.  Only available when
-    // the library is built with TT_UMD_BUILD_SIMULATION=ON.
-    void register_sim_fabric_endpoint_direction(ChipId chip_id, uint32_t eth_tile_id, uint32_t direction);
-    void register_sim_fabric_node_id(ChipId chip_id, uint32_t mesh_id, uint32_t fabric_chip_id);
-
     /**
      * What simulation this cluster is connected to: whether this process hosts the simulation or
      * attached to one another process hosts, which simulator sits behind it, and -- for a host that
@@ -317,6 +304,9 @@ public:
      * - Set power state to busy (ramp up AICLK)
      *
      * @param device_params Object specifying initialization configuration.
+     * @throws error::RuntimeError if a chip's host memory channels cannot be allocated or are not bound at their
+     * expected NOC addresses. The chip that failed is left as if it was never started; chips started before it stay
+     * started until close_device().
      */
     void start_device(const DeviceParams& device_params);
 
@@ -414,7 +404,7 @@ public:
         ChipId chip,
         CoreCoord core,
         uint64_t addr,
-        IoOrdering ordering = IoOrdering::Strict);
+        IoOrdering ordering = IoOrdering::STRICT);
 
     /**
      * Read uint32_t data from a specified device, core and address to host memory (defined for Silicon).
@@ -438,7 +428,7 @@ public:
         CoreCoord core,
         uint64_t addr,
         size_t size,
-        IoOrdering ordering = IoOrdering::Strict);
+        IoOrdering ordering = IoOrdering::STRICT);
 
     /**
      * Write uint32_t data (as specified by ptr + len pair) to specified device, core and address (defined for Silicon).
@@ -525,15 +515,19 @@ public:
      *                           @p use_translated_coords is false, or in translated-index space when true.
      * @param use_translated_coords Selects the coordinate space of @p rows_to_exclude and
      *                              @p columns_to_exclude; callers must supply values in the matching space.
+     * @param is_reg_write Write a register: without ethernet broadcast, each core is written through the uncached
+     *                     register path (write_to_device_reg) instead of write_to_device. @p size_in_bytes and
+     *                     @p address must then be multiples of 4. Ignored with ethernet broadcast.
      */
     void broadcast_write_to_cluster(
         const void* mem_ptr,
-        uint32_t size_in_bytes,
+        size_t size_in_bytes,
         uint64_t address,
         const std::set<ChipId>& chips_to_exclude,
-        std::set<uint32_t>& rows_to_exclude,
-        std::set<uint32_t>& columns_to_exclude,
-        bool use_translated_coords);
+        std::set<size_t>& rows_to_exclude,
+        std::set<size_t>& columns_to_exclude,
+        bool use_translated_coords,
+        bool is_reg_write = false);
 
     /**
      * Export the memory at (chip, core, addr) as a dma-buf for peer-to-peer PCIe DMA, and return
@@ -550,7 +544,7 @@ public:
      * @return dma-buf file descriptor; the caller owns it and must close() it when done.
      */
     int export_dmabuf(
-        const ChipId chip, const CoreCoord core, uint64_t addr, size_t size, uint64_t ordering = tlb_data::Relaxed);
+        const ChipId chip, const CoreCoord core, uint64_t addr, size_t size, IoOrdering ordering = IoOrdering::RELAXED);
 
     //---------- Functions for synchronization and memory barriers.
 
@@ -641,7 +635,7 @@ public:
      *
      * @param device_id Logical device id to target.
      */
-    std::uint32_t get_num_host_channels(std::uint32_t device_id);
+    std::size_t get_num_host_channels(std::uint32_t device_id);
 
     /**
      * Get size for a specific Host channel accessible by the corresponding device.
@@ -649,7 +643,7 @@ public:
      * @param device_id Logical device id to target.
      * @param channel Logical host channel to target.
      */
-    std::uint32_t get_host_channel_size(std::uint32_t device_id, std::uint32_t channel);
+    std::size_t get_host_channel_size(std::uint32_t device_id, std::uint32_t channel);
 
     /**
      * Get absolute address corresponding to a zero based offset into a specific host memory channel for a specific
@@ -667,17 +661,6 @@ public:
      * @param chip_id Chip to target.
      */
     std::uint64_t get_sysmem_window_noc_base(const ChipId chip_id) const;
-
-    /**
-     * Get the NOC base address of the chip's sysmem (PCIe) window.
-     *
-     * @param chip_id Chip to target.
-     *
-     * @deprecated Renamed to get_sysmem_window_noc_base(), which describes what the returned address
-     * actually is. This overload only forwards to it and will be removed once all clients migrate.
-     */
-    [[deprecated("Use get_sysmem_window_noc_base() instead.")]] std::uint64_t get_pcie_base_addr_from_device(
-        const ChipId chip_id) const;
 
     //---------- Misc system functions
 
@@ -697,7 +680,7 @@ public:
         uint32_t msg_code,
         bool wait_for_done = true,
         const std::vector<uint32_t>& args = {},
-        const std::chrono::milliseconds timeout_ms = timeout::ARC_MESSAGE_TIMEOUT,
+        const std::chrono::milliseconds timeout_ms = timeout::FIRMWARE_MESSAGE_TIMEOUT,
         uint32_t* return_3 = nullptr,
         uint32_t* return_4 = nullptr);
 
@@ -753,11 +736,40 @@ public:
      */
     TTDevice* get_tt_device(ChipId device_id) const;
 
+    //---------- Device events.
+
+    /**
+     * Create a listener for the event records of all the cluster's chips, reporting each by its ChipId. See
+     * ClusterDeviceEventListener. If none of the chips can be read, the listener has nothing to read, and a read()
+     * waits only for cancel() or a signal.
+     *
+     * @param uncovered_chip_ids If not null, receives the listened chips whose events can't be read: chips without a
+     *                           device, chips reached over Ethernet, and chips whose device model or KMD doesn't
+     *                           support device events. If null, they are logged instead.
+     */
+    std::unique_ptr<ClusterDeviceEventListener> create_event_listener(std::set<ChipId>* uncovered_chip_ids = nullptr);
+
+    /**
+     * Like create_event_listener() for all chips, but for the given chips only.
+     *
+     * @param chip_ids Throws if the set is empty or a chip ID isn't in this cluster.
+     */
+    std::unique_ptr<ClusterDeviceEventListener> create_event_listener(
+        const std::set<ChipId>& chip_ids, std::set<ChipId>* uncovered_chip_ids = nullptr);
+
+    // As above. A brace list, including a bare {}, picks this overload rather than the all-chips one, so a bare {}
+    // is an empty set of chips, which throws.
+    std::unique_ptr<ClusterDeviceEventListener> create_event_listener(
+        std::initializer_list<ChipId> chip_ids, std::set<ChipId>* uncovered_chip_ids = nullptr);
+
 private:
     // Helper functions
     // Broadcast.
     void broadcast_tensix_risc_reset_to_cluster(uint32_t reg_value);
     void deassert_resets_and_set_clock_state();
+
+    std::unique_ptr<ClusterDeviceEventListener> create_listener_for_chips(
+        const std::set<ChipId>& chip_ids, std::set<ChipId>* uncovered_chip_ids);
 
     // Test functions.
     void log_device_summary();

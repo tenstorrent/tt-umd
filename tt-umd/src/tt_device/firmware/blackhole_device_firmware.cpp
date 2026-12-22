@@ -7,19 +7,21 @@
 #include <fmt/format.h>
 #include <fmt/ranges.h>
 
+#include <optional>
 #include <thread>
 #include <tt-logger/tt-logger.hpp>
 #include <utility>
 
+#include "pcie/power_state.hpp"
 #include "tt-umd-utils/internal/polling.hpp"
-#include "tt-umd/arc/arc_telemetry_reader.hpp"
-#include "tt-umd/arc/firmware_telemetry_reader.hpp"
 #include "tt-umd/arch/blackhole_implementation.hpp"
 #include "tt-umd/coordinates/coordinate_manager.hpp"
 #include "tt-umd/firmware/firmware_info_provider.hpp"
 #include "tt-umd/firmware/firmware_info_provider_implementation.hpp"
+#include "tt-umd/firmware_telemetry/arc_telemetry_reader.hpp"
+#include "tt-umd/firmware_telemetry/firmware_telemetry_reader.hpp"
+#include "tt-umd/tt_device/firmware/device_firmware.hpp"
 #include "tt-umd/tt_device/protocol/device_protocol.hpp"
-#include "tt-umd/tt_device/protocol/jtag_interface.hpp"
 #include "tt-umd/tt_device/protocol/pcie_interface.hpp"
 #include "tt-umd/tt_device/tt_device_error.hpp"
 #include "tt-umd/types/blackhole_arc.hpp"
@@ -32,44 +34,32 @@
 
 namespace tt::umd {
 
-// How this class picks a route: a non-null JtagInterface means the device is reached over JTAG,
-// otherwise it is reached over PCIe. Inferring the route from which optional interface is present
-// is sound because a TTDevice is built for exactly one communication protocol - reaching the same
-// chip over both PCIe and JTAG today requires two TTDevice objects, so the two interfaces are never
-// both handed to the same firmware object. If UMD ever supports using both protocols against a
-// single device, this has to become an explicit protocol selection rather than a null check.
-
 BlackholeDeviceFirmware::BlackholeDeviceFirmware(
     DeviceProtocol* device_protocol,
     PcieInterface* pcie_interface,
-    JtagInterface* jtag_interface,
     ArchitectureImplementation* architecture_impl,
     bool kmd_lock_available) :
     device_protocol_(device_protocol),
     pcie_interface_(pcie_interface),
-    jtag_interface_(jtag_interface),
     architecture_impl_(architecture_impl),
-    arc_apb_(device_protocol, pcie_interface, jtag_interface) {
+    arc_apb_(device_protocol, pcie_interface) {
     UMD_ASSERT(device_protocol_ != nullptr, error::RuntimeError, "BlackholeDeviceFirmware requires a DeviceProtocol.");
     UMD_ASSERT(
         architecture_impl_ != nullptr,
         error::RuntimeError,
         "BlackholeDeviceFirmware requires an ArchitectureImplementation.");
-    // The exactly-one-transport invariant that get_io_device_type() and the ARC APB routing rely on
-    // is enforced by arc_apb_, which is constructed from the same two interfaces above.
+    // arc_apb_, constructed from the same pcie_interface above, already enforces that it is non-null,
+    // which the NOC translation read and the power and clock state calls rely on.
 
     // Read after the checks above, not in the member initialiser list: that runs first, so a null
-    // protocol faulted there before the assert could report it.
+    // protocol would fault there before the assert could report it.
     device_id_ = device_protocol_->get_mmio_id();
 
-    // acquire_mutex() throws unless the mutex was initialized first, so claim it up front. For a
-    // PCIe device this is the same key BlackholeArcMessenger uses (its device-number argument
-    // defaults the type to PCIe), so this path and the messenger - still alive for tests - exclude
-    // each other; the messenger never worked over JTAG, where this adds the missing key.
+    // acquire_mutex() throws unless the mutex was initialized first, so claim it up front.
     LockManager::initialize_mutex(MutexType::ARC_MSG, device_id_, get_io_device_type(), kmd_lock_available);
 
     // Resolve both ARC coordinates once. The NOC translation state they depend on is fixed for the
-    // device's lifetime and is read over BAR/JTAG, so this does not need the firmware to be up.
+    // device's lifetime and is read over BAR, so this does not need the firmware to be up.
     const bool noc_translation_enabled = get_noc_translation_enabled();
     arc_core_noc0_ = blackhole::get_arc_core(noc_translation_enabled, /*use_noc1=*/false);
     arc_core_noc1_ = blackhole::get_arc_core(noc_translation_enabled, /*use_noc1=*/true);
@@ -77,9 +67,7 @@ BlackholeDeviceFirmware::BlackholeDeviceFirmware(
 
 BlackholeDeviceFirmware::~BlackholeDeviceFirmware() = default;
 
-IODeviceType BlackholeDeviceFirmware::get_io_device_type() const {
-    return jtag_interface_ != nullptr ? IODeviceType::JTAG : IODeviceType::PCIe;
-}
+IODeviceType BlackholeDeviceFirmware::get_io_device_type() const { return IODeviceType::PCIe; }
 
 void BlackholeDeviceFirmware::init_firmware(std::chrono::milliseconds timeout_ms, NocId noc_id) {
     // TODO: temporary. init_firmware() does two jobs - waiting for the firmware and building what
@@ -99,12 +87,7 @@ void BlackholeDeviceFirmware::init_firmware(std::chrono::milliseconds timeout_ms
     // The queue descriptor is published by the ARC firmware while it boots, so it can only be read
     // once the firmware is up.
     arc_msg_queue_ = BlackholeArcMessageQueue::get_blackhole_arc_message_queue(
-        device_protocol_,
-        jtag_interface_,
-        &arc_apb_,
-        get_noc_translation_enabled(),
-        BlackholeArcMessageQueueIndex::APPLICATION,
-        noc_id);
+        device_protocol_, &arc_apb_, get_noc_translation_enabled(), BlackholeArcMessageQueueIndex::APPLICATION, noc_id);
 
     // The telemetry reader and info provider read state the firmware publishes, so this is the
     // earliest point they can exist.
@@ -112,7 +95,14 @@ void BlackholeDeviceFirmware::init_firmware(std::chrono::milliseconds timeout_ms
         device_protocol_, tt::ARCH::BLACKHOLE, arc_core_noc0_, arc_core_noc1_);
 
     firmware_info_provider_ = FirmwareInfoProviderImplementation::create_firmware_info_provider(
-        tt::ARCH::BLACKHOLE, device_protocol_, arc_core_noc0_, arc_core_noc1_, firmware_telemetry_reader_.get());
+        tt::ARCH::BLACKHOLE,
+        device_protocol_,
+        arc_core_noc0_,
+        arc_core_noc1_,
+        firmware_telemetry_reader_.get(),
+        [this](void* mem_ptr, uint64_t arc_addr_offset, size_t size, NocId noc_id) {
+            read_from_arc_apb(mem_ptr, arc_addr_offset, size, noc_id);
+        });
 }
 
 FirmwareTelemetryReader* BlackholeDeviceFirmware::get_firmware_telemetry_reader() const {
@@ -135,7 +125,7 @@ DeviceCommandResult BlackholeDeviceFirmware::send_device_command(
     auto lock = LockManager::acquire_mutex(MutexType::ARC_MSG, device_id_, get_io_device_type());
 
     std::vector<uint32_t> return_values;
-    uint32_t exit_code = arc_msg_queue_->send_message((ArcMessageType)msg_code, return_values, args, timeout, noc_id);
+    uint32_t exit_code = arc_msg_queue_->send_message(msg_code, return_values, args, timeout, noc_id);
 
     log_debug(
         LogUMD,
@@ -148,17 +138,11 @@ DeviceCommandResult BlackholeDeviceFirmware::send_device_command(
 }
 
 void BlackholeDeviceFirmware::set_power_state(PowerState state, NocId noc_id) {
-    // Power domains are only controllable over PCIe; JTAG and remote devices have no PcieInterface,
-    // which matches what TTDevice::set_power_state did by returning early for them.
-    if (pcie_interface_ == nullptr) {
-        return;
-    }
-    pcie_interface_->set_power_state(state);
+    pcie_interface_->set_power_state(state == PowerState::HIGH ? BUSY_POWER_FLAGS : 0, BUSY_POWER_FLAGS);
 }
 
 void BlackholeDeviceFirmware::set_clock_state(ClockState state, NocId noc_id) {
-    // The BUSY branch reads the info provider before send_device_command can run its own pre-init
-    // check, so refuse here with the same error the deleted TTDevice path produced.
+    // The BUSY branch reads the info provider, which exists only once init_firmware() has run.
     if (firmware_info_provider_ == nullptr) {
         UMD_THROW(error::UninitializedDeviceError, get_io_device_type(), device_id_, tt::ARCH::BLACKHOLE);
     }
@@ -178,12 +162,21 @@ void BlackholeDeviceFirmware::set_clock_state(ClockState state, NocId noc_id) {
             UMD_THROW(error::RuntimeError, "Unrecognized clock state.");
     }
 
-    DeviceCommandResult result = send_device_command(msg_code, {}, timeout::ARC_MESSAGE_TIMEOUT, noc_id);
-    UMD_ASSERT(
-        result.exit_code == 0,
-        error::RuntimeError,
-        fmt::format("Failed to set clock state to {} with exit code: {}", (int)state, result.exit_code));
+    // Only a supporting KMD can request the clock through the driver; the message path is the
+    // fallback otherwise.
+    if (pcie_interface_->supports_power_state_requests()) {
+        pcie_interface_->set_power_state(
+            state == ClockState::BUSY ? TT_POWER_FLAG_MAX_AI_CLK : 0, TT_POWER_FLAG_MAX_AI_CLK);
+    } else {
+        DeviceCommandResult result = send_device_command(msg_code, {}, timeout::FIRMWARE_MESSAGE_TIMEOUT, noc_id);
+        UMD_ASSERT(
+            result.exit_code == 0,
+            error::RuntimeError,
+            fmt::format("Failed to set clock state to {} with exit code: {}", (int)state, result.exit_code));
+    }
 
+    // Only warns on timeout: firmware holds AICLK at max while any other client requests it, so an idle request
+    // may legitimately never reach the idle value.
     wait_for_aiclk_value(target_aiclk);
 }
 
@@ -221,8 +214,8 @@ void BlackholeDeviceFirmware::log_aiclk_timeout_warning(
 void BlackholeDeviceFirmware::wait_for_aiclk_value(uint32_t target_aiclk, std::chrono::milliseconds timeout_ms) {
     constexpr double AICLK_TOLERANCE_PERCENT = 5.0;
 
-    // read_entry() throws a bare error on a missing entry; check availability up front and fail
-    // with the message the deleted get_clock() path used.
+    // read_entry() throws a bare error on a missing entry; check availability up front to fail with
+    // a message that names the missing telemetry.
     if (!firmware_telemetry_reader_->is_entry_available(TelemetryTag::AICLK)) {
         UMD_THROW(error::RuntimeError, "AICLK telemetry not available for Blackhole device.");
     }
@@ -264,6 +257,9 @@ ChipInfo BlackholeDeviceFirmware::get_chip_info(NocId noc_id) {
     chip_info.noc_translation_enabled = get_noc_translation_enabled(noc_id);
     chip_info.board_id = firmware_info_provider_->get_board_id().value_or(0);
     chip_info.board_type = get_board_type_from_board_id(chip_info.board_id);
+    if (chip_info.board_type == BoardType::CUSTOM_BOARD) {
+        log_warning(LogUMD, "Board ID {:#x} is not a known board, treating it as a custom board.", chip_info.board_id);
+    }
     chip_info.asic_location = firmware_info_provider_->get_asic_location().value_or(0);
 
     chip_info.harvesting_masks.tensix_harvesting_mask = CoordinateManager::shuffle_tensix_harvesting_mask(
@@ -288,7 +284,7 @@ ChipInfo BlackholeDeviceFirmware::get_chip_info(NocId noc_id) {
         uint32_t pcie0_usage = pcie_usage & 0x3;
         uint32_t pcie1_usage = (pcie_usage >> 2) & 0x3;
 
-        const uint32_t pcie_usage_endpoint = 1;
+        constexpr uint32_t pcie_usage_endpoint = 1;
         chip_info.harvesting_masks.pcie_harvesting_mask = 0;
         if (pcie0_usage != pcie_usage_endpoint) {
             chip_info.harvesting_masks.pcie_harvesting_mask |= 0x1;
@@ -309,13 +305,8 @@ ChipInfo BlackholeDeviceFirmware::get_chip_info(NocId noc_id) {
 }
 
 void BlackholeDeviceFirmware::wait_firmware_ready(std::chrono::milliseconds timeout_ms, NocId noc_id) {
-    // Deliberate difference from the deleted TTDevice wait: its JTAG reads were pinned to the NOC0
-    // ARC coordinate over the default NOC, and its non-AXI PCIe branch paired the selected NOC's
-    // coordinate with the default NOC's routing. Every read here uses noc_id consistently,
-    // coordinate and routing both; with the default NOC0 the two are bit-identical.
     // One throwaway read before the poll, so a dead ARC APB path faults on an access that is
-    // clearly a probe rather than partway into the boot-status loop. This was
-    // TTDevice::probe_arc(), moved here with its only caller.
+    // clearly a probe rather than partway into the boot-status loop.
     uint32_t dummy;
     read_from_arc_apb(&dummy, blackhole::ARC_RESET_SCRATCH_OFFSET, sizeof(dummy), noc_id);
 
@@ -352,12 +343,7 @@ void BlackholeDeviceFirmware::wait_firmware_ready(std::chrono::milliseconds time
 }
 
 bool BlackholeDeviceFirmware::get_noc_translation_enabled(NocId /*noc_id*/) {
-    uint32_t niu_cfg;
-    if (get_io_device_type() == IODeviceType::JTAG) {
-        niu_cfg = jtag_interface_->mmio_read32(blackhole::NIU_CFG_NOC0_ARC_ADDR);
-    } else {
-        niu_cfg = pcie_interface_->bar_read32(blackhole::NIU_CFG_NOC0_BAR_PCIE_ADDR + 0x100);
-    }
+    const uint32_t niu_cfg = pcie_interface_->bar_read32(blackhole::NIU_CFG_NOC0_BAR_PCIE_ADDR + 0x100);
     return ((niu_cfg >> 14) & 0x1) != 0;
 }
 
@@ -382,7 +368,7 @@ bool BlackholeDeviceFirmware::wait_eth_core_training(
         fmt::format("ETH training for core {}, {} on device {}", eth_core.x, eth_core.y, device_id_));
     if (!trained) {
         // TODO: This should throw. ETH connections are very flaky on Blackhole right now, so
-        // the timeout is only logged, matching the BlackholeTTDevice override this replaces.
+        // the timeout is only logged.
         log_error(LogUMD, "ETH training timed out after {} ms", timeout_ms.count());
     }
     return trained;
@@ -395,10 +381,9 @@ EthTrainingStatus BlackholeDeviceFirmware::get_eth_core_training_status(tt_xy_pa
     return static_cast<EthTrainingStatus>(port_status_val);
 }
 
-bool BlackholeDeviceFirmware::wait_dram_channel_training(
-    uint32_t dram_channel, std::chrono::milliseconds timeout_ms, NocId noc_id) {
-    // The status comes from the info provider, which exists only once init_firmware() has run; the
-    // deleted TTDevice path threw the same error through its facade getter.
+std::optional<DramTrainingStatus> BlackholeDeviceFirmware::read_dram_channel_training_status(
+    uint32_t dram_channel, NocId noc_id) {
+    // The status comes from the info provider, which exists only once init_firmware() has run.
     if (firmware_info_provider_ == nullptr) {
         UMD_THROW(error::UninitializedDeviceError, get_io_device_type(), device_id_, tt::ARCH::BLACKHOLE);
     }
@@ -413,22 +398,39 @@ bool BlackholeDeviceFirmware::wait_dram_channel_training(
                 dram_banks_number - 1));
     }
 
+    const std::vector<DramTrainingStatus> dram_training_status =
+        firmware_info_provider_->get_dram_training_status(dram_banks_number, noc_id);
+    if (dram_training_status.empty()) {
+        return std::nullopt;
+    }
+    return dram_training_status.at(dram_channel);
+}
+
+DramTrainingStatus BlackholeDeviceFirmware::get_dram_channel_training_status(uint32_t dram_channel, NocId noc_id) {
+    const std::optional<DramTrainingStatus> status = read_dram_channel_training_status(dram_channel, noc_id);
+    if (!status.has_value()) {
+        UMD_THROW(error::RuntimeError, fmt::format("DRAM channel {} training status is not available.", dram_channel));
+    }
+    return status.value();
+}
+
+bool BlackholeDeviceFirmware::wait_dram_channel_training(
+    uint32_t dram_channel, std::chrono::milliseconds timeout_ms, NocId noc_id) {
+    // Whether the status is reported is fixed for the running firmware, so one read settles it; this keeps
+    // the wait's warning-and-false answer for such firmware, where polling the getter would throw.
+    if (!read_dram_channel_training_status(dram_channel, noc_id).has_value()) {
+        log_warning(LogUMD, "DRAM training status is not available, breaking the wait for DRAM training.");
+        return false;
+    }
+
     // Number of retrain attempts is chosen based on syseng team testing.
     constexpr uint32_t MAX_DRAM_RETRAIN_ATTEMPTS = 3;
     uint32_t num_retrain_dram_core = MAX_DRAM_RETRAIN_ATTEMPTS;
-    // Missing status ends the poll early, but is not a success.
-    bool status_unavailable = false;
     const bool done = utils::poll_until(
         [&]() {
-            std::vector<DramTrainingStatus> dram_training_status =
-                firmware_info_provider_->get_dram_training_status(dram_banks_number);
+            const DramTrainingStatus status = get_dram_channel_training_status(dram_channel, noc_id);
 
-            if (dram_training_status.empty()) {
-                status_unavailable = true;
-                return true;
-            }
-
-            if (dram_training_status.at(dram_channel) == DramTrainingStatus::FAIL) {
+            if (status == DramTrainingStatus::FAIL) {
                 if (num_retrain_dram_core > 0) {
                     log_warning(
                         LogUMD,
@@ -448,7 +450,7 @@ bool BlackholeDeviceFirmware::wait_dram_channel_training(
                 }
             }
 
-            return dram_training_status.at(dram_channel) == DramTrainingStatus::SUCCESS;
+            return status == DramTrainingStatus::SUCCESS;
         },
         timeout_ms,
         timeout::FIRMWARE_BUSY_POLL_WINDOW,
@@ -460,10 +462,6 @@ bool BlackholeDeviceFirmware::wait_dram_channel_training(
             error::RuntimeError,
             fmt::format("DRAM training for channel {} timed out after {} ms", dram_channel, timeout_ms.count()));
     }
-    if (status_unavailable) {
-        log_warning(LogUMD, "DRAM training status is not available, breaking the wait for DRAM training.");
-        return false;
-    }
     return true;
 }
 
@@ -471,7 +469,7 @@ void BlackholeDeviceFirmware::retrain_dram_core(uint32_t dram_channel, NocId noc
     DeviceCommandResult result = send_device_command(
         static_cast<uint32_t>(blackhole::ArcMessageType::TOGGLE_GDDR_RESET),
         {dram_channel},
-        timeout::ARC_MESSAGE_TIMEOUT,
+        timeout::FIRMWARE_MESSAGE_TIMEOUT,
         noc_id);
     if (result.exit_code != 0) {
         UMD_THROW(
@@ -481,18 +479,21 @@ void BlackholeDeviceFirmware::retrain_dram_core(uint32_t dram_channel, NocId noc
 }
 
 uint64_t BlackholeDeviceFirmware::get_refclk_counter(NocId noc_id) {
-    // Moved verbatim from TTDevice::get_refclk_counter, including its long-standing quirk: high2 is
-    // never read back, so the wrap guard never fires. Kept as-is; fixing it is a behavior change.
-    uint32_t high1_addr = 0;
-    uint32_t high2_addr = 0;
-    uint32_t low_addr = 0;
-    read_from_arc_apb(&high1_addr, architecture_impl_->get_reset_unit_refclk_high_offset(), sizeof(high1_addr), noc_id);
-    read_from_arc_apb(&low_addr, architecture_impl_->get_reset_unit_refclk_low_offset(), sizeof(low_addr), noc_id);
-    read_from_arc_apb(&high1_addr, architecture_impl_->get_reset_unit_refclk_high_offset(), sizeof(high1_addr), noc_id);
-    if (high2_addr > high1_addr) {
-        read_from_arc_apb(&low_addr, architecture_impl_->get_reset_unit_refclk_low_offset(), sizeof(low_addr), noc_id);
+    // The 64-bit counter is read as two 32-bit words, so the low word can wrap between the reads.
+    // Reading high on both sides of low detects that: if it changed, low is re-read to pair with
+    // the newer high word.
+    const uint64_t high_offset = architecture_impl_->get_reset_unit_refclk_high_offset();
+    const uint64_t low_offset = architecture_impl_->get_reset_unit_refclk_low_offset();
+    uint32_t high1 = 0;
+    uint32_t high2 = 0;
+    uint32_t low = 0;
+    read_from_arc_apb(&high1, high_offset, sizeof(high1), noc_id);
+    read_from_arc_apb(&low, low_offset, sizeof(low), noc_id);
+    read_from_arc_apb(&high2, high_offset, sizeof(high2), noc_id);
+    if (high2 != high1) {
+        read_from_arc_apb(&low, low_offset, sizeof(low), noc_id);
     }
-    return (static_cast<uint64_t>(high2_addr) << 32) | low_addr;
+    return (static_cast<uint64_t>(high2) << 32) | low;
 }
 
 void BlackholeDeviceFirmware::read_from_arc_apb(void* mem_ptr, uint64_t arc_addr_offset, size_t size, NocId noc_id) {
@@ -502,30 +503,6 @@ void BlackholeDeviceFirmware::read_from_arc_apb(void* mem_ptr, uint64_t arc_addr
 void BlackholeDeviceFirmware::write_to_arc_apb(
     const void* mem_ptr, uint64_t arc_addr_offset, size_t size, NocId noc_id) {
     arc_apb_.write(mem_ptr, arc_addr_offset, size, get_firmware_noc_coord(noc_id), noc_id);
-}
-
-std::optional<uint64_t> BlackholeDeviceFirmware::get_runtime_telemetry_buffer_address(NocId noc_id) {
-    if (firmware_info_provider_ == nullptr) {
-        UMD_THROW(error::UninitializedDeviceError, get_io_device_type(), device_id_, tt::ARCH::BLACKHOLE);
-    }
-    if (firmware_info_provider_->get_firmware_version(noc_id) < FirmwareBundleVersion(19, 12, 0)) {
-        return std::nullopt;
-    }
-    uint32_t address = 0;
-    arc_apb_.read(&address, blackhole::SCRATCH_RAM_22, sizeof address, get_firmware_noc_coord(noc_id), noc_id);
-    return address;
-}
-
-std::optional<uint32_t> BlackholeDeviceFirmware::get_runtime_telemetry_buffer_size(NocId noc_id) {
-    if (firmware_info_provider_ == nullptr) {
-        UMD_THROW(error::UninitializedDeviceError, get_io_device_type(), device_id_, tt::ARCH::BLACKHOLE);
-    }
-    if (firmware_info_provider_->get_firmware_version(noc_id) < FirmwareBundleVersion(19, 12, 0)) {
-        return std::nullopt;
-    }
-    uint32_t size = 0;
-    arc_apb_.read(&size, blackhole::SCRATCH_RAM_23, sizeof size, get_firmware_noc_coord(noc_id), noc_id);
-    return size;
 }
 
 }  // namespace tt::umd

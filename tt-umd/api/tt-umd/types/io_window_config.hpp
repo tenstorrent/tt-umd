@@ -4,9 +4,12 @@
 
 #pragma once
 
+#include <fmt/format.h>
+
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <string>
 #include <type_traits>
 
 #include "tt-umd/types/noc_id.hpp"
@@ -30,10 +33,27 @@ enum class HostMemoryCaching {
  * translating between the two is a cast rather than a switch.
  */
 enum class IoOrdering : uint8_t {
-    Relaxed = 0,  ///< No ordering guarantees between transactions.
-    Strict = 1,   ///< Transactions complete in issue order.
-    Posted = 2,   ///< Writes are posted; no completion acknowledgement.
+    RELAXED = 0,  ///< No ordering guarantees between transactions.
+    STRICT = 1,   ///< Transactions complete in issue order.
+    POSTED = 2,   ///< Writes are posted; no completion acknowledgement.
+
+    // Pre-spec spellings, kept until external users migrate.
+    Relaxed [[deprecated("Use IoOrdering::RELAXED")]] = RELAXED,
+    Strict [[deprecated("Use IoOrdering::STRICT")]] = STRICT,
+    Posted [[deprecated("Use IoOrdering::POSTED")]] = POSTED,
 };
+
+inline std::string to_str(IoOrdering ordering) {
+    switch (ordering) {
+        case IoOrdering::RELAXED:
+            return "RELAXED";
+        case IoOrdering::STRICT:
+            return "STRICT";
+        case IoOrdering::POSTED:
+            return "POSTED";
+    }
+    return "Unknown";
+}
 
 /**
  * @brief Type-safe transaction attributes for an IoWindow target.
@@ -47,8 +67,9 @@ enum class IoOrdering : uint8_t {
  */
 enum class WindowFlags : uint32_t {
     None = 0,
-    Atomic = 1 << 0,  ///< Issue transaction as atomic on the target interconnect.
-    Snoop = 1 << 1,   ///< Mark transaction as snoopable for cache coherency.
+    Atomic = 1 << 0,        ///< Issue transaction as atomic on the target interconnect.
+    Snoop = 1 << 1,         ///< Mark transaction as snoopable for cache coherency.
+    NonCacheable = 1 << 4,  ///< Mark transaction as non-cacheable. Only windows that support it honor it.
 
     Bidirectional = 0 << 2,   ///< Mapping serves both reads and writes. Default.
     UnicastWrite = 1 << 2,    ///< Mapping serves writes to a single core.
@@ -105,3 +126,10 @@ struct HostIoWindowConfig {
 };
 
 }  // namespace tt::umd
+
+template <>
+struct fmt::formatter<tt::umd::IoOrdering> : fmt::formatter<std::string> {
+    auto format(tt::umd::IoOrdering ordering, fmt::format_context& ctx) const {
+        return fmt::formatter<std::string>::format(tt::umd::to_str(ordering), ctx);
+    }
+};

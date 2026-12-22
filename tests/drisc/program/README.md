@@ -37,7 +37,7 @@ The program reaches host memory with NOC reads and writes to the PCIe tile. The 
 | Form | Address the program sends | What the PCIe tile does | Used for |
 |---|---|---|---|
 | IOVA | the buffer's IOVA, bit 60 clear | passes bits 57:0 upstream untranslated; the IOMMU then translates the IOVA to RAM | `DmaRead`, MSIs, any pinned buffer |
-| NOC window | `(1 << 60) + offset` | translates through one of the driver's outbound iATU windows; each maps one buffer pinned or allocated with the NOC flag | `SysmemBuffer::get_noc_address()`; most of the tests |
+| NOC window | `(1 << 60) + offset` | translates through one of the driver's outbound iATU windows; each maps one buffer pinned or allocated with the NOC flag | `SystemMemoryBuffer::get_noc_address()`; most of the tests |
 
 - **Why both reach every IOVA:** the NIU's `MID` address register holds bits 63:32. tt-metal masks it with `0x1000000F` (bits 35:32 and 60) because it packs addresses Wormhole-style into 36 bits. This program uses `0x13FFFFFF`: bits 57:32 and 60. Bits 59:58 and 63:61 stay clear, since they select other PCIe tile targets (the DBI is at `0xF800_0000_0000_0000`).
 - **Address widths:** the driver gives Blackhole IOVAs up to 58 bits. Linux hands them out below 4 GiB first, and only switches to the top of the 58-bit range once that space runs out for the device. The driver puts NOC windows below 2^58.

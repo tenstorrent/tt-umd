@@ -127,7 +127,7 @@ protected:
             GTEST_SKIP() << "DRISCs exist only on Blackhole.";
         }
         tt_device_->set_power_state(PowerState::HIGH);
-        tt_device_->init_tt_device();
+        tt_device_->init_device();
         // The power state leaves AICLK alone; the program's throughput depends on it being at its maximum.
         tt_device_->set_clock_state(ClockState::BUSY);
 
@@ -157,16 +157,16 @@ protected:
     }
 
     // A pinned host buffer the DRISC can reach through its NOC window address, held until the program has stopped.
-    SysmemBuffer& host_buffer(size_t size) {
-        SysmemBuffer& buffer = pinned_buffer(size, true);
+    SystemMemoryBuffer& host_buffer(size_t size) {
+        SystemMemoryBuffer& buffer = pinned_buffer(size, true);
         check_reach(buffer.get_noc_address().value());
         return buffer;
     }
 
     // A pinned host buffer without a NOC window: the DRISC reaches it through its IOVA. Held until the program has
     // stopped.
-    SysmemBuffer& iova_buffer(size_t size) {
-        SysmemBuffer& buffer = pinned_buffer(size, false);
+    SystemMemoryBuffer& iova_buffer(size_t size) {
+        SystemMemoryBuffer& buffer = pinned_buffer(size, false);
         check_reach(buffer.get_iova());
         return buffer;
     }
@@ -209,12 +209,12 @@ protected:
     void fill_dram(uint64_t addr, uint32_t size, uint32_t seed, uint64_t pattern_offset = 0) {
         std::vector<uint32_t> words(size / sizeof(uint32_t));
         fill_pattern(words.data(), size, seed, pattern_offset);
-        tt_device_->write_to_device(words.data(), BANK0_ENDPOINT, addr, size);
+        tt_device_->write_data(words.data(), BANK0_ENDPOINT, addr, size);
     }
 
     size_t find_dram_mismatch(uint64_t addr, uint32_t size, uint32_t seed, uint64_t pattern_offset = 0) {
         std::vector<uint32_t> words(size / sizeof(uint32_t));
-        tt_device_->read_from_device(words.data(), BANK0_ENDPOINT, addr, size);
+        tt_device_->read_data(words.data(), BANK0_ENDPOINT, addr, size);
         return find_pattern_mismatch(words.data(), size, seed, pattern_offset);
     }
 
@@ -246,10 +246,10 @@ protected:
     }
 
     std::unique_ptr<TTDevice> tt_device_;
-    SysmemBuffer* done_buf_ = nullptr;
+    SystemMemoryBuffer* done_buf_ = nullptr;
 
 private:
-    SysmemBuffer& pinned_buffer(size_t size, bool bind_to_noc) {
+    SystemMemoryBuffer& pinned_buffer(size_t size, bool bind_to_noc) {
         host_buffers_.push_back(tt_device_->get_system_memory_allocator()->allocate_buffer(size, bind_to_noc));
         return *host_buffers_.back();
     }
@@ -263,7 +263,7 @@ private:
     std::string describe() { return DriscMover::describe(mover_->read_ctrl()); }
 
     std::unique_ptr<DriscMover> mover_;
-    std::vector<std::unique_ptr<SysmemBuffer>> host_buffers_;
+    std::vector<std::unique_ptr<SystemMemoryBuffer>> host_buffers_;
 };
 
 }  // namespace tt::umd::drisc_test

@@ -176,7 +176,7 @@ protected:
             GTEST_SKIP() << "DRISCs exist only on Blackhole.";
         }
         tt_device_->set_power_state(PowerState::HIGH);
-        tt_device_->init_tt_device();
+        tt_device_->init_device();
         tt_device_->set_clock_state(ClockState::BUSY);
         queue_ = tt_device_->create_dma_queue();
     }
@@ -215,7 +215,7 @@ protected:
     void fill_bank0(uint64_t addr, size_t size) {
         std::vector<uint32_t> words(size / sizeof(uint32_t));
         fill_pattern(words.data(), size, SEED, addr);
-        tt_device_->write_to_device(words.data(), BANK0_ENDPOINT, addr, size);
+        tt_device_->write_data(words.data(), BANK0_ENDPOINT, addr, size);
     }
 
     // Waits for each submitted batch in turn, as a caller would.
@@ -237,7 +237,7 @@ protected:
     bool device_reset_ = false;
 
 private:
-    std::vector<std::unique_ptr<SysmemBuffer>> host_buffers_;
+    std::vector<std::unique_ptr<SystemMemoryBuffer>> host_buffers_;
 };
 
 class DriscDmaQueueReadTest : public DriscDmaQueueTest, public ::testing::WithParamInterface<size_t> {};
@@ -368,7 +368,7 @@ TEST_F(DriscDmaQueueTest, StrayMsisDoNotEndAWaitEarly) {
     std::atomic<int> stray_msis{0};
     std::thread stray([&] {
         std::unique_ptr<TTDevice> arc = create_tt_device(PCIDevice::enumerate_devices().at(0));
-        arc->init_tt_device();
+        arc->init_device();
         while (!stop) {
             arc->send_device_command(static_cast<uint32_t>(blackhole::ArcMessageType::SEND_PCIE_MSI), {0});
             stray_msis++;
@@ -441,7 +441,7 @@ protected:
         constexpr uint64_t L1_NOC_BASE = 0x20'0000'0000;  // DRISC L1 as the NOC sees it.
         const CoreCoord drisc(0, 0, tt::CoreType::DRAM, tt::CoordSystem::NOC0);
         uint32_t done = 0;
-        tt_device_->read_from_device(
+        tt_device_->read_data(
             &done, drisc, L1_NOC_BASE + mover::CTRL_BASE + offsetof(mover::Ctrl, cmds_done), sizeof(done), NocId::NOC1);
         return done;
     }

@@ -109,7 +109,7 @@ TEST_F(DriscTest, SecondMoverIsRefused) {
 // 1 GiB in one command each way: W from host memory into bank 0, then R back into the cleared host buffer.
 TEST_F(DriscTest, RoundTripOneGiB) {
     constexpr uint32_t SIZE = 1u << 30;
-    SysmemBuffer* host = nullptr;
+    SystemMemoryBuffer* host = nullptr;
     try {
         host = &host_buffer(SIZE);
     } catch (const std::exception& e) {
@@ -141,7 +141,7 @@ TEST_P(DriscCommandTest, Read) {
     const auto& [txn, size] = GetParam();
     configure(txn.config);
     fill_dram(READ_SRC, size, SEED);
-    SysmemBuffer& host = host_buffer(size + 64);
+    SystemMemoryBuffer& host = host_buffer(size + 64);
     auto* data = static_cast<uint8_t*>(host.get_va());
     std::memset(data, UNTOUCHED, size + 64);
 
@@ -156,7 +156,7 @@ TEST_P(DriscCommandTest, Read) {
 TEST_P(DriscCommandTest, Write) {
     const auto& [txn, size] = GetParam();
     configure(txn.config);
-    SysmemBuffer& host = host_buffer(size);
+    SystemMemoryBuffer& host = host_buffer(size);
     fill_pattern(host.get_va(), size, SEED);
     fill_dram(WRITE_DST, size + 64, ~SEED);
 
@@ -180,7 +180,7 @@ TEST_P(DriscQueueTest, Reads) {
     configure(GetParam().config);
     fill_dram(READ_SRC, 4 * 1024 * 1024, SEED);
     const std::vector<Placement> placements = scattered_placements();
-    SysmemBuffer& host = host_buffer(host_span(placements));
+    SystemMemoryBuffer& host = host_buffer(host_span(placements));
     auto* data = static_cast<uint8_t*>(host.get_va());
     std::memset(data, UNTOUCHED, host.get_size());
     std::vector<mover::Cmd> cmds;
@@ -205,7 +205,7 @@ TEST_P(DriscQueueTest, ReadsAndWrites) {
     constexpr uint32_t WRITE_SEED = ~SEED;
     fill_dram(READ_SRC, 4 * 1024 * 1024, SEED);
     const std::vector<Placement> placements = scattered_placements();
-    SysmemBuffer& host = host_buffer(host_span(placements));
+    SystemMemoryBuffer& host = host_buffer(host_span(placements));
     auto* data = static_cast<uint8_t*>(host.get_va());
     // Even commands write their host slot to DRAM, odd ones read DRAM into theirs.
     std::memset(data, UNTOUCHED, host.get_size());

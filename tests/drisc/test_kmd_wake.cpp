@@ -59,7 +59,7 @@ protected:
         if (tt_device_->get_arch() != tt::ARCH::BLACKHOLE) {
             GTEST_SKIP() << "The test raises MSIs with a Blackhole firmware message.";
         }
-        tt_device_->init_tt_device();
+        tt_device_->init_device();
 
         const std::string path = "/dev/tenstorrent/" + std::to_string(pci_device_ids.at(0));
         ASSERT_EQ(tt_device_open(path.c_str(), &kmd_, 0), 0);

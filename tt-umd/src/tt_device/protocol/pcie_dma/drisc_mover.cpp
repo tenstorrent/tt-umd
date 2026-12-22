@@ -262,18 +262,18 @@ void DriscMover::load_and_start(const L1Image& image) {
     tt_device_->assert_risc_reset(DRISC_CORE, RiscType::BRISC, HOST_NOC);
 
     const std::vector<uint8_t> zeros(L1_SIZE, 0);
-    tt_device_->write_to_device(zeros.data(), DRISC_CORE, L1_NOC_BASE, zeros.size(), HOST_NOC);
-    tt_device_->write_to_device(
+    tt_device_->write_data(zeros.data(), DRISC_CORE, L1_NOC_BASE, zeros.size(), HOST_NOC);
+    tt_device_->write_data(
         image.bytes.data(), DRISC_CORE, L1_NOC_BASE + drisc_mover::CODE_BASE, image.bytes.size(), HOST_NOC);
     std::vector<uint8_t> readback(L1_SIZE, 0xA5);
-    tt_device_->read_from_device(readback.data(), DRISC_CORE, L1_NOC_BASE, readback.size(), HOST_NOC);
+    tt_device_->read_data(readback.data(), DRISC_CORE, L1_NOC_BASE, readback.size(), HOST_NOC);
     std::vector<uint8_t> expected = zeros;
     std::copy(image.bytes.begin(), image.bytes.end(), expected.begin() + drisc_mover::CODE_BASE);
     UMD_ASSERT(readback == expected, error::RuntimeError, "DRISC L1 does not read back as loaded.");
 
-    tt_device_->write_to_device_reg(&image.entry, DRISC_CORE, RESET_PC_ADDR, sizeof(image.entry), HOST_NOC);
+    tt_device_->write_ctrl(&image.entry, DRISC_CORE, RESET_PC_ADDR, sizeof(image.entry), HOST_NOC);
     uint32_t reset_pc = 0;
-    tt_device_->read_from_device_reg(&reset_pc, DRISC_CORE, RESET_PC_ADDR, sizeof(reset_pc), HOST_NOC);
+    tt_device_->read_ctrl(&reset_pc, DRISC_CORE, RESET_PC_ADDR, sizeof(reset_pc), HOST_NOC);
     UMD_ASSERT(
         reset_pc == image.entry, error::RuntimeError, fmt::format("The DRISC's reset PC reads 0x{:x}.", reset_pc));
 
@@ -282,14 +282,14 @@ void DriscMover::load_and_start(const L1Image& image) {
     const auto deadline = std::chrono::steady_clock::now() + START_TIMEOUT;
     uint32_t magic = 0;
     do {
-        tt_device_->read_from_device(&magic, DRISC_CORE, L1_NOC_BASE + drisc_mover::CTRL_BASE, sizeof(magic), HOST_NOC);
+        tt_device_->read_data(&magic, DRISC_CORE, L1_NOC_BASE + drisc_mover::CTRL_BASE, sizeof(magic), HOST_NOC);
     } while (magic != drisc_mover::MAGIC_ALIVE && std::chrono::steady_clock::now() < deadline);
     UMD_ASSERT(
         magic == drisc_mover::MAGIC_ALIVE,
         error::RuntimeError,
         magic == drisc_mover::MAGIC_BOOT ? "The program did not finish starting up." : "The program never started.");
     uint32_t abi_version = 0;
-    tt_device_->read_from_device(
+    tt_device_->read_data(
         &abi_version,
         DRISC_CORE,
         L1_NOC_BASE + drisc_mover::CTRL_BASE + offsetof(drisc_mover::Ctrl, abi),

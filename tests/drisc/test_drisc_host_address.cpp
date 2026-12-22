@@ -87,7 +87,7 @@ class DriscIovaTest : public DriscTest, public ::testing::WithParamInterface<uin
 TEST_P(DriscIovaTest, Read) {
     const uint32_t size = GetParam();
     fill_dram(READ_SRC, size, SEED);
-    SysmemBuffer& host = iova_buffer(size + 64);
+    SystemMemoryBuffer& host = iova_buffer(size + 64);
     auto* data = static_cast<uint8_t*>(host.get_va());
     std::memset(data, UNTOUCHED, size + 64);
 
@@ -100,7 +100,7 @@ TEST_P(DriscIovaTest, Read) {
 // One W command from an IOVA puts every byte in DRAM, and nothing past its end.
 TEST_P(DriscIovaTest, Write) {
     const uint32_t size = GetParam();
-    SysmemBuffer& host = iova_buffer(size);
+    SystemMemoryBuffer& host = iova_buffer(size);
     fill_pattern(host.get_va(), size, SEED);
     fill_dram(WRITE_DST, size + 64, ~SEED);
 
@@ -132,7 +132,7 @@ TEST_F(DriscTest, ReadsThroughWindowAbove64GiB) {
 // 1 GiB in one command each way through an IOVA, as RoundTripOneGiB does through a window.
 TEST_F(DriscTest, RoundTripOneGiBAtIova) {
     constexpr uint32_t SIZE = 1u << 30;
-    SysmemBuffer* host = nullptr;
+    SystemMemoryBuffer* host = nullptr;
     try {
         host = &iova_buffer(SIZE);
     } catch (const std::exception& e) {

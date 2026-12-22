@@ -4,8 +4,8 @@
 
 // Topology discovery of a TTSim image: a cluster_descriptor.yaml beside the image declares the topology, and without
 // one discovery enumerates the image's endpoints and walks its Ethernet links. Both need TT_UMD_SIMULATOR naming a
-// Wormhole or Blackhole TTSim library and TT_UMD_SIM_EXPECTED_CHIPS naming how many chips it models, which only
-// the job staging the image knows.
+// TTSim library and TT_UMD_SIM_EXPECTED_CHIPS naming how many chips it models, which only the job staging the image
+// knows.
 
 #include <gtest/gtest.h>
 
@@ -244,9 +244,6 @@ protected:
         }
         image_ = simulator_path;
         arch_ = get_simulator_arch(image_);
-        if (arch_ != tt::ARCH::WORMHOLE_B0 && arch_ != tt::ARCH::BLACKHOLE) {
-            GTEST_SKIP() << "TTSim models neither ARC nor Ethernet for Quasar, so it has no topology to discover.";
-        }
         const char* expected_chips = std::getenv("TT_UMD_SIM_EXPECTED_CHIPS");
         if (expected_chips == nullptr) {
             GTEST_SKIP() << "TT_UMD_SIM_EXPECTED_CHIPS is not set, so the chips this image models are unknown.";

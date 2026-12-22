@@ -4,8 +4,8 @@
 
 // Topology discovery of a TTSim image: a cluster_descriptor.yaml beside the image declares the topology, and without
 // one discovery enumerates the image's endpoints and walks its Ethernet links. Both need TT_UMD_SIMULATOR naming a
-// Wormhole or Blackhole TTSim library and TT_UMD_SIM_EXPECTED_CHIPS naming how many chips it models, which only
-// the job staging the image knows.
+// TTSim library and TT_UMD_SIM_EXPECTED_CHIPS naming how many chips it models, which only the job staging the image
+// knows.
 
 #include <gtest/gtest.h>
 
@@ -257,6 +257,7 @@ boards:
 // A SoC descriptor the image's architecture ships in the repo whose cores differ from the built-in descriptor's, and
 // how many cores of one type a device built from it has.
 struct ShippedSocDescriptorCase {
+    // A declared topology the descriptor fits; none for an architecture TTSimDeclaredTopology declares nothing for.
     const char* cluster_yaml;
     const char* soc_descriptor_name;
     tt::CoreType core_type;
@@ -267,6 +268,7 @@ const std::map<tt::ARCH, ShippedSocDescriptorCase>& shipped_soc_descriptors() {
     static const std::map<tt::ARCH, ShippedSocDescriptorCase> descriptors = {
         {tt::ARCH::WORMHOLE_B0, {DECLARED_WORMHOLE_UNHARVESTED, "wormhole_b0_1x1.yaml", tt::CoreType::TENSIX, 1}},
         {tt::ARCH::BLACKHOLE, {DECLARED_BLACKHOLE_UNHARVESTED, "blackhole_140_arch_no_eth.yaml", tt::CoreType::ETH, 0}},
+        {tt::ARCH::QUASAR, {nullptr, "quasar_simulation_1x1.yaml", tt::CoreType::TENSIX, 1}},
     };
     return descriptors;
 }
@@ -319,9 +321,6 @@ protected:
         }
         image_ = simulator_path;
         arch_ = get_simulator_arch(image_);
-        if (arch_ != tt::ARCH::WORMHOLE_B0 && arch_ != tt::ARCH::BLACKHOLE) {
-            GTEST_SKIP() << "TTSim models neither ARC nor Ethernet for Quasar, so it has no topology to discover.";
-        }
         const char* expected_chips = std::getenv("TT_UMD_SIM_EXPECTED_CHIPS");
         if (expected_chips == nullptr) {
             GTEST_SKIP() << "TT_UMD_SIM_EXPECTED_CHIPS is not set, so the chips this image models are unknown.";

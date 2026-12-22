@@ -152,24 +152,6 @@ boards:
     - chips: [0, 1]
 )";
 
-// One unharvested chip, so that a SoC descriptor with fewer cores than the chip has still fits its harvesting.
-constexpr const char* DECLARED_WORMHOLE_UNHARVESTED = R"(arch:
-  0: wormhole_b0
-chips:
-  0: [0, 0, 0, 0]
-chip_unique_ids:
-  0: 5550000
-ethernet_connections: []
-chips_with_mmio:
-  - 0: 0
-harvesting:
-  0: {noc_translation: true, harvest_mask: 0}
-boards:
-  - - board_id: 1649267441665
-    - board_type: n150
-    - chips: [0]
-)";
-
 // The N300 image's topology with no chip harvested, so that a SoC descriptor with fewer cores than the chips have
 // still fits every chip's harvesting.
 constexpr const char* DECLARED_WORMHOLE_N300_UNHARVESTED = R"(arch:
@@ -193,23 +175,6 @@ boards:
   - - board_id: 72058994491072686
     - board_type: n300
     - chips: [0, 1]
-)";
-
-constexpr const char* DECLARED_BLACKHOLE_UNHARVESTED = R"(arch:
-  0: blackhole
-chips: {}
-chip_unique_ids:
-  0: 5550000
-ethernet_connections: []
-chips_with_mmio:
-  - 0: 0
-harvesting:
-  0: {noc_translation: true, harvest_mask: 0, dram_harvesting_mask: 0, eth_harvesting_mask: 0,
-      pcie_harvesting_mask: 2}
-boards:
-  - - board_id: 4398046511105
-    - board_type: p150
-    - chips: [0]
 )";
 
 // One chip whose Tensix columns are all declared live; its Ethernet channels 12 and 13 are harvested as on every BH

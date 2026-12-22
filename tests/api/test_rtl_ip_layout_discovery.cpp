@@ -234,6 +234,36 @@ TEST_F(RtlIpLayoutDiscovery, ClusterLeavesLaunchingToAnotherProcess) {
     EXPECT_FALSE(launched_within(std::chrono::seconds(2)));
 }
 
+// A client attached to a host that serves the build reports the host's RTL simulator, as the host does.
+TEST_F(RtlIpLayoutDiscovery, ClientOfAServedBuildReportsTheRtlSimulator) {
+    simulate_device(0);
+    simulate_device(1);
+    setenv("TT_UMD_SIMULATOR_LAUNCH", "0", 1);
+    const ScopedServerDirectory server_directory(SimulationConnector::allocate_server_directory());
+    ClusterOptions host_options;
+    host_options.chip_type = ChipType::SIMULATION;
+    host_options.simulator_directory = layout_.directory();
+    host_options.serve_simulation_devices_over_sockets = true;
+    host_options.simulator_server_directory = server_directory.path();
+    const Cluster host(host_options);
+    ClusterOptions client_options;
+    client_options.chip_type = ChipType::SIMULATION;
+    client_options.simulator_directory = server_directory.path();
+    const Cluster client(client_options);
+
+    const auto connection = client.get_simulation_connection();
+
+    ASSERT_TRUE(connection.has_value());
+    EXPECT_EQ(connection->role, SimulationConnector::Role::Client);
+    EXPECT_EQ(connection->backend, SimulationBackendType::RTL);
+    EXPECT_EQ(connection->simulator, layout_.directory());
+    std::set<tt::ChipId> chips;
+    for (const auto& [chip, socket] : connection->sockets) {
+        chips.insert(chip);
+    }
+    EXPECT_EQ(chips, (std::set<tt::ChipId>{0, 1}));
+}
+
 // docs/IP_LAYOUT.md's multi-process recipe: each process picks its layout devices with TT_VISIBLE_DEVICES. Only
 // device 1's socket is answered, so serving device 0's too would hang waiting for its ack.
 TEST_F(RtlIpLayoutDiscovery, VisibleDevicesSelectTheDevice) {
@@ -334,34 +364,4 @@ TEST_F(RtlOneChipDiscovery, ClusterOpensChipZero) {
     Cluster cluster(options);
 
     EXPECT_EQ(cluster.get_target_device_ids(), (std::set<tt::ChipId>{0}));
-}
-
-// A client attached to a host that serves the build reports the host's RTL simulator, as the host does.
-TEST_F(RtlIpLayoutDiscovery, ClientOfAServedBuildReportsTheRtlSimulator) {
-    simulate_device(0);
-    simulate_device(1);
-    setenv("TT_UMD_SIMULATOR_LAUNCH", "0", 1);
-    const ScopedServerDirectory server_directory(SimulationConnector::allocate_server_directory());
-    ClusterOptions host_options;
-    host_options.chip_type = ChipType::SIMULATION;
-    host_options.simulator_directory = layout_.directory();
-    host_options.serve_simulation_devices_over_sockets = true;
-    host_options.simulator_server_directory = server_directory.path();
-    const Cluster host(host_options);
-    ClusterOptions client_options;
-    client_options.chip_type = ChipType::SIMULATION;
-    client_options.simulator_directory = server_directory.path();
-    const Cluster client(client_options);
-
-    const auto connection = client.get_simulation_connection();
-
-    ASSERT_TRUE(connection.has_value());
-    EXPECT_EQ(connection->role, SimulationConnector::Role::Client);
-    EXPECT_EQ(connection->backend, SimulationBackendType::RTL);
-    EXPECT_EQ(connection->simulator, layout_.directory());
-    std::set<tt::ChipId> chips;
-    for (const auto& [chip, socket] : connection->sockets) {
-        chips.insert(chip);
-    }
-    EXPECT_EQ(chips, (std::set<tt::ChipId>{0, 1}));
 }

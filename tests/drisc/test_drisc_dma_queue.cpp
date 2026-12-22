@@ -5,11 +5,19 @@
 // DMA reads through TTDevice::create_dma_queue(), which on Blackhole runs them on the DRISC data mover program of
 // DRAM bank 0 and sleeps on the driver's counter wait until the program raises an MSI.
 
+#include <fcntl.h>
+#include <fmt/ranges.h>
 #include <gtest/gtest.h>
+#include <poll.h>
+#include <spawn.h>
+#include <sys/wait.h>
+#include <unistd.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
+#include <csignal>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
@@ -26,6 +34,7 @@
 #include "drisc_fixture.hpp"
 #include "tt-kmd-lib/tt_kmd_lib.h"
 #include "tt-umd/tt_device/dma_queue.hpp"
+#include "tt-umd/types/blackhole_arc.hpp"
 #include "tt-umd/utils/error.hpp"
 #include "tt_device/protocol/pcie_dma/drisc_dma_queue.hpp"
 
@@ -52,6 +61,82 @@ bool driver_has_counter_wait(int pci_device_id) {
     const bool has_counter_wait = tt_device_get_msi_target(kmd, 0, &address, &data) == 0;
     tt_device_close(kmd);
     return has_counter_wait;
+}
+
+// Tests that disturb more than the DRISC: they let IOMMU faults happen. They run only when this is set to 1.
+constexpr const char* ENV_DISRUPTIVE = "TT_UMD_DRISC_DISRUPTIVE";
+// Set in a child process: the write end of the pipe on which it tells its parent it is ready.
+constexpr const char* ENV_CHILD_FD = "TT_UMD_DRISC_CHILD_FD";
+
+// A copy of this test program that runs one test, the child half of a test that needs two processes.
+class ChildProcess {
+public:
+    explicit ChildProcess(const std::string& test) {
+        int fds[2] = {-1, -1};
+        if (pipe(fds) != 0 || fcntl(fds[0], F_SETFD, FD_CLOEXEC) != 0) {
+            throw std::runtime_error("Creating the child's pipe failed.");
+        }
+        ready_fd_ = fds[0];
+        std::vector<std::string> env_strings;
+        for (char** e = environ; *e != nullptr; e++) {
+            env_strings.emplace_back(*e);
+        }
+        env_strings.push_back(std::string(ENV_CHILD_FD) + "=" + std::to_string(fds[1]));
+        std::vector<char*> envp;
+        envp.reserve(env_strings.size() + 1);
+        for (std::string& e : env_strings) {
+            envp.push_back(e.data());
+        }
+        envp.push_back(nullptr);
+        std::string exe = "/proc/self/exe";
+        std::string filter = "--gtest_filter=" + test;
+        std::vector<char*> argv = {exe.data(), filter.data(), nullptr};
+        const int result = posix_spawn(&pid_, exe.c_str(), nullptr, nullptr, argv.data(), envp.data());
+        close(fds[1]);
+        if (result != 0) {
+            pid_ = -1;
+            throw std::runtime_error("Starting the child failed: " + std::string(strerror(result)) + ".");
+        }
+    }
+
+    ~ChildProcess() {
+        if (pid_ > 0) {
+            kill_and_reap();
+        }
+        close(ready_fd_);
+    }
+
+    ChildProcess(const ChildProcess&) = delete;
+    ChildProcess& operator=(const ChildProcess&) = delete;
+    ChildProcess(ChildProcess&&) = delete;
+    ChildProcess& operator=(ChildProcess&&) = delete;
+
+    bool wait_ready(std::chrono::milliseconds timeout) const {
+        pollfd ready{ready_fd_, POLLIN, 0};
+        char byte = 0;
+        return poll(&ready, 1, static_cast<int>(timeout.count())) == 1 && read(ready_fd_, &byte, 1) == 1;
+    }
+
+    void kill_and_reap() {
+        kill(pid_, SIGKILL);
+        waitpid(pid_, nullptr, 0);
+        pid_ = -1;
+    }
+
+private:
+    pid_t pid_ = -1;
+    int ready_fd_ = -1;
+};
+
+bool is_child() { return std::getenv(ENV_CHILD_FD) != nullptr; }
+
+// In a child: tells the parent it is ready.
+void tell_parent_ready() {
+    const int fd = std::stoi(std::getenv(ENV_CHILD_FD));
+    const char byte = 'r';
+    if (write(fd, &byte, 1) != 1) {
+        throw std::runtime_error("Telling the parent failed.");
+    }
 }
 
 }  // namespace
@@ -93,6 +178,12 @@ protected:
         host_buffers_.clear();
         tt_device_->set_clock_state(ClockState::IDLE);
         tt_device_->set_power_state(PowerState::LOW);
+    }
+
+    // Replaces the queue with one whose waits spin this long before sleeping.
+    void use_spin_time(std::chrono::nanoseconds spin) {
+        queue_.reset();
+        queue_ = std::make_unique<DriscDmaQueue>(tt_device_.get(), std::getenv(ENV_ELF), spin);
     }
 
     // Host memory pinned for the device, reached by its IOVA, filled with UNTOUCHED.
@@ -221,6 +312,163 @@ TEST_F(DriscDmaQueueTest, SecondQueueIsRefused) {
     EXPECT_THROW(static_cast<void>(tt_device_->create_dma_queue()), error::UmdException<error::RuntimeError>);
 }
 
+// Many reads back to back with waits that always sleep: each time submit() finds the ring full it arms a ticket and
+// sleeps, so interrupts come in a burst, and some merge. Every batch still completes, in order, with its data.
+TEST_F(DriscDmaQueueTest, SleepingWaitsInABurst) {
+    constexpr size_t BATCHES = 1000;
+    constexpr size_t READ_SIZE = 64 * 1024;
+    use_spin_time(std::chrono::nanoseconds(0));
+    fill_bank0(SRC, BATCHES * READ_SIZE);
+    uint64_t iova = 0;
+    const uint8_t* data = host_buffer(BATCHES * READ_SIZE, &iova);
+    const int64_t interrupts_before = interrupt_count();
+
+    for (uint64_t batch = 0; batch < BATCHES; batch++) {
+        const uint64_t offset = batch * READ_SIZE;
+        queue_->submit(std::vector<DmaRead>{{iova + offset, SRC + offset, READ_SIZE, BANK0_ENDPOINT}}, batch);
+    }
+    const std::vector<DmaCompletion> completions = wait_all(BATCHES);
+
+    ASSERT_EQ(completions.size(), BATCHES);
+    for (uint64_t batch = 0; batch < BATCHES; batch++) {
+        EXPECT_EQ(completions[batch].tag, batch);
+        EXPECT_EQ(completions[batch].error, 0);
+    }
+    EXPECT_EQ(find_pattern_mismatch(data, BATCHES * READ_SIZE, SEED, SRC), NO_MISMATCH);
+    EXPECT_GT(interrupt_count(), interrupts_before) << "No wait slept.";
+}
+
+// Stray MSIs on the same vector while a wait sleeps, from the firmware (ARC's SEND_PCIE_MSI, every millisecond): the
+// driver rechecks the counter on each, and the wait still ends only with the read.
+TEST_F(DriscDmaQueueTest, StrayMsisDoNotEndAWaitEarly) {
+    constexpr size_t SIZE = size_t{1} << 30;
+    constexpr size_t TAIL = 64 * 1024;
+    use_spin_time(std::chrono::nanoseconds(0));
+    fill_bank0(SRC + SIZE - TAIL, TAIL);
+    uint64_t iova = 0;
+    const uint8_t* data = host_buffer(SIZE, &iova);
+    std::atomic<bool> stop{false};
+    std::atomic<int> stray_msis{0};
+    std::thread stray([&] {
+        std::unique_ptr<TTDevice> arc = create_tt_device(PCIDevice::enumerate_devices().at(0));
+        arc->init_tt_device();
+        while (!stop) {
+            arc->send_device_command(static_cast<uint32_t>(blackhole::ArcMessageType::SEND_PCIE_MSI), {0});
+            stray_msis++;
+            std::this_thread::sleep_for(1ms);
+        }
+    });
+    while (stray_msis == 0) {
+        std::this_thread::sleep_for(1ms);
+    }
+
+    const int stray_before = stray_msis;
+    queue_->submit(std::vector<DmaRead>{{iova, SRC, SIZE, BANK0_ENDPOINT}}, TAG);
+    const std::vector<DmaCompletion> completions = queue_->wait(5s);
+    const int stray_during = stray_msis - stray_before;
+    stop = true;
+    stray.join();
+
+    ASSERT_EQ(completions.size(), 1u);
+    EXPECT_EQ(completions[0].error, 0);
+    EXPECT_EQ(find_pattern_mismatch(data + SIZE - TAIL, TAIL, SEED, SRC + SIZE - TAIL), NO_MISMATCH);
+    EXPECT_GT(stray_during, 0) << "No stray MSI was sent during the wait.";
+}
+
+// Tests that need two processes. The child halves skip unless started by their parent.
+class DriscDmaQueueChild : public DriscDmaQueueTest {
+protected:
+    void SetUp() override {
+        if (!is_child()) {
+            GTEST_SKIP() << "Runs only as the child of a DriscDmaQueueDisruptiveTest.";
+        }
+        DriscDmaQueueTest::SetUp();
+    }
+};
+
+// Child of OwnerKilledMidRead: queues 8 GiB of reads, about 150 ms of work, then waits until it is killed.
+TEST_F(DriscDmaQueueChild, ReadsUntilKilled) {
+    constexpr size_t SIZE = size_t{1} << 30;
+    uint64_t iova = 0;
+    host_buffer(SIZE, &iova);
+    for (uint64_t batch = 0; batch < 8; batch++) {
+        queue_->submit(std::vector<DmaRead>{{iova, 0, SIZE, BANK0_ENDPOINT}}, batch);
+    }
+    tell_parent_ready();
+    while (true) {
+        queue_->wait(10s);
+    }
+}
+
+class DriscDmaQueueDisruptiveTest : public DriscDmaQueueTest {
+protected:
+    void SetUp() override {
+        const char* disruptive = std::getenv(ENV_DISRUPTIVE);
+        if (disruptive == nullptr || std::string(disruptive) != "1" || is_child()) {
+            GTEST_SKIP() << "Set " << ENV_DISRUPTIVE << "=1 to allow IOMMU faults.";
+        }
+        DriscDmaQueueTest::SetUp();
+    }
+
+    // Commands the DRISC program has finished, from its control block in L1, whoever runs it.
+    uint32_t program_commands_done() {
+        constexpr uint64_t L1_NOC_BASE = 0x20'0000'0000;  // DRISC L1 as the NOC sees it.
+        const CoreCoord drisc(0, 0, tt::CoreType::DRAM, tt::CoordSystem::NOC0);
+        uint32_t done = 0;
+        tt_device_->read_from_device(
+            &done, drisc, L1_NOC_BASE + mover::CTRL_BASE + offsetof(mover::Ctrl, cmds_done), sizeof(done), NocId::NOC1);
+        return done;
+    }
+};
+
+// A process killed mid-read: closing its file descriptors releases the DRISC lock and unpins its buffers, but nothing
+// stops the program, which keeps working through the dead process's commands into IOVAs that are no longer mapped.
+// Logs how long it goes on, then checks that a new queue takes the DRISC over and reads correctly.
+TEST_F(DriscDmaQueueDisruptiveTest, OwnerKilledMidRead) {
+    constexpr uint32_t CHILD_COMMANDS = 8;
+    queue_.reset();
+    ChildProcess child("DriscDmaQueueChild.ReadsUntilKilled");
+    ASSERT_TRUE(child.wait_ready(60s)) << "The child did not start reading.";
+    std::this_thread::sleep_for(20ms);
+
+    const auto killed = std::chrono::steady_clock::now();
+    child.kill_and_reap();
+    const std::chrono::duration<double, std::milli> exit_time = std::chrono::steady_clock::now() - killed;
+    std::vector<std::string> timeline;
+    uint32_t done = program_commands_done();
+    timeline.push_back(fmt::format("{} at {:.0f} ms", done, exit_time.count()));
+    auto last_change = std::chrono::steady_clock::now();
+    while (done < CHILD_COMMANDS && std::chrono::steady_clock::now() - last_change < 500ms) {
+        std::this_thread::sleep_for(5ms);
+        const uint32_t now_done = program_commands_done();
+        if (now_done != done) {
+            done = now_done;
+            last_change = std::chrono::steady_clock::now();
+            const std::chrono::duration<double, std::milli> since_kill = last_change - killed;
+            timeline.push_back(fmt::format("{} at {:.0f} ms", done, since_kill.count()));
+        }
+    }
+    log_info(
+        tt::LogUMD,
+        "Killed owner exited after {:.1f} ms. Commands its orphaned program finished (of {}), from the kill: {}.",
+        exit_time.count(),
+        CHILD_COMMANDS,
+        fmt::join(timeline, ", "));
+
+    queue_ = tt_device_->create_dma_queue();
+    constexpr size_t SIZE = 1024 * 1024;
+    fill_bank0(SRC, SIZE);
+    uint64_t iova = 0;
+    const uint8_t* data = host_buffer(SIZE, &iova);
+    queue_->submit(std::vector<DmaRead>{{iova, SRC, SIZE, BANK0_ENDPOINT}}, TAG);
+    const std::vector<DmaCompletion> completions = queue_->wait(5s);
+
+    EXPECT_LT(exit_time, std::chrono::seconds(11)) << "The killed owner's exit waited out more than a counter wait.";
+    ASSERT_EQ(completions.size(), 1u);
+    EXPECT_EQ(completions[0].error, 0);
+    EXPECT_EQ(find_pattern_mismatch(data, SIZE, SEED, SRC), NO_MISMATCH);
+}
+
 struct RejectedBatch {
     std::string name;
     std::vector<DmaRead> reads;
@@ -317,10 +565,7 @@ protected:
         DriscDmaQueueTest::SetUp();
     }
 
-    void use_spin_time(int64_t spin_us) {
-        queue_.reset();
-        queue_ = std::make_unique<DriscDmaQueue>(tt_device_.get(), std::getenv(ENV_ELF), spin_time(spin_us));
-    }
+    void use_spin_us(int64_t spin_us) { use_spin_time(spin_time(spin_us)); }
 
     // Waits until `batches` batches have completed without error.
     void wait_for(size_t batches) {
@@ -356,7 +601,7 @@ protected:
         summary << "spin_us,size,reads,p50_us,p90_us,p99_us,mean_us,max_us,cpu_us_per_read,interrupts_per_read\n";
 
         for (const int64_t spin_us : SPIN_US) {
-            use_spin_time(spin_us);
+            use_spin_us(spin_us);
             for (const size_t size : LATENCY_SIZES) {
                 if (size > max_size) {
                     continue;
@@ -422,7 +667,7 @@ TEST_F(DriscDmaQueueBench, Bandwidth) {
     csv << "spin_us,size,reads,run,bytes,wall_s,gb_per_s,thread_cpu_s,cpu_percent,interrupts\n";
 
     for (const int64_t spin_us : SWEEP_SPIN_US) {
-        use_spin_time(spin_us);
+        use_spin_us(spin_us);
         for (const size_t size : BANDWIDTH_SIZES) {
             const size_t reads = std::clamp<size_t>(GIB / size, 4, 16384);
             for (int run = 0; run < BANDWIDTH_RUNS; run++) {
@@ -468,7 +713,7 @@ TEST_F(DriscDmaQueueBench, LongTransfers) {
     csv << "pattern,spin_us,run,bytes,wall_s,gb_per_s,thread_cpu_s,cpu_percent,interrupts\n";
 
     for (const int64_t spin_us : SPIN_US) {
-        use_spin_time(spin_us);
+        use_spin_us(spin_us);
         for (const std::string_view pattern : {"one_read", "batches_4MiB"}) {
             for (int run = 0; run < RUNS; run++) {
                 const int64_t interrupts_before = interrupt_count();

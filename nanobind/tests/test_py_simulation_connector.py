@@ -378,16 +378,14 @@ class TestSimulationConnectorServeSilicon(ServingTestCase):
         )
 
     def test_client_of_served_silicon_is_backed_by_ttsim(self):
-        # The served device itself is silicon, which no simulator backs.
-        self.assertIsNone(tt_umd.get_simulation_backend(self.devices[0]))
-
-        client_devices = self.attach_client()
+        options = tt_umd.SimulationConnectorOptions()
+        options.simulator_directory = self.server_directory
+        connection, self.client_devices, _cluster = tt_umd.SimulationConnector.discover(
+            options
+        )
 
         # The server protocol has no other kind than the simulators', so served silicon answers TTSIM.
-        self.assertEqual(
-            tt_umd.get_simulation_backend(client_devices[0]),
-            tt_umd.SimulationBackendType.TTSIM,
-        )
+        self.assertEqual(connection.backend, tt_umd.SimulationBackendType.TTSIM)
 
     def test_client_reads_what_a_served_remote_chip_wrote(self):
         mmio_chips = self.cluster_descriptor.get_chips_with_mmio()

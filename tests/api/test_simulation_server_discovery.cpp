@@ -311,8 +311,9 @@ protected:
             return;
         }
         const tt::ARCH arch = get_simulator_arch(image_);
-        if (shipped_soc_descriptors().count(arch) == 0) {
-            GTEST_SKIP() << "No reduced SoC descriptor is declared for this architecture.";
+        const auto shipped = shipped_soc_descriptors().find(arch);
+        if (shipped == shipped_soc_descriptors().end() || shipped->second.cluster_yaml == nullptr) {
+            GTEST_SKIP() << "No reduced SoC descriptor with a declared topology is shipped for this architecture.";
         }
         shipped_ = shipped_soc_descriptors().at(arch);
         layout_.add_cluster_descriptor(shipped_.cluster_yaml);

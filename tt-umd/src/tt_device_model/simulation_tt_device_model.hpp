@@ -64,8 +64,7 @@ public:
 
     DeviceProtocol *get_device_protocol() override;
 
-    // TTDevice runs its startup hang checks through this, the bus check too since TTSim serves a
-    // PcieInterface.
+    // TTDevice runs its startup NOC hang check through this.
     HangDetector *get_hang_detector() override;
 
     DeviceFirmware *get_device_firmware() override;

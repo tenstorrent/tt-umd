@@ -6,10 +6,10 @@
 
 #include <utility>
 
+#include "system_memory/silicon_sysmem_manager.hpp"
 #include "tt-umd/arch/wormhole_implementation.hpp"
 #include "tt-umd/pcie/pci_device.hpp"
 #include "tt-umd/pcie/silicon_tlb_window.hpp"
-#include "tt-umd/system_memory/silicon_sysmem_manager.hpp"
 #include "tt-umd/tt_device/remote_communication.hpp"
 #include "tt-umd/tt_device/tt_device.hpp"
 #include "tt-umd/types/noc_id.hpp"
@@ -53,9 +53,9 @@ WormholeTTDeviceModel::WormholeTTDeviceModel(
         SiliconTlbWindow::set_sigbus_safe_handler(true);
     }
 
-    risc_reset_ = std::make_unique<ClassicTileRiscReset>(protocol_.get(), architecture_impl_.get());
+    risc_reset_ = std::make_unique<ClassicTileRiscReset>(protocol_.get(), tt::ARCH::WORMHOLE_B0);
     device_firmware_ = std::make_unique<WormholeDeviceFirmware>(
-        protocol_.get(), pcie_interface_, jtag_interface_, remote_interface_, architecture_impl_.get(), device_locks_);
+        protocol_.get(), pcie_interface_, remote_interface_, architecture_impl_.get(), device_locks_);
 }
 
 WormholeTTDeviceModel::WormholeTTDeviceModel(
@@ -72,9 +72,9 @@ WormholeTTDeviceModel::WormholeTTDeviceModel(
         remote_interface_->get_remote_communication()->get_local_device()->get_device_protocol(),
         /*noc_reg_reader=*/NocRegReader{});
 
-    risc_reset_ = std::make_unique<ClassicTileRiscReset>(protocol_.get(), architecture_impl_.get());
+    risc_reset_ = std::make_unique<ClassicTileRiscReset>(protocol_.get(), tt::ARCH::WORMHOLE_B0);
     device_firmware_ = std::make_unique<WormholeDeviceFirmware>(
-        protocol_.get(), pcie_interface_, jtag_interface_, remote_interface_, architecture_impl_.get(), device_locks_);
+        protocol_.get(), pcie_interface_, remote_interface_, architecture_impl_.get(), device_locks_);
 }
 
 // Out-of-line: the unique_ptr members hold forward-declared types, whose deleters need a
@@ -83,7 +83,7 @@ WormholeTTDeviceModel::~WormholeTTDeviceModel() = default;
 
 std::unique_ptr<IoWindow> WormholeTTDeviceModel::create_io_window(
     TargetIoWindowConfig target, HostIoWindowConfig host, IoOrdering ordering) {
-    // Over a remote link there is no BAR to map, so the window is left to TTDevice.
+    // Over a remote link there is no BAR to map, so this device cannot map I/O windows.
     return io_window_factory_ == nullptr ? nullptr : io_window_factory_->create_io_window(target, host, ordering);
 }
 
@@ -118,8 +118,6 @@ PcieInterface *WormholeTTDeviceModel::get_pcie_interface() { return pcie_interfa
 DmaInterface *WormholeTTDeviceModel::get_dma_interface() { return dma_interface_; }
 
 PeerDmaInterface *WormholeTTDeviceModel::get_peer_dma_interface() { return peer_dma_interface_; }
-
-JtagInterface *WormholeTTDeviceModel::get_jtag_interface() { return jtag_interface_; }
 
 RemoteInterface *WormholeTTDeviceModel::get_remote_interface() { return remote_interface_; }
 

@@ -12,7 +12,6 @@
 #include <optional>
 
 #include "tt-umd/tt_device/protocol/device_protocol.hpp"
-#include "tt-umd/tt_device/protocol/jtag_interface.hpp"
 #include "tt-umd/tt_device/protocol/pcie_interface.hpp"
 #include "tt-umd/tt_device/protocol/remote_interface.hpp"
 #include "tt-umd/types/io_window_config.hpp"
@@ -66,12 +65,6 @@ public:
     MOCK_METHOD(void, set_power_state, (PowerState), (override));
     MOCK_METHOD(bool, supports_power_state_requests, (), (const, override));
     MOCK_METHOD(void, set_power_state, (uint16_t, uint16_t), (override));
-};
-
-class MockJtagInterface : public JtagInterface {
-public:
-    MOCK_METHOD(void, mmio_write32, (uint32_t, uint32_t), (override));
-    MOCK_METHOD(uint32_t, mmio_read32, (uint32_t), (override));
 };
 
 // Components that route on "is this device remote" only ever check this interface for null, so the

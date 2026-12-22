@@ -100,23 +100,6 @@ if(TT_UMD_BUILD_SIMULATION)
 endif()
 
 ###################################################################################################################
-# libuv (for process management)
-###################################################################################################################
-if(TT_UMD_BUILD_SIMULATION)
-    CPMAddPackage(
-        NAME libuv
-        GITHUB_REPOSITORY libuv/libuv
-        GIT_TAG v1.51.0
-        SYSTEM YES
-        OPTIONS
-            "CMAKE_MESSAGE_LOG_LEVEL NOTICE"
-            "LIBUV_BUILD_TESTS OFF"
-            "LIBUV_BUILD_SHARED OFF"
-            "BUILD_SHARED_LIBS OFF"
-    )
-endif()
-
-###################################################################################################################
 # fmt : https://github.com/fmtlib/fmt
 ###################################################################################################################
 

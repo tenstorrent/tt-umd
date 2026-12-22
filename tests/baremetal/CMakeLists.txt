@@ -4,6 +4,7 @@ set(BAREMETAL_TESTS_SRCS
     test_pci_device_ctor_failure.cpp
     test_kmd_lib_noc_io.cpp
     test_kmd_lib_events.cpp
+    test_blackhole_event_source.cpp
     test_att_window.cpp
     test_att_resolver.cpp
     test_grendel_att_map.cpp
@@ -16,6 +17,7 @@ set(BAREMETAL_TESTS_SRCS
     test_core_coord_translation_quasar.cpp
     test_soc_arch_descriptor.cpp
     test_soc_descriptor.cpp
+    test_tt_device_model.cpp
     test_long_jump.cpp
     test_notification_mechanism.cpp
     test_blackhole_arc_apb.cpp
@@ -23,15 +25,18 @@ set(BAREMETAL_TESTS_SRCS
     test_tsc_risc_reset.cpp
     test_wormhole_arc_window.cpp
     test_refclk_counter.cpp
+    test_arc_core_coordinates.cpp
+    test_extended_board_id.cpp
+    test_firmware_capabilities_bh.cpp
     test_blackhole_arc_message_queue.cpp
     test_register_access.cpp
+    test_device_protocol.cpp
     # SimulationServerSocket and SimulationClient have no simulation deps (always compiled), so
     # their tests need no card and no simulation build -- they run in the no-card baremetal CI lane.
     test_simulation_server_socket.cpp
     test_simulation_client.cpp
-    test_eth_ipc.cpp
     test_simulation_server_transport.cpp
-    test_tlb_window_flags.cpp
+    test_silicon_tlb_window.cpp
 )
 
 add_executable(baremetal_tests ${BAREMETAL_TESTS_SRCS})

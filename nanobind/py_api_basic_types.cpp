@@ -65,7 +65,7 @@ void bind_basic_types(nb::module_ &m) {
         .value("SATURN", tt::IpVariant::SATURN)
         .value("TRINITY", tt::IpVariant::TRINITY);
 
-    nb::enum_<RiscType>(m, "RiscType")
+    nb::enum_<RiscType>(m, "RiscType", nb::is_flag())
         .value("NONE", RiscType::NONE)
         .value("ALL", RiscType::ALL)
         .value("ALL_TRISCS", RiscType::ALL_TRISCS)
@@ -130,7 +130,7 @@ void bind_basic_types(nb::module_ &m) {
         .value("UBB_BLACKHOLE_CF", tt::BoardType::UBB_BLACKHOLE_CF)
         .value("UBB_BLACKHOLE_2", tt::BoardType::UBB_BLACKHOLE_2)
         .value("QUASAR", tt::BoardType::QUASAR_BOARD)
-        .value("UNKNOWN", tt::BoardType::UNKNOWN)
+        .value("CUSTOM_BOARD", tt::BoardType::CUSTOM_BOARD)
         .def("__str__", &tt::board_type_to_string)
         .def("__int__", [](tt::BoardType tag) { return static_cast<int>(tag); });
 

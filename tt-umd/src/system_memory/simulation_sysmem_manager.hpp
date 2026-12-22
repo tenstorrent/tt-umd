@@ -12,16 +12,14 @@
 #include <vector>
 
 #include "tt-umd/system_memory/host_mem_channels.hpp"
-#include "tt-umd/system_memory/sysmem_manager.hpp"
+#include "tt-umd/system_memory/system_memory_allocator.hpp"
+#include "tt-umd/system_memory/system_memory_buffer.hpp"
+#include "tt-umd/types/arch.hpp"
 #include "tt-umd/types/cluster_types.hpp"
-
-namespace tt {
-enum class ARCH;
-}  // namespace tt
 
 namespace tt::umd {
 
-class SimulationSysmemManager : public SysmemManager {
+class SimulationSysmemManager : public SystemMemoryAllocator {
 public:
     SimulationSysmemManager(uint32_t num_host_mem_channels, tt::ARCH arch, uint32_t chip_id = 0);
     ~SimulationSysmemManager() override;
@@ -61,20 +59,26 @@ public:
      */
     const HostMemChannels* get_host_mem_channels() const { return &host_mem_channels_; }
 
-    std::unique_ptr<SysmemBuffer> allocate_sysmem_buffer(
-        size_t sysmem_buffer_size, const bool map_to_noc = false) override;
+    std::unique_ptr<SystemMemoryBuffer> allocate_buffer(size_t size, bool bind_to_noc = false) override;
 
-    std::unique_ptr<SysmemBuffer> map_sysmem_buffer(
-        void* buffer,
-        size_t sysmem_buffer_size,
-        const bool map_to_noc = false,
+    std::unique_ptr<SystemMemoryBuffer> map_user_buffer(
+        void* user_ptr,
+        size_t size,
+        bool bind_to_noc = false,
         DeviceBufferAccess device_access = DeviceBufferAccess::READ_WRITE) override;
+
+    int get_communication_id() const override { return communication_id_; }
 
     std::optional<size_t> get_max_buffer_count(size_t size) const override;
 
+    uint64_t get_noc_base() const override { return pcie_base_; }
+
+    // Nothing stops the simulated device writing a mapping, so a read-only promise could not be kept.
+    bool is_read_only_page_pinning_supported() const override { return false; }
+
     bool is_user_buffer_mapping_supported() const override { return true; }
 
-    // Called by TTSimTTDevice::pci_dma_{read,write}_bytes when the simulator
+    // Called by TTSimProtocol::pci_dma_{read,write}_bytes when the simulator
     // fires a DMA callback with a raw device IO address (pcie_base_ + offset).
     //
     // Searches the mapped-buffer registry for a buffer whose device_io_addr
@@ -96,7 +100,7 @@ public:
     // host-facing (PCIe) NOC address to a host pointer the emulated kernel dereferences
     // directly — the way silicon's NOC reaches host memory — and a copy cannot back the
     // kernel's in-place read/write. The pointer is valid only while the mapped buffer stays
-    // mapped: the caller must not retain it across the manager's or the SysmemBuffer's
+    // mapped: the caller must not retain it across the manager's or the SystemMemoryBuffer's
     // teardown. The registry lock guards the lookup, not the returned pointer's lifetime.
     // This is a pure address translation — the caller owns the access length (the returned bare
     // pointer carries none); the bounded copies write/read_mapped_buffer are where a size is checked.
@@ -127,7 +131,7 @@ private:
     };
 
     // Shared registry of active mapped-buffer entries.  Held by shared_ptr so
-    // that SysmemBuffer unmap callbacks can capture a weak_ptr and safely
+    // that SystemMemoryBuffer unmap callbacks can capture a weak_ptr and safely
     // become no-ops when the manager is destroyed before the buffer.
     struct MappedBufferRegistry {
         std::mutex mutex;
@@ -147,18 +151,20 @@ private:
     // Shared by the allocate and map
     // paths, which differ only in who owns the memory: allocate passes a release callable that frees
     // the mapping, map passes none because the caller owns it. Mirrors SiliconSysmemManager::pin_and_wrap().
-    std::unique_ptr<SysmemBuffer> register_and_wrap(
+    std::unique_ptr<SystemMemoryBuffer> register_and_wrap(
         void* buffer,
-        size_t sysmem_buffer_size,
-        const bool map_to_noc,
+        size_t size,
+        const bool bind_to_noc,
         DeviceBufferAccess device_access,
-        SysmemBuffer::Deleter release_backing_memory);
+        SystemMemoryBuffer::Deleter release_backing_memory);
 
     uint8_t* system_memory_ = nullptr;
     size_t system_memory_size_ = 0;
     HostMemChannels host_mem_channels_;
     uint64_t host_base_ = 0;  // this chip's distinct host-physical base (= chip_id * PER_CHIP_HOST_STRIDE)
     std::shared_ptr<MappedBufferRegistry> registry_;
+    int communication_id_ = -1;
+    uint64_t pcie_base_ = 0;
 };
 
 }  // namespace tt::umd

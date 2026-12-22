@@ -19,8 +19,8 @@ class TTDevice;
 
 /**
  * Creates a simulation TTDevice from a simulator path.
- * If the path ends with ".so", creates a TTSimTTDevice (functional simulator).
- * Otherwise, creates an RtlSimulationTTDevice (RTL simulator).
+ * If the path ends with ".so", creates a TTDevice over the TTSim functional simulator.
+ * Otherwise, creates a TTDevice over the RTL simulator build in that directory.
  *
  * @param simulator_path Path to the simulator binary (.so) or RTL simulator directory
  * @param num_host_mem_channels Number of host memory channels (default: 0)
@@ -32,7 +32,7 @@ std::unique_ptr<TTDevice> create_simulation_tt_device(
 /**
  * Same as above, but uses a caller-provided SocDescriptor and ChipId instead of deriving them
  * from the simulator path. num_chips is how many chips are opened over PCIe on the image; a TTSim
- * image has to expose at least that many endpoints unless it implements the multichip ABI.
+ * image has to expose at least that many endpoints.
  *
  * Intended for use from SimulationChip::create and Cluster::construct_chip_from_cluster, where
  * the SocDescriptor is already known.
@@ -47,7 +47,7 @@ std::unique_ptr<TTDevice> create_simulation_tt_device(
 /**
  * Enumerate a simulator image's host-visible endpoints and create one device per endpoint.
  *
- * The counterpart, for a backend with no OS device enumeration, of PCIDevice::enumerate_devices()
+ * The counterpart, for a backend with no OS device enumeration, of enumerate_tt_devices()
  * followed by create_tt_device() per device. The image reports how many chips it models, so the
  * caller does not have to be told by a cluster descriptor.
  *

@@ -50,7 +50,7 @@ const std::unordered_map<ConnectorType, LinkingBoardType> linking_board_types = 
 };
 
 UbbId get_ubb_id(Cluster* cluster, const ChipId chip_id, const unsigned long unique_chip_id) {
-    const auto& tray_bus_ids = ubb_bus_ids.at(cluster->get_soc_descriptor(chip_id).arch);
+    const auto& tray_bus_ids = ubb_bus_ids.at(cluster->get_soc_descriptor(chip_id).get_arch());
     const auto& chip_to_bus_id = cluster->get_cluster_description()->get_chip_to_bus_id();
     auto bus_id_it = chip_to_bus_id.find(chip_id);
     if (bus_id_it == chip_to_bus_id.end()) {

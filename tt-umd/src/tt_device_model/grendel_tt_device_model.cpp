@@ -6,7 +6,7 @@
 
 #include "io_window/kmd_noc_window.hpp"
 #include "soc_arch_descriptor_resolver.hpp"
-#include "tt-umd/arch/architecture_implementation.hpp"
+#include "tt-umd/arch/architecture_implementation_factory.hpp"
 #include "tt-umd/soc_arch_descriptor.hpp"
 #include "tt-umd/types/arch.hpp"
 #include "tt_device/firmware/grendel_device_firmware.hpp"
@@ -18,7 +18,7 @@ namespace tt::umd {
 GrendelTTDeviceModel::GrendelTTDeviceModel(
     std::unique_ptr<PCIDevice> pci_device, int mmio_id, const std::shared_ptr<SocArchDescriptor> &soc_arch_descriptor) :
     soc_arch_descriptor_(resolve_soc_arch_descriptor<tt::ARCH::QUASAR>(soc_arch_descriptor)),
-    architecture_impl_(ArchitectureImplementation::create(tt::ARCH::QUASAR)),
+    architecture_impl_(create_architecture_implementation(tt::ARCH::QUASAR)),
     pci_device_(pci_device.get()),
     device_locks_(std::make_unique<KmdDeviceLocks>(pci_device->get_device_num())),
     protocol_(std::make_unique<KmdProtocol>(std::move(pci_device), mmio_id)),

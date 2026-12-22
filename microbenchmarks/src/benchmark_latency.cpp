@@ -43,7 +43,7 @@ TEST_F(Latency, SingleCall) {
         "reg_write", [&] { cluster->write_to_device_reg(&value, sizeof(value), mmio_chip, tensix_core, address); });
     benchmark("telemetry_read", [&] { doNotOptimizeAway(firmware_info->get_asic_temperature()); });
     // The message code is specific to the architecture, and only the Wormhole one is known to work here.
-    if (cluster->get_soc_descriptor(mmio_chip).arch == tt::ARCH::WORMHOLE_B0) {
+    if (cluster->get_soc_descriptor(mmio_chip).get_arch() == tt::ARCH::WORMHOLE_B0) {
         const uint32_t nop_message =
             wormhole::ARC_MSG_COMMON_PREFIX | static_cast<uint32_t>(wormhole::arc_message_type::NOP);
         benchmark("arc_message", [&] { cluster->arc_msg(mmio_chip, nop_message); });

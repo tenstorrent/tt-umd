@@ -48,7 +48,7 @@ TEST(TestTelemetry, BasicTelemetry) {
         uint32_t board_id_low = arc_telemetry_reader->read_entry(TelemetryTag::BOARD_ID_LOW);
 
         const uint64_t board_id = ((uint64_t)board_id_high << 32) | (board_id_low);
-        EXPECT_NE(get_board_type_from_board_id(board_id), BoardType::UNKNOWN);
+        EXPECT_NE(get_board_type_from_board_id(board_id), BoardType::CUSTOM_BOARD);
 
         tt_device->set_power_state(PowerState::LOW);
     }

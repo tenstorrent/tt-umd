@@ -8,7 +8,7 @@
 #include <memory>
 #include <optional>
 
-#include "tt-umd/system_memory/simulation_sysmem_manager.hpp"
+#include "system_memory/simulation_sysmem_manager.hpp"
 #include "tt-umd/tt_device_model/tt_device_model.hpp"
 #include "tt_device/firmware/sw_emule_device_firmware.hpp"
 #include "tt_device/locks/simulation_device_locks.hpp"
@@ -47,6 +47,9 @@ public:
 
     std::unique_ptr<IoWindow> create_io_window(
         TargetIoWindowConfig target, HostIoWindowConfig host, IoOrdering ordering) override;
+
+    // A host polling the device lets the emulated chip run, as a simulator's clock does.
+    void advance_device_execution() override;
 
     SWEmuleDeviceMemory& get_memory() { return memory_; }
 

@@ -4,6 +4,8 @@
 
 #include "tt-umd/firmware/firmware_info_provider_implementation.hpp"
 
+#include <fmt/format.h>
+
 #include <memory>
 #include <optional>
 #include <string>
@@ -41,10 +43,12 @@ FirmwareInfoProviderImplementation::FirmwareInfoProviderImplementation(
     xy_pair arc_core_noc0,
     xy_pair arc_core_noc1,
     FirmwareTelemetryReader* telemetry,
+    ArcReader read_arc,
     std::optional<uint64_t> legacy_telemetry_noc_addr) :
     arch_(arch),
     device_protocol_(device_protocol),
     telemetry_(telemetry),
+    read_arc_(std::move(read_arc)),
     arc_core_noc0_(arc_core_noc0),
     arc_core_noc1_(arc_core_noc1),
     legacy_telemetry_noc_addr_(legacy_telemetry_noc_addr.value_or(SmBusArcTelemetryReader::DEFAULT_TELEMETRY_NOC_ADDR)),
@@ -54,6 +58,9 @@ FirmwareInfoProviderImplementation::FirmwareInfoProviderImplementation(
     }
     if (device_protocol_ == nullptr) {
         UMD_THROW(error::RuntimeError, "DeviceProtocol cannot be nullptr.");
+    }
+    if (!read_arc_) {
+        UMD_THROW(error::RuntimeError, "ArcReader cannot be empty.");
     }
 
     firmware_feature_map = create_firmware_feature_map(arch, firmware_version);
@@ -65,6 +72,7 @@ FirmwareInfoProviderImplementation::FirmwareInfoProviderImplementation(
     xy_pair arc_core_noc0,
     xy_pair arc_core_noc1,
     FirmwareTelemetryReader* telemetry,
+    ArcReader read_arc,
     std::optional<uint64_t> legacy_telemetry_noc_addr) {
     if (telemetry == nullptr) {
         UMD_THROW(error::RuntimeError, "FirmwareTelemetryReader cannot be nullptr.");
@@ -92,6 +100,7 @@ FirmwareInfoProviderImplementation::FirmwareInfoProviderImplementation(
                 arc_core_noc0,
                 arc_core_noc1,
                 telemetry,
+                std::move(read_arc),
                 legacy_telemetry_noc_addr);
         default:
             UMD_THROW(error::RuntimeError, "Unsupported architecture for FirmwareInfoProvider.");
@@ -125,8 +134,10 @@ FirmwareInfoProviderImplementation::FirmwareInfoProviderImplementation(
                 return create_blackhole_19_9_base();
             } else if (fw_version < FirmwareBundleVersion(19, 13, 0)) {
                 return create_blackhole_19_12_base();
+            } else if (fw_version < FirmwareBundleVersion(19, 18, 0)) {
+                return create_blackhole_19_13_base();
             }
-            return create_blackhole_19_13_base();
+            return create_blackhole_19_18_base();
         default:
             UMD_THROW(error::RuntimeError, "Unsupported architecture for telemetry feature map.");
     }
@@ -364,6 +375,25 @@ FirmwareInfoProviderImplementation::FirmwareInfoProviderImplementation(
         TelemetryTag::FW_ACTIVE_CONFIG_0, LinearTransform{1, 0x1}, FirmwareFeature::GDDR_THERMAL_TRIP_ACTION_SUPPORTED};
     map[FirmwareFeature::KERNEL_NOP_THROTTLER_STOP_FREQ] = {
         TelemetryTag::KERNEL_THROTTLER, LinearTransform{16, 0xFFFF}, FirmwareFeature::KERNEL_NOP_THROTTLER_SUPPORTED};
+    // Bit 2 is a board property: the board was flashed with a 20-digit board ID. Firmware sets it only in the
+    // capability word. The extended board ID tags are present only from firmware that publishes them, and on
+    // boards with a 16-digit ID they repeat the legacy board ID, so the flag decides whether they are reported.
+    map[FirmwareFeature::HAS_EXTENDED_BOARD_ID] = {TelemetryTag::FW_CAPABILITIES_0, LinearTransform{2, 0x1}};
+    map[FirmwareFeature::BOARD_ID_EXT_HIGH] = {
+        TelemetryTag::BOARD_ID_EXT_HIGH, LinearTransform{0, 0xFFFF}, FirmwareFeature::HAS_EXTENDED_BOARD_ID};
+    map[FirmwareFeature::BOARD_ID_EXT_MIDDLE] = {
+        TelemetryTag::BOARD_ID_EXT_MIDDLE, LinearTransform{}, FirmwareFeature::HAS_EXTENDED_BOARD_ID};
+    map[FirmwareFeature::BOARD_ID_EXT_LOW] = {
+        TelemetryTag::BOARD_ID_EXT_LOW, LinearTransform{}, FirmwareFeature::HAS_EXTENDED_BOARD_ID};
+    return map;
+}
+
+// Blackhole >= 19.18: firmware reports device events in bit 4 of the capability and active-config words.
+/* static */ FirmwareFeatures FirmwareInfoProviderImplementation::create_blackhole_19_18_base() {
+    FirmwareFeatures map = create_blackhole_19_13_base();
+    map[FirmwareFeature::DEVICE_EVENTS_SUPPORTED] = {TelemetryTag::FW_CAPABILITIES_0, LinearTransform{4, 0x1}};
+    map[FirmwareFeature::DEVICE_EVENTS_ENABLED] = {
+        TelemetryTag::FW_ACTIVE_CONFIG_0, LinearTransform{4, 0x1}, FirmwareFeature::DEVICE_EVENTS_SUPPORTED};
     return map;
 }
 
@@ -488,6 +518,16 @@ std::optional<uint64_t> FirmwareInfoProviderImplementation::get_board_id(NocId n
     uint32_t high = read_scalar<uint32_t>(FirmwareFeature::BOARD_ID_HIGH).value_or(0);
     uint32_t low = read_scalar<uint32_t>(FirmwareFeature::BOARD_ID_LOW).value_or(0);
     return (static_cast<uint64_t>(high) << 32) | low;
+}
+
+std::optional<std::string> FirmwareInfoProviderImplementation::get_extended_board_id(NocId noc_id) const {
+    std::optional<uint32_t> high = read_scalar<uint32_t>(FirmwareFeature::BOARD_ID_EXT_HIGH);
+    std::optional<uint32_t> middle = read_scalar<uint32_t>(FirmwareFeature::BOARD_ID_EXT_MIDDLE);
+    std::optional<uint32_t> low = read_scalar<uint32_t>(FirmwareFeature::BOARD_ID_EXT_LOW);
+    if (!high.has_value() || !middle.has_value() || !low.has_value()) {
+        return std::nullopt;
+    }
+    return fmt::format("{:04x}{:08x}{:08x}", *high, *middle, *low);
 }
 
 std::optional<uint32_t> FirmwareInfoProviderImplementation::get_eth_fw_version(NocId noc_id) const {
@@ -1123,6 +1163,8 @@ static std::optional<FirmwareFeature> capability_supported_feature(FirmwareCapab
             return FirmwareFeature::KERNEL_NOP_THROTTLER_SUPPORTED;
         case FirmwareCapability::GDDR_THERMAL_TRIP_ACTION:
             return FirmwareFeature::GDDR_THERMAL_TRIP_ACTION_SUPPORTED;
+        case FirmwareCapability::DEVICE_EVENTS:
+            return FirmwareFeature::DEVICE_EVENTS_SUPPORTED;
     }
     return std::nullopt;
 }
@@ -1133,6 +1175,8 @@ static std::optional<FirmwareFeature> capability_enabled_feature(FirmwareCapabil
             return FirmwareFeature::KERNEL_NOP_THROTTLER_ENABLED;
         case FirmwareCapability::GDDR_THERMAL_TRIP_ACTION:
             return FirmwareFeature::GDDR_THERMAL_TRIP_ACTION_ENABLED;
+        case FirmwareCapability::DEVICE_EVENTS:
+            return FirmwareFeature::DEVICE_EVENTS_ENABLED;
     }
     return std::nullopt;
 }
@@ -1159,6 +1203,48 @@ std::optional<uint32_t> FirmwareInfoProviderImplementation::get_nop_start_count(
 
 std::optional<uint32_t> FirmwareInfoProviderImplementation::get_nop_on_duration(NocId noc_id) const {
     return read_scalar<uint32_t>(FirmwareFeature::NOP_ON_DURATION);
+}
+
+std::optional<uint64_t> FirmwareInfoProviderImplementation::get_runtime_telemetry_buffer_address(NocId noc_id) const {
+    uint32_t address = 0;
+    switch (arch_) {
+        case ARCH::WORMHOLE_B0:
+            if (firmware_version < FirmwareBundleVersion(19, 13, 0)) {
+                return std::nullopt;
+            }
+            read_arc_(&address, wormhole::RUNTIME_TELEMETRY_ADDR_OFFSET, sizeof(address), noc_id);
+            // Firmware publishes an ARC-local address; without ARC_NOC_ADDRESS_START the ARC tile routes the
+            // access to DRAM instead of CSM. 0 means unpublished and is passed through unchanged.
+            return address == 0 ? 0 : wormhole::ARC_NOC_ADDRESS_START + address;
+        case ARCH::BLACKHOLE:
+            if (firmware_version < FirmwareBundleVersion(19, 12, 0)) {
+                return std::nullopt;
+            }
+            read_arc_(&address, blackhole::SCRATCH_RAM_22, sizeof(address), noc_id);
+            return address;
+        default:
+            return std::nullopt;
+    }
+}
+
+std::optional<uint32_t> FirmwareInfoProviderImplementation::get_runtime_telemetry_buffer_size(NocId noc_id) const {
+    uint32_t size = 0;
+    switch (arch_) {
+        case ARCH::WORMHOLE_B0:
+            if (firmware_version < FirmwareBundleVersion(19, 13, 0)) {
+                return std::nullopt;
+            }
+            read_arc_(&size, wormhole::RUNTIME_TELEMETRY_SIZE_OFFSET, sizeof(size), noc_id);
+            return size;
+        case ARCH::BLACKHOLE:
+            if (firmware_version < FirmwareBundleVersion(19, 12, 0)) {
+                return std::nullopt;
+            }
+            read_arc_(&size, blackhole::SCRATCH_RAM_23, sizeof(size), noc_id);
+            return size;
+        default:
+            return std::nullopt;
+    }
 }
 
 }  // namespace tt::umd

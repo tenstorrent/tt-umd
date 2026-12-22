@@ -10,7 +10,6 @@
 #include <tt-logger/tt-logger.hpp>
 
 #include "soc_arch_descriptor_resolver.hpp"
-#include "tt-umd/arch/architecture_implementation.hpp"
 #include "tt-umd/arch/architecture_implementation_factory.hpp"
 #include "tt-umd/firmware/firmware_info_provider.hpp"
 #include "tt-umd/soc_arch_descriptor.hpp"

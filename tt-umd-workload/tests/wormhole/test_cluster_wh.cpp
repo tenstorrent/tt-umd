@@ -24,7 +24,6 @@
 #include "tt-umd-workload/chip/chip.hpp"
 #include "tt-umd-workload/cluster.hpp"
 #include "tt-umd/arch/wormhole_implementation.hpp"
-#include "tt-umd/simulation/simulator_info.hpp"
 #include "tt-umd/soc_descriptor.hpp"
 #include "tt-umd/tt_device/ethernet_broadcast.hpp"
 #include "tt-umd/tt_device/protocol/pcie_interface.hpp"
@@ -34,6 +33,7 @@
 #include "tt-umd/types/core_coordinates.hpp"
 #include "tt-umd/types/wormhole_l1.hpp"
 #include "tt-umd/types/xy_pair.hpp"
+#include "tt-umd/utils/error.hpp"
 #include "tt-umd/utils/semver.hpp"
 
 using namespace tt::umd;
@@ -821,19 +821,24 @@ TEST(ClusterWH, EthernetBroadcastSingleRemotePerChip) {
             }
             cluster.wait_for_non_mmio_flush(chip_id);
 
-            // The firmware may be unable to deliver exactly this request; then it writes nothing and the caller
-            // writes the cores some other way.
-            const bool broadcast = eth_broadcast.broadcast_write_to_cluster(
-                vector_to_write.data(),
-                vector_to_write.size() * sizeof(uint32_t),
-                address,
-                {},
-                rows_to_exclude,
-                cols_to_exclude,
-                true);
+            // The firmware may be unable to deliver exactly this request; then the broadcast throws having written
+            // nothing.
+            bool broadcast = true;
+            try {
+                eth_broadcast.broadcast_write_to_cluster(
+                    vector_to_write.data(),
+                    vector_to_write.size() * sizeof(uint32_t),
+                    address,
+                    {},
+                    rows_to_exclude,
+                    cols_to_exclude,
+                    true);
+            } catch (const error::UmdException<error::RuntimeError>&) {
+                broadcast = false;
+            }
             cluster.wait_for_non_mmio_flush(chip_id);
             // Silicon Ethernet firmware delivers every such request; only a simulator may decline it.
-            if (!get_simulation_backend(*remote_chip->get_tt_device()).has_value()) {
+            if (!cluster.get_simulation_connection().has_value()) {
                 ASSERT_TRUE(broadcast) << "Chip " << chip_id << " declined the broadcast for size " << size;
             }
 
@@ -923,7 +928,7 @@ TEST(ClusterWH, DeviceProtocolWriteCoreRange) {
                 address,
                 vector_to_write.size() * sizeof(uint32_t),
                 NocId::NOC0);
-            if (!get_simulation_backend(*remote_chip->get_tt_device()).has_value()) {
+            if (!cluster.get_simulation_connection().has_value()) {
                 ASSERT_TRUE(multicast) << "Chip " << chip_id << " declined the multicast for size " << size;
             }
             if (!multicast) {

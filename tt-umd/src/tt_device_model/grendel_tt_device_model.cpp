@@ -46,6 +46,8 @@ RiscReset *GrendelTTDeviceModel::get_risc_reset() { return nullptr; }
 
 DeviceLocks *GrendelTTDeviceModel::get_device_locks() { return device_locks_.get(); }
 
+PcieInterface *GrendelTTDeviceModel::get_pcie_interface() { return protocol_.get(); }
+
 SystemMemoryAllocator *GrendelTTDeviceModel::get_system_memory_allocator() { return nullptr; }
 
 const att::EndpointResolver *GrendelTTDeviceModel::get_endpoint_resolver() const { return &endpoint_resolver_; }

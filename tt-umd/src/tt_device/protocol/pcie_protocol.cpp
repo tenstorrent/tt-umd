@@ -25,6 +25,7 @@
 
 #include "arch/tlb_window_size.hpp"
 #include "pcie/io_window_reconfigure.hpp"
+#include "pcie/pcie_device_info_query.hpp"
 #include "pcie/power_state.hpp"
 #include "tt-kmd-lib/tt_kmd_lib.h"
 #include "tt-umd-utils/internal/host.hpp"
@@ -187,20 +188,7 @@ std::optional<uint32_t> PcieProtocol::get_lane_count() const {
 
 std::optional<int> PcieProtocol::get_physical_slot() const { return pci_device_->get_device_info().physical_slot; }
 
-PcieDeviceInfo PcieProtocol::get_device_info() const {
-    const PciDeviceInfo info = pci_device_->get_device_info();
-    return PcieDeviceInfo{
-        .domain = info.pci_domain,
-        .bus = info.pci_bus,
-        .device = info.pci_device,
-        .function = info.pci_function,
-        .subsystem_id = info.subsystem_id,
-        .numa_node = pci_device_->get_numa_node(),
-        .physical_slot = info.physical_slot,
-        .lane_count = info.get_current_link_width(),
-        .iommu_enabled = pci_device_->is_iommu_enabled(),
-    };
-}
+PcieDeviceInfo PcieProtocol::get_device_info() const { return query_pcie_device_info(*pci_device_); }
 
 std::unique_ptr<SiliconTlbWindow> PcieProtocol::allocate_tlb_window(size_t size, TlbMapping mapping) {
     if (size != 0) {

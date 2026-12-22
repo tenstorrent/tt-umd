@@ -67,10 +67,10 @@ DeviceFirmware *TTDevice::get_device_firmware() const { return model_->get_devic
 
 void TTDevice::init_device(const std::chrono::milliseconds timeout_ms, NocId noc) {
     ZoneScopedC(tracy::Color::DarkGreen);
-    if (model_->get_pcie_interface() != nullptr) {
+    // The hang detector is an optional component, so a model that provides none skips both checks.
+    if (model_->get_pcie_interface() != nullptr && model_->get_hang_detector() != nullptr) {
         is_bus_hung();
     }
-    // The hang detector is an optional component, so a model that provides none simply skips the check.
     // Going through is_noc_hung() rather than the detector directly picks up its warning for a
     // protocol that cannot run the check at all.
     const NocId hang_check_noc = is_selected_noc1() ? NocId::NOC1 : NocId::NOC0;

@@ -29,6 +29,7 @@ namespace tt::umd {
 class SocDescriptor;
 class SysmemManager;
 class SystemMemoryAllocator;
+class TlbWindow;
 
 class LocalChip : public Chip {
 public:
@@ -116,11 +117,14 @@ private:
     std::unique_ptr<TTDevice> tt_device_ = nullptr;
 
     std::unique_ptr<IoWindow> create_cached_window(HostMemoryCaching caching);
-    IoWindow* get_cached_wc_tlb_window();
-    IoWindow* get_cached_uc_tlb_window();
+    TlbWindow* get_cached_wc_tlb_window();
+    TlbWindow* get_cached_uc_tlb_window();
 
     std::unique_ptr<IoWindow> cached_wc_tlb_window = nullptr;
     std::unique_ptr<IoWindow> cached_uc_tlb_window = nullptr;
+    // The cached windows as TLB windows, resolved once when each is created.
+    TlbWindow* cached_wc_tlb = nullptr;
+    TlbWindow* cached_uc_tlb = nullptr;
 
     std::mutex wc_tlb_lock;
     std::mutex uc_tlb_lock;

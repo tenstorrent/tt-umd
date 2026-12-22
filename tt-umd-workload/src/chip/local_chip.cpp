@@ -27,6 +27,7 @@
 #include "tt-umd/arch/architecture_tlbs.hpp"
 #include "tt-umd/arch/wormhole_implementation.hpp"
 #include "tt-umd/driver_atomics.hpp"
+#include "tt-umd/pcie/tlb_window.hpp"
 #include "tt-umd/soc_descriptor.hpp"
 #include "tt-umd/system_memory/silicon_sysmem_manager.hpp"
 #include "tt-umd/system_memory/sysmem_buffer.hpp"
@@ -267,16 +268,16 @@ bool LocalChip::is_mmio_capable() const { return true; }
 
 void LocalChip::start_device(uint32_t dram_membar_subchannel) {
     ZoneScopedC(tracy::Color::DarkGreen);
-    // A transport that reports no host memory channels has no sysmem to pin, and the barriers
-    // initialize_membars() resets live in core memory this path cannot reach yet. JTAG is in the
-    // same position, so both leave the device started with neither.
-    if (tt_device_->get_communication_device_type() == IODeviceType::JTAG || system_memory_allocator_ == nullptr) {
-        return;
-    }
-
     // TODO: acquire mutex should live in Chip class. Currently we don't have unique id for all chips.
     // The lock here should suffice since we have to open Local chip to have Remote chips initialized.
     chip_started_lock_.emplace(tt_device_->get_device_locks()->get_mutex(MutexType::CHIP_IN_USE));
+
+    // A device with no system memory allocator has no sysmem to pin, and the barriers
+    // initialize_membars() resets live in core memory this path cannot reach yet, so it is started
+    // holding the chip with neither.
+    if (system_memory_allocator_ == nullptr) {
+        return;
+    }
 
     // A failed start leaves the chip as if it was never started, so it can be closed or started again.
     try {
@@ -440,20 +441,21 @@ void LocalChip::write_to_device(CoreCoord core, const void* src, uint64_t l1_des
         l1_dest,
         size);
 
-    // The coordinate travels whole: TTDevice translates it exactly as this would have, and an
-    // architecture that folds the coordinate into the address needs what the translation drops.
-    if (tt_device_->get_communication_device_type() != IODeviceType::PCIe) {
-        tt_device_->write_data(src, core, l1_dest, size, get_selected_noc_id());
-        return;
+    {
+        std::lock_guard<std::mutex> lock(wc_tlb_lock);
+        if (TlbWindow* window = get_cached_wc_tlb_window()) {
+            tt_xy_pair translated_core =
+                get_soc_descriptor().translate_chip_coord_to_translated(core, get_selected_noc_id());
+            // Whatever the mode, the underlying MMIO stores are posted: the call returns once issued, not
+            // once landed. This path reconfigures the window between transfers, so nothing else orders them.
+            write_block_reconfigure(*window, src, translated_core, l1_dest, size, get_selected_noc_id(), ordering);
+            return;
+        }
     }
 
-    tt_xy_pair translated_core = get_soc_descriptor().translate_chip_coord_to_translated(core, get_selected_noc_id());
-
-    // Whatever the mode, the underlying MMIO stores are posted: the call returns once issued, not
-    // once landed. This path reconfigures the window between transfers, so nothing else orders them.
-    std::lock_guard<std::mutex> lock(wc_tlb_lock);
-    write_block_reconfigure(
-        *get_cached_wc_tlb_window(), src, translated_core, l1_dest, size, get_selected_noc_id(), ordering);
+    // The coordinate travels whole: TTDevice translates it exactly as this would have, and an
+    // architecture that folds the coordinate into the address needs what the translation drops.
+    tt_device_->write_data(src, core, l1_dest, size, get_selected_noc_id());
 }
 
 void LocalChip::read_from_device(CoreCoord core, void* dest, uint64_t l1_src, size_t size, IoOrdering ordering) {
@@ -466,15 +468,17 @@ void LocalChip::read_from_device(CoreCoord core, void* dest, uint64_t l1_src, si
         l1_src,
         size);
 
-    if (tt_device_->get_communication_device_type() != IODeviceType::PCIe) {
-        tt_device_->read_data(dest, core, l1_src, size, get_selected_noc_id());
-        return;
+    {
+        std::lock_guard<std::mutex> lock(wc_tlb_lock);
+        if (TlbWindow* window = get_cached_wc_tlb_window()) {
+            tt_xy_pair translated_core =
+                get_soc_descriptor().translate_chip_coord_to_translated(core, get_selected_noc_id());
+            read_block_reconfigure(*window, dest, translated_core, l1_src, size, get_selected_noc_id(), ordering);
+            return;
+        }
     }
 
-    tt_xy_pair translated_core = get_soc_descriptor().translate_chip_coord_to_translated(core, get_selected_noc_id());
-    std::lock_guard<std::mutex> lock(wc_tlb_lock);
-    read_block_reconfigure(
-        *get_cached_wc_tlb_window(), dest, translated_core, l1_src, size, get_selected_noc_id(), ordering);
+    tt_device_->read_data(dest, core, l1_src, size, get_selected_noc_id());
 }
 
 void LocalChip::dma_write_to_device(const void* src, size_t size, CoreCoord core, uint64_t addr) {
@@ -517,22 +521,23 @@ void LocalChip::write_to_device_reg(CoreCoord core, const void* src, uint64_t re
         UMD_THROW(error::RuntimeError, "Register address must be 4-byte aligned.");
     }
 
-    if (tt_device_->get_communication_device_type() != IODeviceType::PCIe) {
-        tt_device_->write_ctrl(src, core, reg_dest, size, get_selected_noc_id());
-        return;
+    {
+        std::lock_guard<std::mutex> lock(uc_tlb_lock);
+        if (TlbWindow* window = get_cached_uc_tlb_window()) {
+            auto translated_core = get_soc_descriptor().translate_chip_coord_to_translated(core, get_selected_noc_id());
+            write_register_reconfigure(
+                *window,
+                src,
+                translated_core,
+                reg_dest,
+                size,
+                is_selected_noc1() ? NocId::NOC1 : NocId::NOC0,
+                RegisterAccessWidth::BITS32);
+            return;
+        }
     }
 
-    std::lock_guard<std::mutex> lock(uc_tlb_lock);
-
-    auto translated_core = get_soc_descriptor().translate_chip_coord_to_translated(core, get_selected_noc_id());
-    write_register_reconfigure(
-        *get_cached_uc_tlb_window(),
-        src,
-        translated_core,
-        reg_dest,
-        size,
-        is_selected_noc1() ? NocId::NOC1 : NocId::NOC0,
-        RegisterAccessWidth::BITS32);
+    tt_device_->write_ctrl(src, core, reg_dest, size, get_selected_noc_id());
 }
 
 void LocalChip::read_from_device_reg(CoreCoord core, void* dest, uint64_t reg_src, uint32_t size) {
@@ -544,23 +549,23 @@ void LocalChip::read_from_device_reg(CoreCoord core, void* dest, uint64_t reg_sr
         UMD_THROW(error::RuntimeError, "Register address must be 4-byte aligned.");
     }
 
-    if (tt_device_->get_communication_device_type() != IODeviceType::PCIe) {
-        tt_device_->read_ctrl(dest, core, reg_src, size, get_selected_noc_id());
-        return;
+    {
+        std::lock_guard<std::mutex> lock(uc_tlb_lock);
+        if (TlbWindow* window = get_cached_uc_tlb_window()) {
+            auto translated_core = get_soc_descriptor().translate_chip_coord_to_translated(core, get_selected_noc_id());
+            read_register_reconfigure(
+                *window,
+                dest,
+                translated_core,
+                reg_src,
+                size,
+                is_selected_noc1() ? NocId::NOC1 : NocId::NOC0,
+                RegisterAccessWidth::BITS32);
+            return;
+        }
     }
 
-    auto translated_core = get_soc_descriptor().translate_chip_coord_to_translated(core, get_selected_noc_id());
-
-    std::lock_guard<std::mutex> lock(uc_tlb_lock);
-
-    read_register_reconfigure(
-        *get_cached_uc_tlb_window(),
-        dest,
-        translated_core,
-        reg_src,
-        size,
-        is_selected_noc1() ? NocId::NOC1 : NocId::NOC0,
-        RegisterAccessWidth::BITS32);
+    tt_device_->read_ctrl(dest, core, reg_src, size, get_selected_noc_id());
 }
 
 void LocalChip::wait_for_non_mmio_flush() {}
@@ -713,19 +718,24 @@ std::unique_ptr<IoWindow> LocalChip::create_cached_window(HostMemoryCaching cach
         HostIoWindowConfig{caching, get_architecture_tlbs(tt_device_->get_arch()).cached_window_size});
 }
 
-IoWindow* LocalChip::get_cached_wc_tlb_window() {
+// Only a TLB window is reconfigured per transfer with a NOC coordinate. Any other window already
+// names its own target, so the chip cannot retarget it and sends its transfers through TTDevice,
+// which resolves the coordinate for the device. Null then. Interim until #3915 drops these windows.
+TlbWindow* LocalChip::get_cached_wc_tlb_window() {
     if (cached_wc_tlb_window == nullptr) {
         cached_wc_tlb_window = create_cached_window(HostMemoryCaching::WC);
+        cached_wc_tlb = dynamic_cast<TlbWindow*>(cached_wc_tlb_window.get());
     }
 
-    return cached_wc_tlb_window.get();
+    return cached_wc_tlb;
 }
 
-IoWindow* LocalChip::get_cached_uc_tlb_window() {
+TlbWindow* LocalChip::get_cached_uc_tlb_window() {
     if (cached_uc_tlb_window == nullptr) {
         cached_uc_tlb_window = create_cached_window(HostMemoryCaching::UC);
+        cached_uc_tlb = dynamic_cast<TlbWindow*>(cached_uc_tlb_window.get());
     }
 
-    return cached_uc_tlb_window.get();
+    return cached_uc_tlb;
 }
 }  // namespace tt::umd

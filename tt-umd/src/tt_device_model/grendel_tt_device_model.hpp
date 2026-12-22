@@ -15,16 +15,17 @@ namespace tt::umd {
 
 class ArchitectureImplementation;
 class KmdDeviceLocks;
+class KmdProtocol;
 class SocArchDescriptor;
 
 /**
  * The components a Grendel device runs on.
  *
  * Quasar is reached through the kernel driver's scalar accesses rather than through a mapped
- * translation window, so this model supplies a protocol built on those and declares the rest of
- * the transport interfaces absent. It is deliberately the smallest model that TTDevice can be
- * driven through: no BAR access, no DMA engine, no hang detection and no firmware, because the
- * driver exposes none of them for this architecture yet.
+ * translation window, so this model supplies a protocol built on those. The device is a PCIe
+ * function, so the same protocol serves its PCIe interface. It is deliberately the smallest model
+ * that TTDevice can be driven through: no BAR register access, no DMA engine, no hang detection
+ * and no firmware, because the driver exposes none of them for this architecture yet.
  */
 class GrendelTTDeviceModel : public TTDeviceModel {
 public:
@@ -60,6 +61,9 @@ public:
 
     DeviceLocks *get_device_locks() override;
 
+    /** The protocol's, so the device reports a PCIe transport; its BAR register accesses throw. */
+    PcieInterface *get_pcie_interface() override;
+
     /**
      * Null: the driver exposes no DMA path for this architecture yet, so the device cannot reach host memory.
      */
@@ -81,7 +85,7 @@ private:
     PCIDevice *pci_device_ = nullptr;
     std::unique_ptr<KmdDeviceLocks> device_locks_;
 
-    std::unique_ptr<DeviceProtocol> protocol_;
+    std::unique_ptr<KmdProtocol> protocol_;
     std::unique_ptr<DeviceFirmware> device_firmware_;
 
     // The qsr.s1 programming, which is the Quasar instance's own; see grendel_qsr1_att_map.hpp.

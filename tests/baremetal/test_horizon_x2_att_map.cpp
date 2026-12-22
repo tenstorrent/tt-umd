@@ -223,6 +223,8 @@ INSTANTIATE_TEST_SUITE_P(
         ResolveCase{0, {0, 1}, CoreType::DISPATCH, 0, 0x10'8000'0000},
         ResolveCase{3, {1, 1}, CoreType::DISPATCH, 0, 0x21'8800'0000},
         ResolveCase{1, {1, 2}, CoreType::DRAM, 0x100, 0x13'8000'0100},
+        // Past 1 GB, still in bank 0.
+        ResolveCase{0, {0, 2}, CoreType::DRAM, 0x4000'0000, 0x13'4000'0000},
         ResolveCase{2, {0, 2}, CoreType::DRAM, 0x100, 0x23'0000'0100}));
 
 // The column maps are transcriptions too, of each column's NOC2AXI tables in

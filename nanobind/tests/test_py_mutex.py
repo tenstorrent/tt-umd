@@ -64,6 +64,7 @@ def test_kmd_mutex():
             not contender.try_lock()
         ), "A second handle acquired a lock that was already held"
         owner = contender.probe()
+        assert owner is not None, "A held lock reported no owner"
         assert (
             owner.pid == 0 and owner.tid == 0
         ), "A holder behind another handle should be unknown"

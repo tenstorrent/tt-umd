@@ -443,25 +443,18 @@ void memcpy_from_device(
     }
 #ifdef TT_UMD_RVV_MEMCPY
     if (rvv::enabled()) {
-        // One timeout check per 256-byte block, matching the AVX2 path's granularity. A read is
-        // non-posted, so a device that stops responding stalls the CPU inside the block and shows
-        // up in that block's own elapsed time.
-        while (size >= 256) {
+        // One timeout check per block of at most 256 bytes, matching the AVX2 path's granularity;
+        // the last block takes the whole 8-byte words that remain. A read is non-posted, so a
+        // device that stops responding stalls the CPU inside the block and shows up in that
+        // block's own elapsed time.
+        while (size >= 8) {
+            const std::size_t block = size >= 256 ? 256 : (size & ~static_cast<std::size_t>(7));
             auto t = std::chrono::steady_clock::now();
-            rvv::block_from_device(d, s, 256);
-            check(t, 256);
-            d += 256;
-            s += 256;
-            size -= 256;
-        }
-        if (size >= 8) {
-            const std::size_t bulk = size & ~static_cast<std::size_t>(7);
-            auto t = std::chrono::steady_clock::now();
-            rvv::block_from_device(d, s, bulk);
-            check(t, static_cast<std::uint32_t>(bulk));
-            d += bulk;
-            s += bulk;
-            size -= bulk;
+            rvv::block_from_device(d, s, block);
+            check(t, block);
+            d += block;
+            s += block;
+            size -= block;
         }
     }
 #endif

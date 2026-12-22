@@ -25,7 +25,6 @@
 #include "tt-umd/arch/architecture_implementation.hpp"
 #include "tt-umd/arch/wormhole_implementation.hpp"
 #include "tt-umd/driver_atomics.hpp"
-#include "tt-umd/firmware/firmware_info_provider.hpp"
 #include "tt-umd/soc_descriptor.hpp"
 #include "tt-umd/system_memory/system_memory_allocator.hpp"
 #include "tt-umd/system_memory/system_memory_buffer.hpp"
@@ -679,9 +678,7 @@ void LocalChip::deassert_risc_resets() {
     }
 }
 
-int LocalChip::get_clock() {
-    return tt_device_->get_firmware_info_provider()->get_clock_freq(get_selected_noc_id()).value_or(0);
-}
+int LocalChip::get_clock() { return tt_device_->get_clock_freq(); }
 
 int LocalChip::get_numa_node() { return tt_device_->get_numa_node(); }
 

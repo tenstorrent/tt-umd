@@ -5,6 +5,7 @@ set(API_TESTS_SRCS
     test_grendel_device_io.cpp
     test_grendel_att_fold.cpp
     test_grendel_telemetry_reader.cpp
+    test_grendel_pcie_interface.cpp
     test_device_memcpy.cpp
     test_host_mem_channels.cpp
     test_sysmem_manager.cpp

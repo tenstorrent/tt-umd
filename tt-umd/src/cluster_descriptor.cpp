@@ -29,7 +29,7 @@
 #include "common/utils.hpp"
 #include "tt-umd-utils/internal/disjoint_set.hpp"
 #include "tt-umd-utils/internal/string_utils.hpp"
-#include "tt-umd/arch/architecture_implementation.hpp"
+#include "tt-umd/arch/architecture_implementation_factory.hpp"
 #include "tt-umd/arch/blackhole_implementation.hpp"
 #include "tt-umd/arch/wormhole_implementation.hpp"
 #include "tt-umd/coordinates/coordinate_manager.hpp"
@@ -173,6 +173,17 @@ void ClusterDescriptor::add_chip(ChipId chip_id, ChipDescription chip) {
     chip_board_type.emplace(chip_id, chip.board_type);
     if (chip.board_id.has_value()) {
         add_chip_to_board(chip_id, *chip.board_id);
+    }
+    if (chip.extended_board_id.has_value()) {
+        // Checked here so that the getter's 20 hex digit format holds for every source, hand-edited YAML included.
+        const std::string &extended_board_id = *chip.extended_board_id;
+        UMD_ASSERT(
+            extended_board_id.size() == 20 &&
+                extended_board_id.find_first_not_of("0123456789abcdef") == std::string::npos,
+            error::RuntimeError,
+            fmt::format(
+                "Extended board ID '{}' of chip {} is not 20 lowercase hex digits.", extended_board_id, chip_id));
+        chip_extended_board_ids.emplace(chip_id, std::move(*chip.extended_board_id));
     }
     // Placeholder ids are stable within the process but don't name a physical chip.
     chip_unique_ids.emplace(chip_id, chip.unique_id.value_or(static_cast<uint64_t>(chip_id) << 32));
@@ -370,6 +381,7 @@ void ClusterDescriptor::apply_chip_id_remapping(
     remap_map_keys(remapped->chip_pcie_lane_counts, desc->chip_pcie_lane_counts, old_to_new);
     remap_map_keys(remapped->harvesting_masks_map, desc->harvesting_masks_map, old_to_new);
     remap_map_keys(remapped->asic_locations, desc->asic_locations, old_to_new);
+    remap_map_keys(remapped->chip_extended_board_ids, desc->chip_extended_board_ids, old_to_new);
     remap_map_keys(remapped->active_eth_channels, desc->active_eth_channels, old_to_new);
     remap_map_keys(remapped->idle_eth_channels, desc->idle_eth_channels, old_to_new);
     remap_map_keys(
@@ -567,6 +579,7 @@ std::unique_ptr<ClusterDescriptor> ClusterDescriptor::create_constrained_cluster
     desc->fw_bundle_version = full_cluster_desc->fw_bundle_version;
 
     desc->chip_to_board_id = filter_chip_collection(full_cluster_desc->chip_to_board_id, visible_chips);
+    desc->chip_extended_board_ids = filter_chip_collection(full_cluster_desc->chip_extended_board_ids, visible_chips);
     for (const auto &[chip_id, board_id] : desc->chip_to_board_id) {
         desc->board_to_chips[board_id].insert(chip_id);
     }
@@ -710,15 +723,15 @@ std::unique_ptr<ClusterDescriptor> ClusterDescriptor::create_mock_cluster(
             // TODO (#450): Add Quasar configuration. Until the hardware spec is finalized
             // we leave all harvesting masks at 0 rather than borrowing Blackhole's silicon
             // example, which doesn't apply to Quasar's ETH layout.
-            board_type = BoardType::UNKNOWN;
+            board_type = BoardType::CUSTOM_BOARD;
             break;
         case tt::ARCH::BLACKHOLE:
-            board_type = BoardType::UNKNOWN;
+            board_type = BoardType::CUSTOM_BOARD;
             // Example value from silicon machine.
             harvesting_masks.eth_harvesting_mask = 0x120;
             break;
         default:
-            board_type = BoardType::UNKNOWN;
+            board_type = BoardType::CUSTOM_BOARD;
             log_error(LogUMD, "Unsupported architecture for mock cluster");
             break;
     }
@@ -881,16 +894,14 @@ void load_chips_from_connectivity_descriptor(const YAML::Node &yaml, ClusterDesc
 
             uint64_t board_id = boardEntry[0]["board_id"].as<std::uint64_t>();
             const std::string &board_type_str = boardEntry[1]["board_type"].as<std::string>();
-            BoardType board_type = board_type_from_string(board_type_str);
-
-            if (board_type == BoardType::UNKNOWN) {
-                log_warning(
-                    LogUMD,
-                    "Unknown board type '{}' for board id {}. "
-                    "Defaulting to UNKNOWN",
-                    board_type_str,
-                    board_id);
+            // A board UMD has no support for is described as custom_board, so any other unrecognized string is a
+            // mistake in the descriptor rather than a custom board.
+            if (board_type_name_map.count(to_lower(board_type_str)) == 0) {
+                UMD_THROW(
+                    error::RuntimeError,
+                    fmt::format("Unknown board type '{}' for board id {}.", board_type_str, board_id));
             }
+            BoardType board_type = board_type_from_string(board_type_str);
 
             for (const auto &chip_node : boardEntry[2]["chips"]) {
                 const ChipId chip_id = chip_node.as<ChipId>();
@@ -933,6 +944,12 @@ void load_chips_from_connectivity_descriptor(const YAML::Node &yaml, ClusterDesc
     if (yaml["asic_locations"]) {
         for (const auto &[chip, asic_location] : yaml["asic_locations"].as<std::map<int, uint64_t>>()) {
             described_chip(description, chip).asic_location = static_cast<uint8_t>(asic_location);
+        }
+    }
+
+    if (yaml["chip_extended_board_ids"]) {
+        for (const auto &[chip, extended_board_id] : yaml["chip_extended_board_ids"].as<std::map<int, std::string>>()) {
+            described_chip(description, chip).extended_board_id = extended_board_id;
         }
     }
 
@@ -988,7 +1005,7 @@ void fill_eth_channel_states(ClusterDescription &description) {
         const auto num_harvested_channels =
             static_cast<uint32_t>(CoordinateManager::get_num_harvested(chip.harvesting_masks.eth_harvesting_mask));
         const uint32_t num_channels =
-            ArchitectureImplementation::create(chip.arch)->get_num_eth_channels() - num_harvested_channels;
+            create_architecture_implementation(chip.arch)->get_num_eth_channels() - num_harvested_channels;
         for (uint32_t i = 0; i < num_channels; i++) {
             chip.idle_eth_channels.insert(i);
         }
@@ -1292,6 +1309,19 @@ std::string ClusterDescriptor::serialize() const {
     }
     out << YAML::EndMap;
 
+    // Only boards flashed with a 20-digit board ID have one, so descriptors of other systems leave the section out.
+    if (!chip_extended_board_ids.empty()) {
+        out << YAML::Key << "chip_extended_board_ids" << YAML::Value << YAML::BeginMap;
+        const std::map<ChipId, std::string> sorted_extended_board_ids(
+            chip_extended_board_ids.begin(), chip_extended_board_ids.end());
+        for (const auto &[chip_id, extended_board_id] : sorted_extended_board_ids) {
+            // UMD reads the value back as a string either way, but other YAML readers, such as Python's
+            // yaml.safe_load, would turn an ID made only of decimal digits into a number and drop leading zeros.
+            out << YAML::Key << chip_id << YAML::Value << YAML::DoubleQuoted << extended_board_id;
+        }
+        out << YAML::EndMap;
+    }
+
     out << YAML::Key << "chip_pci_bdfs" << YAML::Value << YAML::BeginMap;
     std::map<ChipId, std::string> pci_bdfs_map =
         std::map<ChipId, std::string>(chip_pci_bdfs.begin(), chip_pci_bdfs.end());
@@ -1382,6 +1412,14 @@ uint64_t ClusterDescriptor::get_board_id_for_chip(const ChipId chip) const {
     UMD_THROW(error::RuntimeError, fmt::format("Chip to board mapping for chip {} not found.", chip));
 }
 
+std::optional<std::string> ClusterDescriptor::get_extended_board_id_for_chip(const ChipId chip) const {
+    auto it = chip_extended_board_ids.find(chip);
+    if (it == chip_extended_board_ids.end()) {
+        return std::nullopt;
+    }
+    return it->second;
+}
+
 std::unordered_set<ChipId> ClusterDescriptor::get_board_chips(const uint64_t board_id) const {
     auto it = board_to_chips.find(board_id);
     if (it != board_to_chips.end()) {
@@ -1403,7 +1441,7 @@ bool ClusterDescriptor::verify_board_info_for_chips(bool check_chip_count) {
         for (const auto &[board_id, chips] : board_to_chips) {
             const BoardType board_type = get_board_type_from_board_id(board_id);
             // An unknown board has no expected chip count to check against.
-            if (board_type == BoardType::UNKNOWN) {
+            if (board_type == BoardType::CUSTOM_BOARD) {
                 continue;
             }
             const uint32_t number_chips_from_board = get_number_of_chips_from_board_type(board_type);
@@ -1448,7 +1486,7 @@ bool ClusterDescriptor::verify_harvesting_information() {
 
         const BoardType board_type = get_board_type(chip);
         // An unknown board has no expected harvesting to check against.
-        if (board_type == BoardType::UNKNOWN) {
+        if (board_type == BoardType::CUSTOM_BOARD) {
             continue;
         }
 

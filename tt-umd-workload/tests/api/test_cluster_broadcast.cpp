@@ -22,7 +22,6 @@
 #include "tests/test_utils/setup_risc_cores.hpp"
 #include "tt-umd-workload/chip/remote_chip.hpp"
 #include "tt-umd-workload/cluster.hpp"
-#include "tt-umd/simulation/simulator_info.hpp"
 #include "tt-umd/soc_descriptor.hpp"
 #include "tt-umd/tt_device/ethernet_broadcast.hpp"
 #include "tt-umd/tt_device/tt_device.hpp"
@@ -62,6 +61,28 @@ std::vector<uint32_t> payload(uint32_t num_words) {
         data[i] = 0xB0AD0000 + i;
     }
     return data;
+}
+
+// Broadcasts the data to the NOC0 cores the exclusions leave, and tells whether the Ethernet firmware delivered it: the
+// broadcast throws, having written nothing, when the firmware cannot deliver it exactly.
+bool delivered(
+    EthernetBroadcast& eth_broadcast,
+    const std::vector<uint32_t>& data,
+    std::set<size_t>& rows_to_exclude,
+    std::set<size_t>& cols_to_exclude) {
+    try {
+        eth_broadcast.broadcast_write_to_cluster(
+            data.data(),
+            data.size() * sizeof(uint32_t),
+            BROADCAST_ADDRESS,
+            {},
+            rows_to_exclude,
+            cols_to_exclude,
+            /*use_translated_coords=*/false);
+    } catch (const error::UmdException<error::RuntimeError>&) {
+        return false;
+    }
+    return true;
 }
 
 // Starts a Wormhole cluster and offers the zero / broadcast / read back steps every broadcast test uses.
@@ -302,7 +323,7 @@ TEST_P(ClusterBroadcastWriteRefusal, UnsupportedExclusionThrows) {
     std::set<size_t> cols_to_exclude = GetParam().cols_to_exclude;
 
     EXPECT_THROW(
-        (void)eth_broadcast.broadcast_write_to_cluster(
+        eth_broadcast.broadcast_write_to_cluster(
             &data,
             sizeof(data),
             BROADCAST_ADDRESS,
@@ -336,9 +357,9 @@ protected:
     void SetUp() override { start_cluster(/*num_host_mem_channels=*/1); }
 };
 
-// The Ethernet broadcast to one remote chip either reaches every Tensix core of that chip (returns true) or writes
-// nothing (returns false); silicon Ethernet firmware always delivers it.
-TEST_F(ClusterBroadcastWriteSingleRemote, ReportsWhatItWrote) {
+// The Ethernet broadcast to one remote chip either reaches every Tensix core of that chip or throws having written
+// nothing; silicon Ethernet firmware always delivers it.
+TEST_F(ClusterBroadcastWriteSingleRemote, DeliversOrWritesNothing) {
     const std::set<ChipId> remote_chips = cluster_->get_target_remote_device_ids();
     if (remote_chips.empty()) {
         GTEST_SKIP() << "The Ethernet broadcast for a single chip needs a remote chip.";
@@ -353,17 +374,10 @@ TEST_F(ClusterBroadcastWriteSingleRemote, ReportsWhatItWrote) {
     std::set<size_t> rows_to_exclude = NON_TENSIX_ROWS;
     std::set<size_t> cols_to_exclude = NON_TENSIX_COLS;
 
-    const bool broadcast = eth_broadcast.broadcast_write_to_cluster(
-        data.data(),
-        data.size() * sizeof(uint32_t),
-        BROADCAST_ADDRESS,
-        {},
-        rows_to_exclude,
-        cols_to_exclude,
-        /*use_translated_coords=*/false);
+    const bool broadcast = delivered(eth_broadcast, data, rows_to_exclude, cols_to_exclude);
     cluster_->wait_for_non_mmio_flush(chip);
 
-    if (!get_simulation_backend(*remote_chip->get_tt_device()).has_value()) {
+    if (!cluster_->get_simulation_connection().has_value()) {
         ASSERT_TRUE(broadcast);
     }
     expect_cores_hold(chip, tensix_cores_noc0(chip), broadcast ? data : zeros);
@@ -377,7 +391,7 @@ protected:
 // A cluster of one MMIO chip and its remote chips (an N300, a TTSim wh_x2) broadcasts the whole Tensix grid through
 // the gateway's Ethernet firmware, silicon and simulation alike. The firmware addresses chips by Ethernet coordinates,
 // so where the cluster description gives two chips the same coordinates (as UMD reads them on TTSim wh_x8, #4348) the
-// broadcast declines and writes nothing.
+// broadcast throws and writes nothing.
 TEST_F(ClusterBroadcastWriteFirmware, WholeTensixGridIsDeliveredByTheFirmware) {
     const std::set<ChipId> mmio_chips = cluster_->get_target_mmio_device_ids();
     const std::set<ChipId> remote_chips = cluster_->get_target_remote_device_ids();
@@ -405,14 +419,7 @@ TEST_F(ClusterBroadcastWriteFirmware, WholeTensixGridIsDeliveredByTheFirmware) {
     std::set<size_t> rows_to_exclude = NON_TENSIX_ROWS;
     std::set<size_t> cols_to_exclude = NON_TENSIX_COLS;
 
-    const bool broadcast = eth_broadcast.broadcast_write_to_cluster(
-        data.data(),
-        data.size() * sizeof(uint32_t),
-        BROADCAST_ADDRESS,
-        {},
-        rows_to_exclude,
-        cols_to_exclude,
-        /*use_translated_coords=*/false);
+    const bool broadcast = delivered(eth_broadcast, data, rows_to_exclude, cols_to_exclude);
     cluster_->wait_for_non_mmio_flush();
 
     ASSERT_EQ(broadcast, locations_are_unique);

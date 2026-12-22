@@ -13,7 +13,9 @@
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
+#include <map>
 #include <memory>
+#include <optional>
 #include <set>
 #include <stdexcept>
 
@@ -23,6 +25,9 @@
 #include "tt-umd/arch/blackhole_implementation.hpp"
 #include "tt-umd/arch/wormhole_implementation.hpp"
 #include "tt-umd/cluster_descriptor.hpp"
+#include "tt-umd/firmware/firmware_info_provider.hpp"
+#include "tt-umd/simulation/simulation_connector.hpp"
+#include "tt-umd/simulation/simulation_server_protocol.hpp"
 #include "tt-umd/simulation/simulator_info.hpp"
 #include "tt-umd/soc_descriptor.hpp"
 #include "tt-umd/tt_device/simulation_device_factory.hpp"
@@ -31,7 +36,6 @@
 #include "tt-umd/types/cluster_descriptor_types.hpp"
 #include "tt-umd/types/cluster_types.hpp"
 #include "tt-umd/types/core_coordinates.hpp"
-#include "tt-umd/types/simulation_backend_type.hpp"
 #include "tt-umd/utils/timeouts.hpp"
 
 using namespace tt::umd;
@@ -83,12 +87,16 @@ protected:
         return expected == nullptr ? 0 : std::atoi(expected);
     }
 
+    // Whether cluster's simulator, in this process or behind a simulation server, is TTSim.
+    static bool runs_on_ttsim(const Cluster& cluster) {
+        const std::optional<SimulationConnector::Connection> connection = cluster.get_simulation_connection();
+        return connection.has_value() && connection->backend == SimulationBackendType::TTSIM;
+    }
+
     // TTSim models ARC firmware for Wormhole and Blackhole only.
     static bool is_ttsim_with_arc(Cluster& cluster) {
-        TTDevice* device = cluster.get_tt_device(first_mmio_chip(cluster));
-        const tt::ARCH arch = device->get_arch();
-        return get_simulation_backend(*device) == SimulationBackendType::TTSIM &&
-               (arch == tt::ARCH::WORMHOLE_B0 || arch == tt::ARCH::BLACKHOLE);
+        const tt::ARCH arch = cluster.get_tt_device(first_mmio_chip(cluster))->get_arch();
+        return runs_on_ttsim(cluster) && (arch == tt::ARCH::WORMHOLE_B0 || arch == tt::ARCH::BLACKHOLE);
     }
 
     std::filesystem::path simulator_;
@@ -114,7 +122,7 @@ TEST_F(SimulatedClusterChips, MmioChipIsOnNoNumaNode) {
 TEST_F(SimulatedClusterChips, HostMemoryIsReachableAfterCloseAndStartAgain) {
     const std::unique_ptr<Cluster> cluster = open_cluster();
     Chip* chip = cluster->get_chip(first_mmio_chip(*cluster));
-    if (get_simulation_backend(*cluster->get_tt_device(first_mmio_chip(*cluster))) != SimulationBackendType::TTSIM) {
+    if (!runs_on_ttsim(*cluster)) {
         GTEST_SKIP() << "Only an in-process TTSim device brings host memory of its own.";
     }
     ASSERT_EQ(chip->get_num_host_channels(), 1u);
@@ -183,6 +191,38 @@ TEST_F(SimulatedClusterChips, SimulatedClusterGoesBusyAndIdle) {
 
     EXPECT_NO_THROW(cluster->set_clock_state(DevicePowerState::BUSY));
     EXPECT_NO_THROW(cluster->set_clock_state(DevicePowerState::LONG_IDLE));
+}
+
+// A simulated device that publishes no AICLK telemetry (Quasar TTSim, RTL) gives its chip no clock to report: the chip
+// reports 0, and closing it does not depend on one.
+class SimulatedClusterChipsWithoutAiclk : public SimulatedClusterChips {
+protected:
+    void SetUp() override {
+        SimulatedClusterChips::SetUp();
+        if (IsSkipped()) {
+            return;
+        }
+        cluster_ = open_cluster();
+        chip_ = first_mmio_chip(*cluster_);
+        if (cluster_->get_tt_device(chip_)->get_firmware_info_provider()->get_clock_freq() != std::nullopt) {
+            GTEST_SKIP() << "The simulated device publishes AICLK telemetry.";
+        }
+    }
+
+    std::unique_ptr<Cluster> cluster_;
+    tt::ChipId chip_ = 0;
+};
+
+TEST_F(SimulatedClusterChipsWithoutAiclk, ChipReportsClockZero) {
+    const std::map<int, int> clocks = cluster_->get_clocks();
+
+    EXPECT_EQ(clocks.at(chip_), 0);
+}
+
+TEST_F(SimulatedClusterChipsWithoutAiclk, StartedClusterCloses) {
+    cluster_->start_device({});
+
+    EXPECT_NO_THROW(cluster_->close_device());
 }
 
 // Deprecated, but tt-metal still hands a SIMULATION Cluster a mock descriptor of one chip of the simulator's

@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <map>
 #include <memory>
+#include <optional>
 #include <set>
 #include <tt-logger/tt-logger.hpp>
 #include <tuple>
@@ -19,11 +20,11 @@
 
 #include "simulation/simulation_backend.hpp"
 #include "tt-umd/arch/wormhole_implementation.hpp"
+#include "tt-umd/simulation/simulation_server_protocol.hpp"
 #include "tt-umd/tt_device/remote_communication.hpp"
 #include "tt-umd/types/arch.hpp"
 #include "tt-umd/types/cluster_descriptor_types.hpp"
 #include "tt-umd/types/noc_id.hpp"
-#include "tt-umd/types/simulation_backend_type.hpp"
 #include "tt-umd/utils/error.hpp"
 
 namespace tt::umd {
@@ -34,7 +35,9 @@ namespace tt::umd {
 // rows, which EthernetBroadcast cannot tell. So behind it only a NOC0 broadcast to every chip and precisely the Tensix
 // grid is delivered exactly: releases that ignore the header write exactly that, and those that honor it accept it.
 static bool delivers_only_whole_tensix_grid_broadcasts(TTDevice& gateway) {
-    return simulation_backend().get_backend_type(gateway) == SimulationBackendType::TTSIM;
+    const std::optional<SimulationBackend::DeviceConnection> connection =
+        simulation_backend().get_device_connection(gateway);
+    return connection.has_value() && connection->backend == SimulationBackendType::TTSIM;
 }
 
 static bool tensix_or_eth_in_broadcast(const std::set<size_t>& cols_to_exclude) {
@@ -311,7 +314,24 @@ bool EthernetBroadcast::firmware_delivers_exactly(
            rows_to_exclude_virtual == non_tensix_rows && cols_to_exclude_virtual == non_tensix_cols;
 }
 
-bool EthernetBroadcast::broadcast_write_to_cluster(
+void EthernetBroadcast::broadcast_write_to_cluster(
+    const void* mem_ptr,
+    size_t size_in_bytes,
+    uint64_t address,
+    const std::set<ChipId>& chips_to_exclude,
+    std::set<size_t>& rows_to_exclude,
+    std::set<size_t>& columns_to_exclude,
+    bool use_translated_coords) {
+    const bool delivered = try_broadcast_write_to_cluster(
+        mem_ptr, size_in_bytes, address, chips_to_exclude, rows_to_exclude, columns_to_exclude, use_translated_coords);
+    UMD_ASSERT(
+        delivered,
+        error::RuntimeError,
+        "The Ethernet firmware of the gateway chips cannot deliver this broadcast to exactly the requested chips and "
+        "cores.");
+}
+
+bool EthernetBroadcast::try_broadcast_write_to_cluster(
     const void* mem_ptr,
     size_t size_in_bytes,
     uint64_t address,

@@ -402,7 +402,7 @@ jobs:
       # TTSimDiscoveryTest checks the topology UMD derived against the image it came from: one MMIO chip
       # per host-visible PCI endpoint, chips beyond those reached over ethernet, and harvesting read from
       # telemetry rather than assumed. It skips itself on any image with a cluster_descriptor.yaml beside
-      # it, and on Quasar, which TTSim models without ARC or Ethernet.
+      # it. A Quasar image has no Ethernet to walk, so its remote-chip checks have nothing to check.
       #
       # TT_UMD_SIM_EXPECTED_CHIPS is how many chips each image models, which only the job staging it
       # knows. Without it the remote half of the test passes vacuously on a discovery that found the MMIO
@@ -476,6 +476,15 @@ jobs:
         run: |
           tt-metal/tt_metal/third_party/umd/build/test/umd/api/api_tests --gtest_filter="TTSimEnumeratedGalaxy.*"
 
+      - name: Run UMD TTSimDiscoveryTest on tt-sim quasar
+        timeout-minutes: 1
+        env:
+          TT_UMD_SIMULATOR: ${{ github.workspace }}/sim_qsr/libttsim.so
+          TT_UMD_SIM_EXPECTED_CHIPS: 1
+        run: |
+          tt-metal/tt_metal/third_party/umd/build/test/umd/api/api_tests \
+            --gtest_filter="TTSimDiscoveryTest.*:TTSimDeclaredTopology.*:TTSimEnumeratedTopology.*"
+
       - name: Run UMD TTSimDeviceIOFixture on tt-sim blackhole
         timeout-minutes: 1
         env:
@@ -513,7 +522,7 @@ jobs:
         run: |
           tt-metal/tt_metal/third_party/umd/build/test/umd/api/api_tests --gtest_filter="$DEVICE_IO_TESTS"
 
-      # TTSim models no topology for Quasar, so discovery gives it one chip unless one is declared
+      # The Quasar image is one chip, enumerated as an unconnected chip unless a topology is declared
       # (TTSimDeclaredQuasar). RtlBuildTargetDevices needs no simulator: the chips it selects of a
       # scratch RTL build are refused before one is launched.
       - name: Run UMD one-chip simulator discovery on tt-sim quasar

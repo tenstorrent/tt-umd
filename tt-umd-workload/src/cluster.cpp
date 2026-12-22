@@ -507,12 +507,10 @@ Cluster::Cluster(ClusterOptions options) {
 #endif
             if (options.cluster_descriptor == nullptr) {
                 // A TTSim image's topology is TopologyDiscovery's to find, whether a cluster_descriptor.yaml beside
-                // the image declares it or the image is enumerated and its Ethernet links walked. TTSim models no
-                // ARC or Ethernet for Quasar, so there is nothing to discover from: a Quasar image keeps the mock
-                // descriptor below. Lifting the exclusion is #3404.
+                // the image declares it or the image is enumerated and its Ethernet links walked.
                 const bool is_ttsim_build =
                     options.chip_type == ChipType::SIMULATION && options.simulator_directory.extension() == ".so";
-                if (is_ttsim_build && get_simulator_arch(options.simulator_directory) != tt::ARCH::QUASAR) {
+                if (is_ttsim_build) {
                     TopologyDiscoveryOptions discovery_options = options.topology_discovery_options;
                     SimulationDiscoveryOptions simulation_options;
                     simulation_options.simulator_path = options.simulator_directory.string();

@@ -95,7 +95,7 @@ inline size_t find_pattern_mismatch(const void* src, size_t size, uint32_t seed,
     return NO_MISMATCH;
 }
 
-// Runs the DRISC data mover program on DRISC (0,0) of the first card, for the length of one test.
+// Runs the DRISC data mover program (tests/drisc/program) on DRISC (0,0) of the first card, for the length of one test.
 //
 // Skips unless TT_UMD_DRISC_ELF names the program, the card is a Blackhole with (0,0) free and the IOMMU is on: the
 // host buffers are pinned in 4 KiB pages, which needs the IOMMU.

@@ -20,8 +20,8 @@ class IoWindow;
 class TTDevice;
 
 /**
- * L1 layout and host protocol of the DRISC data mover program, ABI v6. The program keeps its side in its layout.h;
- * keep the two in sync.
+ * L1 layout and host protocol of the DRISC data mover program, ABI v6. The program keeps its side in
+ * tests/drisc/program/layout.h; keep the two in sync.
  *
  * The host fills the configuration fields of Ctrl, then submits a command by writing it to ring slot n % RING_SLOTS
  * with seq = n and raising Ctrl::doorbell to n + 1. The program completes commands in order and, once their data is

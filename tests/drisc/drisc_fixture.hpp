@@ -315,7 +315,7 @@ protected:
             GTEST_SKIP() << "DRISCs exist only on Blackhole.";
         }
         tt_device_->set_power_state(PowerState::HIGH);
-        tt_device_->init_tt_device();
+        tt_device_->init_device();
         // The power state leaves AICLK alone; the program's throughput depends on it being at its maximum.
         tt_device_->set_clock_state(ClockState::BUSY);
         ASSERT_NO_FATAL_FAILURE(check_drisc_is_free());
@@ -362,9 +362,9 @@ protected:
     }
 
     // A pinned host buffer the DRISC can reach through its NOC address, held until the program has stopped.
-    SysmemBuffer& host_buffer(size_t size) {
+    SystemMemoryBuffer& host_buffer(size_t size) {
         host_buffers_.push_back(tt_device_->get_system_memory_allocator()->allocate_buffer(size, true));
-        SysmemBuffer& buffer = *host_buffers_.back();
+        SystemMemoryBuffer& buffer = *host_buffers_.back();
         // The program's NOC address registers carry address bits 35:0 and bit 60, the host memory window.
         const uint64_t noc_address = buffer.get_noc_address().value();
         if ((noc_address >> 32) & ~0x1000'000FULL) {
@@ -451,12 +451,12 @@ protected:
     void fill_dram(uint64_t addr, uint32_t size, uint32_t seed, uint64_t pattern_offset = 0) {
         std::vector<uint32_t> words(size / sizeof(uint32_t));
         fill_pattern(words.data(), size, seed, pattern_offset);
-        tt_device_->write_to_device(words.data(), BANK0_ENDPOINT, addr, size);
+        tt_device_->write_data(words.data(), BANK0_ENDPOINT, addr, size);
     }
 
     size_t find_dram_mismatch(uint64_t addr, uint32_t size, uint32_t seed, uint64_t pattern_offset = 0) {
         std::vector<uint32_t> words(size / sizeof(uint32_t));
-        tt_device_->read_from_device(words.data(), BANK0_ENDPOINT, addr, size);
+        tt_device_->read_data(words.data(), BANK0_ENDPOINT, addr, size);
         return find_pattern_mismatch(words.data(), size, seed, pattern_offset);
     }
 
@@ -511,7 +511,7 @@ protected:
     }
 
     std::unique_ptr<TTDevice> tt_device_;
-    SysmemBuffer* done_buf_ = nullptr;
+    SystemMemoryBuffer* done_buf_ = nullptr;
 
 private:
     // Refuses to run unless (0,0) is bank 0's free subchannel and bank 0 is enabled.
@@ -534,18 +534,18 @@ private:
         tt_device_->assert_risc_reset(DRISC_CORE, RiscType::BRISC, HOST_NOC);
 
         const std::vector<uint8_t> zeros(L1_SIZE, 0);
-        tt_device_->write_to_device(zeros.data(), DRISC_CORE, L1_NOC_BASE, zeros.size(), HOST_NOC);
-        tt_device_->write_to_device(
+        tt_device_->write_data(zeros.data(), DRISC_CORE, L1_NOC_BASE, zeros.size(), HOST_NOC);
+        tt_device_->write_data(
             image.bytes.data(), DRISC_CORE, L1_NOC_BASE + mover::CODE_BASE, image.bytes.size(), HOST_NOC);
         std::vector<uint8_t> readback(L1_SIZE, 0xA5);
-        tt_device_->read_from_device(readback.data(), DRISC_CORE, L1_NOC_BASE, readback.size(), HOST_NOC);
+        tt_device_->read_data(readback.data(), DRISC_CORE, L1_NOC_BASE, readback.size(), HOST_NOC);
         std::vector<uint8_t> expected = zeros;
         std::copy(image.bytes.begin(), image.bytes.end(), expected.begin() + mover::CODE_BASE);
         ASSERT_EQ(readback, expected) << "DRISC L1 does not read back as loaded.";
 
-        tt_device_->write_to_device_reg(&image.entry, DRISC_CORE, RESET_PC_ADDR, sizeof(image.entry), HOST_NOC);
+        tt_device_->write_ctrl(&image.entry, DRISC_CORE, RESET_PC_ADDR, sizeof(image.entry), HOST_NOC);
         uint32_t reset_pc = 0;
-        tt_device_->read_from_device_reg(&reset_pc, DRISC_CORE, RESET_PC_ADDR, sizeof(reset_pc), HOST_NOC);
+        tt_device_->read_ctrl(&reset_pc, DRISC_CORE, RESET_PC_ADDR, sizeof(reset_pc), HOST_NOC);
         ASSERT_EQ(reset_pc, image.entry);
 
         tt_device_->deassert_risc_reset(DRISC_CORE, RiscType::BRISC, false, HOST_NOC);
@@ -553,12 +553,12 @@ private:
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
         uint32_t magic = 0;
         do {
-            tt_device_->read_from_device(&magic, DRISC_CORE, L1_NOC_BASE + mover::CTRL_BASE, sizeof(magic), HOST_NOC);
+            tt_device_->read_data(&magic, DRISC_CORE, L1_NOC_BASE + mover::CTRL_BASE, sizeof(magic), HOST_NOC);
         } while (magic != mover::MAGIC_ALIVE && std::chrono::steady_clock::now() < deadline);
         ASSERT_EQ(magic, mover::MAGIC_ALIVE)
             << (magic == mover::MAGIC_BOOT ? "The program did not finish starting up." : "The program never started.");
         uint32_t abi_version = 0;
-        tt_device_->read_from_device(
+        tt_device_->read_data(
             &abi_version,
             DRISC_CORE,
             L1_NOC_BASE + mover::CTRL_BASE + offsetof(mover::Ctrl, abi),
@@ -590,7 +590,7 @@ private:
 
     std::unique_ptr<IoWindow> uc_;
     std::unique_ptr<IoWindow> wc_;
-    std::vector<std::unique_ptr<SysmemBuffer>> host_buffers_;
+    std::vector<std::unique_ptr<SystemMemoryBuffer>> host_buffers_;
     bool drisc_released_ = false;
     uint32_t issued_ = 0;
     uint32_t kicks_ = 0;

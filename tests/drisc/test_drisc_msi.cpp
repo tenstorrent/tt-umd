@@ -82,7 +82,7 @@ TEST(DriscArcMsi, EachMessageRaisesOneInterrupt) {
     if (tt_device->get_arch() != tt::ARCH::BLACKHOLE) {
         GTEST_SKIP() << "SEND_PCIE_MSI is a Blackhole firmware message.";
     }
-    tt_device->init_tt_device();
+    tt_device->init_device();
     const int64_t before = interrupt_count();
 
     for (int i = 0; i < MSI_COUNT; i++) {
@@ -109,7 +109,7 @@ TEST_P(DriscRawWriteTest, LandsAsExactlyFourBytes) {
     constexpr size_t WINDOW_START = 0x400;
     constexpr size_t WINDOW_END = 0x600;
     constexpr uint32_t VALUE = 0x1234'5678;
-    SysmemBuffer& page = host_buffer(PAGE_SIZE);
+    SystemMemoryBuffer& page = host_buffer(PAGE_SIZE);
     std::memset(page.get_va(), UNTOUCHED, PAGE_SIZE);
     const uint64_t addr =
         path == HostPath::BUS_ADDRESS ? page.get_iova(offset) : page.get_noc_address().value() + offset;
@@ -182,7 +182,7 @@ TEST_F(DriscMsiTest, EachRawWriteRaisesOneInterrupt) {
 // by then the done record is visible.
 TEST_F(DriscMsiTest, WakeTicketArmedBeforeSubmit) {
     constexpr uint32_t SIZE = 64 * 1024 * 1024;  // Long enough to see the interrupt wait for it.
-    SysmemBuffer& host = host_buffer(SIZE);
+    SystemMemoryBuffer& host = host_buffer(SIZE);
     const int64_t before = interrupt_count();
     arm_wake(1);
     std::this_thread::sleep_for(SETTLE);
@@ -201,7 +201,7 @@ TEST_F(DriscMsiTest, WakeTicketArmedBeforeSubmit) {
 // A waiter that arms its ticket after the command is done still gets its interrupt: the race between checking and
 // arming cannot lose a wake-up.
 TEST_F(DriscMsiTest, WakeTicketArmedAfterDone) {
-    SysmemBuffer& host = host_buffer(1024 * 1024);
+    SystemMemoryBuffer& host = host_buffer(1024 * 1024);
     ASSERT_TRUE(run({command(mover::OP_D2H, 1024 * 1024, READ_SRC, host.get_noc_address().value())}));
     const int64_t before = interrupt_count();
 
@@ -215,7 +215,7 @@ TEST_F(DriscMsiTest, WakeTicketArmedAfterDone) {
 // A ticket on the last of a full ring of queued commands raises one interrupt for all of them.
 TEST_F(DriscMsiTest, WakeTicketForLastOfQueuedCommands) {
     constexpr uint32_t SIZE = 1024 * 1024;
-    SysmemBuffer& host = host_buffer(mover::RING_SLOTS * SIZE);
+    SystemMemoryBuffer& host = host_buffer(mover::RING_SLOTS * SIZE);
     std::vector<mover::Cmd> cmds;
     for (uint32_t i = 0; i < mover::RING_SLOTS; i++) {
         cmds.push_back(

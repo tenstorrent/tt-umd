@@ -583,9 +583,9 @@ Cluster::Cluster(ClusterOptions options) {
                     break;
                 }
 
-                // The mock descriptor below (an RTL build without a layout, a Quasar TTSim image) builds each chip
-                // from the soc_descriptor.yaml the simulator ships; without one, from the architecture the cluster
-                // descriptor records for it.
+                // The mock descriptor below (an RTL build without a layout) builds each chip from the
+                // soc_descriptor.yaml the simulator ships; without one, from the architecture the cluster descriptor
+                // records for it.
                 if (options.topology_discovery_options.soc_descriptor_path.empty() &&
                     options.chip_type == ChipType::SIMULATION) {
                     options.topology_discovery_options.soc_descriptor_path =

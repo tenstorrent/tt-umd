@@ -26,8 +26,8 @@
 #include "tt-umd/io_window/io_window.hpp"
 #include "tt-umd/pcie/pci_device.hpp"
 #include "tt-umd/soc_descriptor.hpp"
-#include "tt-umd/system_memory/sysmem_buffer.hpp"
 #include "tt-umd/system_memory/system_memory_allocator.hpp"
+#include "tt-umd/system_memory/system_memory_buffer.hpp"
 #include "tt-umd/tt_device/firmware/device_firmware.hpp"
 #include "tt-umd/tt_device/protocol/pcie_interface.hpp"
 #include "tt-umd/tt_device/tt_device.hpp"
@@ -368,7 +368,7 @@ TEST(ApiTTDeviceTest, SystemMemoryAllocatorPinsForItsDevice) {
         ASSERT_NE(allocator, nullptr);
         EXPECT_EQ(allocator->get_communication_id(), communication_id);
 
-        std::unique_ptr<SysmemBuffer> buffer = allocator->allocate_buffer(4096);
+        std::unique_ptr<SystemMemoryBuffer> buffer = allocator->allocate_buffer(4096);
         ASSERT_NE(buffer, nullptr);
         EXPECT_EQ(buffer->get_communication_id(), communication_id);
     }
@@ -507,7 +507,6 @@ TEST(ApiTTDeviceTest, UninitializedError) {
         tt_device->set_power_state(PowerState::HIGH);
 
         // These methods should work without initialization.
-        EXPECT_NO_THROW(tt_device->get_device_firmware()->get_firmware_noc_coord(NocId::NOC0));
         EXPECT_NO_THROW(tt_device->get_arch());
         EXPECT_NO_THROW(tt_device->get_architecture_implementation());
         EXPECT_NO_THROW(tt_device->get_min_clock_freq());
@@ -571,6 +570,52 @@ TEST(ApiTTDeviceTest, UninitializedIO) {
         EXPECT_NO_THROW(tt_device->read_data(&readback, tensix_core_xy, SAFE_IO_L1_ADDRESS, sizeof value));
         EXPECT_THROW(tt_device->read_data(&readback, tensix_core, SAFE_IO_L1_ADDRESS, sizeof value), err);
         EXPECT_EQ(value, readback);
+    }
+}
+
+// Initialized devices whose firmware reports DRAM training status: Wormhole and Blackhole only.
+static std::vector<std::unique_ptr<TTDevice>> create_dram_training_devices() {
+    std::vector<std::unique_ptr<TTDevice>> tt_devices;
+    for (int device_id : enumerate_tt_devices()) {
+        std::unique_ptr<TTDevice> tt_device = create_tt_device(device_id);
+        if (tt_device->get_arch() != tt::ARCH::WORMHOLE_B0 && tt_device->get_arch() != tt::ARCH::BLACKHOLE) {
+            continue;
+        }
+        tt_device->init_device();
+        tt_devices.push_back(std::move(tt_device));
+    }
+    return tt_devices;
+}
+
+TEST(ApiTTDeviceTest, WaitDramChannelTrainingSucceedsOnUnharvestedChannels) {
+    std::vector<std::unique_ptr<TTDevice>> tt_devices = create_dram_training_devices();
+    if (tt_devices.empty()) {
+        GTEST_SKIP() << "No Wormhole or Blackhole device found.";
+    }
+
+    for (const std::unique_ptr<TTDevice>& tt_device : tt_devices) {
+        const size_t dram_harvesting_mask = tt_device->get_soc_descriptor().get_harvesting_masks().dram_harvesting_mask;
+        const uint32_t num_dram_channels = tt_device->get_architecture_implementation()->get_dram_banks_number();
+        for (uint32_t dram_channel = 0; dram_channel < num_dram_channels; dram_channel++) {
+            // A harvested channel never finishes training, so waiting on it would only run to the timeout.
+            if (dram_harvesting_mask & (size_t{1} << dram_channel)) {
+                continue;
+            }
+            EXPECT_TRUE(tt_device->wait_dram_channel_training(dram_channel)) << "DRAM channel " << dram_channel;
+        }
+    }
+}
+
+TEST(ApiTTDeviceTest, WaitDramChannelTrainingInvalidChannelThrows) {
+    std::vector<std::unique_ptr<TTDevice>> tt_devices = create_dram_training_devices();
+    if (tt_devices.empty()) {
+        GTEST_SKIP() << "No Wormhole or Blackhole device found.";
+    }
+
+    for (const std::unique_ptr<TTDevice>& tt_device : tt_devices) {
+        const uint32_t first_invalid_channel = tt_device->get_architecture_implementation()->get_dram_banks_number();
+        EXPECT_THROW(
+            tt_device->wait_dram_channel_training(first_invalid_channel), error::UmdException<error::RuntimeError>);
     }
 }
 

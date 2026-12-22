@@ -12,6 +12,7 @@
 
 #include "tests/test_utils/protocol_mocks.hpp"
 #include "tt-umd/arch/architecture_implementation.hpp"
+#include "tt-umd/arch/architecture_implementation_factory.hpp"
 #include "tt-umd/tt_device/hang_detection/hang_detector.hpp"
 #include "tt-umd/tt_device/tt_device.hpp"
 #include "tt-umd/tt_device/tt_device_error.hpp"
@@ -30,12 +31,12 @@ using ::testing::NiceMock;
 namespace {
 
 // Supplies only the firmware component, which is all the firmware-backed TTDevice calls reach. The
-// firmware is opened over JTAG so that its ARC register reads land on the protocol's register path.
+// firmware is opened as remote so that its ARC register reads land on the protocol's register path.
 class FirmwareOnlyModel : public TTDeviceModel {
 public:
     FirmwareOnlyModel() :
-        architecture_impl_(ArchitectureImplementation::create(tt::ARCH::WORMHOLE_B0)),
-        firmware_(&protocol_, nullptr, &jtag_, nullptr, architecture_impl_.get(), /*kmd_lock_available=*/false) {}
+        architecture_impl_(create_architecture_implementation(tt::ARCH::WORMHOLE_B0)),
+        firmware_(&protocol_, nullptr, &remote_, architecture_impl_.get(), /*kmd_lock_available=*/false) {}
 
     DeviceProtocol *get_device_protocol() override { return &protocol_; }
 
@@ -58,7 +59,7 @@ public:
     NiceMock<MockDeviceProtocol> protocol_;
 
 private:
-    NiceMock<MockJtagInterface> jtag_;
+    NiceMock<MockRemoteInterface> remote_;
     std::unique_ptr<ArchitectureImplementation> architecture_impl_;
     WormholeDeviceFirmware firmware_;
 };

@@ -16,7 +16,7 @@
 #include <vector>
 
 #include "tt-umd-utils/internal/tracy.hpp"
-#include "tt-umd/arch/architecture_implementation.hpp"
+#include "tt-umd/arch/architecture_implementation_factory.hpp"
 #include "tt-umd/tt_device/firmware/device_firmware.hpp"
 #include "tt-umd/tt_device/tt_device.hpp"
 #include "tt-umd/types/arch.hpp"
@@ -34,7 +34,7 @@ Chip::Chip(const ChipInfo chip_info, tt::ARCH arch) : chip_info_(chip_info) { se
 
 // TODO: This will be moved to LocalChip.
 void Chip::set_default_params(ARCH arch) {
-    auto arch_impl = ArchitectureImplementation::create(arch);
+    auto arch_impl = create_architecture_implementation(arch);
 
     // Default initialize l1_address_params based on detected arch.
     l1_address_params = arch_impl->get_l1_address_params();
@@ -52,11 +52,11 @@ void Chip::set_barrier_address_params(const BarrierAddressParams& barrier_addres
 const ChipInfo& Chip::get_chip_info() { return chip_info_; }
 
 // Only a chip whose host memory is pinned for its own DMA engine can serve these.
-void Chip::dma_write_zero_copy(const SysmemBuffer&, size_t, size_t, CoreCoord, uint64_t) {
+void Chip::dma_write_zero_copy(const SystemMemoryBuffer&, size_t, size_t, CoreCoord, uint64_t) {
     UMD_THROW(error::RuntimeError, "Zero-copy DMA is not available on this chip.");
 }
 
-void Chip::dma_read_zero_copy(SysmemBuffer&, size_t, size_t, CoreCoord, uint64_t) {
+void Chip::dma_read_zero_copy(SystemMemoryBuffer&, size_t, size_t, CoreCoord, uint64_t) {
     UMD_THROW(error::RuntimeError, "Zero-copy DMA is not available on this chip.");
 }
 

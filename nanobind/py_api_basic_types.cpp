@@ -65,7 +65,7 @@ void bind_basic_types(nb::module_ &m) {
         .value("SATURN", tt::IpVariant::SATURN)
         .value("TRINITY", tt::IpVariant::TRINITY);
 
-    nb::enum_<RiscType>(m, "RiscType")
+    nb::enum_<RiscType>(m, "RiscType", nb::is_flag())
         .value("NONE", RiscType::NONE)
         .value("ALL", RiscType::ALL)
         .value("ALL_TRISCS", RiscType::ALL_TRISCS)

@@ -33,11 +33,11 @@ namespace tt::umd {
  * - An RTL simulator build with an ip_layout.yaml has one chip per device of the layout, in device
  *   id order, all served by one run of the simulator, each on its own sockets. Each device is built
  *   from the SoC descriptor the layout gives it.
- * - A Wormhole or Blackhole TTSim image without a declaration is asked which endpoints it exposes,
- *   a device is opened for each, and their Ethernet links are walked as on silicon.
- * - Any other simulator (an RTL build without an ip_layout.yaml, a Quasar TTSim image without a
- *   declaration) is one chip, chip 0, of the simulator's architecture, with NOC translation enabled
- *   for TTSim and disabled for RTL.
+ * - A TTSim image without a declaration is asked which endpoints it exposes, a device is opened for
+ *   each, and their Ethernet links are walked as on silicon. A Quasar image has no Ethernet or
+ *   firmware to walk, so each of its devices is an unconnected chip without a unique id.
+ * - An RTL build without an ip_layout.yaml is one chip, chip 0, of the simulator's architecture,
+ *   with NOC translation disabled.
  * - A server directory, where another process hosting a simulator serves its chips over per-chip
  *   sockets, is attached to as a client: discovery returns the topology the server serves, and for
  *   each of its chips a device that drives the server's device for that chip over the chip's
@@ -47,7 +47,7 @@ namespace tt::umd {
  *   topology. The server owns the simulator and the devices' host memory, so soc_descriptor_path,
  *   num_host_mem_channels and launch_simulator do not apply.
  *
- * The devices of an ip_layout.yaml and of a one-chip simulator are initialized too. Their
+ * The devices of an ip_layout.yaml and of a one-chip RTL build are initialized too. Their
  * simulators model no firmware, so each device reports the chip it was built as and keeps its SoC
  * descriptor, and device_init_failure_action does not apply. The devices of a server directory are
  * returned as opened: they are the server's own to initialize.
@@ -95,7 +95,7 @@ struct SimulationDiscoveryOptions {
      * error::RuntimeError for an id that names none of the simulator's chips. When the selection
      * leaves chips out, the returned descriptor and devices number the selected chips from 0,
      * MMIO-capable chips first, and both use the same ids. A declared topology, an ip_layout.yaml
-     * and a one-chip simulator name their chips up front, so the chips left out are never opened
+     * and a one-chip RTL build name their chips up front, so the chips left out are never opened
      * and other processes may open them; an enumerated TTSim image is opened whole to walk it, and
      * a server directory is attached to whole. Only the selected chips of a server directory need a
      * live socket.

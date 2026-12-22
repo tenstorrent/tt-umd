@@ -403,11 +403,13 @@ DiscoveredTopology open_declared_simulation_topology(
     return std::make_pair(std::move(healthy_selection), std::move(devices));
 }
 
-// The topology of a simulator whose chips are known only by their count: each is the only chip of its own board and
-// has its own endpoint, its unique id is its position, and its board and harvesting are the placeholders of a mock
-// cluster. The caller's cluster id is stamped as on any discovered topology.
-std::unique_ptr<ClusterDescriptor> create_counted_simulation_topology(
-    size_t num_chips, tt::ARCH arch, bool noc_translation_enabled, const TopologyDiscoveryOptions& options) {
+// The topology of an RTL simulator whose chips are known only by their count: each is the only chip of its own board
+// and has its own endpoint, its unique id is its position, and its board and harvesting are the placeholders of a mock
+// cluster. RTL simulation runs without NOC translation. The caller's cluster id is stamped as on any discovered
+// topology.
+std::unique_ptr<ClusterDescriptor> create_counted_rtl_topology(
+    size_t num_chips, tt::ARCH arch, const TopologyDiscoveryOptions& options) {
+    constexpr bool noc_translation_enabled = false;
     ClusterDescription description;
     description.cluster_id = utils::resolve_cluster_id(options.cluster_id);
     std::unordered_set<ChipId> chip_ids;
@@ -441,11 +443,10 @@ std::unique_ptr<ClusterDescriptor> create_counted_simulation_topology(
 DiscoveredTopology discover_ip_layout_simulation_topology(
     const TopologyDiscoveryOptions& options, const std::vector<std::string>& layout_soc_descriptor_paths) {
     const SimulationDiscoveryOptions& simulation = *options.simulation;
-    // The layout's chip ids are the devices' positions in it. RTL simulation runs without NOC translation.
-    const std::unique_ptr<ClusterDescriptor> layout_topology = create_counted_simulation_topology(
+    // The layout's chip ids are the devices' positions in it.
+    const std::unique_ptr<ClusterDescriptor> layout_topology = create_counted_rtl_topology(
         layout_soc_descriptor_paths.size(),
         SocArchDescriptor::get_arch_from_path(layout_soc_descriptor_paths.front()),
-        /*noc_translation_enabled=*/false,
         options);
     std::unique_ptr<ClusterDescriptor> cluster_desc = select_simulated_chips(*layout_topology, simulation);
 
@@ -468,15 +469,13 @@ DiscoveredTopology discover_ip_layout_simulation_topology(
     return std::make_pair(std::move(cluster_desc), std::move(devices));
 }
 
-// A simulator that neither declares its chips nor can be enumerated models one chip, of the simulator's architecture.
-// NOC translation is what its backend runs with: on for TTSim, off for RTL.
-DiscoveredTopology discover_one_chip_simulation_topology(
-    const TopologyDiscoveryOptions& options, SimulationBackendType backend) {
+// An RTL simulator build without an ip_layout.yaml neither declares its chips nor can be enumerated: it models one
+// chip, of the simulator's architecture.
+DiscoveredTopology discover_one_chip_rtl_topology(const TopologyDiscoveryOptions& options) {
     const SimulationDiscoveryOptions& simulation = *options.simulation;
     const std::string soc_descriptor_path = resolve_soc_descriptor_path(options);
-    const tt::ARCH arch = get_simulated_chip_arch(options, backend);
-    const std::unique_ptr<ClusterDescriptor> one_chip_topology = create_counted_simulation_topology(
-        1, arch, /*noc_translation_enabled=*/backend == SimulationBackendType::TTSIM, options);
+    const tt::ARCH arch = get_simulated_chip_arch(options, SimulationBackendType::RTL);
+    const std::unique_ptr<ClusterDescriptor> one_chip_topology = create_counted_rtl_topology(1, arch, options);
     std::unique_ptr<ClusterDescriptor> cluster_desc = select_simulated_chips(*one_chip_topology, simulation);
 
     constexpr ChipId chip_id = 0;
@@ -635,15 +634,11 @@ std::pair<std::unique_ptr<ClusterDescriptor>, std::map<ChipId, std::unique_ptr<T
                     load_cluster_description_yaml(cluster_descriptor_path),
                     cluster_descriptor_path.string());
             }
-            // TTSim models no ARC or Ethernet for Quasar, so its image has nothing to walk (#3404).
-            if (simulation_backend().get_simulator_arch(simulator_path) == tt::ARCH::QUASAR) {
-                return discover_one_chip_simulation_topology(options_stateful_noc, backend);
-            }
         } else {
             const std::vector<std::string> layout_soc_descriptor_paths =
                 simulation_backend().get_ip_layout_soc_descriptor_paths(simulator_path);
             if (layout_soc_descriptor_paths.empty()) {
-                return discover_one_chip_simulation_topology(options_stateful_noc, backend);
+                return discover_one_chip_rtl_topology(options_stateful_noc);
             }
             return discover_ip_layout_simulation_topology(options_stateful_noc, layout_soc_descriptor_paths);
         }
@@ -1014,7 +1009,7 @@ std::unique_ptr<ClusterDescriptor> TopologyDiscoveryBase::fill_cluster_descripto
         ChipInfo chip_info = tt_device->get_chip_info(options.noc);
         chip.board_type = chip_info.board_type;
         chip.board_id = chip_info.board_id;
-        chip.extended_board_id = tt_device->get_firmware_info_provider()->get_extended_board_id(options.noc);
+        chip.extended_board_id = get_extended_board_id(tt_device.get());
         chip.noc_translation_enabled = chip_info.noc_translation_enabled;
         chip.harvesting_masks = chip_info.harvesting_masks;
         chip.asic_location = chip_info.asic_location;
@@ -1128,6 +1123,10 @@ std::vector<CoreCoord> TopologyDiscoveryBase::get_discoverable_eth_cores(TTDevic
         return {};
     }
     return tt_device->get_soc_descriptor().get_cores(CoreType::ETH);
+}
+
+std::optional<std::string> TopologyDiscoveryBase::get_extended_board_id(TTDevice* tt_device) {
+    return tt_device->get_firmware_info_provider()->get_extended_board_id(options.noc);
 }
 
 void TopologyDiscoveryBase::verify_fw_bundle_version(TTDevice* tt_device, uint64_t asic_id) {

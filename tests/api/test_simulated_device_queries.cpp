@@ -22,11 +22,9 @@
 #include "tt-umd/cluster_descriptor.hpp"
 #include "tt-umd/firmware/firmware_info_provider.hpp"
 #include "tt-umd/simulation/simulation_connector.hpp"
-#include "tt-umd/simulation/simulator_info.hpp"
 #include "tt-umd/topology/topology_discovery.hpp"
 #include "tt-umd/tt_device/tt_device.hpp"
 #include "tt-umd/types/arch.hpp"
-#include "tt-umd/types/simulation_backend_type.hpp"
 #include "tt-umd/utils/semver.hpp"
 
 using namespace tt::umd;
@@ -35,12 +33,14 @@ using tt::umd::test_utils::simulation_discovery_options;
 
 namespace {
 
-// Whether UMD reads firmware telemetry from the simulator backing device: TTSim models it for Wormhole and Blackhole,
-// while Quasar TTSim and RTL devices report no AICLK. Selects which clock test applies to the simulator under test.
+// Whether UMD reads firmware telemetry from device, which runs on the simulator TT_UMD_SIMULATOR names: TTSim (a .so)
+// models it for Wormhole and Blackhole, while Quasar TTSim and RTL devices report no AICLK. Selects which clock test
+// applies to the simulator under test.
 bool reports_firmware_telemetry(const TTDevice& device) {
+    const char* simulator_path = std::getenv("TT_UMD_SIMULATOR");
+    const bool runs_on_ttsim = simulator_path != nullptr && std::filesystem::path(simulator_path).extension() == ".so";
     const tt::ARCH arch = device.get_soc_descriptor().arch;
-    return get_simulation_backend(device) == SimulationBackendType::TTSIM &&
-           (arch == tt::ARCH::WORMHOLE_B0 || arch == tt::ARCH::BLACKHOLE);
+    return runs_on_ttsim && (arch == tt::ARCH::WORMHOLE_B0 || arch == tt::ARCH::BLACKHOLE);
 }
 
 }  // namespace

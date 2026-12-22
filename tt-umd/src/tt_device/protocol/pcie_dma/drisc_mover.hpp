@@ -20,14 +20,16 @@ class IoWindow;
 class TTDevice;
 
 /**
- * L1 layout and host protocol of the DRISC data mover program, ABI v5. The program keeps its side in its layout.h;
+ * L1 layout and host protocol of the DRISC data mover program, ABI v6. The program keeps its side in its layout.h;
  * keep the two in sync.
  *
  * The host fills the configuration fields of Ctrl, then submits a command by writing it to ring slot n % RING_SLOTS
  * with seq = n and raising Ctrl::doorbell to n + 1. The program completes commands in order and, once their data is
  * acknowledged (R) or in DRAM (W), writes a Done record to host memory. A raw write is a 4 B NOC write of Wake::data to
  * (PCIe tile, Wake::addr), which is how a device raises an MSI; it is sent once per Wake::kick increment, or once when
- * command Wake::wake is done.
+ * command Wake::wake is done. Done::wake follows Done::done, except that once the program has failed it is raised to
+ * the armed ticket, whose raw write is then sent: a host sleeping until Done::wake reaches its ticket wakes and finds
+ * the failure.
  *
  * Host addresses take one of two forms, both decoded by the PCIe tile from bits 57:0 and bit 60: an IOVA (bit 60
  * clear), passed upstream untranslated, or a NOC window address (bit 60 set), translated by one of the KMD's iATU
@@ -35,7 +37,7 @@ class TTDevice;
  */
 namespace drisc_mover {
 
-inline constexpr uint32_t VERSION = 5;
+inline constexpr uint32_t VERSION = 6;
 /** The host address bits the program sends: 57:0 and 60. */
 inline constexpr uint64_t HOST_ADDRESS_MASK = 0x13FF'FFFF'FFFF'FFFFULL;
 inline constexpr uint32_t CTRL_BASE = 0x40;
@@ -126,10 +128,12 @@ struct Done {
     uint32_t ticks_hi;
     uint32_t wall_lo;
     uint32_t wall_hi;
-    uint32_t rsvd[8];
+    uint32_t wake;
+    uint32_t rsvd[7];
 };
 
 static_assert(sizeof(Done) == 64);
+static_assert(offsetof(Done, wake) == 0x20);
 
 struct Wake {
     // Host.

@@ -198,7 +198,8 @@ void DriscDmaQueue::wait_for_done(uint32_t target, steady_clock::time_point dead
         }
         tt_wait_counter_cmd_t cmd{};
         cmd.buf_index = DONE_BUF_INDEX;
-        cmd.offset = offsetof(drisc_mover::Done, done);
+        // The wake count follows the done count, and is raised to the ticket if the program fails first.
+        cmd.offset = offsetof(drisc_mover::Done, wake);
         cmd.target = target;
         cmd.timeout_ms = static_cast<uint32_t>(std::clamp<int64_t>(
             std::chrono::ceil<milliseconds>(deadline - now).count(), 1, TT_WAIT_COUNTER_MAX_TIMEOUT_MS));

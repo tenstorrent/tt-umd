@@ -116,6 +116,46 @@ INSTANTIATE_TEST_SUITE_P(
         return std::string(bus_address ? "BusAddress" : "NocWindow") + "_" + std::to_string(std::get<1>(info.param));
     });
 
+// After a failure, the done count never reaches a ticket armed for the failed command. The program then raises the
+// done record's wake count to the ticket and sends the ticket's raw write anyway, whether the ticket was armed before
+// the failure or after it. So a host sleeping until the wake count reaches its ticket wakes, and finds the failure.
+enum class Armed { BEFORE_FAILURE, AFTER_FAILURE };
+
+class DriscFailedTicketTest : public DriscTest, public ::testing::WithParamInterface<Armed> {};
+
+TEST_P(DriscFailedTicketTest, RaisesWakeCountAndSendsRawWrite) {
+    constexpr uint32_t TICKET = 1;  // The test's first command, the bad one.
+    constexpr uint32_t VALUE = 0x600D'F00D;
+    constexpr uint32_t ERR_ARGS = 2;
+    SysmemBuffer& page = host_buffer(4096);
+    std::memset(page.get_va(), UNTOUCHED, 4096);
+    set_raw_write_target(page.get_iova(), VALUE);
+    if (GetParam() == Armed::BEFORE_FAILURE) {
+        arm_wake(TICKET);
+    }
+
+    // 100 B is not a multiple of 64.
+    submit({command(mover::OP_D2H, 100, READ_SRC, page.get_noc_address().value())});
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(1);
+    while (done_record()->status == mover::STATUS_OK && std::chrono::steady_clock::now() < deadline) {
+    }
+    if (GetParam() == Armed::AFTER_FAILURE) {
+        arm_wake(TICKET);
+    }
+    ASSERT_TRUE(wait_raw_writes_acked());
+    std::this_thread::sleep_for(SETTLE);
+
+    EXPECT_EQ(done_record()->status, ERR_ARGS);
+    EXPECT_EQ(done_record()->done, 0u);
+    EXPECT_EQ(done_record()->wake, TICKET);
+    EXPECT_EQ(*static_cast<volatile uint32_t*>(page.get_va()), VALUE);
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    Drisc, DriscFailedTicketTest, ::testing::Values(Armed::BEFORE_FAILURE, Armed::AFTER_FAILURE), [](const auto& info) {
+        return info.param == Armed::BEFORE_FAILURE ? "BeforeFailure" : "AfterFailure";
+    });
+
 // Raw writes aimed at the MSI address from TT_UMD_MSI_ADDR and TT_UMD_MSI_DATA: the values the host wrote into the
 // card's MSI capability, which only root can read (sudo setpci -s <bdf> 0x54.l 0x58.l 0x5c.w). With interrupt
 // remapping they stay fixed while the KMD keeps its interrupt; without it they change when the interrupt moves to

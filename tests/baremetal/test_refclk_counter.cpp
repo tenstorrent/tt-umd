@@ -33,8 +33,8 @@ protected:
     // The Blackhole PCIe tile x-coordinate that has the direct AXI path to ARC.
     static constexpr uint32_t PCIE_X_ARC_OVER_AXI = 11;
 
-    // The firmware names its ARC message lock after the device id, so the mock reports one that no
-    // real device has, keeping the lock apart from a real device's.
+    // SimulationDeviceLocks names its locks after the protocol's device id; an id no simulated device
+    // has keeps them apart from a real run's, should a case ever take one.
     static constexpr int UNUSED_DEVICE_ID = 4244;
 
     RefclkCounterTest() : architecture_impl_(create_architecture_implementation(GetParam())) {

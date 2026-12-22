@@ -64,8 +64,7 @@ public:
 
     DeviceProtocol *get_device_protocol() override;
 
-    // Serving a PcieInterface obliges this: TTDevice runs its bus-hang check during startup
-    // whenever one is present, and refuses to proceed without a detector to ask.
+    // TTDevice runs its startup NOC hang check through this.
     HangDetector *get_hang_detector() override;
 
     DeviceFirmware *get_device_firmware() override;

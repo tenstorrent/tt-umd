@@ -27,6 +27,10 @@ class TTDevice;
  * wait() spins on the program's done count for a short while, then sleeps on the driver's counter wait until the
  * program raises an MSI. Reads come from bank 0 only; writes throw. submit() blocks while the program's command ring
  * is full.
+ *
+ * A device reset that a sleeping wait sees makes every later call throw, and destruction leaves the device alone. A
+ * reset the queue has not seen yet is not caught: like the rest of UMD, the queue must not be used once the device has
+ * been reset.
  */
 class DriscDmaQueue : public DmaQueue {
 public:
@@ -88,6 +92,9 @@ private:
 
     bool program_failed() const;
 
+    // Marks the queue unusable after the driver reported a reset, and forgets the program, which the reset stopped.
+    [[noreturn]] void lose_device();
+
     TTDevice* tt_device_;
     std::chrono::nanoseconds spin_time_;
     // The queue's own driver handle: it owns the done page and the counter waits on it.
@@ -98,6 +105,7 @@ private:
     IoUring ring_;
     std::deque<Batch> batches_;
     bool failed_ = false;
+    bool lost_ = false;
 };
 
 }  // namespace tt::umd

@@ -84,7 +84,7 @@ DriscDmaQueue::DriscDmaQueue(TTDevice* tt_device, const std::string& elf_path, s
 DriscDmaQueue::~DriscDmaQueue() {
     // Stopping the program cuts off batches in flight, whose destinations the caller may free right after.
     try {
-        if (!batches_.empty() && !failed_) {
+        if (!batches_.empty() && !failed_ && !lost_) {
             wait_for_done(batches_.back().end, steady_clock::now() + DRAIN_TIMEOUT);
             if (!reached(batches_.back().end)) {
                 log_warning(LogUMD, "DRISC DMA reads still in flight after {} s are cut off.", DRAIN_TIMEOUT.count());
@@ -100,6 +100,7 @@ void DriscDmaQueue::submit(const std::vector<DmaWrite>& /*writes*/, uint64_t /*t
 }
 
 void DriscDmaQueue::submit(const std::vector<DmaRead>& reads, uint64_t tag) {
+    UMD_ASSERT(!lost_, error::RuntimeError, "The device was reset; this DMA queue can't be used any more.");
     failed_ = failed_ || program_failed();
     UMD_ASSERT(!failed_, error::RuntimeError, "The DRISC program stopped on an error; create a new DMA queue.");
     UMD_ASSERT(!reads.empty(), error::RuntimeError, "A batch needs at least one read.");
@@ -131,6 +132,7 @@ void DriscDmaQueue::submit(const std::vector<DmaRead>& reads, uint64_t tag) {
 }
 
 std::vector<DmaCompletion> DriscDmaQueue::wait(milliseconds timeout) {
+    UMD_ASSERT(!lost_, error::RuntimeError, "The device was reset; this DMA queue can't be used any more.");
     std::vector<DmaCompletion> completions;
     collect(completions);
     if (completions.empty() && !batches_.empty() && timeout.count() > 0) {
@@ -208,6 +210,9 @@ void DriscDmaQueue::wait_for_done(uint32_t target, steady_clock::time_point dead
             ring_.wait(milliseconds(cmd.timeout_ms) + COUNTER_WAIT_SLACK);
         UMD_ASSERT(!completions.empty(), error::RuntimeError, "The driver's counter wait outlived its timeout.");
         const int32_t wait_result = completions.front().result;
+        if (wait_result == -ENODEV) {
+            lose_device();
+        }
         UMD_ASSERT(
             wait_result == 0 || wait_result == -ETIMEDOUT,
             error::RuntimeError,
@@ -225,5 +230,11 @@ bool DriscDmaQueue::reached(uint32_t target) const {
 }
 
 bool DriscDmaQueue::program_failed() const { return done()->status != drisc_mover::STATUS_OK; }
+
+void DriscDmaQueue::lose_device() {
+    lost_ = true;
+    mover_->abandon();
+    UMD_THROW(error::RuntimeError, "The device was reset; this DMA queue can't be used any more.");
+}
 
 }  // namespace tt::umd

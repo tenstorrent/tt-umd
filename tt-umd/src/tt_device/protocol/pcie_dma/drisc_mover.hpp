@@ -236,6 +236,12 @@ public:
     /** Whether the DRISC is out of reset. */
     bool running() const { return running_; }
 
+    /**
+     * Forgets the program without touching the device again, for after the device was reset: the reset stopped the
+     * program, and the device's windows are gone, so stop() could not run.
+     */
+    void abandon() { running_ = false; }
+
     /** Takes effect from the next command that starts with no transaction in flight. */
     void configure(const TxnConfig& config);
 

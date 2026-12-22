@@ -36,6 +36,7 @@
 #include "tt-umd/tt_device/dma_queue.hpp"
 #include "tt-umd/types/blackhole_arc.hpp"
 #include "tt-umd/utils/error.hpp"
+#include "tt-umd/warm_reset.hpp"
 #include "tt_device/protocol/pcie_dma/drisc_dma_queue.hpp"
 
 using namespace tt::umd;
@@ -63,7 +64,10 @@ bool driver_has_counter_wait(int pci_device_id) {
     return has_counter_wait;
 }
 
-// Tests that disturb more than the DRISC: they let IOMMU faults happen. They run only when this is set to 1.
+using QueueError = error::UmdException<error::RuntimeError>;
+
+// Tests that disturb more than the DRISC: they reset the card or let IOMMU faults happen. They run only when this is
+// set to 1.
 constexpr const char* ENV_DISRUPTIVE = "TT_UMD_DRISC_DISRUPTIVE";
 // Set in a child process: the write end of the pipe on which it tells its parent it is ready.
 constexpr const char* ENV_CHILD_FD = "TT_UMD_DRISC_CHILD_FD";
@@ -123,6 +127,14 @@ public:
         pid_ = -1;
     }
 
+    // The child's exit status, once it has exited.
+    int wait_exit() {
+        int status = 0;
+        waitpid(pid_, &status, 0);
+        pid_ = -1;
+        return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+    }
+
 private:
     pid_t pid_ = -1;
     int ready_fd_ = -1;
@@ -176,6 +188,11 @@ protected:
         // The program writes to the host buffers until the queue is gone.
         queue_.reset();
         host_buffers_.clear();
+        if (device_reset_) {
+            // A reset took the device's windows away, so any access through them would fault. Leak the device.
+            [[maybe_unused]] TTDevice* leaked = tt_device_.release();
+            return;
+        }
         tt_device_->set_clock_state(ClockState::IDLE);
         tt_device_->set_power_state(PowerState::LOW);
     }
@@ -216,6 +233,8 @@ protected:
 
     std::unique_ptr<TTDevice> tt_device_;
     std::unique_ptr<DmaQueue> queue_;
+    // Set once the test has reset the device: teardown then leaves it alone.
+    bool device_reset_ = false;
 
 private:
     std::vector<std::unique_ptr<SysmemBuffer>> host_buffers_;
@@ -302,14 +321,12 @@ TEST_F(DriscDmaQueueTest, ZeroTimeoutCollectsOnlyFinishedBatches) {
 }
 
 TEST_F(DriscDmaQueueTest, WritesAreRefused) {
-    EXPECT_THROW(
-        queue_->submit(std::vector<DmaWrite>{{0x1000, SRC, 64, BANK0_ENDPOINT}}, TAG),
-        error::UmdException<error::RuntimeError>);
+    EXPECT_THROW(queue_->submit(std::vector<DmaWrite>{{0x1000, SRC, 64, BANK0_ENDPOINT}}, TAG), QueueError);
 }
 
 // The DRISC runs one program, so a device has one queue at a time.
 TEST_F(DriscDmaQueueTest, SecondQueueIsRefused) {
-    EXPECT_THROW(static_cast<void>(tt_device_->create_dma_queue()), error::UmdException<error::RuntimeError>);
+    EXPECT_THROW(static_cast<void>(tt_device_->create_dma_queue()), QueueError);
 }
 
 // Many reads back to back with waits that always sleep: each time submit() finds the ring full it arms a ticket and
@@ -400,12 +417,21 @@ TEST_F(DriscDmaQueueChild, ReadsUntilKilled) {
     }
 }
 
+// Child of ResetWhileSleeping: resets the card.
+TEST(DriscDmaQueueResetChild, ResetsDevice) {
+    if (!is_child()) {
+        GTEST_SKIP() << "Runs only as the child of DriscDmaQueueDisruptiveTest.ResetWhileSleeping.";
+    }
+    tell_parent_ready();
+    EXPECT_TRUE(WarmReset::warm_reset_chip_id({0}));
+}
+
 class DriscDmaQueueDisruptiveTest : public DriscDmaQueueTest {
 protected:
     void SetUp() override {
         const char* disruptive = std::getenv(ENV_DISRUPTIVE);
         if (disruptive == nullptr || std::string(disruptive) != "1" || is_child()) {
-            GTEST_SKIP() << "Set " << ENV_DISRUPTIVE << "=1 to allow IOMMU faults.";
+            GTEST_SKIP() << "Set " << ENV_DISRUPTIVE << "=1 to reset the card and allow IOMMU faults.";
         }
         DriscDmaQueueTest::SetUp();
     }
@@ -469,6 +495,34 @@ TEST_F(DriscDmaQueueDisruptiveTest, OwnerKilledMidRead) {
     EXPECT_EQ(find_pattern_mismatch(data, SIZE, SEED, SRC), NO_MISMATCH);
 }
 
+// A device reset while a wait sleeps: the driver fails the wait, the queue reports the reset and refuses any further
+// use, and tearing it down leaves the device alone.
+TEST_F(DriscDmaQueueDisruptiveTest, ResetWhileSleeping) {
+    constexpr size_t SIZE = size_t{1} << 30;
+    use_spin_time(std::chrono::nanoseconds(0));
+    uint64_t iova = 0;
+    host_buffer(SIZE, &iova);
+    ChildProcess resetter("DriscDmaQueueResetChild.ResetsDevice");
+    ASSERT_TRUE(resetter.wait_ready(60s)) << "The resetting child did not start.";
+    device_reset_ = true;
+
+    // Reads back to back, 19 ms each, so that a wait is asleep when the reset comes.
+    std::string error;
+    const auto deadline = std::chrono::steady_clock::now() + 60s;
+    try {
+        for (uint64_t batch = 0; std::chrono::steady_clock::now() < deadline; batch++) {
+            queue_->submit(std::vector<DmaRead>{{iova, 0, SIZE, BANK0_ENDPOINT}}, batch);
+            queue_->wait(5s);
+        }
+    } catch (const QueueError& e) {
+        error = e.what();
+    }
+
+    EXPECT_NE(error.find("reset"), std::string::npos) << "No reset reported; error: " << error;
+    EXPECT_THROW(queue_->wait(0ms), QueueError);
+    EXPECT_EQ(resetter.wait_exit(), 0) << "The reset failed.";
+}
+
 struct RejectedBatch {
     std::string name;
     std::vector<DmaRead> reads;
@@ -477,9 +531,7 @@ struct RejectedBatch {
 class DriscDmaQueueRejectTest : public DriscDmaQueueTest, public ::testing::WithParamInterface<RejectedBatch> {};
 
 // A batch the program can't run is refused before any of it is queued.
-TEST_P(DriscDmaQueueRejectTest, SubmitThrows) {
-    EXPECT_THROW(queue_->submit(GetParam().reads, TAG), error::UmdException<error::RuntimeError>);
-}
+TEST_P(DriscDmaQueueRejectTest, SubmitThrows) { EXPECT_THROW(queue_->submit(GetParam().reads, TAG), QueueError); }
 
 INSTANTIATE_TEST_SUITE_P(
     Drisc,

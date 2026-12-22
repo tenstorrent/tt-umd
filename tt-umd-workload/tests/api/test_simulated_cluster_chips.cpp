@@ -14,6 +14,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <set>
 #include <stdexcept>
 
@@ -23,6 +24,8 @@
 #include "tt-umd/arch/blackhole_implementation.hpp"
 #include "tt-umd/arch/wormhole_implementation.hpp"
 #include "tt-umd/cluster_descriptor.hpp"
+#include "tt-umd/simulation/simulation_connector.hpp"
+#include "tt-umd/simulation/simulation_server_protocol.hpp"
 #include "tt-umd/simulation/simulator_info.hpp"
 #include "tt-umd/soc_descriptor.hpp"
 #include "tt-umd/tt_device/simulation_device_factory.hpp"
@@ -31,7 +34,6 @@
 #include "tt-umd/types/cluster_descriptor_types.hpp"
 #include "tt-umd/types/cluster_types.hpp"
 #include "tt-umd/types/core_coordinates.hpp"
-#include "tt-umd/types/simulation_backend_type.hpp"
 #include "tt-umd/utils/timeouts.hpp"
 
 using namespace tt::umd;
@@ -83,12 +85,16 @@ protected:
         return expected == nullptr ? 0 : std::atoi(expected);
     }
 
+    // Whether cluster's simulator, in this process or behind a simulation server, is TTSim.
+    static bool runs_on_ttsim(const Cluster& cluster) {
+        const std::optional<SimulationConnector::Connection> connection = cluster.get_simulation_connection();
+        return connection.has_value() && connection->backend == SimulationBackendType::TTSIM;
+    }
+
     // TTSim models ARC firmware for Wormhole and Blackhole only.
     static bool is_ttsim_with_arc(Cluster& cluster) {
-        TTDevice* device = cluster.get_tt_device(first_mmio_chip(cluster));
-        const tt::ARCH arch = device->get_arch();
-        return get_simulation_backend(*device) == SimulationBackendType::TTSIM &&
-               (arch == tt::ARCH::WORMHOLE_B0 || arch == tt::ARCH::BLACKHOLE);
+        const tt::ARCH arch = cluster.get_tt_device(first_mmio_chip(cluster))->get_arch();
+        return runs_on_ttsim(cluster) && (arch == tt::ARCH::WORMHOLE_B0 || arch == tt::ARCH::BLACKHOLE);
     }
 
     std::filesystem::path simulator_;
@@ -114,7 +120,7 @@ TEST_F(SimulatedClusterChips, MmioChipIsOnNoNumaNode) {
 TEST_F(SimulatedClusterChips, HostMemoryIsReachableAfterCloseAndStartAgain) {
     const std::unique_ptr<Cluster> cluster = open_cluster();
     Chip* chip = cluster->get_chip(first_mmio_chip(*cluster));
-    if (get_simulation_backend(*cluster->get_tt_device(first_mmio_chip(*cluster))) != SimulationBackendType::TTSIM) {
+    if (!runs_on_ttsim(*cluster)) {
         GTEST_SKIP() << "Only an in-process TTSim device brings host memory of its own.";
     }
     ASSERT_EQ(chip->get_num_host_channels(), 1u);

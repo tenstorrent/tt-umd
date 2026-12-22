@@ -9,18 +9,19 @@
 #include <fmt/format.h>
 
 #include <limits>
+#include <optional>
 #include <tt-logger/tt-logger.hpp>
 #include <utility>
 
 #include "register_access.hpp"
 #include "simulation/simulation_backend.hpp"
 #include "tt-umd/arch/wormhole_implementation.hpp"
+#include "tt-umd/simulation/simulation_server_protocol.hpp"
 #include "tt-umd/tt_device/ethernet_broadcast.hpp"
 #include "tt-umd/tt_device/remote_communication.hpp"
 #include "tt-umd/tt_device/tt_device.hpp"
 #include "tt-umd/types/arch.hpp"
 #include "tt-umd/types/noc_id.hpp"
-#include "tt-umd/types/simulation_backend_type.hpp"
 #include "tt-umd/utils/error.hpp"
 
 namespace tt::umd {
@@ -29,7 +30,9 @@ namespace {
 
 // TTSim's Ethernet firmware writes a broadcast to every Tensix of the targeted chip and ignores the exclusion masks.
 bool ethernet_broadcast_ignores_exclusion_masks(TTDevice& gateway) {
-    return simulation_backend().get_backend_type(gateway) == SimulationBackendType::TTSIM;
+    const std::optional<SimulationBackend::DeviceConnection> connection =
+        simulation_backend().get_device_connection(gateway);
+    return connection.has_value() && connection->backend == SimulationBackendType::TTSIM;
 }
 
 // The remote wire API carries the size as uint32_t; reject a transfer that would wrap instead of

@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "tt-umd/soc_descriptor.hpp"
+#include "tt-umd/system_memory/system_memory_buffer.hpp"
 #include "tt-umd/tt_device/tt_device.hpp"
 #include "tt-umd/types/cluster_descriptor_types.hpp"
 #include "tt-umd/types/cluster_types.hpp"
@@ -28,8 +29,6 @@ namespace tt::umd {
 
 class HostMemChannels;
 class TTDevice;
-class SysmemBuffer;
-class SysmemManager;
 class SystemMemoryAllocator;
 struct CoreCoord;
 
@@ -57,8 +56,6 @@ public:
 
     // Returns the allocator for host memory this chip's device can reach, or nullptr if it has no host memory access.
     virtual SystemMemoryAllocator* get_system_memory_allocator() = 0;
-
-    [[deprecated("Use get_system_memory_allocator() instead.")]] SysmemManager* get_sysmem_manager();
 
     /**
      * Returns this chip's host memory channels, or nullptr for a chip that has none. The pointer stays valid for
@@ -88,13 +85,14 @@ public:
      * zero-copy DMA.
      */
     virtual void dma_write_zero_copy(
-        const SysmemBuffer& buffer, size_t offset, size_t size, CoreCoord core, uint64_t addr);
+        const SystemMemoryBuffer& buffer, size_t offset, size_t size, CoreCoord core, uint64_t addr);
 
     /**
      * Zero-copy DMA of @p size bytes from @p addr on @p core into @p buffer at @p offset, over the thread's selected
      * NOC. Throws as dma_write_zero_copy() does, and also if the buffer is read-only to the device.
      */
-    virtual void dma_read_zero_copy(SysmemBuffer& buffer, size_t offset, size_t size, CoreCoord core, uint64_t addr);
+    virtual void dma_read_zero_copy(
+        SystemMemoryBuffer& buffer, size_t offset, size_t size, CoreCoord core, uint64_t addr);
 
     virtual void noc_multicast_write(
         const void* src, size_t size, CoreCoord core_start, CoreCoord core_end, uint64_t addr);

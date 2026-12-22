@@ -1,0 +1,51 @@
+grid:
+  x_size: 2
+  y_size: 3
+
+arc:
+  []
+
+pcie:
+  []
+
+dram:
+  [[0-2], [1-2]]
+
+eth:
+  []
+
+functional_workers:
+  [0-0, 1-0]
+
+harvested_workers:
+  []
+
+router_only:
+  []
+
+dispatch:
+  [0-1, 1-1]
+
+worker_l1_size:
+  4194304
+
+dram_bank_size:
+  1073741824
+
+eth_l1_size:
+  0
+
+arch_name: QUASAR
+
+ip_variant: horizon
+
+features:
+  unpacker:
+    version: 1
+    inline_srca_trans_without_srca_trans_instr: False
+  math:
+    dst_size_alignment: 32768
+  packer:
+    version: 1
+  overlay:
+    version: 1

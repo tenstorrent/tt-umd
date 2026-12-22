@@ -25,6 +25,8 @@
 
 #include "arch/tlb_window_size.hpp"
 #include "pcie/io_window_reconfigure.hpp"
+#include "pcie/power_state.hpp"
+#include "tt-kmd-lib/tt_kmd_lib.h"
 #include "tt-umd-utils/internal/host.hpp"
 #include "tt-umd-utils/internal/polling.hpp"
 #include "tt-umd/arch/architecture_implementation.hpp"
@@ -32,13 +34,12 @@
 #include "tt-umd/io_window/io_window.hpp"
 #include "tt-umd/pcie/pci_device.hpp"
 #include "tt-umd/pcie/silicon_tlb_window.hpp"
-#include "tt-umd/pcie/tlb_window.hpp"
 #include "tt-umd/types/arch.hpp"
-#include "tt-umd/types/power_state.hpp"
 #include "tt-umd/types/tlb.hpp"
 #include "tt-umd/utils/timeouts.hpp"
 #include "tt_device/protocol/pcie_dma/blackhole_dma_transfer.hpp"
 #include "tt_device/protocol/pcie_dma/wormhole_dma_transfer.hpp"
+#include "tt_device/protocol/pcie_peer_window.hpp"
 #include "utils.hpp"
 
 namespace tt::umd {
@@ -93,45 +94,49 @@ PcieProtocol::~PcieProtocol() {
     }
 }
 
-TlbWindow* PcieProtocol::get_cached_tlb_window() {
-    if (cached_tlb_window_ == nullptr) {
-        cached_tlb_window_ = std::make_unique<SiliconTlbWindow>(
-            pci_device_->allocate_tlb(
-                get_architecture_tlbs(pci_device_->get_arch()).cached_window_size, TlbMapping::UC),
+SiliconTlbWindow* PcieProtocol::get_cached_window(std::unique_ptr<SiliconTlbWindow>& window, TlbMapping mapping) {
+    if (window == nullptr) {
+        auto silicon_window = std::make_unique<SiliconTlbWindow>(
+            pci_device_->allocate_tlb(get_architecture_tlbs(pci_device_->get_arch()).cached_window_size, mapping),
             tlb_data{},
             static_cast<IoSafety>(use_safe_api_));
-        cached_tlb_window_->set_io_timeout_hang_check(io_timeout_hang_check_);
+        silicon_window->set_io_timeout_hang_check(io_timeout_hang_check_);
+        window = std::move(silicon_window);
     }
-    return cached_tlb_window_.get();
+    return window.get();
 }
+
+SiliconTlbWindow* PcieProtocol::get_cached_wc_window() { return get_cached_window(cached_wc_window_, TlbMapping::WC); }
+
+SiliconTlbWindow* PcieProtocol::get_cached_uc_window() { return get_cached_window(cached_uc_window_, TlbMapping::UC); }
 
 void PcieProtocol::write_data(
     const void* mem_ptr, tt_xy_pair core, uint64_t addr, size_t size, NocId noc_id, IoOrdering ordering) {
-    // The cached window carries the per-op MMIO timeout veto (built from its configured NOC + the wired
+    // The cached windows carry the per-op MMIO timeout veto (built from each one's configured NOC + the wired
     // hang check) and the installed safe-I/O policy; see SiliconTlbWindow. The reconfigure call sets the
     // NOC before the transfer runs.
-    std::lock_guard<std::mutex> lock(io_lock_);
-    write_block_reconfigure(*get_cached_tlb_window(), mem_ptr, core, addr, size, noc_id, ordering);
+    std::lock_guard<std::mutex> lock(wc_io_lock_);
+    write_block_reconfigure(*get_cached_wc_window(), mem_ptr, core, addr, size, noc_id, ordering);
 }
 
 void PcieProtocol::read_data(
     void* mem_ptr, tt_xy_pair core, uint64_t addr, size_t size, NocId noc_id, IoOrdering ordering) {
-    std::lock_guard<std::mutex> lock(io_lock_);
-    read_block_reconfigure(*get_cached_tlb_window(), mem_ptr, core, addr, size, noc_id, ordering);
+    std::lock_guard<std::mutex> lock(wc_io_lock_);
+    read_block_reconfigure(*get_cached_wc_window(), mem_ptr, core, addr, size, noc_id, ordering);
 }
 
 void PcieProtocol::write_ctrl(
     const void* mem_ptr, tt_xy_pair core, uint64_t addr, size_t size, NocId noc_id, RegisterAccessWidth width) {
     validate_register_access(addr, size, width);
-    std::lock_guard<std::mutex> lock(io_lock_);
-    write_register_reconfigure(*get_cached_tlb_window(), mem_ptr, core, addr, size, noc_id, width);
+    std::lock_guard<std::mutex> lock(uc_io_lock_);
+    write_register_reconfigure(*get_cached_uc_window(), mem_ptr, core, addr, size, noc_id, width);
 }
 
 void PcieProtocol::read_ctrl(
     void* mem_ptr, tt_xy_pair core, uint64_t addr, size_t size, NocId noc_id, RegisterAccessWidth width) {
     validate_register_access(addr, size, width);
-    std::lock_guard<std::mutex> lock(io_lock_);
-    read_register_reconfigure(*get_cached_tlb_window(), mem_ptr, core, addr, size, noc_id, width);
+    std::lock_guard<std::mutex> lock(uc_io_lock_);
+    read_register_reconfigure(*get_cached_uc_window(), mem_ptr, core, addr, size, noc_id, width);
 }
 
 bool PcieProtocol::write_to_core_range(
@@ -142,15 +147,20 @@ bool PcieProtocol::write_to_core_range(
 
 int PcieProtocol::get_mmio_id() { return pci_device_->get_device_num(); }
 
-// PCIDevice takes a bool, so the requested state is narrowed here rather than in the interface.
 void PcieProtocol::set_power_state(PowerState state) {
-    pci_device_->set_power_state(/*busy=*/state == PowerState::HIGH);
+    pci_device_->update_power_flags(BUSY_POWER_FLAGS, state == PowerState::HIGH ? BUSY_POWER_FLAGS : 0);
+}
+
+bool PcieProtocol::supports_power_state_requests() const { return pci_device_->supports_power_state_requests(); }
+
+void PcieProtocol::set_power_state(uint16_t flags, uint16_t valid_flags) {
+    pci_device_->update_power_flags(valid_flags, flags);
 }
 
 void PcieProtocol::noc_multicast_write(
     const void* src, size_t size, tt_xy_pair core_start, tt_xy_pair core_end, uint64_t addr, NocId noc_id) {
-    std::lock_guard<std::mutex> lock(io_lock_);
-    noc_multicast_write_reconfigure(*get_cached_tlb_window(), src, size, core_start, core_end, addr, noc_id);
+    std::lock_guard<std::mutex> lock(uc_io_lock_);
+    noc_multicast_write_reconfigure(*get_cached_uc_window(), src, size, core_start, core_end, addr, noc_id);
 }
 
 void PcieProtocol::bar_write32(uint32_t addr, uint32_t data) {
@@ -177,6 +187,21 @@ std::optional<uint32_t> PcieProtocol::get_lane_count() const {
 
 std::optional<int> PcieProtocol::get_physical_slot() const { return pci_device_->get_device_info().physical_slot; }
 
+PcieDeviceInfo PcieProtocol::get_device_info() const {
+    const PciDeviceInfo info = pci_device_->get_device_info();
+    return PcieDeviceInfo{
+        .domain = info.pci_domain,
+        .bus = info.pci_bus,
+        .device = info.pci_device,
+        .function = info.pci_function,
+        .subsystem_id = info.subsystem_id,
+        .numa_node = pci_device_->get_numa_node(),
+        .physical_slot = info.physical_slot,
+        .lane_count = info.get_current_link_width(),
+        .iommu_enabled = pci_device_->is_iommu_enabled(),
+    };
+}
+
 std::unique_ptr<SiliconTlbWindow> PcieProtocol::allocate_tlb_window(size_t size, TlbMapping mapping) {
     if (size != 0) {
         return std::make_unique<SiliconTlbWindow>(pci_device_->allocate_tlb(size, mapping));
@@ -202,9 +227,9 @@ std::unique_ptr<IoWindow> PcieProtocol::create_io_window(
 }
 
 std::function<uint32_t(tt_xy_pair, uint64_t, NocId)> PcieProtocol::make_noc_probe_reader() {
-    // Not the cached window: the hang check runs inside a timed-out op that holds it under io_lock_. Any
+    // Not a cached window: the hang check runs inside a timed-out op that holds one under its IO lock. Any
     // size reaches a register, so the smallest window still free is taken.
-    std::shared_ptr<TlbWindow> window = allocate_tlb_window(0, TlbMapping::UC);
+    std::shared_ptr<SiliconTlbWindow> window = allocate_tlb_window(0, TlbMapping::UC);
 
     auto window_lock = std::make_shared<std::mutex>();
     return [window, window_lock](tt_xy_pair core, uint64_t addr, NocId noc) -> uint32_t {
@@ -267,7 +292,7 @@ int PcieProtocol::export_window(tt_xy_pair core, uint64_t addr, size_t size, IoO
     config.x_end = core.x;
     config.y_end = core.y;
     config.noc_sel = static_cast<uint64_t>(noc_id);
-    // IoOrdering carries the TLB hardware encoding (asserted in tlb_window.cpp), so this is a cast.
+    // IoOrdering carries the TLB hardware encoding (asserted in tlb_window_common.cpp), so this is a cast.
     config.ordering = static_cast<uint64_t>(ordering);
     config.static_vc = get_architecture_tlbs(pci_device_->get_arch()).use_static_vc;
 
@@ -283,6 +308,30 @@ int PcieProtocol::export_window(tt_xy_pair core, uint64_t addr, size_t size, IoO
     // Dedicated window (not a cached one): must not alias a window other traffic could reconfigure
     // while the export is live.
     return pci_device_->export_tlb_dmabuf(window_size, config, window_offset, size);
+}
+
+std::unique_ptr<PeerWindow> PcieProtocol::export_window_to_device(
+    int device_id, tt_xy_pair core, uint64_t addr, size_t size, IoOrdering ordering, NocId noc_id, WindowFlags flags) {
+    const tt::ARCH arch = pci_device_->get_arch();
+    // A Blackhole device's NOC traffic to its own PCIe core goes out on PCIe at the address it carries, so the
+    // initiator reaches the window without any outbound address translation set up on its side.
+    UMD_ASSERT(
+        arch == tt::ARCH::BLACKHOLE,
+        error::RuntimeError,
+        fmt::format(
+            "Exporting a window to another device is supported only on Blackhole, but this device is {}.", arch));
+    const int this_device_id = pci_device_->get_device_num();
+    UMD_ASSERT(
+        device_id != this_device_id,
+        error::RuntimeError,
+        fmt::format("Cannot export a window of device {} to itself; the peer must be another device.", device_id));
+
+    TargetIoWindowConfig target{};
+    target.core_start = core;
+    target.addr = addr;
+    target.noc = noc_id;
+    target.flags = flags;
+    return std::make_unique<PciePeerWindow>(this_device_id, device_id, target, ordering, size);
 }
 
 bool PcieProtocol::dma_write(const void* src, uint64_t dst_addr, size_t size, tt_xy_pair core, NocId noc_id) {
@@ -411,7 +460,7 @@ bool PcieProtocol::dma_transfer(void* buffer, size_t size, uint64_t addr, tlb_da
 
     uint8_t* buf = static_cast<uint8_t*>(buffer);
     const size_t dmabuf_size = dma_buffer.size;
-    TlbWindow* tlb_window = get_cached_dma_tlb_window(config);
+    SiliconTlbWindow* tlb_window = get_cached_dma_tlb_window(config);
 
     const auto tlb_window_addr_base = get_architecture_tlbs(pci_device_->get_arch())
                                           .get_configuration(tlb_window->handle_ref().get_tlb_id())
@@ -453,7 +502,7 @@ bool PcieProtocol::dma_transfer_zero_copy(
 
     auto [lock, pcie_dma_lock] = lock_dma_for_blocking_transfer();
 
-    TlbWindow* tlb_window = get_cached_dma_tlb_window(config);
+    SiliconTlbWindow* tlb_window = get_cached_dma_tlb_window(config);
 
     const auto tlb_window_addr_base = get_architecture_tlbs(pci_device_->get_arch())
                                           .get_configuration(tlb_window->handle_ref().get_tlb_id())
@@ -510,7 +559,7 @@ bool PcieProtocol::dma_zero_copy_start(
     }
 
     config.local_offset = addr;
-    TlbWindow* tlb_window = get_cached_dma_tlb_window(config);
+    SiliconTlbWindow* tlb_window = get_cached_dma_tlb_window(config);
     tlb_window->configure(config);
     const uint64_t tlb_window_addr = get_architecture_tlbs(pci_device_->get_arch())
                                          .get_configuration(tlb_window->handle_ref().get_tlb_id())
@@ -585,7 +634,7 @@ PcieProtocol::lock_dma_for_blocking_transfer() {
     return {std::move(lock), std::move(pcie_dma_lock)};
 }
 
-TlbWindow* PcieProtocol::get_cached_dma_tlb_window(const tlb_data& config) {
+SiliconTlbWindow* PcieProtocol::get_cached_dma_tlb_window(const tlb_data& config) {
     if (cached_dma_tlb_window_ == nullptr) {
         // The DMA engine, not the host, reads through this window, so it is not ordered behind our
         // config write - pass verify_config so every configure() confirms it landed first.

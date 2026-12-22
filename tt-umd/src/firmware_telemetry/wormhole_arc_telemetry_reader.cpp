@@ -21,24 +21,27 @@ WormholeArcTelemetryReader::WormholeArcTelemetryReader(
 }
 
 void WormholeArcTelemetryReader::get_telemetry_address() {
+    // The ARC reset unit publishes the telemetry addresses in its scratch registers.
     uint32_t telemetry_table_arc_addr;
-    device_protocol->read_data(
+    device_protocol->read_ctrl(
         &telemetry_table_arc_addr,
         get_arc_core(get_selected_noc_id()),
         wormhole::ARC_NOC_RESET_UNIT_BASE_ADDR + wormhole::NOC_NODEID_X_0,
         sizeof(uint32_t),
-        get_selected_noc_id());
+        get_selected_noc_id(),
+        RegisterAccessWidth::BITS32);
 
     telemetry_table_addr_reg = telemetry_table_arc_addr;
     telemetry_table_addr = telemetry_table_arc_addr + wormhole::ARC_NOC_ADDRESS_START;
 
     uint32_t telemetry_values_arc_addr;
-    device_protocol->read_data(
+    device_protocol->read_ctrl(
         &telemetry_values_arc_addr,
         get_arc_core(get_selected_noc_id()),
         wormhole::ARC_NOC_RESET_UNIT_BASE_ADDR + wormhole::NOC_NODEID_Y_0,
         sizeof(uint32_t),
-        get_selected_noc_id());
+        get_selected_noc_id(),
+        RegisterAccessWidth::BITS32);
 
     telemetry_values_addr = telemetry_values_arc_addr + wormhole::ARC_NOC_ADDRESS_START;
 }

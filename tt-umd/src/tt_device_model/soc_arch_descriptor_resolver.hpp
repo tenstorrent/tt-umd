@@ -9,17 +9,18 @@
 #include <memory>
 
 #include "tt-umd/soc_arch_descriptor.hpp"
+#include "tt-umd/soc_arch_descriptor_factory.hpp"
 #include "tt-umd/types/arch.hpp"
 #include "tt-umd/utils/error.hpp"
 
 namespace tt::umd {
 
-// A caller may supply the descriptor; otherwise it comes from the architecture's constants. A
+// A caller may supply the descriptor; otherwise create_soc_arch_descriptor() provides the default. A
 // supplied descriptor is checked against the architecture it is being used for.
 inline std::shared_ptr<SocArchDescriptor> resolve_soc_arch_descriptor(
     tt::ARCH arch, const std::shared_ptr<SocArchDescriptor> &soc_arch_descriptor) {
     if (soc_arch_descriptor == nullptr) {
-        return std::make_shared<SocArchDescriptor>(arch);
+        return create_soc_arch_descriptor(arch);
     }
     UMD_ASSERT(
         soc_arch_descriptor->get_arch() == arch,

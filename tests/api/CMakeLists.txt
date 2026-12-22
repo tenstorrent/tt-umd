@@ -12,6 +12,8 @@ set(API_TESTS_SRCS
     test_frame_pointer.cpp
     test_tt_device.cpp
     test_noc.cpp
+    test_peer_window.cpp
+    test_noc_cleanup_write.cpp
     test_arc_telemetry.cpp
     test_firmware_info_provider.cpp
     test_warm_reset.cpp

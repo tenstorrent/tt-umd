@@ -110,7 +110,7 @@ bool wait_for_condition(Predicate predicate, const std::chrono::milliseconds tim
 // runs a full topology discovery.
 bool is_galaxy_board(int pci_device_id) {
     auto tt_device = create_tt_device(pci_device_id);
-    tt_device->init_tt_device();
+    tt_device->init_device();
     return is_galaxy_board_type(tt_device->get_board_type());
 }
 
@@ -181,7 +181,7 @@ protected:
         for (int pci_device_id : pci_device_ids_) {
             auto tt_device = create_tt_device(pci_device_id, IODeviceType::PCIe, /*use_safe_api=*/true);
             tt_device->set_power_state(PowerState::HIGH);
-            tt_device->init_tt_device();
+            tt_device->init_device();
             tensix_core_ = tt_device->get_soc_descriptor().get_cores(CoreType::TENSIX, CoordSystem::TRANSLATED)[0];
             tt_devices_[pci_device_id] = std::move(tt_device);
         }
@@ -201,8 +201,8 @@ protected:
     void verify_io_works() {
         Payload readback{};
         for (auto& [pci_device_id, tt_device] : tt_devices_) {
-            tt_device->write_to_device(IO_PAYLOAD.data(), tensix_core_, SAFE_IO_L1_ADDRESS, IO_BYTES);
-            tt_device->read_from_device(readback.data(), tensix_core_, SAFE_IO_L1_ADDRESS, IO_BYTES);
+            tt_device->write_data(IO_PAYLOAD.data(), tensix_core_, SAFE_IO_L1_ADDRESS, IO_BYTES);
+            tt_device->read_data(readback.data(), tensix_core_, SAFE_IO_L1_ADDRESS, IO_BYTES);
             ASSERT_EQ(readback, IO_PAYLOAD) << "Safe-API I/O did not work on PCI device " << pci_device_id
                                             << " before the reset; the test would prove nothing.";
         }
@@ -219,12 +219,12 @@ protected:
             // Write and read reconfigure the window identically but end in different transfer
             // routines, so both directions are checked.
             try {
-                tt_device->write_to_device(IO_PAYLOAD.data(), core, SAFE_IO_L1_ADDRESS, IO_BYTES);
+                tt_device->write_data(IO_PAYLOAD.data(), core, SAFE_IO_L1_ADDRESS, IO_BYTES);
             } catch (const error::SigbusError&) {
                 ++sigbus_count;
             }
             try {
-                tt_device->read_from_device(readback.data(), core, SAFE_IO_L1_ADDRESS, IO_BYTES);
+                tt_device->read_data(readback.data(), core, SAFE_IO_L1_ADDRESS, IO_BYTES);
             } catch (const error::SigbusError&) {
                 ++sigbus_count;
             }
@@ -244,8 +244,8 @@ protected:
             for (auto& device_entry : tt_devices_) {
                 TTDevice* tt_device = device_entry.second.get();
                 try {
-                    tt_device->write_to_device(IO_PAYLOAD.data(), tensix_core_, SAFE_IO_L1_ADDRESS, IO_BYTES);
-                    tt_device->read_from_device(readback.data(), tensix_core_, SAFE_IO_L1_ADDRESS, IO_BYTES);
+                    tt_device->write_data(IO_PAYLOAD.data(), tensix_core_, SAFE_IO_L1_ADDRESS, IO_BYTES);
+                    tt_device->read_data(readback.data(), tensix_core_, SAFE_IO_L1_ADDRESS, IO_BYTES);
                 } catch (const error::SigbusError&) {
                     return true;
                 }

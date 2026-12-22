@@ -10,6 +10,7 @@ target_sources(
         api/test_cluster.cpp
         api/test_cluster_options.cpp
         api/test_device_io.cpp
+        api/test_device_numbering.cpp
         api/test_risc_program.cpp
         api/test_tt_visible_devices.cpp
 )

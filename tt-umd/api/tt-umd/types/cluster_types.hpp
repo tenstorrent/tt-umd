@@ -50,11 +50,12 @@ inline std::ostream& operator<<(std::ostream& os, const DevicePowerState power_s
 struct BarrierAddressParams {
     std::uint32_t tensix_l1_barrier_base = 0;
     std::uint32_t eth_l1_barrier_base = 0;
-    std::uint32_t dram_barrier_base = 0;
+    // 64-bit because an architecture may place DRAM above 4 GiB in the address space the barrier is written to.
+    std::uint64_t dram_barrier_base = 0;
 };
 
 struct DeviceDramAddressParams {
-    std::uint32_t DRAM_BARRIER_BASE = 0;
+    std::uint64_t DRAM_BARRIER_BASE = 0;
 };
 
 /**

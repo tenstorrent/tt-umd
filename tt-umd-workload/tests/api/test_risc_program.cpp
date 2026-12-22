@@ -48,7 +48,7 @@ TEST(TestRiscProgram, DeassertResetBrisc) {
 
     uint32_t readback = 0;
 
-    auto tensix_l1_size = cluster->get_soc_descriptor(0).worker_l1_size;
+    auto tensix_l1_size = cluster->get_soc_descriptor(0).get_worker_l1_size();
 
     std::vector<uint8_t> zero_data(tensix_l1_size, 0);
 
@@ -99,7 +99,7 @@ TEST(TestRiscProgram, DeassertResetWithCounterBrisc) {
         GTEST_SKIP() << "Skipping test for Blackhole architecture, as it seems flaky for Blackhole.";
     }
 
-    auto tensix_l1_size = cluster->get_soc_descriptor(0).worker_l1_size;
+    auto tensix_l1_size = cluster->get_soc_descriptor(0).get_worker_l1_size();
     std::vector<uint32_t> zero_data(tensix_l1_size / sizeof(uint32_t), 0);
 
     constexpr uint64_t counter_address = 0x10000;
@@ -194,7 +194,7 @@ TEST_P(ClusterAssertDeassertRiscsTest, TriscNcriscAssertDeassertTest) {
     uint32_t first_readback_value = 0;
     uint32_t second_readback_value = 0;
 
-    auto tensix_l1_size = cluster->get_soc_descriptor(0).worker_l1_size;
+    auto tensix_l1_size = cluster->get_soc_descriptor(0).get_worker_l1_size();
     std::vector<uint32_t> zero_data(tensix_l1_size / sizeof(uint32_t), 0);
 
     // Every parameter runs the same sequence over the same core grid, differing only in which RISCs it
@@ -405,13 +405,12 @@ TEST(TestRiscProgram, ClusterDestructorClosesDevice) {
             << "BRISC is not running, so the destructor has nothing to undo";
     }
 
-    // init_tt_device() is required: without the SocDescriptor it builds, the device cannot translate tensix_core.
+    // init_device() is required: without the SocDescriptor it builds, the device cannot translate tensix_core.
     std::unique_ptr<TTDevice> tt_device = create_tt_device(pci_device_id);
     tt_device->set_power_state(PowerState::HIGH);
-    tt_device->init_tt_device();
+    tt_device->init_device();
 
-    const RiscType reset_state = tt_device->get_architecture_implementation()->get_soft_reset_risc_type(
-        tt_device->get_risc_reset_state(tensix_core));
+    const RiscType reset_state = tt_device->get_risc_reset_state(tensix_core);
 
     EXPECT_EQ(reset_state & RiscType::ALL_TENSIX, RiscType::ALL_TENSIX)
         << "Tensix RISCs still out of reset after the Cluster was destroyed";

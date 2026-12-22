@@ -10,7 +10,7 @@
 #include <optional>
 #include <utility>
 
-#include "tt-umd/system_memory/sysmem_buffer.hpp"
+#include "tt-umd/system_memory/system_memory_buffer.hpp"
 #include "tt-umd/types/host_memory.hpp"
 
 namespace tt::umd {
@@ -38,14 +38,14 @@ public:
      * not just the PCIe tile, can reach it.
      * @return An exclusively owned system memory buffer.
      */
-    virtual std::unique_ptr<SysmemBuffer> allocate_buffer(size_t size, bool bind_to_noc = false) = 0;
+    virtual std::unique_ptr<SystemMemoryBuffer> allocate_buffer(size_t size, bool bind_to_noc = false) = 0;
 
     /**
      * Pins and maps a caller-provided host memory buffer for device DMA access.
      *
-     * The caller retains ownership of the underlying memory. The allocator pins the pages and creates an
-     * IOMMU mapping so the device can reach it; destroying the buffer unpins the pages but does not free
-     * the memory. Requires is_user_buffer_mapping_supported().
+     * The caller retains ownership of the underlying memory. The allocator pins the pages and maps them
+     * so the device can reach them; destroying the buffer unpins the pages but does not free
+     * the memory. Without is_user_buffer_mapping_supported(), only a buffer that lies within one page can be mapped.
      *
      * @param user_ptr Pointer to the caller-allocated host memory.
      * @param size Size of the caller's buffer in bytes.
@@ -53,9 +53,9 @@ public:
      * @param device_access What the device is allowed to do with the mapping. READ_ONLY pins the pages so the
      * device cannot write through them, and needs is_read_only_page_pinning_supported().
      * @return An exclusively owned handle to the mapped buffer.
-     * @throws std::runtime_error if the allocator cannot map user memory, or cannot pin with the requested access.
+     * @throws std::runtime_error if the allocator cannot map this buffer, or cannot pin with the requested access.
      */
-    virtual std::unique_ptr<SysmemBuffer> map_user_buffer(
+    virtual std::unique_ptr<SystemMemoryBuffer> map_user_buffer(
         void* user_ptr,
         size_t size,
         bool bind_to_noc = false,
@@ -91,22 +91,27 @@ public:
     virtual bool is_read_only_page_pinning_supported() const = 0;
 
     /**
-     * Returns whether map_user_buffer() can make caller-provided memory device-visible. An allocator that cannot do
-     * so returns false and refuses map_user_buffer().
+     * Returns whether map_user_buffer() can make caller-provided memory of any size device-visible. An allocator
+     * that cannot do so returns false and maps only a buffer that lies within one page.
      */
     virtual bool is_user_buffer_mapping_supported() const = 0;
 
 protected:
     /**
-     * Creates a buffer, forwarding its arguments to the private SysmemBuffer constructor.
+     * Constructs a SystemMemoryBuffer on behalf of a concrete allocator.
      *
-     * Friendship is not inherited, so a concrete allocator cannot reach that constructor itself and
-     * builds every buffer through this helper.
+     * Friendship is not inherited, so a concrete allocator cannot reach the buffer's private constructor
+     * itself and builds every buffer through this. Parameters are those of the buffer's constructor.
      */
-    template <typename... Args>
-    static std::unique_ptr<SysmemBuffer> create_buffer(Args&&... args) {
-        return std::unique_ptr<SysmemBuffer>(new SysmemBuffer(std::forward<Args>(args)...));
-    }
+    static std::unique_ptr<SystemMemoryBuffer> create_buffer(
+        void* host_ptr,
+        size_t size,
+        uint64_t iova,
+        int communication_id,
+        SystemMemoryBuffer::Deleter deleter,
+        std::optional<uint64_t> noc_address,
+        DeviceBufferAccess device_access,
+        SystemMemoryBuffer::NocBinder noc_binder);
 };
 
 }  // namespace tt::umd

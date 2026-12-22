@@ -36,11 +36,6 @@ class SocDescriptor;
 // in the held TTDevice subtype, not in this class.
 class SimulationChip : public Chip {
 public:
-    static std::string get_soc_descriptor_path_from_simulator_path(const std::filesystem::path& simulator_path);
-    // An optional cluster_descriptor.yaml beside the simulator describes a (possibly multichip) topology.
-    // Returns the path where it would live; the file is not required to exist.
-    static std::string get_cluster_descriptor_path_from_simulator_path(const std::filesystem::path& simulator_path);
-
     static std::unique_ptr<SimulationChip> create(
         const std::filesystem::path& simulator_directory,
         const SocDescriptor& soc_descriptor,

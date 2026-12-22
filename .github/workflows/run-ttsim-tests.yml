@@ -503,13 +503,11 @@ jobs:
           tt-metal/tt_metal/third_party/umd/build/test/umd/api/api_tests \
             --gtest_filter="TTSimDeviceIOFixture.*:TTSimTlbWindowFixture.*:TTSimDeviceFixture.*"
 
-      # DynamicTLB_RW/DRAM aborts the Quasar ttsim image (UnimplementedFunctionality: coord_to_tile (3,7)) on
-      # the descriptor's second DRAM tile; excluded by name until that is settled (tenstorrent/tt-umd#4118).
       - name: Run UMD TestDeviceIOFixture on tt-sim quasar
         timeout-minutes: 1
         env:
           TT_UMD_SIMULATOR: ${{ github.workspace }}/sim_qsr/libttsim.so
-          DEVICE_IO_TESTS: "*TestDeviceIOFixture.*:SiliconAndSimulationCluster/ClusterReadWriteL1Test.ReadWriteEveryDramChannel/Simulation-CoreTypes/TestDeviceIOFixture.DynamicTLB_RW/DRAM"
+          DEVICE_IO_TESTS: "*TestDeviceIOFixture.*:*ClusterReadWriteL1Test.ReadWriteEveryDramChannel/Simulation"
         run: |
           tt-metal/tt_metal/third_party/umd/build/test/umd/api/api_tests --gtest_filter="$DEVICE_IO_TESTS"
 
@@ -550,7 +548,8 @@ jobs:
         env:
           TT_UMD_SIMULATOR: ${{ github.workspace }}/sim_wh_x2/libttsim.so
         run: |
-          tt-metal/tt_metal/third_party/umd/build/test/umd/api/api_tests --gtest_filter="*TestDeviceIOFixture.*:*TestMulticastWriteFixture.*:TestCluster.GetEthernetFirmware"
+          tt-metal/tt_metal/third_party/umd/build/test/umd/api/api_tests \
+            --gtest_filter="*TestDeviceIOFixture.*:*TestMulticastWriteFixture.*:TestCluster.GetEthernetFirmware"
 
       - name: Run UMD TTSimDeviceIOFixture on tt-sim wormhole x2
         timeout-minutes: 1
@@ -804,13 +803,11 @@ jobs:
           build/test/umd/api/api_tests \
             --gtest_filter="TTSimDeviceIOFixture.*:TTSimTlbWindowFixture.*:TTSimDeviceFixture.*"
 
-      # DynamicTLB_RW/DRAM aborts the Quasar ttsim image (UnimplementedFunctionality: coord_to_tile (3,7)) on
-      # the descriptor's second DRAM tile; excluded by name until that is settled (tenstorrent/tt-umd#4118).
       - name: Run UMD TestDeviceIOFixture on tt-sim quasar
         timeout-minutes: 1
         env:
           TT_UMD_SIMULATOR: ${{ github.workspace }}/sim_qsr/libttsim.so
-          DEVICE_IO_TESTS: "*TestDeviceIOFixture.*:SiliconAndSimulationCluster/ClusterReadWriteL1Test.ReadWriteEveryDramChannel/Simulation-CoreTypes/TestDeviceIOFixture.DynamicTLB_RW/DRAM"
+          DEVICE_IO_TESTS: "*TestDeviceIOFixture.*:*ClusterReadWriteL1Test.ReadWriteEveryDramChannel/Simulation"
         run: |
           build/test/umd/api/api_tests --gtest_filter="$DEVICE_IO_TESTS"
 
@@ -841,7 +838,8 @@ jobs:
         env:
           TT_UMD_SIMULATOR: ${{ github.workspace }}/sim_wh_x2/libttsim.so
         run: |
-          build/test/umd/api/api_tests --gtest_filter="*TestDeviceIOFixture.*:*TestMulticastWriteFixture.*:TestCluster.GetEthernetFirmware"
+          build/test/umd/api/api_tests \
+            --gtest_filter="*TestDeviceIOFixture.*:*TestMulticastWriteFixture.*:TestCluster.GetEthernetFirmware"
 
       - name: Run UMD TTSimDeviceIOFixture on tt-sim wormhole x2
         timeout-minutes: 1

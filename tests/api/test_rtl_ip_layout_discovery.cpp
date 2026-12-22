@@ -265,6 +265,33 @@ TEST_F(RtlIpLayoutDiscovery, DiscoveredDevicesHaveCommunicationIdsOfTheirOwn) {
     EXPECT_NE(devices.at(0)->get_communication_device_id(), devices.at(1)->get_communication_device_id());
 }
 
+// tt-metal's RTL flow: a build without an ip_layout.yaml or a soc_descriptor.yaml, opened with the caller's own cluster
+// and SoC descriptors. Such a build has no architecture of its own, so the chip takes the SoC descriptor's. The build
+// serves one unsuffixed socket (NNG_SOCKET_ADDR, as tt-umd-simulators' run scripts read it).
+TEST_F(RtlIpLayoutDiscovery, ClusterOpensACallerMockDescriptorOfTheCallersSocDescriptorArch) {
+    const SimulatorLayout plain_build;
+    std::ofstream(plain_build.directory() / "run.sh") << "#!/bin/sh\n";
+    std::filesystem::permissions(plain_build.directory() / "run.sh", std::filesystem::perms::owner_all);
+    const std::string port = std::to_string(test_utils::free_local_port());
+    setenv("NNG_SOCKET_LOCAL_PORT", port.c_str(), 1);
+    setenv("TT_UMD_SIMULATOR_LAUNCH", "0", 1);
+    addresses_.push_back("tcp://localhost:" + port);
+    simulate_device(static_cast<int>(addresses_.size()) - 1);
+    const std::unique_ptr<ClusterDescriptor> mock =
+        ClusterDescriptor::create_mock_cluster({0}, tt::ARCH::QUASAR, false);
+    ClusterOptions options;
+    options.chip_type = ChipType::SIMULATION;
+    options.simulator_directory = plain_build.directory();
+    options.cluster_descriptor = mock.get();
+    options.topology_discovery_options.soc_descriptor_path =
+        test_utils::get_soc_desc_path("quasar_simulation_1x3.yaml");
+
+    Cluster cluster(options);
+
+    EXPECT_NE(dynamic_cast<LocalChip*>(cluster.get_chip(0)), nullptr);
+    EXPECT_EQ(cluster.get_soc_descriptor(0).get_cores(tt::CoreType::TENSIX).size(), 1u);
+}
+
 // A client attached to a host that serves the build reports the host's RTL simulator, as the host does.
 TEST_F(RtlIpLayoutDiscovery, ClientOfAServedBuildReportsTheRtlSimulator) {
     simulate_device(0);
@@ -395,31 +422,4 @@ TEST_F(RtlOneChipDiscovery, ClusterOpensChipZero) {
     Cluster cluster(options);
 
     EXPECT_EQ(cluster.get_target_device_ids(), (std::set<tt::ChipId>{0}));
-}
-
-// tt-metal's RTL flow: a build without an ip_layout.yaml or a soc_descriptor.yaml, opened with the caller's own cluster
-// and SoC descriptors. Such a build has no architecture of its own, so the chip takes the SoC descriptor's. The build
-// serves one unsuffixed socket (NNG_SOCKET_ADDR, as tt-umd-simulators' run scripts read it).
-TEST_F(RtlIpLayoutDiscovery, ClusterOpensACallerMockDescriptorOfTheCallersSocDescriptorArch) {
-    const SimulatorLayout plain_build;
-    std::ofstream(plain_build.directory() / "run.sh") << "#!/bin/sh\n";
-    std::filesystem::permissions(plain_build.directory() / "run.sh", std::filesystem::perms::owner_all);
-    const std::string port = std::to_string(test_utils::free_local_port());
-    setenv("NNG_SOCKET_LOCAL_PORT", port.c_str(), 1);
-    setenv("TT_UMD_SIMULATOR_LAUNCH", "0", 1);
-    addresses_.push_back("tcp://localhost:" + port);
-    simulate_device(static_cast<int>(addresses_.size()) - 1);
-    const std::unique_ptr<ClusterDescriptor> mock =
-        ClusterDescriptor::create_mock_cluster({0}, tt::ARCH::QUASAR, false);
-    ClusterOptions options;
-    options.chip_type = ChipType::SIMULATION;
-    options.simulator_directory = plain_build.directory();
-    options.cluster_descriptor = mock.get();
-    options.topology_discovery_options.soc_descriptor_path =
-        test_utils::get_soc_desc_path("quasar_simulation_1x3.yaml");
-
-    Cluster cluster(options);
-
-    EXPECT_NE(dynamic_cast<LocalChip*>(cluster.get_chip(0)), nullptr);
-    EXPECT_EQ(cluster.get_soc_descriptor(0).get_cores(tt::CoreType::TENSIX).size(), 1u);
 }

@@ -61,14 +61,9 @@ public:
         UMD_THROW(error::RuntimeError, simulation_not_built_message);
     }
 
-    // No simulator exists in this build, so no device is simulated.
     std::optional<uint32_t> get_pci_bdf(TTDevice& /*tt_device*/) const override { return std::nullopt; }
 
     void grow_host_mem_channels(TTDevice& /*tt_device*/, int /*num_host_mem_channels*/) const override {}
-
-    std::optional<SimulationBackendType> get_backend_type(TTDevice& /*tt_device*/) const override {
-        return std::nullopt;
-    }
 
     std::optional<DeviceConnection> get_device_connection(TTDevice& /*tt_device*/) const override {
         return std::nullopt;

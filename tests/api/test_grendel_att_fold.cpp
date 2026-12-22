@@ -79,7 +79,7 @@ protected:
 
     uint32_t read32(CoreCoord core, uint64_t addr) {
         uint32_t value = 0;
-        device_->read_from_device(&value, core, addr, sizeof(value), NocId::NOC0);
+        device_->read_data(&value, core, addr, sizeof(value), NocId::NOC0);
         return value;
     }
 

@@ -782,7 +782,7 @@ TEST(ClusterWH, EthernetBroadcastSingleRemotePerChip) {
 
     auto eth_version = cluster.get_ethernet_firmware_version();
     bool virtual_bcast_supported = (eth_version >= SemVer(6, 8, 0) || eth_version == SemVer(6, 7, 241)) &&
-                                   cluster.get_soc_descriptor(*mmio_devices.begin()).noc_translation_enabled;
+                                   cluster.get_soc_descriptor(*mmio_devices.begin()).get_noc_translation_enabled();
     if (!virtual_bcast_supported) {
         cluster.close_device();
         GTEST_SKIP() << "ClusterWH.EthernetBroadcastSingleRemotePerChip skipped: ethernet version does not "
@@ -863,7 +863,7 @@ TEST(ClusterWH, DeviceProtocolWriteCoreRange) {
 
     auto eth_version = cluster.get_ethernet_firmware_version();
     bool virtual_bcast_supported = (eth_version >= SemVer(6, 8, 0) || eth_version == SemVer(6, 7, 241)) &&
-                                   cluster.get_soc_descriptor(*mmio_devices.begin()).noc_translation_enabled;
+                                   cluster.get_soc_descriptor(*mmio_devices.begin()).get_noc_translation_enabled();
     if (!virtual_bcast_supported) {
         cluster.close_device();
         GTEST_SKIP() << "ClusterWH.DeviceProtocolWriteCoreRange skipped: ethernet version does not support "

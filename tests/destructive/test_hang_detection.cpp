@@ -80,7 +80,7 @@ protected:
     void init_device(int pci_device_id) {
         tt_device_ = create_tt_device(pci_device_id);
         tt_device_->set_power_state(PowerState::HIGH);
-        tt_device_->init_tt_device();
+        tt_device_->init_device();
         soc_desc_ = std::make_unique<SocDescriptor>(tt_device_->get_soc_descriptor());
     }
 
@@ -97,7 +97,7 @@ protected:
             tt_device_->assert_risc_reset(tensix_core, RiscType::ALL_TENSIX, noc);
         }
         try {
-            tt_device_->read_from_device(
+            tt_device_->read_data(
                 &hang_read_value, tensix_core, noc_hang_addr(tt_device_->get_arch()), sizeof(hang_read_value), noc);
         } catch (const error::UmdException<error::DeviceTimeoutError>&) {
             // Once the per-op MMIO timeout is active, the hang-inducing read stalls past the
@@ -223,13 +223,13 @@ TEST_P(NocHangDetectionTest, PerOpTimeoutThrowsOnHungNoc) {
     // Budget 1: tight (below the hung-read latency on every arch) — the memcpy read trips the per-op timeout.
     MmioTimeoutConfig::set_op_timeout(std::chrono::milliseconds(20));
     EXPECT_THROW(
-        tt_device_->read_from_device(&value, tensix_core, hang_addr, sizeof(value), noc_to_hang),
+        tt_device_->read_data(&value, tensix_core, hang_addr, sizeof(value), noc_to_hang),
         error::UmdException<error::DeviceTimeoutError>)
         << "A read on the hung NOC should trip the 20 ms per-op budget.";
 
     // Budget 2: generous (above the hung-read latency) — the same read completes, returning all ones.
     MmioTimeoutConfig::set_op_timeout(std::chrono::milliseconds(5000));
-    EXPECT_NO_THROW(tt_device_->read_from_device(&value, tensix_core, hang_addr, sizeof(value), noc_to_hang))
+    EXPECT_NO_THROW(tt_device_->read_data(&value, tensix_core, hang_addr, sizeof(value), noc_to_hang))
         << "A 5 s per-op budget should outlast the hung-read latency.";
     EXPECT_EQ(value, 0xFFFFFFFF) << "A completed read on the hung NOC should return all ones.";
 
@@ -252,7 +252,7 @@ TEST_F(HangDetectionTest, TopologyDiscoveryRecordsNocHangHealthError) {
             << "BH: Hanging NOC0 on BH can prevent warm reset from working and a host reboot is then necessary.";
     }
 
-    // NOC0 is the NOC that init_tt_device() probes during discovery, so hang that one.
+    // NOC0 is the NOC that init_device() probes during discovery, so hang that one.
     CoreCoord tensix_core = soc_desc_->get_cores(CoreType::TENSIX, CoordSystem::TRANSLATED)[0];
     hang_noc(tensix_core, NocId::NOC0);
     ASSERT_TRUE(tt_device_->is_noc_hung(NocId::NOC0, TTDevice::HangAction::RETURN))

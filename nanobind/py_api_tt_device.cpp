@@ -22,13 +22,12 @@
 #include "tt-umd/pcie/pci_device.hpp"
 #include "tt-umd/soc_arch_descriptor.hpp"
 #include "tt-umd/soc_descriptor.hpp"
+#include "tt-umd/system_memory/system_memory_allocator.hpp"
 #include "tt-umd/tt_device/firmware/device_firmware.hpp"
 #include "tt-umd/tt_device/remote_communication.hpp"
-#include "tt-umd/tt_device/rtl_simulation_tt_device.hpp"
 #include "tt-umd/tt_device/simulation_device_factory.hpp"
 #include "tt-umd/tt_device/tt_device.hpp"
 #include "tt-umd/tt_device/tt_device_factory.hpp"
-#include "tt-umd/tt_device/tt_sim_tt_device.hpp"
 #include "tt-umd/types/communication_protocol.hpp"
 #include "tt-umd/types/core_coordinates.hpp"
 #include "tt-umd/types/risc_type.hpp"
@@ -275,7 +274,7 @@ void bind_tt_device(nb::module_ &m) {
             release_gil())
         .def(
             "init_tt_device",
-            &TTDevice::init_tt_device,
+            &TTDevice::init_device,
             nb::arg("timeout_ms") = timeout::FIRMWARE_STARTUP_TIMEOUT,
             nb::arg("noc_id") = NocId::DEFAULT_NOC,
             release_gil())
@@ -285,8 +284,6 @@ void bind_tt_device(nb::module_ &m) {
             "get_firmware_telemetry_reader",
             &TTDevice::get_firmware_telemetry_reader,
             nb::rv_policy::reference_internal)
-        // TODO: Update exalens to call get_firmware_telemetry_reader().
-        .def("get_arc_telemetry_reader", &TTDevice::get_firmware_telemetry_reader, nb::rv_policy::reference_internal)
         .def("get_arch", &TTDevice::get_arch, release_gil())
         .def("get_board_id", &TTDevice::get_board_id, release_gil())
         .def("board_id", &TTDevice::get_board_id, release_gil())
@@ -301,6 +298,11 @@ void bind_tt_device(nb::module_ &m) {
         .def("is_remote", &TTDevice::is_remote, release_gil(), "Returns true if this is a remote TTDevice")
         .def("get_remote_communication", &TTDevice::get_remote_communication, nb::rv_policy::reference_internal)
         .def("get_firmware_info_provider", &TTDevice::get_firmware_info_provider, nb::rv_policy::reference_internal)
+        .def(
+            "get_system_memory_allocator",
+            &TTDevice::get_system_memory_allocator,
+            nb::rv_policy::reference_internal,
+            "The device's host memory allocator, or None for a device without one, such as a remote device.")
         // Compatibility with luwen's API - return self if arch matches, else None.
         .def(
             "as_wh",
@@ -321,7 +323,7 @@ void bind_tt_device(nb::module_ &m) {
                 uint32_t value = 0;
                 {
                     nb::gil_scoped_release release;
-                    self.read_from_device(&value, core, addr, sizeof(uint32_t), get_selected_noc_id());
+                    self.read_data(&value, core, addr, sizeof(uint32_t), get_selected_noc_id());
                 }
                 return value;
             },
@@ -341,7 +343,7 @@ void bind_tt_device(nb::module_ &m) {
                 tt_xy_pair core = {core_x, core_y};
                 {
                     nb::gil_scoped_release release;
-                    self.write_to_device(&value, core, addr, sizeof(uint32_t), get_selected_noc_id());
+                    self.write_data(&value, core, addr, sizeof(uint32_t), get_selected_noc_id());
                 }
             },
             nb::arg("core_x"),
@@ -362,7 +364,7 @@ void bind_tt_device(nb::module_ &m) {
                 std::vector<uint8_t> buffer(size);
                 {
                     nb::gil_scoped_release release;
-                    self.read_from_device(buffer.data(), core, addr, size, get_selected_noc_id());
+                    self.read_data(buffer.data(), core, addr, size, get_selected_noc_id());
                 }
                 return nb::bytes(reinterpret_cast<const char *>(buffer.data()), buffer.size());
             },
@@ -386,7 +388,7 @@ void bind_tt_device(nb::module_ &m) {
                 tt_xy_pair core = {core_x, core_y};
                 {
                     nb::gil_scoped_release release;
-                    self.read_from_device(data_ptr, core, addr, data_size, get_selected_noc_id());
+                    self.read_data(data_ptr, core, addr, data_size, get_selected_noc_id());
                 }
             },
             nb::arg("core_x"),
@@ -395,7 +397,7 @@ void bind_tt_device(nb::module_ &m) {
             nb::arg("buffer"),
             nb::arg("noc_id") = NocId::DEFAULT_NOC,
             nb::sig("def noc_read(self, core_x: int, core_y: int, addr: int, buffer: bytearray | memoryview, "
-                    "noc_id: NocId = NocId.DEFAULT_NOC) -> None"),
+                    "noc_id: NocId = ...) -> None"),
             "Read data into the provided buffer from a core at the specified address. buffer must be a writable "
             "buffer-protocol object (bytearray, writable memoryview, ...).")
         .def(
@@ -410,7 +412,7 @@ void bind_tt_device(nb::module_ &m) {
                 tt_xy_pair core = {core_x, core_y};
                 {
                     nb::gil_scoped_release release;
-                    self.write_to_device(buffer.readable_data(), core, addr, buffer.size(), get_selected_noc_id());
+                    self.write_data(buffer.readable_data(), core, addr, buffer.size(), get_selected_noc_id());
                 }
             },
             nb::arg("core_x"),
@@ -419,8 +421,53 @@ void bind_tt_device(nb::module_ &m) {
             nb::arg("data"),
             nb::arg("noc_id") = NocId::DEFAULT_NOC,
             nb::sig("def noc_write(self, core_x: int, core_y: int, addr: int, data: bytes | bytearray | memoryview, "
-                    "noc_id: NocId = NocId.DEFAULT_NOC) -> None"),
+                    "noc_id: NocId = ...) -> None"),
             "Write arbitrary-length data to a core at the specified address")
+        .def(
+            "write_to_core_range",
+            [](TTDevice &self,
+               uint32_t start_x,
+               uint32_t start_y,
+               uint32_t end_x,
+               uint32_t end_y,
+               uint64_t addr,
+               nb::handle data,
+               [[maybe_unused]] NocId noc_id) -> void {
+                PyBufferView buffer(data);
+                const tt_xy_pair core_start = {start_x, start_y};
+                const tt_xy_pair core_end = {end_x, end_y};
+                {
+                    nb::gil_scoped_release release;
+                    self.write_to_core_range(
+                        buffer.readable_data(), buffer.size(), core_start, core_end, addr, get_selected_noc_id());
+                }
+            },
+            nb::arg("start_x"),
+            nb::arg("start_y"),
+            nb::arg("end_x"),
+            nb::arg("end_y"),
+            nb::arg("addr"),
+            nb::arg("data"),
+            nb::arg("noc_id") = NocId::DEFAULT_NOC,
+            nb::sig("def write_to_core_range(self, start_x: int, start_y: int, end_x: int, end_y: int, addr: int, "
+                    "data: bytes | bytearray | memoryview, noc_id: NocId = ...) -> None"),
+            "Multicast data to every core in the rectangle [start, end] at the specified address. Cores are in "
+            "translated coordinates, and the device needs NOC translation enabled.")
+        .def(
+            "write_to_core_range",
+            [](TTDevice &self, uint64_t addr, nb::handle data, [[maybe_unused]] NocId noc_id) -> void {
+                PyBufferView buffer(data);
+                {
+                    nb::gil_scoped_release release;
+                    self.write_to_core_range(buffer.readable_data(), buffer.size(), addr, get_selected_noc_id());
+                }
+            },
+            nb::arg("addr"),
+            nb::arg("data"),
+            nb::arg("noc_id") = NocId::DEFAULT_NOC,
+            nb::sig("def write_to_core_range(self, addr: int, data: bytes | bytearray | memoryview, "
+                    "noc_id: NocId = ...) -> None"),
+            "Multicast data to every Tensix core at the specified address. The device needs NOC translation enabled.")
         .def(
             "read_from_device_reg",
             [](TTDevice &self,
@@ -433,7 +480,7 @@ void bind_tt_device(nb::module_ &m) {
                 std::vector<uint8_t> buffer(size);
                 {
                     nb::gil_scoped_release release;
-                    self.read_from_device_reg(buffer.data(), core, addr, size, get_selected_noc_id());
+                    self.read_ctrl(buffer.data(), core, addr, size, get_selected_noc_id());
                 }
                 return nb::bytes(reinterpret_cast<const char *>(buffer.data()), buffer.size());
             },
@@ -456,7 +503,7 @@ void bind_tt_device(nb::module_ &m) {
                 tt_xy_pair core = {core_x, core_y};
                 {
                     nb::gil_scoped_release release;
-                    self.write_to_device_reg(buffer.readable_data(), core, addr, buffer.size(), get_selected_noc_id());
+                    self.write_ctrl(buffer.readable_data(), core, addr, buffer.size(), get_selected_noc_id());
                 }
             },
             nb::arg("core_x"),
@@ -465,7 +512,7 @@ void bind_tt_device(nb::module_ &m) {
             nb::arg("data"),
             nb::arg("noc_id") = NocId::DEFAULT_NOC,
             nb::sig("def write_to_device_reg(self, core_x: int, core_y: int, addr: int, data: bytes | bytearray | "
-                    "memoryview, noc_id: NocId = NocId.DEFAULT_NOC) -> None"),
+                    "memoryview, noc_id: NocId = ...) -> None"),
             "Write registers to a core at the specified address with one 32-bit access per register. addr and the data "
             "size must be multiples of 4. data may be any buffer-protocol object (bytes, bytearray, memoryview, ...).")
         .def(
@@ -497,25 +544,32 @@ void bind_tt_device(nb::module_ &m) {
             "Check if the specified NOC is hung.")
         .def(
             "get_risc_reset_state",
-            [](TTDevice &self, uint32_t core_x, uint32_t core_y) -> uint32_t {
+            [](TTDevice &self, uint32_t core_x, uint32_t core_y, NocId noc_id) -> RiscType {
                 tt_xy_pair core = {core_x, core_y};
-                return self.get_risc_reset_state(core);
+                return self.get_risc_reset_state(core, noc_id);
             },
             nb::arg("core_x"),
             nb::arg("core_y"),
+            nb::arg("noc_id") = NocId::DEFAULT_NOC,
             release_gil(),
-            "Get the raw soft reset register value for a core in translated coordinates. ")
+            "Get which RISCs are held in soft reset for a core in translated coordinates.")
         .def(
-            "set_risc_reset_state",
-            [](TTDevice &self, uint32_t core_x, uint32_t core_y, uint32_t soft_reset_raw_value) -> void {
-                tt_xy_pair core = {core_x, core_y};
-                self.set_risc_reset_state(core, soft_reset_raw_value);
-            },
-            nb::arg("core_x"),
-            nb::arg("core_y"),
-            nb::arg("soft_reset_raw_value"),
+            "assert_risc_reset",
+            &TTDevice::assert_risc_reset,
+            nb::arg("core"),
+            nb::arg("selected_riscs"),
+            nb::arg("noc_id") = NocId::DEFAULT_NOC,
             release_gil(),
-            "Set the raw soft reset register value for a core in translated coordinates. ")
+            "Assert RISC reset for selected RISC cores on a given core.")
+        .def(
+            "deassert_risc_reset",
+            &TTDevice::deassert_risc_reset,
+            nb::arg("core"),
+            nb::arg("selected_riscs"),
+            nb::arg("staggered_start") = false,
+            nb::arg("noc_id") = NocId::DEFAULT_NOC,
+            release_gil(),
+            "Deassert RISC reset for selected RISC cores on a given core.")
         // TODO: rename dma_read_from_device/dma_write_to_device to dma_read/dma_write to match
         // TTDevice. tt-exalens vendors a UMD version and uplifts on its own schedule, so there's no
         // atomic flip: register the new name as an additional alias here, let tt-exalens's
@@ -566,7 +620,7 @@ void bind_tt_device(nb::module_ &m) {
             nb::arg("noc_id") = NocId::DEFAULT_NOC,
             nb::sig(
                 "def dma_read_from_device(self, core_x: int, core_y: int, addr: int, buffer: bytearray | memoryview, "
-                "noc_id: NocId = NocId.DEFAULT_NOC) -> None"),
+                "noc_id: NocId = ...) -> None"),
             "Read data into the provided buffer from a core at the specified address. buffer must be a writable "
             "buffer-protocol object (bytearray, writable memoryview, ...).")
         // TODO: rename, see dma_read_from_device above.
@@ -591,7 +645,7 @@ void bind_tt_device(nb::module_ &m) {
             nb::arg("data"),
             nb::arg("noc_id") = NocId::DEFAULT_NOC,
             nb::sig("def dma_write_to_device(self, core_x: int, core_y: int, addr: int, data: bytes | bytearray | "
-                    "memoryview, noc_id: NocId = NocId.DEFAULT_NOC) -> None"),
+                    "memoryview, noc_id: NocId = ...) -> None"),
             "Write arbitrary-length data to a core at the specified address")
         .def(
             "arc_msg",
@@ -647,7 +701,7 @@ void bind_tt_device(nb::module_ &m) {
                 tt_xy_pair core = {core_x, core_y};
                 {
                     nb::gil_scoped_release release;
-                    self.read_from_device(data_ptr, core, addr, data_size, get_selected_noc_id());
+                    self.read_data(data_ptr, core, addr, data_size, get_selected_noc_id());
                 }
             },
             nb::arg("noc_id"),
@@ -697,77 +751,11 @@ void bind_tt_device(nb::module_ &m) {
         nb::rv_policy::take_ownership,
         release_gil(),
         "Creates a simulation TTDevice from a simulator path. "
-        "If the path ends with '.so', creates a TTSimTTDevice (functional simulator). "
-        "Otherwise, creates an RtlSimulationTTDevice (RTL simulator).");
-
-    nb::class_<TTSimTTDevice, TTDevice>(m, "TTSimTTDevice")
-        .def_static(
-            "create",
-            &TTSimTTDevice::create,
-            nb::arg("simulator_directory"),
-            nb::arg("num_host_mem_channels") = 0,
-            release_gil(),
-            "Creates a TTSimTTDevice for functional simulation communication.")
-        .def(
-            "assert_risc_reset",
-            &TTSimTTDevice::assert_risc_reset,
-            nb::arg("core"),
-            nb::arg("selected_riscs"),
-            nb::arg("noc_id") = NocId::DEFAULT_NOC,
-            release_gil(),
-            "Assert RISC reset for selected RISC cores on a given core.")
-        .def(
-            "deassert_risc_reset",
-            &TTSimTTDevice::deassert_risc_reset,
-            nb::arg("core"),
-            nb::arg("selected_riscs"),
-            nb::arg("staggered_start") = false,
-            nb::arg("noc_id") = NocId::DEFAULT_NOC,
-            release_gil(),
-            "Deassert RISC reset for selected RISC cores on a given core.")
-        .def(
-            "get_soc_descriptor",
-            &TTSimTTDevice::get_soc_descriptor,
-            nb::rv_policy::reference_internal,
-            "Get the SocDescriptor associated with this simulation device.")
-
-        .def("get_clock", &TTSimTTDevice::get_clock, release_gil(), "Get the clock frequency.")
-        .def(
-            "get_min_clock_freq", &TTSimTTDevice::get_min_clock_freq, release_gil(), "Get the minimum clock frequency.")
-        .def_rw("bar0_base", &TTSimTTDevice::bar0_base, "Base address for BAR0.")
-        .def_rw("bar4_base", &TTSimTTDevice::bar4_base, "Base address for BAR4.");
-
-    nb::class_<RtlSimulationTTDevice, TTDevice>(m, "RtlSimulationTTDevice")
-        .def_static(
-            "create",
-            &RtlSimulationTTDevice::create,
-            nb::arg("simulator_directory"),
-            nb::arg("num_host_mem_channels") = 0,
-            release_gil(),
-            "Creates an RtlSimulationTTDevice for RTL simulation communication.")
-        .def(
-            "assert_risc_reset",
-            &RtlSimulationTTDevice::assert_risc_reset,
-            nb::arg("core"),
-            nb::arg("selected_riscs"),
-            nb::arg("noc_id") = NocId::DEFAULT_NOC,
-            release_gil(),
-            "Assert RISC reset for selected RISC cores on a given core.")
-        .def(
-            "deassert_risc_reset",
-            &RtlSimulationTTDevice::deassert_risc_reset,
-            nb::arg("core"),
-            nb::arg("selected_riscs"),
-            nb::arg("staggered_start") = false,
-            nb::arg("noc_id") = NocId::DEFAULT_NOC,
-            release_gil(),
-            "Deassert RISC reset for selected RISC cores on a given core.")
-        .def(
-            "get_soc_descriptor",
-            &RtlSimulationTTDevice::get_soc_descriptor,
-            nb::rv_policy::reference_internal,
-            release_gil(),
-            "Get the SocDescriptor associated with this RTL simulation device.");
+        "If the path ends with '.so', creates a TTDevice over the TTSim functional simulator. "
+        "Otherwise, creates a TTDevice over the RTL simulator build in that directory.");
+    // TODO(tenstorrent/tt-exalens#1381): remove once tt-exalens's umd_api.py stops checking isinstance against it.
+    // tt-exalens vendors UMD and uplifts on its own schedule, so the old class name stays as an alias until then.
+    m.attr("RtlSimulationTTDevice") = tt_device_class;
 #endif
 
     m.def(

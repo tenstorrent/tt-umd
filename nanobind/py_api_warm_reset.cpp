@@ -30,6 +30,7 @@ void bind_warm_reset(nb::module_ &m) {
             nb::arg("reset_m3") = false,
             nb::arg("secondary_bus_reset") = true,  // default to true for backward compatibility
             nb::arg("m3_delay_s") = 20.0,
+            nb::arg("noc_id") = NocId::DEFAULT_NOC,
             release_gil(),
             "Perform a warm reset of the device. reset_m3 flag sends specific ARC message to do a M3 board level "
             "reset. secondary_bus_reset flag performs a RESET_PCIE_LINK before issuing the ASIC reset. "
@@ -41,6 +42,7 @@ void bind_warm_reset(nb::module_ &m) {
             nb::arg("reset_m3") = false,
             nb::arg("secondary_bus_reset") = true,
             nb::arg("m3_delay_s") = 20.0,
+            nb::arg("noc_id") = NocId::DEFAULT_NOC,
             release_gil(),
             "Perform a warm reset of the device using chip IDs. reset_m3 flag sends specific ARC message to do a M3 "
             "board level reset. secondary_bus_reset flag performs a RESET_PCIE_LINK before issuing the ASIC reset. "
@@ -52,6 +54,7 @@ void bind_warm_reset(nb::module_ &m) {
             nb::arg("reset_m3") = false,
             nb::arg("secondary_bus_reset") = true,
             nb::arg("m3_delay_s") = 20.0,
+            nb::arg("noc_id") = NocId::DEFAULT_NOC,
             release_gil(),
             "Perform a warm reset of the device using PCI BDFs. reset_m3 flag sends specific ARC message to do a M3 "
             "board level reset. secondary_bus_reset flag performs a RESET_PCIE_LINK before issuing the ASIC reset. "

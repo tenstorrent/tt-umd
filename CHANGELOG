@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.9.20] - 2026-12-15
+
+### Changed
+
+Python bindings for the device's SystemMemoryAllocator and its buffers, and TTDevice.write_to_core_range.
+BoardType::UNKNOWN renamed to CUSTOM_BOARD; UNKNOWN stays as a deprecated alias.
+Python binding for get_firmware_telemetry_reader() has a single overload.
+
 ## [0.9.13] - 2026-10-02
 
 ### Changed

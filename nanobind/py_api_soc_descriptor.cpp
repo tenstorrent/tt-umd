@@ -44,6 +44,7 @@ void bind_soc_descriptor(nb::module_ &m) {
         .value("HARVESTED", CoreType::HARVESTED)
         .value("ETH", CoreType::ETH)
         .value("WORKER", CoreType::WORKER)
+        .value("L3", CoreType::L3)
         .value("UNSPECIFIED", CoreType::UNSPECIFIED)
         .def(
             "__str__", [](CoreType ct) { return to_str(ct); }, release_gil())
@@ -106,6 +107,7 @@ void bind_soc_descriptor(nb::module_ &m) {
         .def_prop_ro("worker_l1_size", &SocArchDescriptor::get_worker_l1_size, release_gil())
         .def_prop_ro("eth_l1_size", &SocArchDescriptor::get_eth_l1_size, release_gil())
         .def_prop_ro("dram_bank_size", &SocArchDescriptor::get_dram_bank_size, release_gil())
+        .def_prop_ro("l3_bank_size", &SocArchDescriptor::get_l3_bank_size, release_gil())
         .def_prop_ro("noc0_x_to_noc1_x", &SocArchDescriptor::get_noc0_x_to_noc1_x, release_gil())
         .def_prop_ro("noc0_y_to_noc1_y", &SocArchDescriptor::get_noc0_y_to_noc1_y, release_gil())
         .def_prop_ro("overlay_version", &SocArchDescriptor::get_overlay_version, release_gil())
@@ -155,8 +157,8 @@ void bind_soc_descriptor(nb::module_ &m) {
             nb::rv_policy::reference_internal,
             release_gil(),
             "Get the SocArchDescriptor this SocDescriptor is built from")
-        .def_ro("harvesting_masks", &SocDescriptor::harvesting_masks)
-        .def_ro("noc_translation_enabled", &SocDescriptor::noc_translation_enabled)
+        .def_prop_ro("harvesting_masks", &SocDescriptor::get_harvesting_masks)
+        .def_prop_ro("noc_translation_enabled", &SocDescriptor::get_noc_translation_enabled)
         .def(
             "get_cores",
             &SocDescriptor::get_cores,

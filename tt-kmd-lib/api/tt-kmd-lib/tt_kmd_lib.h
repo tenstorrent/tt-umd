@@ -669,11 +669,59 @@ enum tt_power_flags {
  * Opening the device with O_APPEND opts out of legacy mode, allowing the
  * device to enter low-power idle states when no client holds power flags.
  *
- * @param dev        Device handle
+ * @param dev         Device handle
  * @param power_flags Bitmask of TT_POWER_FLAG_* values
+ * @param flags_count Number of low-order bits of power_flags the driver should treat as valid (0-15);
+ *                    bits beyond this count are ignored by the driver
  * @return 0 on success, negative error code on failure
  */
-int tt_device_set_power_state(tt_device_t* dev, uint16_t power_flags);
+int tt_device_set_power_state(tt_device_t* dev, uint16_t power_flags, uint8_t flags_count);
+
+/**
+ * @brief Map part of another device's BAR so `dev` can reach it by peer-to-peer PCIe DMA.
+ *
+ * The mapping lasts until `dev` is closed. It covers BAR bytes only: `dev` reaches whatever the peer's TLB window
+ * over them points at, so keep that window allocated and aimed for as long as `dev` uses the mapping.
+ *
+ * @param dev    Device that will issue the DMA
+ * @param peer   Device whose BAR is mapped; must be another device of the same class
+ * @param bar    BAR index on the peer
+ * @param offset Byte offset into the BAR
+ * @param length Bytes to map; offset + length must stay within the BAR
+ * @param out_dma_addr On success, the address `dev` uses to reach that range
+ * @return 0 on success, negative error code on failure
+ */
+int tt_device_map_peer_bar(
+    tt_device_t* dev, tt_device_t* peer, uint32_t bar, uint32_t offset, uint32_t length, uint64_t* out_dma_addr);
+
+/**
+ * @brief Register a NOC write the driver performs when this device handle's file descriptor closes.
+ *
+ * The write happens however the fd closes: tt_device_close(), process exit, or a crash. Requires
+ * tt-kmd >= 2.2.0. The target must still be reachable when the write goes out, which can be after the
+ * device has gone idle: an idle Blackhole clock-gates Tensix and L2CPU, and a write to them hangs it. For
+ * such a target the handle must hold a power vote (opened without O_APPEND, or given one with
+ * tt_device_set_power_state()). A DRAM core's L1 stays reachable when idle.
+ *
+ * @param dev  Device handle
+ * @param x    X coordinate of the NOC tile to write to, passed to the NOC unchanged
+ * @param y    Y coordinate of the NOC tile to write to, passed to the NOC unchanged
+ * @param noc  NOC to write on; 0 or 1
+ * @param addr NOC address to write to; must be 4-byte aligned
+ * @param data Value to write
+ * @return 0 on success, negative error code on failure
+ */
+int tt_device_set_noc_cleanup(tt_device_t* dev, uint8_t x, uint8_t y, uint8_t noc, uint64_t addr, uint32_t data);
+
+/**
+ * @brief Clear the NOC write registered with tt_device_set_noc_cleanup(), so closing the handle sends nothing.
+ *
+ * The handle keeps its pinned pages and power vote. Requires tt-kmd >= 2.2.0.
+ *
+ * @param dev Device handle
+ * @return 0 on success, negative error code on failure
+ */
+int tt_device_clear_noc_cleanup(tt_device_t* dev);
 
 /**
  * @brief Reset the given device. The device handle will be invalidated after a successful reset.
@@ -741,6 +789,105 @@ int tt_lock_release(tt_device_t* dev, uint8_t index, int* out_was_held);
  * @return 0 on success, negative error code on failure
  */
 int tt_lock_test(tt_device_t* dev, uint8_t index, uint32_t* out_state);
+
+/**
+ * @brief One device event record, raised by firmware or by the driver.
+ */
+typedef struct tt_event_t {
+    uint64_t seq;          /**< Driver sequence number; consecutive per device, starting at 0 when it is probed */
+    uint64_t host_time_ns; /**< CLOCK_MONOTONIC when the driver received the record */
+    uint64_t device_time;  /**< ARC reference clock since firmware boot, in 20 ns ticks; 0 for driver types */
+    uint16_t type;         /**< Firmware type (below 0x8000), or one of `enum tt_event_type` */
+    uint16_t source;       /**< For an event raised by a tile, its translated NOC coordinates x | y << 6 */
+    uint32_t cause;        /**< Type-specific subcode */
+    uint32_t data[4];      /**< Type-specific data; firmware records use data[0..2] */
+} tt_event_t;
+
+/**
+ * @brief Event types raised by the driver itself. Firmware types are passed through uninterpreted.
+ */
+enum tt_event_type {
+    TT_EVENT_TYPE_FW_EVENTS_LOST = 0x8000, /**< data[0]: number of firmware records lost */
+};
+
+/**
+ * @brief Flags for `tt_device_read_events()`.
+ */
+enum tt_read_events_flags {
+    /** Read from the oldest record the driver still keeps, rather than from where this handle left off. */
+    TT_READ_EVENTS_FLAG_FROM_OLDEST = (1U << 0),
+};
+
+/**
+ * @brief Reads the device event records this handle has not read yet, waiting up to a timeout for one.
+ *
+ * The driver keeps the most recent records of each device, and a device reset discards them all. Each
+ * device handle reads them independently: it starts with the records that arrive after it was opened,
+ * and each call continues where the previous one stopped.
+ *
+ * Returns immediately when records are available. Otherwise waits up to `timeout_ms` for one to arrive,
+ * and reports a count of 0 if none does.
+ *
+ * Requires a tt-kmd with TENSTORRENT_IOCTL_READ_EVENTS; older drivers fail with -EINVAL.
+ *
+ * @param dev Device handle
+ * @param events Buffer receiving up to `capacity` records, oldest first. May be NULL if `capacity` is 0.
+ * @param capacity Number of records `events` can hold. 0 reads nothing and does not wait, which queries
+ *                 `out_fw_attached` alone.
+ * @param flags Bitmask of `enum tt_read_events_flags`
+ * @param timeout_ms Longest time to wait for a record: 0 does not wait, a negative value waits indefinitely
+ * @param wake_fd A file descriptor, such as an eventfd, that ends the wait early once it is readable; -1 for
+ *                none. It is only polled, never read, so the caller decides when it stops being readable.
+ * @param out_count Number of records written to `events`
+ * @param out_lost Number of records the driver discarded before this handle read them, saturating at
+ *                 UINT32_MAX. May be NULL.
+ * @param out_fw_attached 1 if firmware publishes events, 0 if it does not, in which case only driver
+ *                        records will appear. May be NULL.
+ * @return 0 on success, including when the timeout expires; negative error code on failure. -EINTR if a
+ *         signal interrupted the wait. -ECANCELED if `wake_fd` ended it. -ENODEV if a device reset or
+ *         removal invalidated the handle.
+ */
+int tt_device_read_events(
+    tt_device_t* dev,
+    tt_event_t* events,
+    uint32_t capacity,
+    uint32_t flags,
+    int timeout_ms,
+    int wake_fd,
+    uint32_t* out_count,
+    uint32_t* out_lost,
+    int* out_fw_attached);
+
+/**
+ * @brief Waits until any of several devices has event records its handle has not read yet.
+ *
+ * Use it to wait on several devices at once, then read each ready one with `tt_device_read_events()` and a
+ * timeout of 0. A device whose handle a reset or removal invalidated also counts as ready, and that read
+ * then fails with -ENODEV.
+ *
+ * Returns immediately when a device is ready. Otherwise waits up to `timeout_ms` for one to become ready,
+ * and reports a count of 0 if none does. Only records past where each handle left off count, not the
+ * older ones that TT_READ_EVENTS_FLAG_FROM_OLDEST reads.
+ *
+ * @param devices Device handles to wait on. May be NULL if `count` is 0.
+ * @param count Number of handles in `devices`. 0 waits only for `wake_fd` or the timeout.
+ * @param timeout_ms Longest time to wait: 0 does not wait, a negative value waits indefinitely
+ * @param wake_fd A file descriptor, such as an eventfd, that ends the wait early once it is readable; -1 for
+ *                none. Ready devices take priority over it. It is only polled, never read, so the caller
+ *                decides when it stops being readable.
+ * @param out_ready Receives `count` entries on success: 1 for each device that is ready, 0 for the others.
+ *                  May be NULL if `count` is 0.
+ * @param out_ready_count Number of ready devices; 0 when the timeout expires or the call fails
+ * @return 0 on success, including when the timeout expires; negative error code on failure. -EINTR if a
+ *         signal interrupted the wait. -ECANCELED if `wake_fd` is readable and no device is ready.
+ */
+int tt_device_wait_events(
+    tt_device_t* const* devices,
+    uint32_t count,
+    int timeout_ms,
+    int wake_fd,
+    uint8_t* out_ready,
+    uint32_t* out_ready_count);
 
 #ifdef __cplusplus
 }

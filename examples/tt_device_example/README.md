@@ -1,6 +1,6 @@
 # TTDevice Example
 
-This example demonstrates TTDevice usage and shows which capabilities are available before and after calling `init_tt_device()`.
+This example demonstrates TTDevice usage and shows which capabilities are available before and after calling `init_device()`.
 
 ## Building and Running
 
@@ -19,12 +19,12 @@ cmake --build --preset examples
 
 TTDevice provides two levels of functionality:
 
-### Before `init_tt_device()` (Basic Access)
+### Before `init_device()` (Basic Access)
 - Device architecture and PCI info
 - Register access via BAR operations
 - Basic memory operations
 
-### After `init_tt_device()` (Full Features)
+### After `init_device()` (Full Features)
 - All other TTDevice functions become available
 - Clock and temperature monitoring
 - ARC communication and telemetry
@@ -40,9 +40,8 @@ tt::ARCH arch = device->get_arch();
 uint32_t value = device->get_pcie_interface()->bar_read32(address);
 
 // Initialize for full features
-device->init_tt_device();
+device->init_device();
 
 // Advanced operations now available
-uint32_t clock = device->get_clock();
-DeviceFirmware* firmware = device->get_device_firmware();
+uint32_t clock = device->get_clock_freq();
 ```

@@ -42,13 +42,17 @@ TEST(SimulationDeviceIdentity, DescribeThenRebuildMatches) {
     EXPECT_EQ(info.simulator_path, "/opt/sim_bh/libttsim.so");
 
     const SocDescriptor rebuilt = build_soc_descriptor(info);
-    EXPECT_EQ(rebuilt.arch, original.arch);
+    EXPECT_EQ(rebuilt.get_arch(), original.get_arch());
     EXPECT_EQ(rebuilt.get_arch_descriptor().get_grid_size(), original.get_arch_descriptor().get_grid_size());
-    EXPECT_EQ(rebuilt.harvesting_masks.tensix_harvesting_mask, original.harvesting_masks.tensix_harvesting_mask);
-    EXPECT_EQ(rebuilt.harvesting_masks.dram_harvesting_mask, original.harvesting_masks.dram_harvesting_mask);
-    EXPECT_EQ(rebuilt.harvesting_masks.eth_harvesting_mask, original.harvesting_masks.eth_harvesting_mask);
-    EXPECT_EQ(rebuilt.harvesting_masks.l2cpu_harvesting_mask, original.harvesting_masks.l2cpu_harvesting_mask);
-    EXPECT_EQ(rebuilt.harvesting_masks.pcie_harvesting_mask, original.harvesting_masks.pcie_harvesting_mask);
+    EXPECT_EQ(
+        rebuilt.get_harvesting_masks().tensix_harvesting_mask, original.get_harvesting_masks().tensix_harvesting_mask);
+    EXPECT_EQ(
+        rebuilt.get_harvesting_masks().dram_harvesting_mask, original.get_harvesting_masks().dram_harvesting_mask);
+    EXPECT_EQ(rebuilt.get_harvesting_masks().eth_harvesting_mask, original.get_harvesting_masks().eth_harvesting_mask);
+    EXPECT_EQ(
+        rebuilt.get_harvesting_masks().l2cpu_harvesting_mask, original.get_harvesting_masks().l2cpu_harvesting_mask);
+    EXPECT_EQ(
+        rebuilt.get_harvesting_masks().pcie_harvesting_mask, original.get_harvesting_masks().pcie_harvesting_mask);
 }
 
 // A descriptor built from the architecture rather than a YAML file travels as the arch alone and is
@@ -64,9 +68,9 @@ TEST(SimulationDeviceIdentity, DescribeThenRebuildBuiltInDescriptor) {
     EXPECT_TRUE(info.soc_descriptor_yaml.empty());
 
     const SocDescriptor rebuilt = build_soc_descriptor(info);
-    EXPECT_EQ(rebuilt.arch, tt::ARCH::BLACKHOLE);
+    EXPECT_EQ(rebuilt.get_arch(), tt::ARCH::BLACKHOLE);
     EXPECT_EQ(rebuilt.get_arch_descriptor().get_grid_size(), tt_xy_pair(17, 12));
-    EXPECT_EQ(rebuilt.harvesting_masks.eth_harvesting_mask, 0x3000u);
+    EXPECT_EQ(rebuilt.get_harvesting_masks().eth_harvesting_mask, 0x3000u);
 }
 
 // describe_cluster() reads the build's cluster_descriptor.yaml from the simulator directory, so both

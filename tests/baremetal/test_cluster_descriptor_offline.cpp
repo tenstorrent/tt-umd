@@ -489,6 +489,17 @@ TEST_P(ClusterDescriptorRejectedIoDeviceTypeTest, YamlIsRejected) {
 INSTANTIATE_TEST_SUITE_P(
     UndefinedAndUnknownNames, ClusterDescriptorRejectedIoDeviceTypeTest, ::testing::Values("Undefined", "Bogus"));
 
+TEST(ApiClusterDescriptorOfflineTest, UnrecognizedBoardTypeIsRejected) {
+    std::ifstream fdesc(test_utils::get_cluster_desc_path("blackhole_P150.yaml"));
+    ASSERT_FALSE(fdesc.fail());
+    std::stringstream buffer;
+    buffer << fdesc.rdbuf();
+    std::string yaml = buffer.str();
+    yaml.replace(yaml.find("board_type: p150"), std::string("board_type: p150").size(), "board_type: p15O");
+
+    EXPECT_THROW(ClusterDescriptor::create_from_yaml_content(yaml), error::UmdException<error::RuntimeError>);
+}
+
 TEST(ApiClusterDescriptorOfflineTest, CreateFromDescription) {
     ClusterDescription description;
     ChipDescription& chip = description.chips[0];
@@ -500,10 +511,56 @@ TEST(ApiClusterDescriptorOfflineTest, CreateFromDescription) {
 
     EXPECT_EQ(cluster_desc->get_number_of_chips(), 1);
     EXPECT_EQ(cluster_desc->get_arch(0), tt::ARCH::BLACKHOLE);
-    EXPECT_EQ(cluster_desc->get_board_type(0), BoardType::UNKNOWN);
+    EXPECT_EQ(cluster_desc->get_board_type(0), BoardType::CUSTOM_BOARD);
     EXPECT_EQ(cluster_desc->get_chips_with_mmio().at(0), 3);
     EXPECT_EQ(cluster_desc->get_chip_pci_bdfs().at(0), "0000:04:00.0");
     EXPECT_TRUE(cluster_desc->get_ethernet_connections().at(0).empty());
+}
+
+TEST(ApiClusterDescriptorOfflineTest, ExtendedBoardIdSurvivesSerializeRoundTrip) {
+    ClusterDescription description;
+    ChipDescription& chip = description.chips[0];
+    chip.arch = tt::ARCH::BLACKHOLE;
+    chip.mmio_device_id = 0;
+    chip.extended_board_id = "10000781021226451234";
+
+    std::unique_ptr<ClusterDescriptor> reloaded =
+        ClusterDescriptor::create_from_yaml_content(create_cluster_descriptor(std::move(description))->serialize());
+
+    EXPECT_EQ(reloaded->get_extended_board_id_for_chip(0), "10000781021226451234");
+}
+
+TEST(ApiClusterDescriptorOfflineTest, ExtendedBoardIdFollowsChipWhenConstrained) {
+    ClusterDescription description;
+    for (ChipId chip_id : {0, 1}) {
+        ChipDescription& chip = description.chips[chip_id];
+        chip.arch = tt::ARCH::BLACKHOLE;
+        chip.mmio_device_id = chip_id;
+    }
+    description.chips[1].extended_board_id = "10000781021226451234";
+    std::unique_ptr<ClusterDescriptor> full_desc = create_cluster_descriptor(std::move(description));
+
+    // Keeping only chip 1 renumbers it to chip 0.
+    std::unique_ptr<ClusterDescriptor> constrained_desc =
+        ClusterDescriptor::create_constrained_cluster_descriptor(full_desc.get(), {1});
+
+    EXPECT_EQ(constrained_desc->get_extended_board_id_for_chip(0), "10000781021226451234");
+}
+
+TEST(ApiClusterDescriptorOfflineTest, MalformedExtendedBoardIdRejected) {
+    ClusterDescription description;
+    ChipDescription& chip = description.chips[0];
+    chip.arch = tt::ARCH::BLACKHOLE;
+    chip.mmio_device_id = 0;
+    chip.extended_board_id = "10000781021226451ABC";
+
+    EXPECT_THROW(create_cluster_descriptor(std::move(description)), error::UmdException<error::RuntimeError>);
+}
+
+TEST(ApiClusterDescriptorOfflineTest, ExtendedBoardIdUnknownWhenAbsentFromYaml) {
+    std::unique_ptr<ClusterDescriptor> cluster_desc =
+        ClusterDescriptor::create_from_yaml(test_utils::get_cluster_desc_path("blackhole_P150.yaml"));
+    EXPECT_EQ(cluster_desc->get_extended_board_id_for_chip(0), std::nullopt);
 }
 
 class MockClusterBoardTypeTest : public ::testing::TestWithParam<std::tuple<tt::ARCH, BoardType>> {};
@@ -522,8 +579,8 @@ INSTANTIATE_TEST_SUITE_P(
     MockClusterBoardTypeTest,
     ::testing::Values(
         std::make_tuple(tt::ARCH::WORMHOLE_B0, BoardType::N150),
-        std::make_tuple(tt::ARCH::BLACKHOLE, BoardType::UNKNOWN),
-        std::make_tuple(tt::ARCH::QUASAR, BoardType::UNKNOWN)));
+        std::make_tuple(tt::ARCH::BLACKHOLE, BoardType::CUSTOM_BOARD),
+        std::make_tuple(tt::ARCH::QUASAR, BoardType::CUSTOM_BOARD)));
 
 class ClusterDescriptorPcieLaneCountsTest : public ::testing::TestWithParam<std::string> {};
 
@@ -573,3 +630,10 @@ INSTANTIATE_TEST_SUITE_P(
         0x78000000000,
         // Firmware's own extended board ID test vector (0x0100, 0x0781DC0F26410001) packed into the legacy layout.
         0x01000781F2641001));
+
+// A board UMD does not know yet must still be describable, so its board ID decodes to CUSTOM_BOARD rather than
+// throwing.
+TEST(BoardIdTest, UnknownUpiMapsToCustomBoardType) {
+    // UPI 0x123 is not assigned to any board.
+    EXPECT_EQ(get_board_type_from_board_id(0x123000000000), BoardType::CUSTOM_BOARD);
+}

@@ -4,9 +4,12 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -36,6 +39,10 @@ class FirmwareTelemetryReader;
  */
 class FirmwareInfoProviderImplementation : public FirmwareInfoProvider {
 public:
+    // Reads from the ARC region where the firmware publishes the runtime telemetry buffer locator: CSM on Wormhole,
+    // APB scratch on Blackhole. arc_addr_offset is relative to that region.
+    using ArcReader = std::function<void(void* mem_ptr, uint64_t arc_addr_offset, size_t size, NocId noc_id)>;
+
     // legacy_telemetry_noc_addr is where the firmware reported it published the legacy Wormhole
     // telemetry block. Some 18.4-18.7 features have no new-telemetry equivalent and are read from
     // that block, so the address is kept for as long as those reads can happen. Without it the block
@@ -46,6 +53,7 @@ public:
         xy_pair arc_core_noc0,
         xy_pair arc_core_noc1,
         FirmwareTelemetryReader* telemetry,
+        ArcReader read_arc,
         std::optional<uint64_t> legacy_telemetry_noc_addr = std::nullopt);
 
     FirmwareInfoProviderImplementation(
@@ -55,11 +63,14 @@ public:
         xy_pair arc_core_noc0,
         xy_pair arc_core_noc1,
         FirmwareTelemetryReader* telemetry,
+        ArcReader read_arc,
         std::optional<uint64_t> legacy_telemetry_noc_addr = std::nullopt);
 
     virtual FirmwareBundleVersion get_firmware_version([[maybe_unused]] NocId noc_id = NocId::DEFAULT_NOC) const;
 
     virtual std::optional<uint64_t> get_board_id([[maybe_unused]] NocId noc_id = NocId::DEFAULT_NOC) const;
+
+    virtual std::optional<std::string> get_extended_board_id([[maybe_unused]] NocId noc_id = NocId::DEFAULT_NOC) const;
 
     // TODO: Will be removed in UMD Base API 2.0.0 (#3181)
     [[deprecated("Use get_eth_fw_version_semver()")]] virtual std::optional<uint32_t> get_eth_fw_version(
@@ -201,6 +212,12 @@ public:
 
     virtual std::optional<uint32_t> get_nop_on_duration([[maybe_unused]] NocId noc_id = NocId::DEFAULT_NOC) const;
 
+    virtual std::optional<uint64_t> get_runtime_telemetry_buffer_address(
+        [[maybe_unused]] NocId noc_id = NocId::DEFAULT_NOC) const;
+
+    virtual std::optional<uint32_t> get_runtime_telemetry_buffer_size(
+        [[maybe_unused]] NocId noc_id = NocId::DEFAULT_NOC) const;
+
 private:
     /**
      * Parse a 16-bit bitmask into per-core status using the arch-specific bit-to-NOC0 mapping.
@@ -210,6 +227,7 @@ private:
     tt::ARCH arch_ = ARCH::Invalid;
     DeviceProtocol* device_protocol_ = nullptr;
     FirmwareTelemetryReader* telemetry_ = nullptr;
+    ArcReader read_arc_;
     xy_pair arc_core_noc0_;
     xy_pair arc_core_noc1_;
 
@@ -236,6 +254,7 @@ private:
     static FirmwareFeatures create_blackhole_19_9_base();
     static FirmwareFeatures create_blackhole_19_12_base();
     static FirmwareFeatures create_blackhole_19_13_base();
+    static FirmwareFeatures create_blackhole_19_18_base();
 
     // Engine methods for reading and transforming telemetry data.
     uint32_t read_raw_telemetry(const FeatureKey& key) const;

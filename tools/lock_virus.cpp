@@ -24,7 +24,7 @@
 #include <utility>
 #include <vector>
 
-#include "tt-umd/pcie/pci_device.hpp"
+#include "tt-umd/tt_device/tt_device_factory.hpp"
 #include "tt-umd/utils/lock_manager.hpp"
 
 using namespace tt::umd;
@@ -180,7 +180,7 @@ int main(int argc, char* argv[]) {
             report_state(to_string(mutex_type), LockManager::probe_mutex(mutex_type));
         }
 
-        std::vector<int> pcie_device_ids = PCIDevice::enumerate_devices();
+        std::vector<int> pcie_device_ids = enumerate_tt_devices(IODeviceType::PCIe);
         log_info(tt::LogUMD, "");
         log_info(tt::LogUMD, "=== PCIe devices found ({}) ===", pcie_device_ids.size());
         for (int device_id : pcie_device_ids) {

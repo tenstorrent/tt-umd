@@ -214,9 +214,9 @@ TEST(RemoteCommunicationWormhole, LargeTransferNoSysmem) {
     std::vector<uint32_t> data_read(test_size / sizeof(uint32_t), 1);
 
     // Perform write and read operations.
-    remote_tt_device->write_to_device(data_to_write.data(), tensix_core_xy, test_address, test_size);
+    remote_tt_device->write_data(data_to_write.data(), tensix_core_xy, test_address, test_size);
     remote_tt_device->wait_for_non_mmio_flush();
-    remote_tt_device->read_from_device(data_read.data(), tensix_core_xy, test_address, test_size);
+    remote_tt_device->read_data(data_read.data(), tensix_core_xy, test_address, test_size);
 
     // Verify data matches.
     ASSERT_EQ(data_to_write.size(), data_read.size()) << "Read and write data sizes do not match";
@@ -227,9 +227,9 @@ TEST(RemoteCommunicationWormhole, LargeTransferNoSysmem) {
 
     // Now write some random data.
     std::iota(data_to_write.begin(), data_to_write.end(), uint32_t{0});
-    remote_tt_device->write_to_device(data_to_write.data(), tensix_core_xy, test_address, test_size);
+    remote_tt_device->write_data(data_to_write.data(), tensix_core_xy, test_address, test_size);
     remote_tt_device->wait_for_non_mmio_flush();
-    remote_tt_device->read_from_device(data_read.data(), tensix_core_xy, test_address, test_size);
+    remote_tt_device->read_data(data_read.data(), tensix_core_xy, test_address, test_size);
 
     // Verify data matches.
     ASSERT_EQ(data_to_write.size(), data_read.size()) << "Read and write data sizes do not match";

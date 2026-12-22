@@ -1,0 +1,35 @@
+flowchart TD
+  S([discover options]) --> A{"arch of first bus device<br/>or simulator image"}
+  A -- none --> E([empty ClusterDescriptor])
+  A -- WH --> W[TopologyDiscoveryWormhole]
+  A -- BH --> B[TopologyDiscoveryBlackhole]
+  W --> L
+  B --> L
+  L["for each PCIe device:<br/>create TTDevice, init_device()"] --> LI{init ok?}
+  LI -- no --> LU["mock ASIC ID 0xDEADDEAD..,<br/>record health error"]
+  LI -- yes --> F{"first device?"}
+  F -- yes --> G["init_first_device():<br/>galaxy_mode = board is UBB"]
+  F -- no --> ID
+  G --> ID
+  ID["ASIC ID from first trained eth core<br/>(none trained: unconnected device ID)"] --> Q[(devices_to_discover)]
+  LU --> Q
+  Q --> R["WH galaxy: retrain_eth_cores()"]
+  R --> P{queue empty?}
+  P -- yes --> PATCH["BH: patch_eth_connections()<br/>(remote logical channels)"] --> TUN["tunnel_remote_devices_over_all_gateway_links()"] --> CD([fill ClusterDescriptor])
+  P -- no --> POP["pop chip, verify FW bundle version"]
+  POP --> UH{unhealthy?}
+  UH -- yes --> P
+  UH -- no --> EC["for each eth core"]
+  EC --> SK{"port disabled, ERISC0 in reset,<br/>no heartbeat (WH), FW mismatch,<br/>or link not trained?"}
+  SK -- yes --> EC
+  SK -- no --> RID{"galaxy_mode?<br/>(BH ID scheme)"}
+  RID -- yes --> RA["remote ASIC ID read<br/>directly from eth L1"]
+  RID -- no --> RB["remote ID = board ID<br/>+ ASIC location from eth L1"]
+  RA --> IN
+  RB --> IN
+  IN{"remote board in this host?<br/>(BH: and already seen)"}
+  IN -- no --> X["record link to<br/>chip outside host"] --> EC
+  IN -- yes --> SEEN{already discovered?}
+  SEEN -- yes --> LK[record eth link] --> EC
+  SEEN -- no --> CR["create remote TTDevice over<br/>RemoteCommunication (WH only),<br/>init, enqueue"] --> Q
+  EC -- cores done --> P

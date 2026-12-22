@@ -1,0 +1,38 @@
+flowchart TB
+  subgraph WL["Workload Layer (tt-umd-workload)"]
+    CL["Cluster"] --> CH["Chip (Local/Remote)"]
+  end
+  subgraph BL["Base Driver Layer (tt-umd)"]
+    TTD["TTDevice"] --> TDM["TTDeviceModel<br/>(WH / BH / Grendel / Simulation / SW emule)"]
+    TDM --> DP["DeviceProtocol"]
+    TDM --> DF["DeviceFirmware"]
+    TDM --> AI["ArchitectureImplementation"]
+    TDM --> SAD["SocArchDescriptor"]
+    TDM --> IOW["IoWindow"]
+    TDM --> SMA["SystemMemoryAllocator/Buffer"]
+    TDM --> RR["RiscReset"]
+    TDM -.-> FIP["FirmwareInfoProvider"]
+    TDM -.-> EPR["ATT EndpointResolver"]
+    TDM -.-> HD["HangDetector"]
+    TDM -.-> FTR["FirmwareTelemetryReader"]
+    TDM -.-> DMA["DmaInterface"]
+    TDM -.-> PDMA["PeerDmaInterface"]
+    TDM -.-> PCI["PcieInterface"]
+    TDM -.-> JT["JtagInterface"]
+    TDM -.-> RI["RemoteInterface"]
+    TD["TopologyDiscovery"]
+    SD["SocDescriptor / CoordinateManager"]
+    CD["ClusterDescriptor"]
+    LK["LockManager / KmdMutex"]
+    WR["Warm reset"]
+  end
+  UT["tt-umd-utils<br/>RobustMutex, errors, OpTimeoutGuard"]
+  UAPI["UMD uAPI (tt-kmd-lib)"]
+  CH --> TTD
+  CL --> CD
+  TD --> TTD
+  TD --> CD
+  DP --> UAPI
+  SMA --> UAPI
+  LK --> UAPI
+  LK --> UT

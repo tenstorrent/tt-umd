@@ -18,11 +18,12 @@
 
 #include "tt-umd/arch/architecture_implementation.hpp"
 #include "tt-umd/arch/architecture_registers.hpp"
+#include "tt-umd/device_events/device_event_reader.hpp"
 #include "tt-umd/firmware/firmware_info_provider.hpp"
 #include "tt-umd/firmware_telemetry/arc_telemetry_reader.hpp"
 #include "tt-umd/firmware_telemetry/firmware_telemetry_reader.hpp"
+#include "tt-umd/io_window/io_window.hpp"
 #include "tt-umd/pcie/pci_device.hpp"
-#include "tt-umd/pcie/tlb_window.hpp"
 #include "tt-umd/soc_arch_descriptor.hpp"
 #include "tt-umd/soc_descriptor.hpp"
 #include "tt-umd/topology/ip_block_layout.hpp"
@@ -31,6 +32,7 @@
 #include "tt-umd/tt_device/protocol/device_protocol.hpp"
 #include "tt-umd/tt_device/protocol/jtag_interface.hpp"
 #include "tt-umd/tt_device/protocol/pcie_interface.hpp"
+#include "tt-umd/tt_device/protocol/peer_dma_interface.hpp"
 #include "tt-umd/tt_device/protocol/remote_interface.hpp"
 #include "tt-umd/tt_device_model/tt_device_model.hpp"
 #include "tt-umd/types/arch.hpp"
@@ -54,7 +56,6 @@ namespace tt::umd {
 class ArcTelemetryReader;
 class DeviceFirmware;
 class RemoteCommunication;
-class SimulationSysmemManager;
 class SystemMemoryAllocator;
 class DmaInterface;
 class JtagInterface;
@@ -65,7 +66,7 @@ enum class NocId : uint8_t;
 enum class RiscType : std::uint64_t;
 struct CoreCoord;
 
-class TTDevice {
+class TTDevice final {
 public:
     /**
      * @brief Deprecated aliases of the creation functions in tt_device_factory.hpp, kept until
@@ -84,12 +85,12 @@ public:
 #ifdef TT_UMD_BUILD_SIMULATION
     static std::unique_ptr<TTDevice> create_simulation_remote(
         std::unique_ptr<RemoteCommunication> remote_communication, const SocDescriptor &soc_descriptor);
-
-    // Builds the one device that is never initialized over ARC, so it is the only caller outside the
-    // hierarchy that may assign the SoC descriptor itself.
-    friend std::unique_ptr<TTDevice> create_simulation_remote_tt_device(
-        std::unique_ptr<RemoteCommunication> remote_communication, const SocDescriptor &soc_descriptor);
 #endif  // TT_UMD_BUILD_SIMULATION
+
+    // Assigns the SoC descriptor at creation, for devices that never initialize over ARC.
+    // TODO: not in Base API spec 1.1.0; remove once simulated and emulated devices build theirs in init_device().
+    friend std::unique_ptr<TTDevice> create_tt_device_with_soc_descriptor(
+        std::unique_ptr<TTDeviceModel> model, const SocDescriptor &soc_descriptor);
 
     // Every TTDevice is built around a model, which supplies its identity and the components it
     // runs on: the protocol it talks to hardware over, its architecture implementation and its SoC
@@ -97,7 +98,7 @@ public:
     // concrete model - lives in tt_device_factory.hpp, not here.
     explicit TTDevice(std::unique_ptr<TTDeviceModel> model);
 
-    virtual ~TTDevice() = default;
+    ~TTDevice();
 
     ArchitectureImplementation *get_architecture_implementation();
     RemoteCommunication *get_remote_communication();
@@ -150,18 +151,17 @@ public:
      */
     bool is_noc_hung(NocId noc, HangAction action = HangAction::THROW);
 
-    // Read/write functions that always use same TLB entry. This is not supposed to be used
-    // on any code path that is performance critical. It is used to read/write the data needed
-    // to get the information to form cluster of chips, or just use base TTDevice functions.
+    // Device memory reads/writes. The host may merge and reorder the accesses (PCIe maps them
+    // write-combined), so registers must go through read_ctrl/write_ctrl instead.
     // A transport that cannot honour the requested ordering serves it as IoOrdering::STRICT.
-    virtual void read_from_device(
+    void read_data(
         void *mem_ptr,
         CoreCoord core,
         uint64_t addr,
         size_t size,
         NocId noc = NocId::DEFAULT_NOC,
         IoOrdering ordering = IoOrdering::STRICT);
-    virtual void write_to_device(
+    void write_data(
         const void *mem_ptr,
         CoreCoord core,
         uint64_t addr,
@@ -171,14 +171,14 @@ public:
 
     // Register reads/writes reach the device as one access of the given width per register; addr and size must
     // be multiples of that width. 64-bit accesses are supported only on Quasar.
-    virtual void read_from_device_reg(
+    void read_ctrl(
         void *mem_ptr,
         CoreCoord core,
         uint64_t addr,
         size_t size,
         NocId noc = NocId::DEFAULT_NOC,
         RegisterAccessWidth width = RegisterAccessWidth::BITS32);
-    virtual void write_to_device_reg(
+    void write_ctrl(
         const void *mem_ptr,
         CoreCoord core,
         uint64_t addr,
@@ -198,8 +198,7 @@ public:
      * @param core Target core coordinate on the device.
      * @param noc Physical network to route the transaction over. Defaults to NocId::DEFAULT_NOC.
      */
-    virtual void dma_write(
-        const void *src, uint64_t dst_addr, size_t size, CoreCoord core, NocId noc = NocId::DEFAULT_NOC);
+    void dma_write(const void *src, uint64_t dst_addr, size_t size, CoreCoord core, NocId noc = NocId::DEFAULT_NOC);
 
     /**
      * @brief Executes a Device-to-Host (D2H) DMA transfer using an internal bounce buffer.
@@ -213,7 +212,7 @@ public:
      * @param core Source core coordinate on the device.
      * @param noc Physical network to route the transaction over. Defaults to NocId::DEFAULT_NOC.
      */
-    virtual void dma_read(void *dst, uint64_t src_addr, size_t size, CoreCoord core, NocId noc = NocId::DEFAULT_NOC);
+    void dma_read(void *dst, uint64_t src_addr, size_t size, CoreCoord core, NocId noc = NocId::DEFAULT_NOC);
 
     /**
      * @brief Executes a multicast Host-to-Device DMA transfer using an internal bounce buffer.
@@ -228,7 +227,7 @@ public:
      * @param core_end Bottom-right core coordinate of the multicast grid.
      * @param noc Physical network to route the transaction over. Defaults to NocId::DEFAULT_NOC.
      */
-    virtual void dma_write_to_core_range(
+    void dma_write_to_core_range(
         const void *src,
         uint64_t dst_addr,
         size_t size,
@@ -249,7 +248,7 @@ public:
      * @param core Source core coordinate on the device.
      * @param noc Physical network to route the transaction over. Defaults to NocId::DEFAULT_NOC.
      */
-    virtual void dma_read_zero_copy(
+    void dma_read_zero_copy(
         uint64_t dst_iova, uint64_t src_addr, size_t size, CoreCoord core, NocId noc = NocId::DEFAULT_NOC);
 
     /**
@@ -265,8 +264,31 @@ public:
      * @param core Target core coordinate on the device.
      * @param noc Physical network to route the transaction over. Defaults to NocId::DEFAULT_NOC.
      */
-    virtual void dma_write_zero_copy(
+    void dma_write_zero_copy(
         uint64_t src_iova, uint64_t dst_addr, size_t size, CoreCoord core, NocId noc = NocId::DEFAULT_NOC);
+
+    /**
+     * @brief Executes a zero-copy multicast Host-to-Device DMA transfer.
+     *
+     * Broadcasts data to a rectangular grid of cores directly from caller-managed pinned host memory, bypassing the
+     * internal staging buffer. Unlike dma_write_to_core_range, there is no non-DMA fallback: this throws if DMA is
+     * unavailable.
+     *
+     * @param src_iova IOVA of the source pinned host memory buffer.
+     * @param dst_addr Destination address on the target device cores.
+     * @param size Number of bytes to transfer.
+     * @param core_start Top-left core coordinate of the multicast grid.
+     * @param core_end Bottom-right core coordinate of the multicast grid.
+     * @param noc Physical network to route the transaction over. Defaults to NocId::DEFAULT_NOC.
+     * @throws error::RuntimeError if the device has no DmaInterface or its DMA is unavailable.
+     */
+    void dma_write_to_core_range_zero_copy(
+        uint64_t src_iova,
+        uint64_t dst_addr,
+        size_t size,
+        CoreCoord core_start,
+        CoreCoord core_end,
+        NocId noc = NocId::DEFAULT_NOC);
 
     /**
      * @brief Starts a zero-copy Host-to-Device DMA transfer without waiting for it.
@@ -327,7 +349,7 @@ public:
      * @param core_end ending core coordinates (x,y) of the multicast write
      * @param addr address on the device where data will be written
      */
-    virtual void noc_multicast_write(
+    void write_to_core_range(
         const void *src,
         size_t size,
         CoreCoord core_start,
@@ -342,22 +364,16 @@ public:
      * @param size number of bytes
      * @param addr address on the device where data will be written
      */
-    virtual void noc_multicast_write(const void *src, size_t size, uint64_t addr, NocId noc = NocId::DEFAULT_NOC);
+    void write_to_core_range(const void *src, size_t size, uint64_t addr, NocId noc = NocId::DEFAULT_NOC);
 
     ChipInfo get_chip_info([[maybe_unused]] NocId noc = NocId::DEFAULT_NOC);
 
     FirmwareBundleVersion get_firmware_version([[maybe_unused]] NocId noc = NocId::DEFAULT_NOC);
 
     /**
-     * Interface to the device's management firmware. Owned by the model, so never null; created
-     * with the device, initialized by init_tt_device() through DeviceFirmware::init_firmware().
-     */
-    DeviceFirmware *get_device_firmware() const;
-
-    /**
      * @brief Waits for the device's management firmware to signal that it is fully initialized and operational.
      *
-     * Part of init_tt_device(), which also builds the SocDescriptor; call this alone only when the firmware
+     * Part of init_device(), which also builds the SocDescriptor; call this alone only when the firmware
      * has to be up before the rest of the initialization.
      *
      * @param timeout_ms Maximum duration to wait for the firmware startup sequence.
@@ -396,6 +412,14 @@ public:
         NocId noc = NocId::DEFAULT_NOC);
 
     /**
+     * @brief Reads the hardware link training status of a specific Ethernet core.
+     * @param eth_core The target Ethernet core coordinates.
+     * @param noc Physical network to route the transaction over. Defaults to NocId::DEFAULT_NOC.
+     * @return EthTrainingStatus The current training status of the specified core.
+     */
+    EthTrainingStatus get_eth_core_training_status(CoreCoord eth_core, NocId noc = NocId::DEFAULT_NOC);
+
+    /**
      * @brief Waits for the specified DRAM channel to complete its hardware training and calibration.
      * @param dram_channel The index of the DRAM channel to poll.
      * @param timeout_ms Maximum duration to wait for training completion.
@@ -410,27 +434,34 @@ public:
 
     FirmwareTelemetryReader *get_firmware_telemetry_reader() const;
 
-    tt_xy_pair get_arc_core() const;
-
-    tt_xy_pair get_arc_core(const NocId noc) const;
-
     FirmwareInfoProvider *get_firmware_info_provider() const;
+
+    /**
+     * @brief Creates a reader for this device's event records.
+     *
+     * @return A new reader, or nullptr if the device or its driver does not deliver events.
+     */
+    std::unique_ptr<DeviceEventReader> create_event_reader();
 
     /**
      * @brief Requests a hardware power domain state change.
      *
-     * Claims or releases full power domains. No-op for remote devices.
+     * Claims or releases full power domains. No-op for remote devices. Leaves the clock request made by
+     * set_clock_state() untouched, so the two can be called in any order.
      *
      * @param state The requested power state (HIGH or LOW).
      * @param noc NOC to route through (if the feature is routed through NOC).
      */
-    virtual void set_power_state(PowerState state, NocId noc = NocId::DEFAULT_NOC);
+    void set_power_state(PowerState state, NocId noc = NocId::DEFAULT_NOC);
 
     /**
      * @brief Sets the device clock frequency.
      *
      * Controls the AICLK frequency the device runs at. Distinct from set_power_state(), which
-     * manages hardware power domains.
+     * manages hardware power domains and can be combined with it in any order.
+     *
+     * Waits for AICLK to reach the requested value, and only warns if it does not settle: the firmware keeps
+     * AICLK at maximum while any other client requests it, so an IDLE request may never reach the minimum.
      *
      * @param state The target clock state (BUSY = max frequency, IDLE = min frequency).
      * @param noc NOC to route through (if the feature is routed through NOC).
@@ -441,10 +472,10 @@ public:
      * @brief Retrieves the current AICLK frequency, read from the telemetry the firmware publishes.
      *
      * @return uint32_t Current AICLK frequency in MHz.
-     * @throws error::UninitializedDeviceError before init_tt_device() has run.
+     * @throws error::UninitializedDeviceError before init_device() has run.
      * @throws error::RuntimeError if the firmware publishes no AICLK telemetry.
      */
-    uint32_t get_clock([[maybe_unused]] NocId noc = NocId::DEFAULT_NOC) const;
+    uint32_t get_clock_freq([[maybe_unused]] NocId noc = NocId::DEFAULT_NOC) const;
 
     uint32_t get_max_clock_freq([[maybe_unused]] NocId noc = NocId::DEFAULT_NOC) const;
 
@@ -458,11 +489,11 @@ public:
      */
     uint32_t get_min_clock_freq([[maybe_unused]] NocId noc = NocId::DEFAULT_NOC) const;
 
-    // Advance the device by one clock cycle. No-op by default; overridden by devices with a
-    // controllable clock (e.g. simulation). Simulator clocking must be deterministic, so the
+    // Advance the device by one clock cycle. Only a device whose model has a controllable clock
+    // (e.g. simulation) moves; a no-op otherwise. Simulator clocking must be deterministic, so the
     // clock is advanced synchronously from the calling thread rather than driven by a
     // background thread.
-    virtual void advance_device_execution();
+    void advance_device_execution();
 
     uint64_t get_board_id() const;
 
@@ -485,7 +516,7 @@ public:
 
     bool is_remote() const;
 
-    void init_tt_device(
+    void init_device(
         std::chrono::milliseconds timeout_ms = timeout::FIRMWARE_STARTUP_TIMEOUT,
         [[maybe_unused]] NocId noc = NocId::DEFAULT_NOC);
 
@@ -504,19 +535,11 @@ public:
     /**
      * @brief Returns which baby RISCs are currently held in soft reset.
      * @param core Target core coordinates.
+     * @param noc NOC to route through (if the feature is routed through NOC).
      * @return Bitmask of RISCs currently in reset.
-     * Marked for deletion. Do not use.
+     * @throws std::runtime_error if the device cannot report the reset state.
      */
-    uint32_t get_risc_reset_state(CoreCoord core);
-
-    /**
-     * Set the soft reset signal for the given riscs. Should be deprecated.
-     *
-     * @param core Core to set soft reset for, in translated coordinates
-     * @param risc_flags bitmask of riscs to set soft reset for
-     * Marked for deletion. Do not use.
-     */
-    void set_risc_reset_state(CoreCoord core, const uint32_t risc_flags);
+    RiscType get_risc_reset_state(CoreCoord core, NocId noc = NocId::DEFAULT_NOC);
 
     /**
      * Assert risc reset for a specific core.
@@ -539,22 +562,6 @@ public:
     void deassert_risc_reset(
         CoreCoord core, const RiscType selected_riscs, bool staggered_start = false, NocId noc = NocId::DEFAULT_NOC);
 
-    virtual SimulationSysmemManager *get_sysmem_manager() { return nullptr; }
-
-    /**
-     * Allocate a TlbWindow for use by callers.
-     *
-     * Simulation TTDevice subclasses override this to allocate from their in-process bitmap and build
-     * the appropriate sim-backend TlbWindow. Other devices build their windows in the model, so the
-     * default throws.
-     *
-     * @param config tlb_data configuration applied to the new window.
-     * @param mapping UC or WC.
-     * @param size Requested TLB size in bytes (0 means try arch-supported sizes in order).
-     */
-    virtual std::unique_ptr<TlbWindow> get_io_window(
-        tlb_data config, TlbMapping mapping = TlbMapping::WC, size_t size = 0);
-
     /**
      * @brief Creates an I/O window mapping a region of host virtual address space to device address space.
      *
@@ -573,15 +580,17 @@ public:
      * See @ref HostIoWindowConfig.
      * @param ordering Transaction ordering mode to apply to the mapping.
      * @return An exclusively owned handle to the newly created @ref IoWindow.
+     * @throws error::RuntimeError if this device cannot map I/O windows, e.g. a chip reached over a remote link.
      */
     std::unique_ptr<IoWindow> create_io_window(
         TargetIoWindowConfig target, HostIoWindowConfig host, IoOrdering ordering = IoOrdering::STRICT);
 
     /**
      * The access points this device owns: their ordinals in its IP's layout (docs/IP_LAYOUT.md).
-     * Empty for a device that is not part of one. The device's own IO goes over one of them.
+     * Empty for a device that is not part of one, or whose model does not identify them. The device's
+     * own IO goes over one of them.
      */
-    virtual std::vector<AccessPointId> get_access_points() const { return {}; }
+    std::vector<AccessPointId> get_access_points() const;
 
     /**
      * The flat address of @p offset in @p core's memory through access point @p access_point, for an
@@ -592,15 +601,10 @@ public:
      * @param core Target core, in this device's soc descriptor frame.
      * @return nullopt when the device has no flat addresses, or its map has no window for @p flags
      *         and @p ordering.
+     * @throws error::UnresolvableCoordinateError if @p core is not LITERAL and the device has no SocDescriptor yet.
      */
-    virtual std::optional<uint64_t> get_flat_address(
-        AccessPointId /*access_point*/,
-        CoreCoord /*core*/,
-        WindowFlags /*flags*/,
-        IoOrdering /*ordering*/,
-        uint64_t /*offset*/ = 0) const {
-        return std::nullopt;
-    }
+    std::optional<uint64_t> get_flat_address(
+        AccessPointId access_point, CoreCoord core, WindowFlags flags, IoOrdering ordering, uint64_t offset = 0) const;
 
     /**
      * Export a NOC-addressable region as a dma-buf file descriptor a peer device can DMA to and from. See
@@ -614,21 +618,96 @@ public:
      * @param noc NOC to route the exported traffic over.
      * @throws if this device has no PeerDmaInterface.
      */
-    virtual int export_dmabuf(
+    int export_dmabuf(
         CoreCoord core,
         uint64_t addr,
         size_t size,
         IoOrdering ordering = IoOrdering::RELAXED,
         NocId noc = NocId::DEFAULT_NOC);
 
+    /**
+     * Make a NOC-addressable region of this device reachable by device @p device_id over peer-to-peer PCIe. See
+     * PeerDmaInterface::export_window_to_device for the contract.
+     *
+     * @throws error::RuntimeError if this device has no PeerDmaInterface.
+     */
+    std::unique_ptr<PeerWindow> export_window_to_device(
+        int device_id,
+        CoreCoord core,
+        uint64_t addr,
+        size_t size,
+        IoOrdering ordering = IoOrdering::RELAXED,
+        NocId noc = NocId::DEFAULT_NOC,
+        WindowFlags flags = WindowFlags::None);
+
     static void set_sigbus_safe_handler(bool set_safe_handler);
 
     const SocDescriptor &get_soc_descriptor() const;
 
-protected:
-    // Emulates a NOC multicast write by issuing a unicast write_to_device to every core in the
-    // [core_start, core_end] grid. Simulation backends have no hardware multicast, so they delegate
-    // their noc_multicast_write override here instead of duplicating the fallback loop.
+    // Pre-spec names, kept until external users migrate.
+    [[deprecated("Use init_device()")]] void init_tt_device(
+        std::chrono::milliseconds timeout_ms = timeout::FIRMWARE_STARTUP_TIMEOUT, NocId noc = NocId::DEFAULT_NOC) {
+        init_device(timeout_ms, noc);
+    }
+
+    [[deprecated("Use read_data()")]] void read_from_device(
+        void *mem_ptr,
+        CoreCoord core,
+        uint64_t addr,
+        size_t size,
+        NocId noc = NocId::DEFAULT_NOC,
+        IoOrdering ordering = IoOrdering::STRICT) {
+        read_data(mem_ptr, core, addr, size, noc, ordering);
+    }
+
+    [[deprecated("Use write_data()")]] void write_to_device(
+        const void *mem_ptr,
+        CoreCoord core,
+        uint64_t addr,
+        size_t size,
+        NocId noc = NocId::DEFAULT_NOC,
+        IoOrdering ordering = IoOrdering::STRICT) {
+        write_data(mem_ptr, core, addr, size, noc, ordering);
+    }
+
+    [[deprecated("Use read_ctrl()")]] void read_from_device_reg(
+        void *mem_ptr,
+        CoreCoord core,
+        uint64_t addr,
+        size_t size,
+        NocId noc = NocId::DEFAULT_NOC,
+        RegisterAccessWidth width = RegisterAccessWidth::BITS32) {
+        read_ctrl(mem_ptr, core, addr, size, noc, width);
+    }
+
+    [[deprecated("Use write_ctrl()")]] void write_to_device_reg(
+        const void *mem_ptr,
+        CoreCoord core,
+        uint64_t addr,
+        size_t size,
+        NocId noc = NocId::DEFAULT_NOC,
+        RegisterAccessWidth width = RegisterAccessWidth::BITS32) {
+        write_ctrl(mem_ptr, core, addr, size, noc, width);
+    }
+
+    [[deprecated("Use write_to_core_range()")]] void noc_multicast_write(
+        const void *src,
+        size_t size,
+        CoreCoord core_start,
+        CoreCoord core_end,
+        uint64_t addr,
+        NocId noc = NocId::DEFAULT_NOC) {
+        write_to_core_range(src, size, core_start, core_end, addr, noc);
+    }
+
+    [[deprecated("Use write_to_core_range()")]] void noc_multicast_write(
+        const void *src, size_t size, uint64_t addr, NocId noc = NocId::DEFAULT_NOC) {
+        write_to_core_range(src, size, addr, noc);
+    }
+
+private:
+    // Emulates a NOC multicast write by issuing a unicast write_data to every Tensix core in the
+    // [core_start, core_end] grid, for a device that cannot multicast.
     void multicast_write_via_unicast(
         const void *src,
         size_t size,
@@ -640,7 +719,9 @@ protected:
     void construct_soc_descriptor(const std::shared_ptr<SocArchDescriptor> &soc_arch_descriptor, NocId noc);
     void set_soc_descriptor(const SocDescriptor &soc_descriptor);
 
-private:
+    // Owned by the model, so never null; created with the device, initialized by init_device().
+    DeviceFirmware *get_device_firmware() const;
+
     xy_pair resolve_coordinate(CoreCoord core, NocId noc) const;
 
     /** The (coordinate, address) pair to put on the wire for @p core at @p addr. */

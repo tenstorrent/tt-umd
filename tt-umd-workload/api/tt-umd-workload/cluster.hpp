@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <initializer_list>
 #include <map>
 #include <memory>
 #include <optional>
@@ -24,11 +25,13 @@
 
 #include "tt-umd-workload/chip/chip.hpp"
 #include "tt-umd-workload/chip/remote_chip.hpp"
+#include "tt-umd-workload/cluster_device_event_listener.hpp"
 #include "tt-umd/cluster_descriptor.hpp"
 #include "tt-umd/soc_descriptor.hpp"
 #ifdef TT_UMD_BUILD_SIMULATION
 #include "tt-umd/simulation/simulation_connector.hpp"
 #endif  // TT_UMD_BUILD_SIMULATION
+#include "tt-umd/device_events/device_event_listener.hpp"
 #include "tt-umd/topology/topology_discovery.hpp"
 #include "tt-umd/topology/topology_discovery_options.hpp"
 #include "tt-umd/tt_device/remote_communication.hpp"
@@ -127,6 +130,7 @@ struct ClusterOptions {
      * Host SIMULATION chip type only: the directory this host serves its per-chip sockets in.
      * Empty means allocate a fresh one, so distinct hosts on the same machine never collide; set it
      * to serve in a specific directory (e.g. one the caller pre-allocated to report to the user).
+     * Hosting fails if another live process has claimed it.
      */
     std::filesystem::path simulator_server_directory = "";
 
@@ -280,12 +284,6 @@ public:
         ChipId mmio_chip, const std::unordered_set<CoreCoord>& active_eth_cores_per_chip);
 
 #ifdef TT_UMD_BUILD_SIMULATION
-    // Passthroughs to libttsim_switch_register_fabric_* for wiring mock
-    // multichip fabric topologies under craq-sim.  Only available when
-    // the library is built with TT_UMD_BUILD_SIMULATION=ON.
-    void register_sim_fabric_endpoint_direction(ChipId chip_id, uint32_t eth_tile_id, uint32_t direction);
-    void register_sim_fabric_node_id(ChipId chip_id, uint32_t mesh_id, uint32_t fabric_chip_id);
-
     /**
      * What simulation this cluster is connected to: whether this process hosts the simulation or
      * attached to one another process hosts, which simulator sits behind it, and -- for a host that
@@ -664,17 +662,6 @@ public:
      */
     std::uint64_t get_sysmem_window_noc_base(const ChipId chip_id) const;
 
-    /**
-     * Get the NOC base address of the chip's sysmem (PCIe) window.
-     *
-     * @param chip_id Chip to target.
-     *
-     * @deprecated Renamed to get_sysmem_window_noc_base(), which describes what the returned address
-     * actually is. This overload only forwards to it and will be removed once all clients migrate.
-     */
-    [[deprecated("Use get_sysmem_window_noc_base() instead.")]] std::uint64_t get_pcie_base_addr_from_device(
-        const ChipId chip_id) const;
-
     //---------- Misc system functions
 
     /**
@@ -749,11 +736,40 @@ public:
      */
     TTDevice* get_tt_device(ChipId device_id) const;
 
+    //---------- Device events.
+
+    /**
+     * Create a listener for the event records of all the cluster's chips, reporting each by its ChipId. See
+     * ClusterDeviceEventListener. If none of the chips can be read, the listener has nothing to read, and a read()
+     * waits only for cancel() or a signal.
+     *
+     * @param uncovered_chip_ids If not null, receives the listened chips whose events can't be read: chips without a
+     *                           device, chips reached over Ethernet, and chips whose device model or KMD doesn't
+     *                           support device events. If null, they are logged instead.
+     */
+    std::unique_ptr<ClusterDeviceEventListener> create_event_listener(std::set<ChipId>* uncovered_chip_ids = nullptr);
+
+    /**
+     * Like create_event_listener() for all chips, but for the given chips only.
+     *
+     * @param chip_ids Throws if the set is empty or a chip ID isn't in this cluster.
+     */
+    std::unique_ptr<ClusterDeviceEventListener> create_event_listener(
+        const std::set<ChipId>& chip_ids, std::set<ChipId>* uncovered_chip_ids = nullptr);
+
+    // As above. A brace list, including a bare {}, picks this overload rather than the all-chips one, so a bare {}
+    // is an empty set of chips, which throws.
+    std::unique_ptr<ClusterDeviceEventListener> create_event_listener(
+        std::initializer_list<ChipId> chip_ids, std::set<ChipId>* uncovered_chip_ids = nullptr);
+
 private:
     // Helper functions
     // Broadcast.
     void broadcast_tensix_risc_reset_to_cluster(uint32_t reg_value);
     void deassert_resets_and_set_clock_state();
+
+    std::unique_ptr<ClusterDeviceEventListener> create_listener_for_chips(
+        const std::set<ChipId>& chip_ids, std::set<ChipId>* uncovered_chip_ids);
 
     // Test functions.
     void log_device_summary();

@@ -8,6 +8,7 @@
 #include <memory>
 #include <optional>
 #include <set>
+#include <string>
 #include <utility>
 
 #include "topology/topology_discovery_base.hpp"
@@ -51,6 +52,9 @@ protected:
 
     /** No firmware bundle is reported, so there is no version to hold devices to. */
     void verify_fw_bundle_version(TTDevice* tt_device, uint64_t asic_id) override {}
+
+    /** No firmware reports one. */
+    std::optional<std::string> get_extended_board_id(TTDevice* tt_device) override { return std::nullopt; }
 
     uint64_t get_remote_board_id(TTDevice* tt_device, CoreCoord eth_core) override;
 

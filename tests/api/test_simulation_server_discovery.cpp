@@ -302,8 +302,8 @@ protected:
             return;
         }
         const auto shipped = shipped_soc_descriptors().find(get_simulator_arch(image_));
-        if (shipped == shipped_soc_descriptors().end()) {
-            GTEST_SKIP() << "No reduced SoC descriptor is shipped for this architecture.";
+        if (shipped == shipped_soc_descriptors().end() || shipped->second.cluster_yaml == nullptr) {
+            GTEST_SKIP() << "No reduced SoC descriptor with a declared topology is shipped for this architecture.";
         }
         shipped_ = shipped->second;
         layout_.add_cluster_descriptor(shipped_.cluster_yaml);

@@ -22,6 +22,7 @@ using namespace tt::umd;
 void bind_basic_types(nb::module_ &m) {
     nb::enum_<NocId>(m, "NocId")
         .value("DEFAULT_NOC", NocId::DEFAULT_NOC)
+        .value("NOC", NocId::NOC)
         .value("NOC0", NocId::NOC0)
         .value("NOC1", NocId::NOC1)
         .value("SYSTEM_NOC", NocId::SYSTEM_NOC)

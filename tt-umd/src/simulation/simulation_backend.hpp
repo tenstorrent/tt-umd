@@ -17,7 +17,6 @@
 #include "tt-umd/simulation/simulation_connector.hpp"
 #include "tt-umd/types/arch.hpp"
 #include "tt-umd/types/cluster_descriptor_types.hpp"
-#include "tt-umd/types/simulation_backend_type.hpp"
 
 namespace tt::umd {
 
@@ -130,12 +129,6 @@ public:
     virtual std::optional<uint32_t> get_pci_bdf(TTDevice& tt_device) const = 0;
 
     /**
-     * Which simulator tt_device itself runs on, in this process or in the simulation server it is attached to, or
-     * std::nullopt when tt_device is not a simulated device (silicon, and devices reached through another device).
-     */
-    virtual std::optional<SimulationBackendType> get_backend_type(TTDevice& tt_device) const = 0;
-
-    /**
      * How tt_device reaches its simulator, or std::nullopt when tt_device is not a simulated device (silicon, and
      * devices reached through another device).
      */
@@ -173,11 +166,5 @@ public:
  * The simulation backend this build of UMD was built with.
  */
 const SimulationBackend& simulation_backend();
-
-/**
- * The backend type the build's backend reports for device. A remote device is backed by whatever backs the device it
- * is reached through, so this asks about that gateway device instead.
- */
-std::optional<SimulationBackendType> get_backend_type_of(TTDevice& device);
 
 }  // namespace tt::umd

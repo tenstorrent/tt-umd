@@ -23,10 +23,11 @@
 #include "tt-umd-workload/cluster.hpp"
 #include "tt-umd/arch/architecture_registers.hpp"
 #include "tt-umd/cluster_descriptor.hpp"
+#include "tt-umd/io_window/io_window.hpp"
 #include "tt-umd/pcie/pci_device.hpp"
 #include "tt-umd/soc_descriptor.hpp"
-#include "tt-umd/system_memory/sysmem_buffer.hpp"
 #include "tt-umd/system_memory/system_memory_allocator.hpp"
+#include "tt-umd/system_memory/system_memory_buffer.hpp"
 #include "tt-umd/tt_device/firmware/device_firmware.hpp"
 #include "tt-umd/tt_device/protocol/pcie_interface.hpp"
 #include "tt-umd/tt_device/tt_device.hpp"
@@ -36,6 +37,7 @@
 #include "tt-umd/types/cluster_descriptor_types.hpp"
 #include "tt-umd/types/communication_protocol.hpp"
 #include "tt-umd/types/core_coordinates.hpp"
+#include "tt-umd/types/io_window_config.hpp"
 #include "tt-umd/types/xy_pair.hpp"
 #include "tt-umd/utils/error.hpp"
 #include "tt-umd/utils/kmd_versions.hpp"
@@ -43,6 +45,27 @@
 
 using namespace tt;
 using namespace tt::umd;
+
+TEST(ApiTTDeviceTest, EnumeratedDevicesCanBeCreated) {
+    for (int device_id : enumerate_tt_devices()) {
+        std::unique_ptr<TTDevice> tt_device = create_tt_device(device_id);
+        EXPECT_EQ(tt_device->get_communication_device_id(), device_id);
+    }
+}
+
+TEST(ApiTTDeviceTest, EnumerateUnsupportedTransportThrows) {
+    EXPECT_THROW(enumerate_tt_devices(IODeviceType::JTAG), error::UmdException<error::RuntimeError>);
+}
+
+TEST(ApiTTDeviceTest, ArchMatchesCreatedDevice) {
+    for (int device_id : enumerate_tt_devices()) {
+        EXPECT_EQ(get_tt_device_arch(device_id), create_tt_device(device_id)->get_arch());
+    }
+}
+
+TEST(ApiTTDeviceTest, ArchUnsupportedTransportThrows) {
+    EXPECT_THROW(get_tt_device_arch(0, IODeviceType::JTAG), error::UmdException<error::RuntimeError>);
+}
 
 TEST(ApiTTDeviceTest, BasicTTDeviceIO) {
     std::vector<int> pci_device_ids = PCIDevice::enumerate_devices();
@@ -88,13 +111,13 @@ TEST(ApiTTDeviceTest, TTDeviceRegIO) {
 
         CoreCoord tensix_core = soc_desc.get_cores(CoreType::TENSIX, CoordSystem::TRANSLATED)[0];
 
-        tt_device->write_data(data_write0.data(), tensix_core, address, data_write0.size() * sizeof(uint32_t));
-        tt_device->read_data(data_read.data(), tensix_core, address, data_read.size() * sizeof(uint32_t));
+        tt_device->write_ctrl(data_write0.data(), tensix_core, address, data_write0.size() * sizeof(uint32_t));
+        tt_device->read_ctrl(data_read.data(), tensix_core, address, data_read.size() * sizeof(uint32_t));
         ASSERT_EQ(data_write0, data_read);
         data_read = std::vector<uint32_t>(data_write0.size(), 0);
 
-        tt_device->write_data(data_write1.data(), tensix_core, address, data_write1.size() * sizeof(uint32_t));
-        tt_device->read_data(data_read.data(), tensix_core, address, data_read.size() * sizeof(uint32_t));
+        tt_device->write_ctrl(data_write1.data(), tensix_core, address, data_write1.size() * sizeof(uint32_t));
+        tt_device->read_ctrl(data_read.data(), tensix_core, address, data_read.size() * sizeof(uint32_t));
         ASSERT_EQ(data_write1, data_read);
         data_read = std::vector<uint32_t>(data_write0.size(), 0);
 
@@ -345,7 +368,7 @@ TEST(ApiTTDeviceTest, SystemMemoryAllocatorPinsForItsDevice) {
         ASSERT_NE(allocator, nullptr);
         EXPECT_EQ(allocator->get_communication_id(), communication_id);
 
-        std::unique_ptr<SysmemBuffer> buffer = allocator->allocate_buffer(4096);
+        std::unique_ptr<SystemMemoryBuffer> buffer = allocator->allocate_buffer(4096);
         ASSERT_NE(buffer, nullptr);
         EXPECT_EQ(buffer->get_communication_id(), communication_id);
     }
@@ -363,12 +386,28 @@ TEST(ApiTTDeviceTest, RemoteDeviceHasNoSystemMemoryAllocator) {
     }
 }
 
+// A remote device has no host mapping into its own address space, so it cannot hand out an I/O window.
+TEST(ApiTTDeviceTest, RemoteDeviceCannotCreateIoWindow) {
+    std::unique_ptr<Cluster> cluster = test_utils::make_default_test_cluster();
+    if (cluster->get_target_remote_device_ids().empty()) {
+        GTEST_SKIP() << "No remote chips in the cluster.";
+    }
+
+    for (ChipId chip_id : cluster->get_target_remote_device_ids()) {
+        TTDevice* tt_device = cluster->get_chip(chip_id)->get_tt_device();
+        const CoreCoord tensix_core =
+            tt_device->get_soc_descriptor().get_cores(CoreType::TENSIX, CoordSystem::TRANSLATED)[0];
+
+        EXPECT_THROW(
+            tt_device->create_io_window({.core_start = {tensix_core.x, tensix_core.y}, .addr = 0x100}, {.size = 4096}),
+            error::UmdException<error::RuntimeError>);
+    }
+}
+
 TEST(ApiTTDeviceTest, MulticastIO) {
     std::vector<int> pci_device_ids = PCIDevice::enumerate_devices();
 
-    std::map<int, PciDeviceInfo> pci_devices_info = PCIDevice::enumerate_devices_info();
-
-    const tt::ARCH arch = pci_devices_info.at(pci_device_ids[0]).get_arch();
+    const tt::ARCH arch = get_tt_device_arch(pci_device_ids[0]);
 
     tt_xy_pair xy_start;
     tt_xy_pair xy_end;
@@ -468,7 +507,6 @@ TEST(ApiTTDeviceTest, UninitializedError) {
         tt_device->set_power_state(PowerState::HIGH);
 
         // These methods should work without initialization.
-        EXPECT_NO_THROW(tt_device->get_device_firmware()->get_firmware_noc_coord(NocId::NOC0));
         EXPECT_NO_THROW(tt_device->get_arch());
         EXPECT_NO_THROW(tt_device->get_architecture_implementation());
         EXPECT_NO_THROW(tt_device->get_min_clock_freq());
@@ -489,8 +527,6 @@ TEST(ApiTTDeviceTest, UninitializedError) {
         EXPECT_THROW(tt_device->get_clock_freq(), err);
         EXPECT_THROW(tt_device->get_max_clock_freq(), err);
         EXPECT_THROW(tt_device->get_firmware_version(), err);
-        EXPECT_THROW(tt_device->get_device_firmware()->get_runtime_telemetry_buffer_size(), err);
-        EXPECT_THROW(tt_device->get_device_firmware()->get_runtime_telemetry_buffer_address(), err);
 
         // Initialize device.
         ASSERT_NO_THROW(tt_device->init_device());
@@ -534,6 +570,52 @@ TEST(ApiTTDeviceTest, UninitializedIO) {
         EXPECT_NO_THROW(tt_device->read_data(&readback, tensix_core_xy, SAFE_IO_L1_ADDRESS, sizeof value));
         EXPECT_THROW(tt_device->read_data(&readback, tensix_core, SAFE_IO_L1_ADDRESS, sizeof value), err);
         EXPECT_EQ(value, readback);
+    }
+}
+
+// Initialized devices whose firmware reports DRAM training status: Wormhole and Blackhole only.
+static std::vector<std::unique_ptr<TTDevice>> create_dram_training_devices() {
+    std::vector<std::unique_ptr<TTDevice>> tt_devices;
+    for (int device_id : enumerate_tt_devices()) {
+        std::unique_ptr<TTDevice> tt_device = create_tt_device(device_id);
+        if (tt_device->get_arch() != tt::ARCH::WORMHOLE_B0 && tt_device->get_arch() != tt::ARCH::BLACKHOLE) {
+            continue;
+        }
+        tt_device->init_device();
+        tt_devices.push_back(std::move(tt_device));
+    }
+    return tt_devices;
+}
+
+TEST(ApiTTDeviceTest, WaitDramChannelTrainingSucceedsOnUnharvestedChannels) {
+    std::vector<std::unique_ptr<TTDevice>> tt_devices = create_dram_training_devices();
+    if (tt_devices.empty()) {
+        GTEST_SKIP() << "No Wormhole or Blackhole device found.";
+    }
+
+    for (const std::unique_ptr<TTDevice>& tt_device : tt_devices) {
+        const size_t dram_harvesting_mask = tt_device->get_soc_descriptor().get_harvesting_masks().dram_harvesting_mask;
+        const uint32_t num_dram_channels = tt_device->get_architecture_implementation()->get_dram_banks_number();
+        for (uint32_t dram_channel = 0; dram_channel < num_dram_channels; dram_channel++) {
+            // A harvested channel never finishes training, so waiting on it would only run to the timeout.
+            if (dram_harvesting_mask & (size_t{1} << dram_channel)) {
+                continue;
+            }
+            EXPECT_TRUE(tt_device->wait_dram_channel_training(dram_channel)) << "DRAM channel " << dram_channel;
+        }
+    }
+}
+
+TEST(ApiTTDeviceTest, WaitDramChannelTrainingInvalidChannelThrows) {
+    std::vector<std::unique_ptr<TTDevice>> tt_devices = create_dram_training_devices();
+    if (tt_devices.empty()) {
+        GTEST_SKIP() << "No Wormhole or Blackhole device found.";
+    }
+
+    for (const std::unique_ptr<TTDevice>& tt_device : tt_devices) {
+        const uint32_t first_invalid_channel = tt_device->get_architecture_implementation()->get_dram_banks_number();
+        EXPECT_THROW(
+            tt_device->wait_dram_channel_training(first_invalid_channel), error::UmdException<error::RuntimeError>);
     }
 }
 

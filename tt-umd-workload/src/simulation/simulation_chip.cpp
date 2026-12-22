@@ -10,10 +10,10 @@
 #include <tt-logger/tt-logger.hpp>
 
 #include "simulation/simulator_paths.hpp"
+#include "system_memory/simulation_sysmem_manager.hpp"
 #include "tt-umd-utils/internal/tracy.hpp"
 #include "tt-umd/soc_descriptor.hpp"
 #include "tt-umd/system_memory/host_mem_channels.hpp"
-#include "tt-umd/system_memory/simulation_sysmem_manager.hpp"
 #include "tt-umd/tt_device/simulation_device_factory.hpp"
 #include "tt-umd/types/arch.hpp"
 #include "tt-umd/types/core_coordinates.hpp"
@@ -38,8 +38,8 @@ SimulationChip::SimulationChip(
     const SocDescriptor& soc_descriptor,
     ChipId chip_id,
     std::unique_ptr<TTDevice> tt_device) :
-    Chip(soc_descriptor.arch),
-    arch_name(soc_descriptor.arch),
+    Chip(soc_descriptor.get_arch()),
+    arch_name(soc_descriptor.get_arch()),
     chip_id_(chip_id),
     simulator_directory_(simulator_directory),
     tt_device_(std::move(tt_device)) {

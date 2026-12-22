@@ -8,6 +8,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <exception>
 #include <map>
 #include <memory>
 #include <optional>
@@ -57,7 +58,8 @@
 #include "utils.hpp"
 
 #ifdef TT_UMD_BUILD_SIMULATION
-#include "tt-umd/tt_device/tt_sim_tt_device.hpp"
+#include "tt_device/protocol/tt_sim_protocol.hpp"
+#include "tt_device/simulation_device_factory_internal.hpp"
 #endif
 
 namespace tt::umd {
@@ -83,8 +85,8 @@ std::optional<ClusterDescriptor::DeviceHealthError> determine_device_init_error(
 // simulator image enumerated, which the device carries itself.
 std::optional<uint32_t> simulated_pci_bdf(TTDevice* tt_device) {
 #ifdef TT_UMD_BUILD_SIMULATION
-    if (auto* sim_device = dynamic_cast<TTSimTTDevice*>(tt_device)) {
-        return sim_device->get_pci_bdf();
+    if (TTSimProtocol* tt_sim_protocol = get_tt_sim_protocol(*tt_device)) {
+        return tt_sim_protocol->get_pci_bdf();
     }
 #endif
     return std::nullopt;
@@ -95,19 +97,17 @@ std::string format_pci_bdf(uint32_t domain, uint32_t bus, uint32_t device, uint3
     return fmt::format("{:04x}:{:02x}:{:02x}.{:x}", domain, bus, device, function);
 }
 
-// Probe the architecture from the host bus. Returns ARCH::Invalid when the bus has no devices.
+// Probe the architecture from the host bus. Returns ARCH::Invalid when no device on it can be read.
 tt::ARCH probe_bus_architecture(IODeviceType io_device_type) {
-    switch (io_device_type) {
-        case IODeviceType::PCIe: {
-            auto pci_devices_info = PCIDevice::enumerate_devices_info();
-            if (pci_devices_info.empty()) {
-                return ARCH::Invalid;
-            }
-            return pci_devices_info.begin()->second.get_arch();
+    for (int device_number : enumerate_tt_devices(io_device_type)) {
+        // A device whose arch cannot be read (e.g. one mid-reset) does not decide the bus; the next one does.
+        try {
+            return get_tt_device_arch(device_number, io_device_type);
+        } catch (const std::exception& e) {
+            log_debug(LogUMD, "Skipping device {} while probing the bus architecture: {}", device_number, e.what());
         }
-        default:
-            UMD_THROW(error::RuntimeError, "Unsupported device type for topology discovery.");
     }
+    return ARCH::Invalid;
 }
 
 }  // namespace
@@ -299,17 +299,7 @@ void TopologyDiscoveryBase::get_connected_devices() {
 #endif
     }
 
-    std::vector<int> local_device_ids;
-    switch (options.io_device_type) {
-        case IODeviceType::PCIe: {
-            local_device_ids = PCIDevice::enumerate_devices();
-            break;
-        }
-        default:
-            UMD_THROW(error::RuntimeError, "Unsupported device type.");
-    }
-
-    for (auto& device_id : local_device_ids) {
+    for (int device_id : enumerate_tt_devices(options.io_device_type)) {
         std::unique_ptr<TTDevice> tt_device =
             create_tt_device(device_id, options.io_device_type, options.use_safe_api, soc_arch_descriptor_);
         if (!options.low_power) {
@@ -554,6 +544,7 @@ std::unique_ptr<ClusterDescriptor> TopologyDiscoveryBase::fill_cluster_descripto
         ChipInfo chip_info = tt_device->get_chip_info(options.noc);
         chip.board_type = chip_info.board_type;
         chip.board_id = chip_info.board_id;
+        chip.extended_board_id = tt_device->get_firmware_info_provider()->get_extended_board_id(options.noc);
         chip.noc_translation_enabled = chip_info.noc_translation_enabled;
         chip.harvesting_masks = chip_info.harvesting_masks;
         chip.asic_location = chip_info.asic_location;
@@ -843,8 +834,7 @@ bool TopologyDiscoveryBase::eth_heartbeat_running(TTDevice* tt_device, uint64_t 
 }
 
 EthTrainingStatus TopologyDiscoveryBase::get_eth_training_status(TTDevice* tt_device, const CoreCoord eth_core) {
-    return tt_device->get_device_firmware()->get_eth_core_training_status(
-        tt_device->get_soc_descriptor().translate_chip_coord_to_translated(eth_core, options.noc), options.noc);
+    return tt_device->get_eth_core_training_status(eth_core, options.noc);
 }
 
 }  // namespace tt::umd

@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <vector>
 
 #include "tt-umd/tt_device/firmware/device_firmware.hpp"
@@ -24,7 +25,6 @@ class DeviceLocks;
 class DeviceProtocol;
 class FirmwareInfoProvider;
 class FirmwareTelemetryReader;
-class JtagInterface;
 class PcieInterface;
 class RemoteInterface;
 
@@ -32,7 +32,7 @@ class RemoteInterface;
  * @brief Wormhole implementation of DeviceFirmware.
  *
  * Built from protocol interfaces: the device protocol it issues NOC accesses through, exactly one of
- * the optional PCIe/JTAG/remote transports (which one is present is how routes are picked), and the
+ * the optional PCIe/remote transports (which one is present is how routes are picked), the
  * architecture implementation for register layout, and the device locks ARC messages are serialized
  * on. All non-owning; they belong to the object that owns this one and must outlive it.
  */
@@ -41,7 +41,6 @@ public:
     WormholeDeviceFirmware(
         DeviceProtocol* device_protocol,
         PcieInterface* pcie_interface,
-        JtagInterface* jtag_interface,
         RemoteInterface* remote_interface,
         ArchitectureImplementation* architecture_impl,
         DeviceLocks* device_locks);
@@ -75,6 +74,9 @@ public:
     bool wait_dram_channel_training(
         uint32_t dram_channel, std::chrono::milliseconds timeout_ms, NocId noc_id = NocId::DEFAULT_NOC) override;
 
+    DramTrainingStatus get_dram_channel_training_status(
+        uint32_t dram_channel, NocId noc_id = NocId::DEFAULT_NOC) override;
+
     uint64_t get_refclk_counter(NocId noc_id = NocId::DEFAULT_NOC) override;
 
     /**
@@ -96,10 +98,6 @@ public:
      * @return The provider, or nullptr until init_firmware() has run.
      */
     FirmwareInfoProvider* get_firmware_info_provider() const;
-
-    std::optional<uint64_t> get_runtime_telemetry_buffer_address(NocId noc_id = NocId::DEFAULT_NOC) override;
-
-    std::optional<uint32_t> get_runtime_telemetry_buffer_size(NocId noc_id = NocId::DEFAULT_NOC) override;
 
 private:
     /**
@@ -129,14 +127,18 @@ private:
 
     IODeviceType get_io_device_type() const;
 
+    // Reads one channel's status from the info provider. Throws if init_firmware() has not run or the
+    // channel is out of range; empty when the running firmware does not report DRAM training status.
+    std::optional<DramTrainingStatus> read_dram_channel_training_status(uint32_t dram_channel, NocId noc_id);
+
     // Asks the firmware where it published the legacy SMBus telemetry block. Firmware that does not
     // answer gets SmBusArcTelemetryReader::DEFAULT_TELEMETRY_NOC_ADDR, which is where the firmwares
     // that do answer have always put it.
     uint64_t get_legacy_telemetry_noc_addr(NocId noc_id);
 
-    // Full diagnostics for an unsettled AICLK, matching what TTDevice::log_aiclk_timeout_warning
-    // reported: observed vs expected, ASIC temperature, the max-arbiter clamp, and a staleness hint
-    // when the timeout is within the telemetry update interval.
+    // Full diagnostics for an unsettled AICLK: observed vs expected, ASIC temperature, the
+    // max-arbiter clamp, and a staleness hint when the timeout is within the telemetry update
+    // interval.
     void log_aiclk_timeout_warning(
         uint32_t target_aiclk, uint32_t observed_aiclk, std::chrono::milliseconds timeout_ms);
 
@@ -151,7 +153,6 @@ private:
     // All non-owning; they belong to the object that owns this one and must outlive it.
     DeviceProtocol* device_protocol_ = nullptr;
     PcieInterface* pcie_interface_ = nullptr;
-    JtagInterface* jtag_interface_ = nullptr;
     RemoteInterface* remote_interface_ = nullptr;
     ArchitectureImplementation* architecture_impl_ = nullptr;
     DeviceLocks* device_locks_ = nullptr;

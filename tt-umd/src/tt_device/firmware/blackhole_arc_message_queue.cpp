@@ -17,12 +17,7 @@
 #include "tt-umd/arch/blackhole_implementation.hpp"
 #include "tt-umd/tt_device/firmware/blackhole_arc_apb.hpp"
 #include "tt-umd/tt_device/protocol/device_protocol.hpp"
-#include "tt-umd/tt_device/protocol/jtag_interface.hpp"
 #include "tt-umd/utils/error.hpp"
-
-namespace tt::umd::blackhole {
-enum class ArcMessageType : uint8_t;
-}  // namespace tt::umd::blackhole
 
 namespace tt::umd {
 
@@ -118,7 +113,7 @@ std::array<uint32_t, BlackholeArcMessageQueue::entry_len> BlackholeArcMessageQue
 }
 
 uint32_t BlackholeArcMessageQueue::send_message(
-    const ArcMessageType message_type,
+    const uint32_t message_word,
     std::vector<uint32_t>& return_values,
     const std::vector<uint32_t>& args,
     const std::chrono::milliseconds timeout_ms,
@@ -130,7 +125,7 @@ uint32_t BlackholeArcMessageQueue::send_message(
     }
 
     // Initialize with zeros for unused args.
-    std::array<uint32_t, BlackholeArcMessageQueue::entry_len> request = {(uint32_t)message_type, 0, 0, 0, 0, 0, 0, 0};
+    std::array<uint32_t, BlackholeArcMessageQueue::entry_len> request = {message_word, 0, 0, 0, 0, 0, 0, 0};
 
     // Copy provided arguments.
     for (size_t i = 0; i < args.size(); i++) {
@@ -150,8 +145,7 @@ uint32_t BlackholeArcMessageQueue::send_message(
         return response[0] >> 16;
     } else if (status == 0xFF) {
         UMD_THROW(
-            error::RuntimeError,
-            fmt::format("Message code: {} not recognized by ARC firmware.", (uint32_t)message_type));
+            error::RuntimeError, fmt::format("Message code: {:#x} not recognized by ARC firmware.", message_word));
         return 0;
     } else {
         UMD_THROW(error::RuntimeError, fmt::format("Unknown message error code: {}", status));
@@ -161,14 +155,12 @@ uint32_t BlackholeArcMessageQueue::send_message(
 
 /* static */ std::unique_ptr<BlackholeArcMessageQueue> BlackholeArcMessageQueue::get_blackhole_arc_message_queue(
     DeviceProtocol* device_protocol,
-    JtagInterface* jtag_interface,
     BlackholeArcApb* arc_apb,
     const bool noc_translation_enabled,
     const size_t queue_index,
     const NocId noc_id) {
     // Checked here as well as in the constructor: both are dereferenced below to read the queue
-    // descriptor, which happens before there is an object to construct. jtag_interface is exempt --
-    // it is optional, and its being null is what selects the non-JTAG route.
+    // descriptor, which happens before there is an object to construct.
     UMD_ASSERT(device_protocol != nullptr, error::RuntimeError, "BlackholeArcMessageQueue requires a DeviceProtocol.");
     UMD_ASSERT(arc_apb != nullptr, error::RuntimeError, "BlackholeArcMessageQueue requires a BlackholeArcApb.");
 
@@ -178,12 +170,7 @@ uint32_t BlackholeArcMessageQueue::send_message(
     arc_apb->read(&queue_control_block_addr, blackhole::SCRATCH_RAM_11, sizeof(uint32_t), arc_core, noc_id);
 
     uint64_t queue_control_block;
-    if (jtag_interface != nullptr) {
-        queue_control_block = jtag_interface->mmio_read32(queue_control_block_addr);
-        queue_control_block |= ((uint64_t)jtag_interface->mmio_read32(queue_control_block_addr + 4) << 32);
-    } else {
-        device_protocol->read_data(&queue_control_block, arc_core, queue_control_block_addr, sizeof(uint64_t), noc_id);
-    }
+    device_protocol->read_data(&queue_control_block, arc_core, queue_control_block_addr, sizeof(uint64_t), noc_id);
 
     uint32_t queue_base_addr = queue_control_block & 0xFFFFFFFF;
     uint32_t num_entries_per_queue = (queue_control_block >> 32) & 0xFF;

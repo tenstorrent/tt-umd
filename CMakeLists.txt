@@ -131,12 +131,28 @@ add_custom_target(umd_all_generated_files)
 # Configure clang-tidy AFTER third_party so dependencies are not linted
 option(TT_UMD_ENABLE_CLANG_TIDY "Enable clang-tidy checks during the build" ON)
 if(TT_UMD_ENABLE_CLANG_TIDY)
+    # The clang-tidy version CI checks .clang-tidy against; preferred over the unversioned one.
+    set(tt_umd_clang_tidy_version 20)
     find_program(
         CLANG_TIDY_EXE
         NAMES
+            clang-tidy-${tt_umd_clang_tidy_version}
             clang-tidy
-            clang-tidy-20
     )
+    if(CLANG_TIDY_EXE)
+        execute_process(
+            COMMAND
+                ${CLANG_TIDY_EXE} --version
+            OUTPUT_VARIABLE clang_tidy_version_output
+        )
+        # .clang-tidy enables all checks, so checks added in newer versions fail the build.
+        if(clang_tidy_version_output MATCHES "version ([0-9]+)" AND CMAKE_MATCH_1 GREATER tt_umd_clang_tidy_version)
+            message(
+                WARNING
+                "clang-tidy ${CMAKE_MATCH_1} is newer than ${tt_umd_clang_tidy_version}; point CLANG_TIDY_EXE at clang-tidy-${tt_umd_clang_tidy_version} or set TT_UMD_ENABLE_CLANG_TIDY=OFF."
+            )
+        endif()
+    endif()
     # These flags are needed because clang-tidy might reference warning options in
     # .clang-tidy config file that aren't supported by your actual compiler
     # version, and without these flags the build would fail with "unknown warning

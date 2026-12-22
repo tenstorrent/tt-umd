@@ -43,7 +43,7 @@ HOST_SPEC_FILENAME = "machine_host_spec.json"
 def board_type_from_artifact(artifact_dir: Path):
     """Arch label for a `benchmark-json-*` artifact: the `BoardType` that gather
     detected via tt_umd, read from its machine_host_spec.json. None if the sidecar
-    is missing/unreadable or carries no usable BoardType ("unknown").
+    is missing/unreadable or carries no usable BoardType ("unknown" or "custom_board").
     """
     spec_path = artifact_dir / HOST_SPEC_FILENAME
     if not spec_path.exists():
@@ -53,7 +53,7 @@ def board_type_from_artifact(artifact_dir: Path):
     except (json.JSONDecodeError, OSError):
         return None
     board_type = (data.get("host_info") or {}).get("BoardType")
-    if not board_type or board_type == "unknown":
+    if not board_type or board_type in ("unknown", "custom_board"):
         return None
     return board_type
 

@@ -4,10 +4,13 @@
 
 #pragma once
 
+#include <fmt/format.h>
+
 #include <optional>
 
 #include "tt-umd/tt_device/firmware/device_firmware.hpp"
 #include "tt-umd/types/arch.hpp"
+#include "tt-umd/utils/error.hpp"
 
 namespace tt::umd {
 
@@ -53,11 +56,10 @@ public:
     // never applied.
     bool get_noc_translation_enabled([[maybe_unused]] NocId noc_id = NocId::DEFAULT_NOC) override { return false; }
 
-    // There is no FirmwareInfoProvider on a simulator, so the defaults mirror the ones
-    // TTSimTTDevice::create() uses. Blackhole SocDescriptor construction rejects an empty
-    // eth_harvesting_mask ("Exactly 2 or 14 ETH cores should be harvested on full Blackhole"), so
-    // the same 0x3000 default is applied here -- what TTSim's own ENABLED_ETH telemetry works out
-    // to, ETH tiles 12 and 13 being the ones it models as harvested. Keep in sync with create().
+    // There is no FirmwareInfoProvider on a simulator, so this reports defaults. A Blackhole
+    // SocDescriptor needs exactly 2 or 14 ETH channels harvested, so a value has to be assumed; this
+    // one serves simulators that can't report their own harvesting (RTL simulation). TTSim reads its
+    // harvesting through the architecture's firmware once its backend is up.
     ChipInfo get_chip_info([[maybe_unused]] NocId noc_id = NocId::DEFAULT_NOC) override {
         ChipInfo chip_info{};
         if (arch_ == tt::ARCH::BLACKHOLE) {
@@ -71,9 +73,8 @@ public:
         return tt_xy_pair{};
     }
 
-    // Simulation runs no link training. The RTL backend's deleted TTDevice overrides reported
-    // exactly this (no wait, SUCCESS); TTSim's threw "not supported", which nothing reached -- the
-    // simulation chip flow never waits on training.
+    // Simulation runs no link training, so there is nothing to wait for and training always
+    // reports success.
     bool wait_eth_core_training(
         [[maybe_unused]] tt_xy_pair eth_core,
         [[maybe_unused]] std::chrono::milliseconds timeout_ms,
@@ -95,16 +96,13 @@ public:
         return false;
     }
 
-    std::optional<uint64_t> get_runtime_telemetry_buffer_address(NocId noc_id = NocId::DEFAULT_NOC) override {
-        return std::nullopt;
+    // Same answer as silicon firmware that does not report the status, whose wait also returns false.
+    DramTrainingStatus get_dram_channel_training_status(
+        uint32_t dram_channel, [[maybe_unused]] NocId noc_id = NocId::DEFAULT_NOC) override {
+        UMD_THROW(error::RuntimeError, fmt::format("DRAM channel {} training status is not available.", dram_channel));
     }
 
-    std::optional<uint32_t> get_runtime_telemetry_buffer_size(NocId noc_id = NocId::DEFAULT_NOC) override {
-        return std::nullopt;
-    }
-
-    // A simulated device has no ARC reset unit to read the counter from. Throwing matches the "ARC
-    // APB access is not supported" failure the read produced before it moved here.
+    // A simulated device has no ARC reset unit to read the counter from.
     uint64_t get_refclk_counter([[maybe_unused]] NocId noc_id = NocId::DEFAULT_NOC) override {
         UMD_THROW(error::RuntimeError, "The refclk counter is not available for a simulated device.");
     }

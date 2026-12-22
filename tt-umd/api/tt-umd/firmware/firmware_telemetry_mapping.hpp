@@ -88,6 +88,10 @@ enum class FirmwareFeature {
     // Board identification.
     BOARD_ID_HIGH,
     BOARD_ID_LOW,
+    HAS_EXTENDED_BOARD_ID,
+    BOARD_ID_EXT_HIGH,
+    BOARD_ID_EXT_MIDDLE,
+    BOARD_ID_EXT_LOW,
     ASIC_LOCATION,
 
     // Temperature readings.
@@ -180,6 +184,8 @@ enum class FirmwareFeature {
     KERNEL_NOP_THROTTLER_ENABLED,
     GDDR_THERMAL_TRIP_ACTION_SUPPORTED,
     GDDR_THERMAL_TRIP_ACTION_ENABLED,
+    DEVICE_EVENTS_SUPPORTED,
+    DEVICE_EVENTS_ENABLED,
 
     // Kernel NOP throttler.
     KERNEL_NOP_THROTTLER_STOP_FREQ,

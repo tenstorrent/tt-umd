@@ -6,6 +6,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -532,8 +533,8 @@ public:
 
     /**
      * @brief Reports whether the firmware supports an optional capability. Blackhole only.
-     * Firmware publishes capability flags from 19.13. The kernel NOP throttler is also reported as supported on
-     * 19.12, which has the throttler but no flags yet.
+     * Firmware publishes capability flags from 19.13, and the device events flag from 19.18. The kernel NOP throttler
+     * is also reported as supported on 19.12, which has the throttler but no flags yet.
      * @param capability The capability to query.
      * @param noc_id NOC to route through.
      * @return std::optional<bool> true if supported, or std::nullopt if the firmware does not say.
@@ -586,6 +587,40 @@ public:
      * @return std::optional<uint32_t> Duration in milliseconds, or std::nullopt if unavailable.
      */
     virtual std::optional<uint32_t> get_nop_on_duration([[maybe_unused]] NocId noc_id = NocId::DEFAULT_NOC) const {
+        return std::nullopt;
+    }
+
+    /**
+     * @brief Retrieves the address of the runtime telemetry buffer.
+     * @param noc_id NOC to route through.
+     * @return std::optional<uint64_t> NOC address of the runtime telemetry buffer on the firmware core, usable
+     * directly for reads/writes to that core. 0 if firmware has not published the buffer, std::nullopt if the
+     * firmware does not support it.
+     */
+    virtual std::optional<uint64_t> get_runtime_telemetry_buffer_address(
+        [[maybe_unused]] NocId noc_id = NocId::DEFAULT_NOC) const {
+        return std::nullopt;
+    }
+
+    /**
+     * @brief Retrieves the size of the runtime telemetry buffer.
+     * @param noc_id NOC to route through.
+     * @return std::optional<uint32_t> Size of the runtime telemetry buffer, or std::nullopt if unavailable.
+     */
+    virtual std::optional<uint32_t> get_runtime_telemetry_buffer_size(
+        [[maybe_unused]] NocId noc_id = NocId::DEFAULT_NOC) const {
+        return std::nullopt;
+    }
+
+    /**
+     * @brief Retrieves the board ID as flashed, on boards that use the 20-digit board ID format. Blackhole only.
+     * get_board_id() reports these boards in the 16-digit format, which drops four of the digits, so two boards can
+     * share it.
+     * @param noc_id NOC to route through.
+     * @return std::optional<std::string> The 20 hex digits of the board ID, or std::nullopt if the board uses the
+     * 16-digit format or the firmware does not report the 20-digit one.
+     */
+    virtual std::optional<std::string> get_extended_board_id([[maybe_unused]] NocId noc_id = NocId::DEFAULT_NOC) const {
         return std::nullopt;
     }
 };

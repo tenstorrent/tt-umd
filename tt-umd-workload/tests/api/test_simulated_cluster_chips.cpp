@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
+#include <map>
 #include <memory>
 #include <optional>
 #include <set>
@@ -24,6 +25,7 @@
 #include "tt-umd/arch/blackhole_implementation.hpp"
 #include "tt-umd/arch/wormhole_implementation.hpp"
 #include "tt-umd/cluster_descriptor.hpp"
+#include "tt-umd/firmware/firmware_info_provider.hpp"
 #include "tt-umd/simulation/simulation_connector.hpp"
 #include "tt-umd/simulation/simulation_server_protocol.hpp"
 #include "tt-umd/simulation/simulator_info.hpp"
@@ -189,6 +191,38 @@ TEST_F(SimulatedClusterChips, SimulatedClusterGoesBusyAndIdle) {
 
     EXPECT_NO_THROW(cluster->set_clock_state(DevicePowerState::BUSY));
     EXPECT_NO_THROW(cluster->set_clock_state(DevicePowerState::LONG_IDLE));
+}
+
+// A simulated device that publishes no AICLK telemetry (Quasar TTSim, RTL) gives its chip no clock to report: the chip
+// reports 0, and closing it does not depend on one.
+class SimulatedClusterChipsWithoutAiclk : public SimulatedClusterChips {
+protected:
+    void SetUp() override {
+        SimulatedClusterChips::SetUp();
+        if (IsSkipped()) {
+            return;
+        }
+        cluster_ = open_cluster();
+        chip_ = first_mmio_chip(*cluster_);
+        if (cluster_->get_tt_device(chip_)->get_firmware_info_provider()->get_clock_freq() != std::nullopt) {
+            GTEST_SKIP() << "The simulated device publishes AICLK telemetry.";
+        }
+    }
+
+    std::unique_ptr<Cluster> cluster_;
+    tt::ChipId chip_ = 0;
+};
+
+TEST_F(SimulatedClusterChipsWithoutAiclk, ChipReportsClockZero) {
+    const std::map<int, int> clocks = cluster_->get_clocks();
+
+    EXPECT_EQ(clocks.at(chip_), 0);
+}
+
+TEST_F(SimulatedClusterChipsWithoutAiclk, StartedClusterCloses) {
+    cluster_->start_device({});
+
+    EXPECT_NO_THROW(cluster_->close_device());
 }
 
 // Deprecated, but tt-metal still hands a SIMULATION Cluster a mock descriptor of one chip of the simulator's

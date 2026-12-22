@@ -6,14 +6,12 @@
 
 #include <cstdint>
 #include <memory>
-#include <optional>
 #include <set>
 #include <string>
 #include <type_traits>
 #include <utility>
 
 #include "tt-umd-utils/internal/tracy.hpp"
-#include "tt-umd/firmware/firmware_info_provider.hpp"
 #include "tt-umd/soc_descriptor.hpp"
 #include "tt-umd/system_memory/system_memory_allocator.hpp"
 #include "tt-umd/tt_device/remote_communication.hpp"
@@ -101,9 +99,7 @@ void RemoteChip::dram_membar(const std::unordered_set<uint32_t>& channels, uint3
 
 void RemoteChip::deassert_risc_resets() { local_chip_->deassert_risc_resets(); }
 
-int RemoteChip::get_clock() {
-    return tt_device_->get_firmware_info_provider()->get_clock_freq(get_selected_noc_id()).value_or(0);
-}
+int RemoteChip::get_clock() { return tt_device_->get_clock_freq(); }
 
 size_t RemoteChip::get_num_host_channels() { return 0; }
 

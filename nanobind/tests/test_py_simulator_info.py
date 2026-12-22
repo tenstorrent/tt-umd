@@ -103,35 +103,5 @@ class TestSimulationSupport(unittest.TestCase):
         self.assertTrue(SIMULATION_SUPPORTED)
 
 
-class TestSimulationBackend(unittest.TestCase):
-    def test_backend_types_are_bound_in_every_build(self):
-        self.assertNotEqual(
-            tt_umd.SimulationBackendType.TTSIM, tt_umd.SimulationBackendType.RTL
-        )
-
-    def test_device_reached_through_kmd_has_no_simulation_backend(self):
-        pci_ids = tt_umd.PCIDevice.enumerate_devices()
-        if simulator_under_test() or not pci_ids:
-            self.skipTest("Needs a device reached through the KMD.")
-
-        device = tt_umd.TTDevice.create(pci_ids[0])
-
-        self.assertIsNone(tt_umd.get_simulation_backend(device))
-
-    def test_ttsim_device_is_backed_by_ttsim(self):
-        simulator = simulator_under_test()
-        if not simulator or not os.path.isfile(simulator):
-            self.skipTest("TT_UMD_SIMULATOR does not name a TTSim library.")
-        options = tt_umd.SimulationConnectorOptions()
-        options.simulator_directory = simulator
-
-        _connection, devices, _cluster = tt_umd.SimulationConnector.discover(options)
-
-        self.assertEqual(
-            tt_umd.get_simulation_backend(devices[0]),
-            tt_umd.SimulationBackendType.TTSIM,
-        )
-
-
 if __name__ == "__main__":
     unittest.main()

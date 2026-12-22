@@ -18,7 +18,6 @@
 #include "tt-umd/tt_device/simulation_device_factory.hpp"
 #include "tt-umd/tt_device/tt_device.hpp"
 #include "tt-umd/utils/error.hpp"
-#include "tt_device/protocol/simulation_protocol.hpp"
 #include "tt_device/protocol/tt_sim_protocol.hpp"
 #include "tt_device/simulation_device_factory_internal.hpp"
 
@@ -87,16 +86,6 @@ public:
     std::optional<uint32_t> get_pci_bdf(TTDevice& tt_device) const override {
         if (const TTSimProtocol* tt_sim_protocol = get_tt_sim_protocol(tt_device)) {
             return tt_sim_protocol->get_pci_bdf();
-        }
-        return std::nullopt;
-    }
-
-    // Every simulated device, local or attached to a simulation server as a client, talks through a
-    // SimulationProtocol, which knows the simulator it reaches.
-    std::optional<SimulationBackendType> get_backend_type(TTDevice& tt_device) const override {
-        if (const auto* simulation_protocol =
-                dynamic_cast<const SimulationProtocol*>(tt_device.get_device_protocol())) {
-            return simulation_protocol->backend_type();
         }
         return std::nullopt;
     }

@@ -703,7 +703,7 @@ jobs:
         run: |
           build/test/umd/api/api_tests --gtest_filter="SimulatorInfo*"
 
-      # wh_x2 models a remote chip, reached over Ethernet through the one the simulator backs.
+      # wh_x2 is a multi-chip image: the architecture queries answer for the image as a whole.
       - name: Run UMD SimulatorInfo tests on tt-sim wormhole x2
         timeout-minutes: 2
         env:

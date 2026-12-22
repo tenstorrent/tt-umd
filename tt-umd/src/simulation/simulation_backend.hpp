@@ -13,7 +13,6 @@
 
 #include "tt-umd/types/arch.hpp"
 #include "tt-umd/types/cluster_descriptor_types.hpp"
-#include "tt-umd/types/simulation_backend_type.hpp"
 
 namespace tt::umd {
 
@@ -71,12 +70,6 @@ public:
      * std::nullopt when tt_device drives no endpoint a simulator image enumerated (silicon, remote and RTL devices).
      */
     virtual std::optional<uint32_t> get_pci_bdf(TTDevice& tt_device) const = 0;
-
-    /**
-     * Which simulator tt_device itself runs on, in this process or in the simulation server it is attached to, or
-     * std::nullopt when tt_device is not a simulated device (silicon, and devices reached through another device).
-     */
-    virtual std::optional<SimulationBackendType> get_backend_type(TTDevice& tt_device) const = 0;
 };
 
 /**

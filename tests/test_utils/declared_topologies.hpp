@@ -79,6 +79,7 @@ boards:
 // A SoC descriptor the image's architecture ships in the repo whose cores differ from the built-in descriptor's, and
 // how many cores of one type a device built from it has.
 struct ShippedSocDescriptorCase {
+    // A declared topology the descriptor fits; none for an architecture TTSimDeclaredTopology declares nothing for.
     const char* cluster_yaml;
     const char* soc_descriptor_name;
     CoreType core_type;
@@ -89,6 +90,7 @@ inline const std::map<tt::ARCH, ShippedSocDescriptorCase>& shipped_soc_descripto
     static const std::map<tt::ARCH, ShippedSocDescriptorCase> descriptors = {
         {tt::ARCH::WORMHOLE_B0, {DECLARED_WORMHOLE_UNHARVESTED, "wormhole_b0_1x1.yaml", CoreType::TENSIX, 1}},
         {tt::ARCH::BLACKHOLE, {DECLARED_BLACKHOLE_UNHARVESTED, "blackhole_140_arch_no_eth.yaml", CoreType::ETH, 0}},
+        {tt::ARCH::QUASAR, {nullptr, "quasar_simulation_1x1.yaml", CoreType::TENSIX, 1}},
     };
     return descriptors;
 }

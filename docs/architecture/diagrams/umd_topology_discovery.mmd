@@ -3,8 +3,8 @@ flowchart TD
   DY -- yes --> DT["declared topology: check each chip's arch,<br/>open MMIO chips on the image, remote chips<br/>over RemoteCommunication, init each"] --> DCD([declared ClusterDescriptor])
   DY -- no --> IL{"RTL build with<br/>an ip_layout.yaml?"}
   IL -- yes --> ILT["one chip per layout device: open the<br/>selected ones in one RtlSimSession"] --> ILD([layout ClusterDescriptor])
-  IL -- no --> OC{"other RTL build or<br/>Quasar TTSim image?"}
-  OC -- yes --> OCT["chip 0 of the simulator's arch,<br/>NOC translation on for TTSim, off for RTL"] --> OCD([one-chip ClusterDescriptor])
+  IL -- no --> OC{"other RTL build?"}
+  OC -- yes --> OCT["chip 0 of the simulator's arch,<br/>NOC translation off"] --> OCD([one-chip ClusterDescriptor])
   OC -- no --> A{"arch of first bus device<br/>or simulator image"}
   A -- none --> E([empty ClusterDescriptor])
   A -- WH --> W[TopologyDiscoveryWormhole]

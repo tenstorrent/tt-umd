@@ -75,7 +75,7 @@ std::unique_ptr<TTDevice> create_tt_sim_tt_device(
         arch,
         make_sysmem_manager(num_host_mem_channels, arch, chip_id),
         soc_arch_descriptor));
-    device->init_device();
+    device->init_device(timeout::FIRMWARE_STARTUP_TIMEOUT, get_selected_noc_id());
     return with_soc_descriptor_on_protocol(std::move(device));
 }
 

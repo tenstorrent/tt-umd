@@ -47,7 +47,7 @@ struct RtlSimDeviceAccess {
  *
  * Behind an ATT (TT_UMD_NOC_ATT names its map) an access carries a flat address that names its destination, and the
  * coordinate is folded into it here; otherwise the coordinate travels with the core-local address. NocId::SYSTEM_NOC
- * reaches a Quasar tile over the system NOC, by coordinate either way.
+ * reaches a Quasar tile over the system NOC by coordinate either way, in the map's package frame when there is one.
  *
  * Owns the simulator connection for its chip: it brings it up in start() and shuts it down when destroyed, which tells
  * the simulator to exit once the last device on its socket is gone.

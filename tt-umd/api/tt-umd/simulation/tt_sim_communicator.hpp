@@ -43,19 +43,21 @@ public:
         std::optional<uint32_t> pci_bdf = std::nullopt);
 
     /**
-     * Destructor that properly cleans up library handles and file descriptors.
+     * Stops the simulator if it is still running and unloads its library. When several chips share one
+     * simulator, that happens once the last communicator using it is destroyed.
      */
     ~TTSimCommunicator();
 
     /**
      * Initialize the simulator and establish communication.
      * Must be called before using any communication methods.
-     * This loads the library, resolves function pointers, and starts the simulator.
+     * This loads the library and resolves its functions; start_sim() starts the simulator.
      */
     void initialize();
 
     /**
-     * Shutdown the simulator and close communication.
+     * Shutdown the simulator. Does nothing if no simulator was started. A simulator shared by several
+     * chips keeps running until the last communicator using it is destroyed.
      */
     void shutdown();
 
@@ -212,6 +214,10 @@ private:
     // Finds this chip's endpoint in the running image's config space when the caller did not name it.
     void resolve_pci_bdf();
 
+    // Stops the simulator this communicator started on a dlopen of its own; does nothing if none is
+    // running. The caller holds device_lock_.
+    void stop_own_simulator();
+
     // Dynamic library handle. A non-owning view in the shared BDF mode, where shared_lib_ owns the
     // library; owned outright on the legacy per-chip path.
     void *libttsim_handle_ = nullptr;
@@ -222,6 +228,10 @@ private:
     // True when several chips are opened on one image: all communicators share one dlopen and each
     // chip is addressed by its PCI device (BDF).
     bool shared_bdf_mode_ = false;
+
+    // True while the simulator this communicator started on a dlopen of its own is running. Never set in
+    // the shared BDF mode, where s_sim_initialized_ tracks the one simulator all chips share.
+    bool runs_own_simulator_ = false;
 
     uint32_t chip_id_ = 0;
     uint32_t num_chips_ = 1;

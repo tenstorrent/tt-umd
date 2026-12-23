@@ -36,9 +36,13 @@
 #include "tt-umd/soc_arch_descriptor.hpp"
 #include "tt-umd/soc_descriptor.hpp"
 #include "tt-umd/topology/ip_block_layout.hpp"
-#include "tt-umd/tt_device/rtl_simulation_tt_device.hpp"
+#include "tt-umd/tt_device/tt_device.hpp"
 #include "tt-umd/types/core_coordinates.hpp"
 #include "tt-umd/types/io_window_config.hpp"
+#include "tt-umd/types/noc_id.hpp"
+#include "tt-umd/types/xy_pair.hpp"
+#include "tt_device/protocol/rtl_sim_protocol.hpp"
+#include "tt_device/simulation_device_factory_internal.hpp"
 
 using namespace tt;
 using namespace tt::umd;
@@ -89,19 +93,20 @@ public:
     MockRemote(const MockRemote&) = delete;
     MockRemote& operator=(const MockRemote&) = delete;
 
-    // Takes one message, waiting up to @p timeout_ms: answers a read with expected_word()s and counts
-    // an exit in @p exits.
-    void answer_one(int timeout_ms, std::atomic<int>& exits) {
+    // Takes one message, waiting up to @p timeout_ms: answers a read, over the NOC or SMN, with
+    // expected_word()s and counts an exit in @p exits. Returns the message's command, or nullopt if none came.
+    std::optional<DEVICE_COMMAND> answer_one(int timeout_ms, std::atomic<int>& exits) {
         void* buf = nullptr;
         size_t size = 0;
         nng_socket_set_ms(socket_, NNG_OPT_RECVTIMEO, timeout_ms);
         if (nng_recv(socket_, &buf, &size, NNG_FLAG_ALLOC) != 0) {
-            return;
+            return std::nullopt;
         }
         const DeviceRequestResponse* request = GetDeviceRequestResponse(buf);
-        if (request->command() == DEVICE_COMMAND_EXIT) {
+        const DEVICE_COMMAND command = request->command();
+        if (command == DEVICE_COMMAND_EXIT) {
             exits++;
-        } else if (request->command() == DEVICE_COMMAND_READ) {
+        } else if (command == DEVICE_COMMAND_READ || command == DEVICE_COMMAND_SMN_READ) {
             const uint32_t x = static_cast<uint32_t>(request->core()->x());
             const uint32_t y = static_cast<uint32_t>(request->core()->y());
             std::vector<uint32_t> words(request->size() / sizeof(uint32_t));
@@ -111,10 +116,11 @@ public:
             flatbuffers::FlatBufferBuilder builder;
             const tt_vcs_core core(x, y);
             builder.Finish(CreateDeviceRequestResponse(
-                builder, DEVICE_COMMAND_READ, builder.CreateVector(words), &core, request->address(), request->size()));
+                builder, command, builder.CreateVector(words), &core, request->address(), request->size()));
             EXPECT_EQ(nng_send(socket_, builder.GetBufferPointer(), builder.GetSize(), 0), 0);
         }
         nng_free(buf, size);
+        return command;
     }
 
     std::string receive() {
@@ -136,12 +142,20 @@ private:
 class RtlSimSessionTest : public ::testing::Test {
 protected:
     void SetUp() override {
-        dir_ = std::filesystem::temp_directory_path() / ("tt-umd-rtl-sim-session-" + std::to_string(::getpid()));
+        // A directory per test, so a run.sh still winding down never sees the next test's directory.
+        static int test_index = 0;
+        dir_ = std::filesystem::temp_directory_path() /
+               ("tt-umd-rtl-sim-session-" + std::to_string(::getpid()) + "-" + std::to_string(test_index++));
         std::filesystem::create_directories(dir_);
-        // run.sh records the addresses it was launched with, to show they were exported before launch.
-        std::ofstream(dir_ / "run.sh") << "#!/bin/sh\necho \"$NNG_SOCKET_ADDR_ut_a $NNG_SOCKET_ADDR_ut_b\" > \""
-                                       << (dir_ / "launched_with").string() << "\"\n";
-        std::filesystem::permissions(dir_ / "run.sh", std::filesystem::perms::owner_all);
+        // run.sh records the addresses it was launched with, to show they were exported before launch,
+        // renaming the file into place so it is never read half-written, then runs like a simulator launcher until
+        // TearDown() removes its directory, and records being stopped.
+        write_run_script(R"(dir=$(dirname "$0")
+trap 'touch "$dir/stopped"; exit' TERM
+echo "$NNG_SOCKET_ADDR_ut_a $NNG_SOCKET_ADDR_ut_b" > "$dir/launched_with.tmp"
+mv "$dir/launched_with.tmp" "$dir/launched_with"
+while [ -d "$dir" ]; do sleep 0.1; done
+)");
         setenv("TT_SIMULATOR_LOCALHOST", "1", 1);
     }
 
@@ -155,6 +169,11 @@ protected:
         std::filesystem::remove_all(dir_);
     }
 
+    void write_run_script(const std::string& body) {
+        std::ofstream(dir_ / "run.sh") << "#!/bin/sh\n" << body;
+        std::filesystem::permissions(dir_ / "run.sh", std::filesystem::perms::owner_all);
+    }
+
     // Pins socket @p name to a free local port and returns the address the remote dials. The address
     // itself is left for SimulationHost::init() to export, before run.sh is launched.
     std::string add_socket(const std::string& name) {
@@ -162,6 +181,15 @@ protected:
         setenv(("NNG_SOCKET_LOCAL_PORT_" + name).c_str(), port.c_str(), 1);
         names_.push_back(name);
         return "tcp://localhost:" + port;
+    }
+
+    // Whether run.sh creates @p name in the test's directory within 5 seconds. run.sh starts after the
+    // supervisor, so it may not have run yet when the session has acked.
+    bool waits_for_file(const std::string& name) const {
+        for (int attempt = 0; attempt < 100 && !std::filesystem::exists(dir_ / name); attempt++) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        }
+        return std::filesystem::exists(dir_ / name);
     }
 
     std::filesystem::path dir_;
@@ -184,6 +212,7 @@ TEST_F(RtlSimSessionTest, AcksOnEverySocket) {
 
     EXPECT_EQ(session.get_num_sockets(), 2);
 
+    ASSERT_TRUE(waits_for_file("launched_with"));
     std::ifstream launched_with(dir_ / "launched_with");
     std::stringstream seen;
     seen << launched_with.rdbuf();
@@ -235,6 +264,48 @@ INSTANTIATE_TEST_SUITE_P(
     NotPositiveWholeSeconds,
     RtlSimSessionAckTimeoutVariableTest,
     ::testing::Values("", "abc", "1.5", "2h", "0", "-30", "99999999999"));
+
+TEST_F(RtlSimSessionTest, FailsWhenTheLauncherExitsBeforeAck) {
+    add_socket("ut_a");
+    write_run_script("exit 3\n");
+    RtlSimSession session(dir_, {"ut_a"});
+
+    const auto started = std::chrono::steady_clock::now();
+    EXPECT_THAT(
+        [&] { session.start(std::chrono::milliseconds(60'000)); },
+        ::testing::ThrowsMessage<std::exception>(::testing::HasSubstr("exited with status 3")));
+    EXPECT_LT(std::chrono::steady_clock::now() - started, std::chrono::seconds(10));
+}
+
+// A run that ends without the simulator being told to exit, here because it never acked, is stopped
+// so that its job doesn't outlive the host. So is one whose host process dies.
+TEST_F(RtlSimSessionTest, StopsTheLauncherWhenTheSimulatorIsNotToldToExit) {
+    add_socket("ut_a");
+    {
+        RtlSimSession session(dir_, {"ut_a"});
+        EXPECT_THROW(session.start(std::chrono::milliseconds(500)), std::exception);
+    }
+
+    EXPECT_TRUE(waits_for_file("stopped"));
+}
+
+TEST_F(RtlSimSessionTest, LetsTheLauncherFinishAfterTheSimulatorIsToldToExit) {
+    const std::string address = add_socket("ut_a");
+    {
+        auto session = std::make_shared<RtlSimSession>(dir_, std::vector<std::string>{"ut_a"});
+        std::unique_ptr<MockRemote> remote;
+        std::thread dialer([&] { remote = std::make_unique<MockRemote>(address, DEVICE_COMMAND_EXIT); });
+        session->start(std::chrono::milliseconds(10'000));
+        dialer.join();
+
+        RtlSimCommunicator communicator(RtlSimSocket(session, 0));
+        communicator.initialize();
+        communicator.shutdown();
+    }
+
+    std::this_thread::sleep_for(std::chrono::seconds(1));
+    EXPECT_FALSE(std::filesystem::exists(dir_ / "stopped"));
+}
 
 TEST_F(RtlSimSessionTest, RejectsAWrongAck) {
     const std::string address = add_socket("ut_a");
@@ -455,7 +526,7 @@ TEST_F(RtlSimSessionTest, DeviceTalksOverItsFirstAccessPoint) {
     const SocDescriptor soc_descriptor(
         std::make_shared<SocArchDescriptor>(test_utils::get_soc_desc_path("quasar_simulation_1x3.yaml")));
     const RtlSimDeviceAccess layout_device{IpDeviceId{0}, {{AccessPointId{0}, "ut_a"}, {AccessPointId{1}, "ut_b"}}};
-    auto device = std::make_unique<RtlSimulationTTDevice>(session, layout_device, dir_, soc_descriptor, 0);
+    std::unique_ptr<TTDevice> device = create_rtl_sim_tt_device(session, layout_device, dir_, soc_descriptor, 0);
     EXPECT_EQ(session->get_num_sockets(), 1);
 
     std::unique_ptr<MockRemote> remote;
@@ -470,36 +541,38 @@ TEST_F(RtlSimSessionTest, DeviceTalksOverItsFirstAccessPoint) {
 }
 
 // Fabric reads a device's access points and, with an ATT map named, a core's flat address through
-// each. The query does no IO, so the session needn't start.
+// each. The query does no IO, so the session needn't start. The Horizon maps name tiles in a Horizon
+// device's frame, so these devices open a Horizon SoC descriptor.
 TEST_F(RtlSimSessionTest, DeviceGivesItsAccessPointsFlatAddresses) {
     auto session = std::make_shared<RtlSimSession>(dir_, std::vector<std::string>{}, /*launch_simulator=*/false);
     const SocDescriptor soc_descriptor(
-        std::make_shared<SocArchDescriptor>(test_utils::get_soc_desc_path("quasar_simulation_2x3.yaml")));
+        std::make_shared<SocArchDescriptor>(test_utils::get_soc_desc_path("horizon_simulation_2x3.yaml")));
     const RtlSimDeviceAccess layout_device{IpDeviceId{1}, {{AccessPointId{2}, "ut_a"}, {AccessPointId{3}, "ut_b"}}};
     setenv("TT_UMD_NOC_ATT", "horizon_2x3", 1);
-    const RtlSimulationTTDevice device(session, layout_device, dir_, soc_descriptor, 0);
+    const std::unique_ptr<TTDevice> device = create_rtl_sim_tt_device(session, layout_device, dir_, soc_descriptor, 0);
     unsetenv("TT_UMD_NOC_ATT");
-    const CoreCoord tensix(0, 0, CoreType::TENSIX, CoordSystem::LITERAL);
+    const CoreCoord tensix(0, 0, CoreType::TENSIX, CoordSystem::NOC0);
 
-    EXPECT_EQ(device.get_access_points(), (std::vector<AccessPointId>{AccessPointId{2}, AccessPointId{3}}));
+    EXPECT_EQ(device->get_access_points(), (std::vector<AccessPointId>{AccessPointId{2}, AccessPointId{3}}));
     EXPECT_EQ(
-        device.get_flat_address(AccessPointId{3}, tensix, WindowFlags::UnicastWrite, IoOrdering::POSTED, 0x100),
+        device->get_flat_address(AccessPointId{3}, tensix, WindowFlags::UnicastWrite, IoOrdering::POSTED, 0x100),
         std::optional<uint64_t>(0x100'0000'0100));
     EXPECT_THROW(
-        device.get_flat_address(AccessPointId{0}, tensix, WindowFlags::UnicastWrite, IoOrdering::POSTED, 0x100),
+        device->get_flat_address(AccessPointId{0}, tensix, WindowFlags::UnicastWrite, IoOrdering::POSTED, 0x100),
         std::exception);
 }
 
 TEST_F(RtlSimSessionTest, DeviceWithoutAnAttMapHasNoFlatAddresses) {
     auto session = std::make_shared<RtlSimSession>(dir_, std::vector<std::string>{}, /*launch_simulator=*/false);
     const SocDescriptor soc_descriptor(
-        std::make_shared<SocArchDescriptor>(test_utils::get_soc_desc_path("quasar_simulation_2x3.yaml")));
-    const RtlSimulationTTDevice device(session, {IpDeviceId{0}, {{AccessPointId{0}, "ut_a"}}}, dir_, soc_descriptor, 0);
+        std::make_shared<SocArchDescriptor>(test_utils::get_soc_desc_path("horizon_simulation_2x3.yaml")));
+    const std::unique_ptr<TTDevice> device =
+        create_rtl_sim_tt_device(session, {IpDeviceId{0}, {{AccessPointId{0}, "ut_a"}}}, dir_, soc_descriptor, 0);
 
     EXPECT_EQ(
-        device.get_flat_address(
+        device->get_flat_address(
             AccessPointId{0},
-            CoreCoord(0, 0, CoreType::TENSIX, CoordSystem::LITERAL),
+            CoreCoord(0, 0, CoreType::TENSIX, CoordSystem::NOC0),
             WindowFlags::Bidirectional,
             IoOrdering::STRICT),
         std::nullopt);
@@ -510,19 +583,19 @@ TEST_F(RtlSimSessionTest, DeviceWithoutAnAttMapHasNoFlatAddresses) {
 TEST_F(RtlSimSessionTest, AccessPointsOfADeviceHaveTheirOwnFlatAddresses) {
     auto session = std::make_shared<RtlSimSession>(dir_, std::vector<std::string>{}, /*launch_simulator=*/false);
     const SocDescriptor soc_descriptor(
-        std::make_shared<SocArchDescriptor>(test_utils::get_soc_desc_path("quasar_simulation_2x3.yaml")));
+        std::make_shared<SocArchDescriptor>(test_utils::get_soc_desc_path("horizon_simulation_2x3.yaml")));
     const RtlSimDeviceAccess layout_device{
         IpDeviceId{1}, {{AccessPointId{2}, "ut_a", 0x20'4000'0000}, {AccessPointId{3}, "ut_a", 0x21'4000'0000}}};
     setenv("TT_UMD_NOC_ATT", "horizon_x2", 1);
-    const RtlSimulationTTDevice device(session, layout_device, dir_, soc_descriptor, 0);
+    const std::unique_ptr<TTDevice> device = create_rtl_sim_tt_device(session, layout_device, dir_, soc_descriptor, 0);
     unsetenv("TT_UMD_NOC_ATT");
-    const CoreCoord tensix(0, 0, CoreType::TENSIX, CoordSystem::LITERAL);
+    const CoreCoord tensix(0, 0, CoreType::TENSIX, CoordSystem::NOC0);
 
     EXPECT_EQ(
-        device.get_flat_address(AccessPointId{2}, tensix, WindowFlags::UnicastWrite, IoOrdering::POSTED, 0x100),
+        device->get_flat_address(AccessPointId{2}, tensix, WindowFlags::UnicastWrite, IoOrdering::POSTED, 0x100),
         std::optional<uint64_t>(0x20'4080'0100));
     EXPECT_EQ(
-        device.get_flat_address(AccessPointId{3}, tensix, WindowFlags::UnicastWrite, IoOrdering::POSTED, 0x100),
+        device->get_flat_address(AccessPointId{3}, tensix, WindowFlags::UnicastWrite, IoOrdering::POSTED, 0x100),
         std::optional<uint64_t>(0x21'4080'0100));
 }
 
@@ -535,16 +608,16 @@ TEST_P(RtlSimSessionColumnLayoutTest, AccessPointReachesItsColumn) {
     const auto [access_point, flat_address, address] = GetParam();
     auto session = std::make_shared<RtlSimSession>(dir_, std::vector<std::string>{}, /*launch_simulator=*/false);
     const SocDescriptor soc_descriptor(
-        std::make_shared<SocArchDescriptor>(test_utils::get_soc_desc_path("quasar_simulation_2x3.yaml")));
+        std::make_shared<SocArchDescriptor>(test_utils::get_soc_desc_path("horizon_simulation_2x3.yaml")));
     setenv("TT_UMD_NOC_ATT", "horizon_x2_columns", 1);
-    const RtlSimulationTTDevice device(
+    const std::unique_ptr<TTDevice> device = create_rtl_sim_tt_device(
         session, {IpDeviceId{0}, {{AccessPointId{access_point}, "ut_a", flat_address}}}, dir_, soc_descriptor, 0);
     unsetenv("TT_UMD_NOC_ATT");
 
     EXPECT_EQ(
-        device.get_flat_address(
+        device->get_flat_address(
             AccessPointId{access_point},
-            CoreCoord(0, 0, CoreType::TENSIX, CoordSystem::LITERAL),
+            CoreCoord(0, 0, CoreType::TENSIX, CoordSystem::NOC0),
             WindowFlags::UnicastWrite,
             IoOrdering::POSTED,
             0x5'0000),
@@ -574,7 +647,7 @@ TEST_P(RtlSimSessionFlatAddressTest, DeviceRejectsAFlatAddressItsMapDoesNotGive)
 
     EXPECT_THAT(
         [&] {
-            RtlSimulationTTDevice(
+            create_rtl_sim_tt_device(
                 session, {IpDeviceId{0}, {{AccessPointId{1}, "ut_a", GetParam()}}}, dir_, soc_descriptor, 0);
         },
         ::testing::ThrowsMessage<std::exception>(
@@ -587,5 +660,59 @@ INSTANTIATE_TEST_SUITE_P(
     MissingOrWrong,
     RtlSimSessionFlatAddressTest,
     ::testing::Values(std::nullopt, std::optional<uint64_t>(0x10'4000'0000)));
+
+// With grendel_qsr1, SMN writes and reads reach the Tensix at its package coordinate, (2, 2) past the soc
+// descriptor's; without a map, at the descriptor's.
+class RtlSimSessionSmnTest : public RtlSimSessionTest,
+                             public ::testing::WithParamInterface<std::tuple<const char*, tt_xy_pair, uint32_t>> {};
+
+TEST_P(RtlSimSessionSmnTest, SmnTargetFollowsTheAttMap) {
+    const auto [att_map, target, read_word] = GetParam();
+    const std::string address = add_socket("ut_a");
+    auto session = std::make_shared<RtlSimSession>(dir_, std::vector<std::string>{}, /*launch_simulator=*/false);
+    const SocDescriptor soc_descriptor(
+        std::make_shared<SocArchDescriptor>(test_utils::get_soc_desc_path("quasar_simulation_1x3.yaml")));
+    // Declared before the device, so the remote is still there to take the exit the device sends on closing.
+    std::unique_ptr<MockRemote> remote;
+    if (att_map != nullptr) {
+        setenv("TT_UMD_NOC_ATT", att_map, 1);
+    } else {
+        unsetenv("TT_UMD_NOC_ATT");
+    }
+    const std::unique_ptr<TTDevice> device =
+        create_rtl_sim_tt_device(session, {IpDeviceId{0}, {{AccessPointId{0}, "ut_a"}}}, dir_, soc_descriptor, 0);
+    unsetenv("TT_UMD_NOC_ATT");
+    std::thread dialer([&] { remote = std::make_unique<MockRemote>(address, DEVICE_COMMAND_EXIT); });
+    session->start(std::chrono::milliseconds(10'000));
+    dialer.join();
+    const CoreCoord tensix(0, 1, CoreType::TENSIX, CoordSystem::NOC0);
+
+    const uint32_t written = 0x5eed;
+    device->write_data(&written, tensix, 0x1000, sizeof(written), NocId::SYSTEM_NOC);
+    const std::string write_message = remote->receive();
+    ASSERT_FALSE(write_message.empty()) << "the remote got no SMN write";
+    const DeviceRequestResponse* write_request = GetDeviceRequestResponse(write_message.data());
+    ASSERT_EQ(write_request->command(), DEVICE_COMMAND_SMN_WRITE);
+    EXPECT_EQ(write_request->core()->x(), target.x);
+    EXPECT_EQ(write_request->core()->y(), target.y);
+
+    std::atomic<int> exits{0};
+    std::optional<DEVICE_COMMAND> answered;
+    std::thread server([&] { answered = remote->answer_one(5000, exits); });
+    uint32_t word = 0;
+    // A throw must not skip the join below.
+    EXPECT_NO_THROW(device->read_data(&word, tensix, 0x1000, sizeof(word), NocId::SYSTEM_NOC));
+    server.join();
+    EXPECT_EQ(answered, DEVICE_COMMAND_SMN_READ);
+    // expected_word() of the core the remote was asked for.
+    EXPECT_EQ(word, read_word);
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    WithAndWithoutAMap,
+    RtlSimSessionSmnTest,
+    ::testing::Values(
+        std::make_tuple("grendel_qsr1", tt_xy_pair(2, 3), uint32_t{0x2300'1000}),
+        std::make_tuple(nullptr, tt_xy_pair(0, 1), uint32_t{0x0100'1000})));
 
 }  // namespace

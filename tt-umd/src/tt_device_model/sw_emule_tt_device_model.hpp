@@ -45,6 +45,9 @@ public:
     std::unique_ptr<IoWindow> create_io_window(
         TargetIoWindowConfig target, HostIoWindowConfig host, IoOrdering ordering) override;
 
+    // A host polling the device lets the emulated chip run, as a simulator's clock does.
+    void advance_device_execution() override;
+
     SWEmuleDeviceMemory& get_memory() { return memory_; }
 
 private:

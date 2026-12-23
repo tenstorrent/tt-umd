@@ -4,6 +4,7 @@ set(MICROBENCHMARK_SRC_FILES
     benchmarks/ethernet_io/test_ethernet_io.cpp
     benchmarks/iommu/test_iommu.cpp
     benchmarks/simulator/test_simulator.cpp
+    benchmarks/wc_combining/test_wc_combining.cpp
 )
 add_executable(umd_microbenchmark ${MICROBENCHMARK_SRC_FILES})
 target_link_libraries(
@@ -11,6 +12,8 @@ target_link_libraries(
     PRIVATE
         test_common
         nanobench
+        # tt-umd links tt-kmd-lib privately; the write-combining benchmark maps its TLB through it directly.
+        tt-kmd-lib::tt-kmd-lib
 )
 target_include_directories(
     umd_microbenchmark

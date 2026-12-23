@@ -17,6 +17,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <thread>
 #include <vector>
@@ -71,19 +72,20 @@ public:
     MockRemote(const MockRemote&) = delete;
     MockRemote& operator=(const MockRemote&) = delete;
 
-    // Takes one message, waiting up to @p timeout_ms: answers a read with expected_word()s and counts an exit in
-    // @p exits.
-    void answer_one(int timeout_ms, std::atomic<int>& exits) {
+    // Takes one message, waiting up to @p timeout_ms: answers a read, over the NOC or SMN, with expected_word()s and
+    // counts an exit in @p exits. Returns the message's command, or nullopt if none came.
+    std::optional<DEVICE_COMMAND> answer_one(int timeout_ms, std::atomic<int>& exits) {
         void* buf = nullptr;
         size_t size = 0;
         nng_socket_set_ms(socket_, NNG_OPT_RECVTIMEO, timeout_ms);
         if (nng_recv(socket_, &buf, &size, NNG_FLAG_ALLOC) != 0) {
-            return;
+            return std::nullopt;
         }
         const DeviceRequestResponse* request = GetDeviceRequestResponse(buf);
-        if (request->command() == DEVICE_COMMAND_EXIT) {
+        const DEVICE_COMMAND command = request->command();
+        if (command == DEVICE_COMMAND_EXIT) {
             exits++;
-        } else if (request->command() == DEVICE_COMMAND_READ) {
+        } else if (command == DEVICE_COMMAND_READ || command == DEVICE_COMMAND_SMN_READ) {
             const uint32_t x = static_cast<uint32_t>(request->core()->x());
             const uint32_t y = static_cast<uint32_t>(request->core()->y());
             std::vector<uint32_t> words(request->size() / sizeof(uint32_t));
@@ -93,10 +95,11 @@ public:
             flatbuffers::FlatBufferBuilder builder;
             const tt_vcs_core core(x, y);
             builder.Finish(CreateDeviceRequestResponse(
-                builder, DEVICE_COMMAND_READ, builder.CreateVector(words), &core, request->address(), request->size()));
+                builder, command, builder.CreateVector(words), &core, request->address(), request->size()));
             EXPECT_EQ(nng_send(socket_, builder.GetBufferPointer(), builder.GetSize(), 0), 0);
         }
         nng_free(buf, size);
+        return command;
     }
 
     std::string receive() {

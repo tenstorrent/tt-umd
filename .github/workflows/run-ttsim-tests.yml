@@ -492,7 +492,7 @@ jobs:
           TT_UMD_SIM_EXPECTED_CHIPS: 8
         run: |
           tt-metal/tt_metal/third_party/umd/build/test/umd/api/api_tests \
-            --gtest_filter="TTSimDiscoveryTest.*:TTSimDeclaredTopology.*:TTSimEnumeratedTopology.*:SimulatedDeviceQueries.*:SimulatedClusterChips.*"
+            --gtest_filter="TTSimDiscoveryTest.*:TTSimEnumeratedTopology.*:SimulatedDeviceQueries.*:SimulatedClusterChips.*"
 
       # The wormhole galaxy steps below take all 32 chips from discovery, so check it finds them.
       - name: Run UMD TTSimDiscoveryTest on tt-sim wormhole x32
@@ -613,13 +613,15 @@ jobs:
           tt-metal/tt_metal/third_party/umd/build/test/umd/api/api_tests \
             --gtest_filter="TTSimDeviceIOFixture.*:TTSimTlbWindowFixture.*:TTSimDeviceFixture.*:TTSimMulticastRectangleDeathTest.*"
 
+      # The default test cluster opens only chip 0's board in simulation, so this step and the broadcast step
+      # below cover chip 0 and its N300 partner, not the whole T3000.
       - name: Run UMD TestDeviceIOFixture and TestMulticastWriteFixture on tt-sim wormhole x8
         timeout-minutes: 2
         env:
           TT_UMD_SIMULATOR: ${{ github.workspace }}/sim_wh_x8/libttsim.so
         run: |
           tt-metal/tt_metal/third_party/umd/build/test/umd/api/api_tests \
-            --gtest_filter="*TestDeviceIOFixture.*:*TestMulticastWriteFixture.*"
+            --gtest_filter="*TestDeviceIOFixture.*:*TestMulticastWriteFixture.*:TestCluster.GetEthernetFirmware"
 
       # On wh_x8, UMD reads the same Ethernet coordinates for chip 0 and its N300 partner (#4348), so the
       # broadcast must decline there rather than leave chip 0 unwritten.

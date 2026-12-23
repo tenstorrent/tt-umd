@@ -139,8 +139,9 @@ TEST(TestCluster, GetEthernetFirmware) {
 
     // A cluster reports a version only when its chips run Ethernet firmware: BoardType P100 has no Ethernet cores,
     // and TTSim loads its Ethernet base firmware into every Ethernet tile of a multi-chip image and into none of a
-    // single-chip one (specs/ttsim/multichip.md, Ethernet base firmware). The default test cluster opens the whole
-    // image, so its chip count tells which image it is.
+    // single-chip one (specs/ttsim/multichip.md, Ethernet base firmware). The default test cluster opens chip 0's
+    // board, two chips on the N300, P300 and T3000 images, so more than one chip means a multi-chip image.
+    // Galaxy images open one chip here too, so this test does not fit them.
     const ClusterDescriptor* cluster_desc = cluster->get_cluster_description();
     const bool runs_ethernet_firmware = is_simulation_test() ? cluster_desc->get_number_of_chips() > 1
                                                              : cluster_desc->get_board_type(0) != BoardType::P100;

@@ -17,6 +17,7 @@ classDiagram
   RemoteChip --> Chip : gateway (LocalChip or SimulationChip)
 
   class TTDevice {
+    <<final>>
     read_data() / write_data()
     init_device()
   }

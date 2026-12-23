@@ -33,6 +33,24 @@ if(TT_UMD_BUILD_SIMULATION)
     # Add FlatBuffers headers to the code analysis target
     add_custom_target(umd_device_generated_files DEPENDS ${FBS_GENERATED_HEADERS})
     add_dependencies(umd_all_generated_files umd_device_generated_files)
+
+    # The RTL simulator's supervisor script, embedded so UMD needs no script installed beside the library.
+    set(RTL_SIM_SUPERVISOR_SCRIPT_FILE ${PROJECT_SOURCE_DIR}/tt-umd/src/simulation/rtl_sim_supervisor.sh)
+    set_property(
+        DIRECTORY
+        APPEND
+        PROPERTY
+            CMAKE_CONFIGURE_DEPENDS
+                ${RTL_SIM_SUPERVISOR_SCRIPT_FILE}
+    )
+    file(READ ${RTL_SIM_SUPERVISOR_SCRIPT_FILE} RTL_SIM_SUPERVISOR_SCRIPT)
+    file(
+        CONFIGURE
+        OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/rtl_sim_supervisor_script.hpp
+        CONTENT
+            "// Generated from tt-umd/src/simulation/rtl_sim_supervisor.sh.\n#pragma once\n\nnamespace tt::umd {\ninline constexpr const char *RTL_SIM_SUPERVISOR_SCRIPT = R\"sh(@RTL_SIM_SUPERVISOR_SCRIPT@)sh\";\n}\n"
+        @ONLY
+    )
 endif()
 
 # The UMD core, built into the tt-umd library together with the workload layer that builds on top of it (see
@@ -368,7 +386,6 @@ if(TT_UMD_BUILD_SIMULATION)
         PRIVATE
             flatbuffers::flatbuffers
             nng
-            uv_a
     )
 endif()
 

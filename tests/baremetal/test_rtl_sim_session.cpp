@@ -142,12 +142,20 @@ private:
 class RtlSimSessionTest : public ::testing::Test {
 protected:
     void SetUp() override {
-        dir_ = std::filesystem::temp_directory_path() / ("tt-umd-rtl-sim-session-" + std::to_string(::getpid()));
+        // A directory per test, so a run.sh still winding down never sees the next test's directory.
+        static int test_index = 0;
+        dir_ = std::filesystem::temp_directory_path() /
+               ("tt-umd-rtl-sim-session-" + std::to_string(::getpid()) + "-" + std::to_string(test_index++));
         std::filesystem::create_directories(dir_);
-        // run.sh records the addresses it was launched with, to show they were exported before launch.
-        std::ofstream(dir_ / "run.sh") << "#!/bin/sh\necho \"$NNG_SOCKET_ADDR_ut_a $NNG_SOCKET_ADDR_ut_b\" > \""
-                                       << (dir_ / "launched_with").string() << "\"\n";
-        std::filesystem::permissions(dir_ / "run.sh", std::filesystem::perms::owner_all);
+        // run.sh records the addresses it was launched with, to show they were exported before launch,
+        // renaming the file into place so it is never read half-written, then runs like a simulator launcher until
+        // TearDown() removes its directory, and records being stopped.
+        write_run_script(R"(dir=$(dirname "$0")
+trap 'touch "$dir/stopped"; exit' TERM
+echo "$NNG_SOCKET_ADDR_ut_a $NNG_SOCKET_ADDR_ut_b" > "$dir/launched_with.tmp"
+mv "$dir/launched_with.tmp" "$dir/launched_with"
+while [ -d "$dir" ]; do sleep 0.1; done
+)");
         setenv("TT_SIMULATOR_LOCALHOST", "1", 1);
     }
 
@@ -161,6 +169,11 @@ protected:
         std::filesystem::remove_all(dir_);
     }
 
+    void write_run_script(const std::string& body) {
+        std::ofstream(dir_ / "run.sh") << "#!/bin/sh\n" << body;
+        std::filesystem::permissions(dir_ / "run.sh", std::filesystem::perms::owner_all);
+    }
+
     // Pins socket @p name to a free local port and returns the address the remote dials. The address
     // itself is left for SimulationHost::init() to export, before run.sh is launched.
     std::string add_socket(const std::string& name) {
@@ -168,6 +181,15 @@ protected:
         setenv(("NNG_SOCKET_LOCAL_PORT_" + name).c_str(), port.c_str(), 1);
         names_.push_back(name);
         return "tcp://localhost:" + port;
+    }
+
+    // Whether run.sh creates @p name in the test's directory within 5 seconds. run.sh starts after the
+    // supervisor, so it may not have run yet when the session has acked.
+    bool waits_for_file(const std::string& name) const {
+        for (int attempt = 0; attempt < 100 && !std::filesystem::exists(dir_ / name); attempt++) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        }
+        return std::filesystem::exists(dir_ / name);
     }
 
     std::filesystem::path dir_;
@@ -190,6 +212,7 @@ TEST_F(RtlSimSessionTest, AcksOnEverySocket) {
 
     EXPECT_EQ(session.get_num_sockets(), 2);
 
+    ASSERT_TRUE(waits_for_file("launched_with"));
     std::ifstream launched_with(dir_ / "launched_with");
     std::stringstream seen;
     seen << launched_with.rdbuf();
@@ -241,6 +264,48 @@ INSTANTIATE_TEST_SUITE_P(
     NotPositiveWholeSeconds,
     RtlSimSessionAckTimeoutVariableTest,
     ::testing::Values("", "abc", "1.5", "2h", "0", "-30", "99999999999"));
+
+TEST_F(RtlSimSessionTest, FailsWhenTheLauncherExitsBeforeAck) {
+    add_socket("ut_a");
+    write_run_script("exit 3\n");
+    RtlSimSession session(dir_, {"ut_a"});
+
+    const auto started = std::chrono::steady_clock::now();
+    EXPECT_THAT(
+        [&] { session.start(std::chrono::milliseconds(60'000)); },
+        ::testing::ThrowsMessage<std::exception>(::testing::HasSubstr("exited with status 3")));
+    EXPECT_LT(std::chrono::steady_clock::now() - started, std::chrono::seconds(10));
+}
+
+// A run that ends without the simulator being told to exit, here because it never acked, is stopped
+// so that its job doesn't outlive the host. So is one whose host process dies.
+TEST_F(RtlSimSessionTest, StopsTheLauncherWhenTheSimulatorIsNotToldToExit) {
+    add_socket("ut_a");
+    {
+        RtlSimSession session(dir_, {"ut_a"});
+        EXPECT_THROW(session.start(std::chrono::milliseconds(500)), std::exception);
+    }
+
+    EXPECT_TRUE(waits_for_file("stopped"));
+}
+
+TEST_F(RtlSimSessionTest, LetsTheLauncherFinishAfterTheSimulatorIsToldToExit) {
+    const std::string address = add_socket("ut_a");
+    {
+        auto session = std::make_shared<RtlSimSession>(dir_, std::vector<std::string>{"ut_a"});
+        std::unique_ptr<MockRemote> remote;
+        std::thread dialer([&] { remote = std::make_unique<MockRemote>(address, DEVICE_COMMAND_EXIT); });
+        session->start(std::chrono::milliseconds(10'000));
+        dialer.join();
+
+        RtlSimCommunicator communicator(RtlSimSocket(session, 0));
+        communicator.initialize();
+        communicator.shutdown();
+    }
+
+    std::this_thread::sleep_for(std::chrono::seconds(1));
+    EXPECT_FALSE(std::filesystem::exists(dir_ / "stopped"));
+}
 
 TEST_F(RtlSimSessionTest, RejectsAWrongAck) {
     const std::string address = add_socket("ut_a");

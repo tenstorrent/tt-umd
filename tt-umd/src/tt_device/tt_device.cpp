@@ -62,6 +62,8 @@ enum class RiscType : std::uint64_t;
 
 TTDevice::TTDevice(std::unique_ptr<TTDeviceModel> model) : model_(std::move(model)) {}
 
+TTDevice::~TTDevice() = default;
+
 DeviceFirmware *TTDevice::get_device_firmware() const { return model_->get_device_firmware(); }
 
 void TTDevice::init_device(const std::chrono::milliseconds timeout_ms, NocId noc) {

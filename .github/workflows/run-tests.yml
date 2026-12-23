@@ -114,8 +114,14 @@ jobs:
 
       - name: Run API tests
         if: ${{ inputs.arch != 'baremetal' && inputs.build-type != 'TSan' }}
+        # Warm resets appear to take down the p150b hosts (#4417), so the tests that reset the card are skipped there.
         run: |
-          ${{ env.TEST_OUTPUT_DIR }}/umd/api/api_tests
+          if [ "${{ contains(inputs.card, 'p150b') }}" = "true" ]; then
+            bash .github/run-gtest-checked.sh ${{ env.TEST_OUTPUT_DIR }}/umd/api/api_tests \
+              '-WarmResetTest.ClusterWarmReset:WarmResetTest.StaleFileDescriptorClusterRecovery:WarmResetMethods/ClusterWarmResetScratchMethodTest.*'
+          else
+            ${{ env.TEST_OUTPUT_DIR }}/umd/api/api_tests
+          fi
 
       - name: Run arch-specific UMD unit tests
         if: ${{ inputs.arch != 'baremetal' && inputs.build-type != 'TSan' }}

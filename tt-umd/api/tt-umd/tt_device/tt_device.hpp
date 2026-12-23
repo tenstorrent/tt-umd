@@ -212,14 +212,14 @@ public:
     /**
      * @brief Executes a multicast Host-to-Device DMA transfer using an internal bounce buffer.
      *
-     * Broadcasts data to a rectangular grid of cores via the internal staging buffer. Cores must be
-     * specified in the translated coordinate system so that the write lands on the intended cores.
+     * Broadcasts data via the internal staging buffer to the same rectangle of cores as write_to_core_range(),
+     * with the same requirements on its corners.
      *
      * @param src Pointer to the user-provided buffer containing the data to send.
      * @param dst_addr Destination address on the target device cores.
      * @param size Number of bytes to transfer.
-     * @param core_start Top-left core coordinate of the multicast grid.
-     * @param core_end Bottom-right core coordinate of the multicast grid.
+     * @param core_start Start corner of the rectangle, as for write_to_core_range().
+     * @param core_end End corner of the rectangle, as for write_to_core_range().
      * @param noc Physical network to route the transaction over. Defaults to NocId::DEFAULT_NOC.
      */
     void dma_write_to_core_range(
@@ -265,15 +265,15 @@ public:
     /**
      * @brief Executes a zero-copy multicast Host-to-Device DMA transfer.
      *
-     * Broadcasts data to a rectangular grid of cores directly from caller-managed pinned host memory, bypassing the
-     * internal staging buffer. Unlike dma_write_to_core_range, there is no non-DMA fallback: this throws if DMA is
-     * unavailable.
+     * Broadcasts data directly from caller-managed pinned host memory, bypassing the internal staging buffer, to the
+     * same rectangle of cores as write_to_core_range(), with the same requirements on its corners. Unlike
+     * dma_write_to_core_range, there is no non-DMA fallback: this throws if DMA is unavailable.
      *
      * @param src_iova IOVA of the source pinned host memory buffer.
      * @param dst_addr Destination address on the target device cores.
      * @param size Number of bytes to transfer.
-     * @param core_start Top-left core coordinate of the multicast grid.
-     * @param core_end Bottom-right core coordinate of the multicast grid.
+     * @param core_start Start corner of the rectangle, as for write_to_core_range().
+     * @param core_end End corner of the rectangle, as for write_to_core_range().
      * @param noc Physical network to route the transaction over. Defaults to NocId::DEFAULT_NOC.
      * @throws error::RuntimeError if the device has no DmaInterface or its DMA is unavailable.
      */
@@ -334,15 +334,16 @@ public:
     [[nodiscard]] size_t dma_zero_copy_max_size(uint64_t device_addr) const;
 
     /**
-     * NOC multicast write function that will write data to multiple cores on NOC grid. Multicast writes data to a grid
-     * of cores. Ideally cores should be in translated coordinate system. Putting cores in translated coordinate systems
-     * will ensure that the write will land on the correct cores.
+     * NOC multicast write of the same data to every Tensix core of an inclusive rectangle in translated coordinates.
+     * Cores of other types and harvested cores inside the rectangle are not written. Both corners must be Tensix cores,
+     * ordered as described below; any other rectangle is undefined behaviour.
      *
      * @param src pointer to memory from which the data is sent
      * @param size number of bytes
-     * @param core_start starting core coordinates (x,y) of the multicast write
-     * @param core_end ending core coordinates (x,y) of the multicast write
+     * @param core_start corner the multicast starts at: the top-left one on NOC0, the bottom-right one on NOC1
+     * @param core_end the opposite corner: the bottom-right one on NOC0, the top-left one on NOC1
      * @param addr address on the device where data will be written
+     * @param noc NOC the multicast is sent on, which sets the order of the corners
      */
     void write_to_core_range(
         const void *src,

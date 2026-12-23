@@ -42,8 +42,7 @@ jobs:
             # - NOC_ID_LOGICAL over NOC 0: ttsim serves it on neither a Wormhole DRAM tile nor the PCIe tile (that
             #   read goes to the host window), so the DRAM and PCIE cases end QEMU. The ARC cases read back an
             #   untranslated coordinate and fail.
-            # - Multicast: MulticastIO reads back through a multicast window, and the SingleCore TestMulticastWrite
-            #   cases multicast to a lone DRAM or Ethernet core, a rectangle ttsim refuses. Both end QEMU.
+            # - Multicast: MulticastIO reads back through a multicast window, which ends QEMU.
             # - DMA: the transfer reads back a TLB config register (window 166, BAR0 0x1FC00530), which ttsim keeps
             #   write-only, so it ends QEMU.
             # - TTDeviceRegIO and UninitializedError reach RISC-V debug and ARC reset unit registers ttsim does not
@@ -71,7 +70,6 @@ jobs:
               *VerifyNocTranslationHostSide/ARC_NOC0_Normal:\
               *VerifyNocTranslationHostSide/PCIE_NOC0_Normal:\
               *VerifyNocTranslationHostSide/ROUTER_ONLY_NOC0_Normal:\
-              *TestMulticastWrite/*_SingleCore_*:\
               ApiTTDeviceTest.MulticastIO:\
               TestDeviceIO.DMA*:\
               TestDeviceIOFixture.TestDmaMulticastWrite:\
@@ -141,8 +139,6 @@ jobs:
             #   DramCoreWriteLandsWhenTheDeviceIsIdle (their NOC 1 passes go through tt-kmd's TLB).
             # - VerifyNocIdTranslatedCoordinatesMatch's ARC cases over NOC 0 read an ARC tile address ttsim does not
             #   model, which ends QEMU.
-            # - Multicast: the SingleCore TestMulticastWrite cases multicast to a lone non-Tensix core, a rectangle
-            #   ttsim refuses, which ends QEMU.
             # - DMA: the transfer reads back a TLB config register (BAR0 0x1FC00024), which ttsim keeps write-only, so
             #   it ends QEMU.
             # - TTDeviceRegIO and UninitializedError reach RISC-V debug and ARC reset unit registers ttsim does not
@@ -172,7 +168,6 @@ jobs:
               *VerifyNocTranslationHostSide/ARC_NOC0_Normal:\
               *VerifyNocTranslationHostSide/PCIE_NOC0_Normal:\
               *VerifyNocTranslationHostSide/SECURITY_NOC0_Normal:\
-              *TestMulticastWrite/*_SingleCore_*:\
               TestDeviceIO.DMA*:\
               TestDeviceIOFixture.TestDmaMulticastWrite:\
               ApiTTDeviceTest.TTDeviceRegIO:\

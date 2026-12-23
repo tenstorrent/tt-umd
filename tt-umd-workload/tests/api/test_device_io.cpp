@@ -322,6 +322,51 @@ TEST_F(TestDeviceIOFixture, MulticastWriteSubRectangle) {
     }
 }
 
+// A multicast to the whole Tensix grid leaves every DRAM and ETH core untouched, including those inside its span.
+// The DRAM and ETH cores are only read, never written: ETH cores run firmware.
+TEST_F(TestDeviceIOFixture, MulticastWriteSkipsNonTensixCores) {
+    std::unique_ptr<Cluster> cluster = test_utils::make_default_test_cluster();
+    test_utils::safe_test_cluster_start(cluster.get());
+    const ChipId chip = *cluster->get_target_device_ids().begin();
+    TTDevice* tt_device = cluster->get_chip(chip)->get_tt_device();
+    const SocDescriptor& soc = cluster->get_soc_descriptor(chip);
+
+    std::vector<CoreCoord> non_tensix_cores = soc.get_cores(CoreType::DRAM, CoordSystem::TRANSLATED);
+    const std::vector<CoreCoord> eth_cores = soc.get_cores(CoreType::ETH, CoordSystem::TRANSLATED);
+    non_tensix_cores.insert(non_tensix_cores.end(), eth_cores.begin(), eth_cores.end());
+
+    constexpr uint64_t address = SAFE_IO_L1_ADDRESS;
+    const std::vector<uint32_t> zeros = {0, 0, 0, 0};
+    const std::vector<uint32_t> data = {0xCAFE0001, 0xCAFE0002, 0xCAFE0003, 0xCAFE0004};
+    const size_t size = data.size() * sizeof(uint32_t);
+
+    std::vector<std::vector<uint32_t>> originals(non_tensix_cores.size(), std::vector<uint32_t>(data.size()));
+    for (size_t i = 0; i < non_tensix_cores.size(); ++i) {
+        tt_device->read_data(originals[i].data(), non_tensix_cores[i], address, size);
+    }
+
+    const tt_xy_pair grid = soc.get_grid_size(CoreType::TENSIX);
+    const CoreCoord first_tensix =
+        soc.translate_coord_to(CoreCoord(0, 0, CoreType::TENSIX, CoordSystem::LOGICAL), CoordSystem::TRANSLATED);
+    const CoreCoord last_tensix = soc.translate_coord_to(
+        CoreCoord(grid.x - 1, grid.y - 1, CoreType::TENSIX, CoordSystem::LOGICAL), CoordSystem::TRANSLATED);
+
+    // Clear the core checked below, so data left by an earlier run cannot pass for the multicast.
+    tt_device->write_data(zeros.data(), last_tensix, address, size);
+    tt_device->wait_for_non_mmio_flush();
+
+    tt_device->write_to_core_range(data.data(), size, first_tensix, last_tensix, address);
+    tt_device->wait_for_non_mmio_flush();
+
+    std::vector<uint32_t> readback(data.size());
+    tt_device->read_data(readback.data(), last_tensix, address, size);
+    ASSERT_EQ(readback, data) << "The multicast did not reach Tensix core " << last_tensix.str() << ".";
+    for (size_t i = 0; i < non_tensix_cores.size(); ++i) {
+        tt_device->read_data(readback.data(), non_tensix_cores[i], address, size);
+        EXPECT_EQ(readback, originals[i]) << non_tensix_cores[i].str() << " was written by a Tensix multicast.";
+    }
+}
+
 class TestMulticastWriteFixture : public ::testing::TestWithParam<std::tuple<bool, bool, bool>> {};
 
 // Parametrized over (use_noc0, full_grid, sysmem_enabled):

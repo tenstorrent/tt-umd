@@ -70,6 +70,36 @@ public:
     /**
      * @brief Reads data from a device core into a host buffer, suited for register and control transactions.
      *
+     * Each register is accessed 32 bits wide, as the width overload does with RegisterAccessWidth::BITS32.
+     *
+     * @param dst Pointer to the destination host buffer.
+     * @param core Target core coordinates.
+     * @param addr Device address on the target core.
+     * @param size Number of bytes to read.
+     * @param noc_id NOC to route through.
+     */
+    virtual void read_ctrl(void* dst, tt_xy_pair core, uint64_t addr, size_t size, NocId noc_id) {
+        read_ctrl(dst, core, addr, size, noc_id, RegisterAccessWidth::BITS32);
+    }
+
+    /**
+     * @brief Writes host data to a device core, suited for register and control transactions.
+     *
+     * Each register is accessed 32 bits wide, as the width overload does with RegisterAccessWidth::BITS32.
+     *
+     * @param src Pointer to the source host memory.
+     * @param core Target core coordinates.
+     * @param addr Device address on the target core.
+     * @param size Number of bytes to write.
+     * @param noc_id NOC to route through.
+     */
+    virtual void write_ctrl(const void* src, tt_xy_pair core, uint64_t addr, size_t size, NocId noc_id) {
+        write_ctrl(src, core, addr, size, noc_id, RegisterAccessWidth::BITS32);
+    }
+
+    /**
+     * @brief Reads data from a device core into a host buffer, suited for register and control transactions.
+     *
      * The transfer reaches the device as one access of the given width per register.
      *
      * @param dst Pointer to the destination host buffer.

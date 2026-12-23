@@ -48,6 +48,9 @@ public:
      */
     uint64_t resolve(tt_xy_pair core, CoreType core_type, uint64_t offset, uint64_t size) const;
 
+    /** @p core, given in the frame the soc descriptor uses, in the package frame this map's endpoint tables use. */
+    tt_xy_pair package_coordinate(tt_xy_pair core) const;
+
     /** The map this resolver resolves through. */
     const MapData& map() const { return map_; }
 

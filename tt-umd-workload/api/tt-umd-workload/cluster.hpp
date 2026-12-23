@@ -130,6 +130,7 @@ struct ClusterOptions {
      * Host SIMULATION chip type only: the directory this host serves its per-chip sockets in.
      * Empty means allocate a fresh one, so distinct hosts on the same machine never collide; set it
      * to serve in a specific directory (e.g. one the caller pre-allocated to report to the user).
+     * Hosting fails if another live process has claimed it.
      */
     std::filesystem::path simulator_server_directory = "";
 
@@ -283,12 +284,6 @@ public:
         ChipId mmio_chip, const std::unordered_set<CoreCoord>& active_eth_cores_per_chip);
 
 #ifdef TT_UMD_BUILD_SIMULATION
-    // No-ops: the simulator has no fabric registration. Kept only so existing callers still build,
-    // and to be removed once they are gone. Only available when the library is built with
-    // TT_UMD_BUILD_SIMULATION=ON.
-    void register_sim_fabric_endpoint_direction(ChipId chip_id, uint32_t eth_tile_id, uint32_t direction);
-    void register_sim_fabric_node_id(ChipId chip_id, uint32_t mesh_id, uint32_t fabric_chip_id);
-
     /**
      * What simulation this cluster is connected to: whether this process hosts the simulation or
      * attached to one another process hosts, which simulator sits behind it, and -- for a host that
@@ -666,17 +661,6 @@ public:
      * @param chip_id Chip to target.
      */
     std::uint64_t get_sysmem_window_noc_base(const ChipId chip_id) const;
-
-    /**
-     * Get the NOC base address of the chip's sysmem (PCIe) window.
-     *
-     * @param chip_id Chip to target.
-     *
-     * @deprecated Renamed to get_sysmem_window_noc_base(), which describes what the returned address
-     * actually is. This overload only forwards to it and will be removed once all clients migrate.
-     */
-    [[deprecated("Use get_sysmem_window_noc_base() instead.")]] std::uint64_t get_pcie_base_addr_from_device(
-        const ChipId chip_id) const;
 
     //---------- Misc system functions
 

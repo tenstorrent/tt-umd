@@ -60,8 +60,6 @@ public:
 
     PeerDmaInterface *get_peer_dma_interface() override;
 
-    JtagInterface *get_jtag_interface() override;
-
     RemoteInterface *get_remote_interface() override;
 
     std::shared_ptr<SocArchDescriptor> get_shared_soc_arch_descriptor() override;
@@ -77,7 +75,6 @@ private:
     DmaInterface *dma_interface_ = nullptr;
     IoWindowFactory *io_window_factory_ = nullptr;
     PeerDmaInterface *peer_dma_interface_ = nullptr;
-    JtagInterface *jtag_interface_ = nullptr;
     RemoteInterface *remote_interface_ = nullptr;
 
     // Must come after protocol_: the detector holds the protocol's NOC probe window, which needs the

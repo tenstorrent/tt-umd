@@ -18,6 +18,7 @@
 #include "system_memory/simulation_sysmem_manager.hpp"
 #include "tt-umd-utils/internal/host.hpp"
 #include "tt-umd/coordinates/att/configs/grendel_qsr1_att_map.hpp"
+#include "tt-umd/coordinates/att/configs/grendel_quasar_att_map.hpp"
 #include "tt-umd/coordinates/att/configs/horizon_2x3_att_map.hpp"
 #include "tt-umd/coordinates/att/configs/horizon_x2_att_map.hpp"
 #include "tt-umd/coordinates/att/configs/horizon_x2_columns_att_map.hpp"
@@ -35,6 +36,8 @@ namespace {
 // Names the ATT map a simulation target implements, mirroring tt-metal's TT_METAL_NOC_ATT. Left
 // unset, no coordinate is folded into an address: architecture alone cannot say whether a model
 // carries an ATT, and the Quasar models that do not would be sent addresses they cannot route.
+// The map also sets the package frame SMN targets go out in, so a run that only uses SMN still
+// needs it on a target whose package frame is not its soc descriptor's, such as qsr.s1.
 constexpr const char* NOC_ATT_MAP_ENV_VAR = "TT_UMD_NOC_ATT";
 
 // The maps this build carries, by the name TT_UMD_NOC_ATT gives them. A map has one table for every
@@ -46,6 +49,7 @@ struct NamedAttMap {
 };
 
 constexpr const att::MapData* GRENDEL_QSR1_TABLES[] = {&att::GRENDEL_QSR1_MAP};
+constexpr const att::MapData* GRENDEL_QUASAR_TABLES[] = {&att::GRENDEL_QUASAR_MAP};
 constexpr const att::MapData* HORIZON_2X3_TABLES[] = {&att::HORIZON_2X3_MAP};
 constexpr const att::MapData* HORIZON_X2_TABLES[] = {
     &att::HORIZON_X2_DEV0_NOC2AXI0_MAP,
@@ -60,6 +64,7 @@ constexpr const att::MapData* HORIZON_X2_COLUMNS_TABLES[] = {
 
 constexpr NamedAttMap ATT_MAPS[] = {
     {"grendel_qsr1", GRENDEL_QSR1_TABLES},
+    {"grendel_quasar", GRENDEL_QUASAR_TABLES},
     {"horizon_2x3", HORIZON_2X3_TABLES},
     {"horizon_x2", HORIZON_X2_TABLES},
     {"horizon_x2_columns", HORIZON_X2_COLUMNS_TABLES},
@@ -128,6 +133,17 @@ void validate_noc_for_arch(NocId noc_id, tt::ARCH arch) {
     }
 }
 
+// grendelemulation's UMD remote takes an SMN target in the emulated model's package frame, the frame of that
+// model's ATT map (TT_UMD_NOC_ATT), which the soc descriptor need not share. Without a map nothing gives the
+// offset between the two, so the core goes out as the descriptor names it.
+tt_xy_pair smn_target(
+    const att::EndpointResolver* resolver, const SocDescriptor& soc_descriptor, tt_xy_pair translated_core) {
+    if (resolver == nullptr) {
+        return translated_core;
+    }
+    return resolver->package_coordinate(
+        soc_descriptor.translate_coord_to(translated_core, CoordSystem::TRANSLATED, CoordSystem::NOC0));
+}
 }  // namespace
 
 RtlSimProtocol::RtlSimProtocol(const std::filesystem::path& simulator_directory, const SocDescriptor& soc_descriptor) :
@@ -271,15 +287,14 @@ void RtlSimProtocol::check_att_matches_map() {
     // translates it. This checks the ATT within the device: which device answers is the crossbar's
     // ranges, and both devices' tiles report the same coordinates.
     for (const auto& [access_point, resolver] : access_point_resolvers_) {
-        const att::MapData& map = resolver.map();
         for (const CoreType core_type : {CoreType::TENSIX, CoreType::DISPATCH}) {
             for (const CoreCoord& core : soc_descriptor_.get_cores(core_type)) {
                 const uint64_t address =
                     att::resolve_core(resolver, soc_descriptor_, core, HORIZON_NODE_ID, sizeof(uint32_t));
                 uint32_t node_id = 0;
                 communicator_->global_read_words(address, &node_id, sizeof(node_id));
-                const uint32_t expected =
-                    static_cast<uint32_t>(((core.y + map.package_offset_y) << 6) | (core.x + map.package_offset_x));
+                const tt_xy_pair package_core = resolver.package_coordinate(core);
+                const auto expected = static_cast<uint32_t>((package_core.y << 6) | package_core.x);
                 UMD_ASSERT(
                     (node_id & ENDPOINT_WORD_MASK) == expected && (node_id & GRID_SIZE_MASK) != 0,
                     error::RuntimeError,
@@ -293,8 +308,8 @@ void RtlSimProtocol::check_att_matches_map() {
                         to_str(core_type),
                         core.x,
                         core.y,
-                        expected & 0x3f,
-                        expected >> 6));
+                        package_core.x,
+                        package_core.y));
             }
         }
         log_debug(
@@ -426,8 +441,13 @@ bool RtlSimProtocol::smn_read(void* mem_ptr, tt_xy_pair core, uint64_t addr, siz
     NocId noc_id = get_selected_noc_id();
     validate_noc_for_arch(noc_id, arch_);
     if (noc_id == NocId::SYSTEM_NOC) {
+        const tt_xy_pair target = smn_target(noc_address_resolver_.get(), soc_descriptor_, core);
         communicator_->smn_tile_read_bytes(
-            static_cast<uint32_t>(core.x), static_cast<uint32_t>(core.y), addr, mem_ptr, static_cast<uint32_t>(size));
+            static_cast<uint32_t>(target.x),
+            static_cast<uint32_t>(target.y),
+            addr,
+            mem_ptr,
+            static_cast<uint32_t>(size));
         return true;
     }
     return false;
@@ -438,8 +458,13 @@ bool RtlSimProtocol::smn_write(const void* mem_ptr, tt_xy_pair core, uint64_t ad
     NocId noc_id = get_selected_noc_id();
     validate_noc_for_arch(noc_id, arch_);
     if (noc_id == NocId::SYSTEM_NOC) {
+        const tt_xy_pair target = smn_target(noc_address_resolver_.get(), soc_descriptor_, core);
         communicator_->smn_tile_write_bytes(
-            static_cast<uint32_t>(core.x), static_cast<uint32_t>(core.y), addr, mem_ptr, static_cast<uint32_t>(size));
+            static_cast<uint32_t>(target.x),
+            static_cast<uint32_t>(target.y),
+            addr,
+            mem_ptr,
+            static_cast<uint32_t>(size));
         return true;
     }
     return false;

@@ -25,6 +25,7 @@
 #include "test_utils/setup_risc_cores.hpp"
 #include "tests/test_utils/device_test_utils.hpp"
 #include "tests/test_utils/test_api_common.hpp"
+#include "tt-umd-utils/internal/polling.hpp"
 #include "tt-umd-workload/cluster.hpp"
 #include "tt-umd/arch/architecture_implementation.hpp"
 #include "tt-umd/cluster_descriptor.hpp"
@@ -43,32 +44,33 @@ namespace {
 // A released RISC runs asynchronously to the host, so its effects are polled for rather than read once.
 constexpr auto RISC_PROGRESS_TIMEOUT = std::chrono::seconds(10);
 
-// Reads the word at address until done(value) holds or the timeout expires.
-bool poll_until(
+// Reads the word at address until done(value) holds or the timeout expires. The read is part of every check because
+// in-process TTSim advances its clock on NOC reads, not with wall time.
+bool poll_word_until(
     Cluster& cluster,
     ChipId chip_id,
     const CoreCoord& core,
     uint64_t address,
     const std::function<bool(uint32_t)>& done) {
-    const auto deadline = std::chrono::steady_clock::now() + RISC_PROGRESS_TIMEOUT;
-    uint32_t value = 0;
-    while (std::chrono::steady_clock::now() < deadline) {
-        cluster.read_from_device(&value, chip_id, core, address, sizeof(value));
-        if (done(value)) {
-            return true;
-        }
-    }
-    return false;
+    return utils::poll_until(
+        [&]() {
+            uint32_t value = 0;
+            cluster.read_from_device(&value, chip_id, core, address, sizeof(value));
+            return done(value);
+        },
+        RISC_PROGRESS_TIMEOUT,
+        /*busy_poll_window=*/std::chrono::milliseconds(1),
+        /*poll_interval=*/std::chrono::microseconds(100));
 }
 
 bool wait_for_value(Cluster& cluster, ChipId chip_id, const CoreCoord& core, uint64_t address, uint32_t expected) {
-    return poll_until(cluster, chip_id, core, address, [expected](uint32_t value) { return value == expected; });
+    return poll_word_until(cluster, chip_id, core, address, [expected](uint32_t value) { return value == expected; });
 }
 
 bool counter_advances(Cluster& cluster, ChipId chip_id, const CoreCoord& core, uint64_t counter_address) {
     uint32_t first_value = 0;
     cluster.read_from_device(&first_value, chip_id, core, counter_address, sizeof(first_value));
-    return poll_until(
+    return poll_word_until(
         cluster, chip_id, core, counter_address, [first_value](uint32_t value) { return value != first_value; });
 }
 

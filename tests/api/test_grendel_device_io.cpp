@@ -12,8 +12,11 @@
 // below are only the ones tt-kmd's tools/keraunos_read32.c has confirmed respond cleanly, and the
 // writes go only where that tool permits writes:
 //
-//   - The SMC cold scratch bank is plain RW storage in a block nothing watches. Registers 1-7 are
-//     writable; each is restored afterwards.
+//   - SMC cold scratch registers 1, 2 and 5-7 are writable; each is restored afterwards.
+//   - SMC cold scratch registers 3 and 4 are READ ONLY here. The SMC firmware publishes its
+//     message-queue pointer in 3 and its telemetry table pointer in 4, once at init, so a host that
+//     reads either while a test pattern is there follows a wrong pointer, and a restore that never
+//     runs leaves it wrong until the next boot.
 //   - The SMC cpu_ctrl scratch bank is READ ONLY here. chippy's ker_load_fw test polls it and
 //     exits its run loop on the sentinels 0xACAFACA1 / 0xDEADBEEF, and when that process exits the
 //     AXI/PCIe proxy goes with it. Writing cpu_ctrl SCRATCH_1 has already wedged the emulator once.
@@ -66,8 +69,8 @@ const std::set<uint64_t> READABLE_ADDRESSES = {
     0x1202002800,  // SMC cold scratch 0
     0x1202002804,  // SMC cold scratch 1
     0x1202002808,  // SMC cold scratch 2
-    0x120200280c,  // SMC cold scratch 3
-    0x1202002810,  // SMC cold scratch 4
+    0x120200280c,  // SMC cold scratch 3, the firmware's message-queue pointer
+    0x1202002810,  // SMC cold scratch 4, the firmware's telemetry table pointer
     0x1202002814,  // SMC cold scratch 5
     0x1202002818,  // SMC cold scratch 6
     0x120200281c,  // SMC cold scratch 7
@@ -76,12 +79,11 @@ const std::set<uint64_t> READABLE_ADDRESSES = {
 
 // The cpu_ctrl bank is absent: chippy's ker_load_fw test polls it and takes the whole emulator
 // down with it when it sees a sentinel, and cold scratch 0 is absent because the tool that
-// established these addresses starts its write list at 1.
+// established these addresses starts its write list at 1. Cold scratch 3 and 4 are absent because
+// they hold the SMC firmware's message-queue and telemetry table pointers.
 const std::set<uint64_t> WRITABLE_ADDRESSES = {
     0x1202002804,  // SMC cold scratch 1
     0x1202002808,  // SMC cold scratch 2
-    0x120200280c,  // SMC cold scratch 3
-    0x1202002810,  // SMC cold scratch 4
     0x1202002814,  // SMC cold scratch 5
     0x1202002818,  // SMC cold scratch 6
     0x120200281c,  // SMC cold scratch 7
@@ -111,13 +113,15 @@ void require_range_writable(uint64_t spa, size_t size) {
     }
 }
 
-// Plain RW storage, 8 registers 4 bytes apart. Register 0 is left alone: the tool's write list
-// starts at 1.
+// 8 registers 4 bytes apart, of which only those in WRITABLE_REGISTERS may be written.
 constexpr uint64_t COLD_SCRATCH_BASE = 0x1202002800ULL;
 constexpr uint64_t COLD_SCRATCH_STRIDE = 0x4;
-constexpr uint32_t FIRST_WRITABLE_COLD_SCRATCH = 1;
-constexpr uint32_t LAST_WRITABLE_COLD_SCRATCH = 7;
-constexpr size_t WRITABLE_COLD_SCRATCH_WORDS = LAST_WRITABLE_COLD_SCRATCH - FIRST_WRITABLE_COLD_SCRATCH + 1;
+const std::vector<uint32_t> WRITABLE_REGISTERS = {1, 2, 5, 6, 7};
+
+// The longest contiguous run of writable registers, for the accesses that span several words.
+const std::vector<uint32_t> SPAN_REGISTERS = {5, 6, 7};
+constexpr uint64_t SPAN_BASE = 0x1202002814ULL;
+constexpr size_t SPAN_BYTES = 12;
 
 // Read only. Register 0 carries the firmware's "init complete" sentinel.
 constexpr uint64_t CPUCTRL_SCRATCH_BASE = 0x1202010100ULL;
@@ -160,6 +164,23 @@ protected:
         device_->write_data(&value, ORIGIN, addr, sizeof(value), noc);
     }
 
+    /** Reads the given cold scratch registers, one word per call. */
+    std::vector<uint32_t> read_registers(const std::vector<uint32_t>& registers) {
+        std::vector<uint32_t> values;
+        values.reserve(registers.size());
+        for (uint32_t index : registers) {
+            values.push_back(read32(cold_scratch(index)));
+        }
+        return values;
+    }
+
+    /** Writes values[i] to the i-th of the given cold scratch registers, one word per call. */
+    void write_registers(const std::vector<uint32_t>& registers, const std::vector<uint32_t>& values) {
+        for (size_t i = 0; i < registers.size(); i++) {
+            write32(cold_scratch(registers[i]), values.at(i));
+        }
+    }
+
     /** Round-trips a pattern through a scratch register and puts back what was there. */
     void expect_round_trip(uint64_t addr, uint32_t pattern) {
         SCOPED_TRACE(::testing::Message() << "scratch register " << std::hex << addr);
@@ -185,43 +206,32 @@ TEST_F(GrendelDeviceIOTest, ReadsTheFirmwareInitSentinel) {
     EXPECT_NE(sentinel, 0u) << "Zero is what a wrong address or an inactive path returns.";
 }
 
-TEST_F(GrendelDeviceIOTest, RoundTripsAScratchRegister) {
-    expect_round_trip(cold_scratch(FIRST_WRITABLE_COLD_SCRATCH), 0xa5a5a5a5);
-}
+TEST_F(GrendelDeviceIOTest, RoundTripsAScratchRegister) { expect_round_trip(cold_scratch(1), 0xa5a5a5a5); }
 
 // A stride that is wrong by a power of two still round-trips at one register and only shows up at
 // the ends of the bank, so both ends are touched rather than one address.
 TEST_F(GrendelDeviceIOTest, RoundTripsBothEndsOfTheScratchBank) {
-    expect_round_trip(cold_scratch(FIRST_WRITABLE_COLD_SCRATCH), 0x11111111);
-    expect_round_trip(cold_scratch(LAST_WRITABLE_COLD_SCRATCH), 0x77777777);
+    expect_round_trip(cold_scratch(1), 0x11111111);
+    expect_round_trip(cold_scratch(7), 0x77777777);
 }
 
 // Writing distinct values everywhere before reading any of them back means a device that ignored
 // the address and drove one register returns the last value written at every offset.
 TEST_F(GrendelDeviceIOTest, ScratchRegistersAreDistinctStorage) {
-    std::vector<uint32_t> originals;
-    for (uint32_t i = FIRST_WRITABLE_COLD_SCRATCH; i <= LAST_WRITABLE_COLD_SCRATCH; i++) {
-        originals.push_back(read32(cold_scratch(i)));
-    }
+    const std::vector<uint32_t> patterns = {0xc0de0001, 0xc0de0002, 0xc0de0005, 0xc0de0006, 0xc0de0007};
+    const std::vector<uint32_t> originals = read_registers(WRITABLE_REGISTERS);
 
-    for (uint32_t i = FIRST_WRITABLE_COLD_SCRATCH; i <= LAST_WRITABLE_COLD_SCRATCH; i++) {
-        write32(cold_scratch(i), 0xc0de0000 | i);
-    }
+    write_registers(WRITABLE_REGISTERS, patterns);
+    EXPECT_EQ(read_registers(WRITABLE_REGISTERS), patterns);
 
-    for (uint32_t i = FIRST_WRITABLE_COLD_SCRATCH; i <= LAST_WRITABLE_COLD_SCRATCH; i++) {
-        EXPECT_EQ(read32(cold_scratch(i)), 0xc0de0000 | i) << "register " << i;
-    }
-
-    for (uint32_t i = FIRST_WRITABLE_COLD_SCRATCH; i <= LAST_WRITABLE_COLD_SCRATCH; i++) {
-        write32(cold_scratch(i), originals[i - FIRST_WRITABLE_COLD_SCRATCH]);
-    }
+    write_registers(WRITABLE_REGISTERS, originals);
 }
 
 // The two apertures are the only thing that differs between these reads. Reaching the same
 // register through both is what shows the system-NOC path is wired to the driver's local-address
 // flag rather than quietly falling back to the default one.
 TEST_F(GrendelDeviceIOTest, BothAperturesReachTheSameRegister) {
-    const uint64_t addr = cold_scratch(FIRST_WRITABLE_COLD_SCRATCH);
+    const uint64_t addr = cold_scratch(1);
     const uint32_t original = read32(addr);
 
     write32(addr, 0x5eeded);
@@ -234,7 +244,7 @@ TEST_F(GrendelDeviceIOTest, BothAperturesReachTheSameRegister) {
 // A write through the local-address aperture must reach the same storage the default one reads,
 // or the two are addressing different things and only one of them is right.
 TEST_F(GrendelDeviceIOTest, AWriteThroughTheLocalApertureIsSeenByTheDefaultOne) {
-    const uint64_t addr = cold_scratch(LAST_WRITABLE_COLD_SCRATCH);
+    const uint64_t addr = cold_scratch(7);
     const uint32_t original = read32(addr);
 
     write32(as_local_address(addr), 0x10ca1, NocId::SYSTEM_NOC);
@@ -254,58 +264,34 @@ TEST_F(GrendelDeviceIOTest, RejectsACoordinateOtherThanTheOrigin) {
 
 // Everything above moves one word per call, which leaves the protocol's decomposition of a larger
 // transfer unexercised: the loop that walks the address never goes round twice. These two do it in
-// one call each, over the writable half of the cold scratch bank.
+// one call each, over cold scratch registers 5-7.
 //
 // Each direction is checked against the other done a word at a time, because that is the path the
 // tests above have already established. A stride or offset wrong in the loop then shows up as
 // values landing at the wrong words rather than as a transfer that fails.
 
 TEST_F(GrendelDeviceIOTest, ReadsTheScratchBankInOneTransfer) {
-    const uint64_t base = cold_scratch(FIRST_WRITABLE_COLD_SCRATCH);
-    const size_t bytes = WRITABLE_COLD_SCRATCH_WORDS * sizeof(uint32_t);
-    require_range_writable(base, bytes);
+    require_range_writable(SPAN_BASE, SPAN_BYTES);
+    const std::vector<uint32_t> patterns = {0xb10c0005, 0xb10c0006, 0xb10c0007};
+    const std::vector<uint32_t> originals = read_registers(SPAN_REGISTERS);
+    write_registers(SPAN_REGISTERS, patterns);
 
-    std::vector<uint32_t> originals;
-    for (uint32_t i = FIRST_WRITABLE_COLD_SCRATCH; i <= LAST_WRITABLE_COLD_SCRATCH; i++) {
-        originals.push_back(read32(cold_scratch(i)));
-        write32(cold_scratch(i), 0xb10c0000 | i);
-    }
+    std::vector<uint32_t> seen(SPAN_REGISTERS.size(), 0);
+    device_->read_data(seen.data(), ORIGIN, SPAN_BASE, SPAN_BYTES, NocId::NOC0);
+    EXPECT_EQ(seen, patterns);
 
-    std::vector<uint32_t> seen(WRITABLE_COLD_SCRATCH_WORDS, 0);
-    device_->read_data(seen.data(), ORIGIN, base, bytes, NocId::NOC0);
-
-    for (size_t word = 0; word < seen.size(); word++) {
-        EXPECT_EQ(seen[word], 0xb10c0000u | (FIRST_WRITABLE_COLD_SCRATCH + word)) << "word " << word;
-    }
-
-    for (uint32_t i = FIRST_WRITABLE_COLD_SCRATCH; i <= LAST_WRITABLE_COLD_SCRATCH; i++) {
-        write32(cold_scratch(i), originals[i - FIRST_WRITABLE_COLD_SCRATCH]);
-    }
+    write_registers(SPAN_REGISTERS, originals);
 }
 
 TEST_F(GrendelDeviceIOTest, WritesTheScratchBankInOneTransfer) {
-    const uint64_t base = cold_scratch(FIRST_WRITABLE_COLD_SCRATCH);
-    const size_t bytes = WRITABLE_COLD_SCRATCH_WORDS * sizeof(uint32_t);
-    require_range_writable(base, bytes);
+    require_range_writable(SPAN_BASE, SPAN_BYTES);
+    const std::vector<uint32_t> patterns = {0xb70c0005, 0xb70c0006, 0xb70c0007};
+    const std::vector<uint32_t> originals = read_registers(SPAN_REGISTERS);
 
-    std::vector<uint32_t> originals;
-    for (uint32_t i = FIRST_WRITABLE_COLD_SCRATCH; i <= LAST_WRITABLE_COLD_SCRATCH; i++) {
-        originals.push_back(read32(cold_scratch(i)));
-    }
+    device_->write_data(patterns.data(), ORIGIN, SPAN_BASE, SPAN_BYTES, NocId::NOC0);
+    EXPECT_EQ(read_registers(SPAN_REGISTERS), patterns);
 
-    std::vector<uint32_t> written;
-    for (uint32_t i = FIRST_WRITABLE_COLD_SCRATCH; i <= LAST_WRITABLE_COLD_SCRATCH; i++) {
-        written.push_back(0xb70c0000 | i);
-    }
-    device_->write_data(written.data(), ORIGIN, base, bytes, NocId::NOC0);
-
-    for (uint32_t i = FIRST_WRITABLE_COLD_SCRATCH; i <= LAST_WRITABLE_COLD_SCRATCH; i++) {
-        EXPECT_EQ(read32(cold_scratch(i)), 0xb70c0000u | i) << "register " << i;
-    }
-
-    for (uint32_t i = FIRST_WRITABLE_COLD_SCRATCH; i <= LAST_WRITABLE_COLD_SCRATCH; i++) {
-        write32(cold_scratch(i), originals[i - FIRST_WRITABLE_COLD_SCRATCH]);
-    }
+    write_registers(SPAN_REGISTERS, originals);
 }
 
 // The window path, which is what a caller wanting a handle rather than a call gets. The Base API
@@ -314,59 +300,57 @@ TEST_F(GrendelDeviceIOTest, WritesTheScratchBankInOneTransfer) {
 // from the same scalar accesses as everything above, and these check it arrives and addresses
 // correctly rather than that it is fast.
 TEST_F(GrendelDeviceIOTest, ServesAWindowOverTheScratchBank) {
-    const uint64_t base = cold_scratch(FIRST_WRITABLE_COLD_SCRATCH);
-    const size_t bytes = WRITABLE_COLD_SCRATCH_WORDS * sizeof(uint32_t);
-    require_range_writable(base, bytes);
+    require_range_writable(SPAN_BASE, SPAN_BYTES);
 
     TargetIoWindowConfig target{};
     target.core_start = tt_xy_pair(0, 0);
-    target.addr = base;
+    target.addr = SPAN_BASE;
 
     HostIoWindowConfig host{};
-    host.size = bytes;
+    host.size = SPAN_BYTES;
 
     std::unique_ptr<IoWindow> window = device_->create_io_window(target, host);
     ASSERT_NE(window, nullptr) << "The model served no window.";
 
     // Nothing is allocated behind it, so the size it reports is the span it was asked for. A
     // caller that sized its own loop from this would otherwise walk off the end of the bank.
-    EXPECT_EQ(window->get_size(), bytes);
+    EXPECT_EQ(window->get_size(), 12u);
 
-    const uint32_t first = read32(base);
-    const uint32_t last = read32(cold_scratch(LAST_WRITABLE_COLD_SCRATCH));
+    const uint32_t first = read32(cold_scratch(5));
+    const uint32_t last = read32(cold_scratch(7));
 
     // Both ends, because a window that ignored the offset and drove its base would pass at one.
-    window->write32(0, 0xc0ffee00);
-    window->write32(bytes - sizeof(uint32_t), 0xc0ffee07);
+    window->write32(0, 0xc0ffee05);
+    window->write32(8, 0xc0ffee07);
 
-    EXPECT_EQ(window->read32(0), 0xc0ffee00u);
-    EXPECT_EQ(window->read32(bytes - sizeof(uint32_t)), 0xc0ffee07u);
+    EXPECT_EQ(window->read32(0), 0xc0ffee05u);
+    EXPECT_EQ(window->read32(8), 0xc0ffee07u);
 
     // The scalar path reads the same registers, so the window is addressing the storage the rest
     // of these tests address rather than something that merely round-trips.
-    EXPECT_EQ(read32(base), 0xc0ffee00u);
-    EXPECT_EQ(read32(cold_scratch(LAST_WRITABLE_COLD_SCRATCH)), 0xc0ffee07u);
+    EXPECT_EQ(read32(cold_scratch(5)), 0xc0ffee05u);
+    EXPECT_EQ(read32(cold_scratch(7)), 0xc0ffee07u);
 
-    write32(base, first);
-    write32(cold_scratch(LAST_WRITABLE_COLD_SCRATCH), last);
+    write32(cold_scratch(5), first);
+    write32(cold_scratch(7), last);
 }
 
 // A sized window refuses an offset past its end rather than issuing the access, which is the only
 // thing bounding it: there is no mapping whose extent would catch the overrun.
 TEST_F(GrendelDeviceIOTest, ASizedWindowRefusesAnOffsetPastItsEnd) {
-    const size_t bytes = WRITABLE_COLD_SCRATCH_WORDS * sizeof(uint32_t);
+    require_range_writable(SPAN_BASE, SPAN_BYTES);
 
     TargetIoWindowConfig target{};
     target.core_start = tt_xy_pair(0, 0);
-    target.addr = cold_scratch(FIRST_WRITABLE_COLD_SCRATCH);
+    target.addr = SPAN_BASE;
 
     HostIoWindowConfig host{};
-    host.size = bytes;
+    host.size = SPAN_BYTES;
 
     std::unique_ptr<IoWindow> window = device_->create_io_window(target, host);
     ASSERT_NE(window, nullptr) << "The model served no window.";
 
-    EXPECT_THROW(window->read32(bytes), std::exception);
+    EXPECT_THROW(window->read32(12), std::exception);
 }
 
 }  // namespace

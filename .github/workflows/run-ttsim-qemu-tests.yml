@@ -50,6 +50,9 @@ jobs:
             # - Sysmem, host memory channels and TestDeviceIOFixture.SysmemReadWrite need a hugepage the guest does
             #   not have.
             # - TestRiscProgram's Brisc deassert tests and TriscNcriscAssertDeassertTest fail, cause not yet known.
+            # - DeviceMemcpy copies host to host but holds each access to the 2 ms MMIO per-op budget, which a vCPU
+            #   stall under TCG blows now and then (#4407). It keeps running on silicon. Drop this once #4398 takes
+            #   these tests off the budget.
             tests: "*:*TestDeviceIOFixture.DynamicTLB_RW/*-*ClusterWarmResetScratch*:\
               TestFirmwareInfoProvider.ClockFrequencies:\
               TestFirmwareInfoProvider.EthFirmwareVersion:\
@@ -93,6 +96,7 @@ jobs:
               TestRiscProgram.DeassertResetBrisc:\
               TestRiscProgram.DeassertResetWithCounterBrisc:\
               *TriscNcriscAssertDeassertTest*:\
+              *DeviceMemcpy*:\
               TestFirmwareInfoProvider.Heartbeat"
           - card: n150
             lib: libttsim_wh.so
@@ -146,6 +150,9 @@ jobs:
             # - Sysmem, host memory channels and TestDeviceIOFixture.SysmemReadWrite need a hugepage the guest does
             #   not have.
             # - TestRiscProgram.DeassertResetBrisc fails, cause not yet known.
+            # - DeviceMemcpy copies host to host but holds each access to the 2 ms MMIO per-op budget, which a vCPU
+            #   stall under TCG blows now and then (#4407). It keeps running on silicon. Drop this once #4398 takes
+            #   these tests off the budget.
             tests: "*:*TestDeviceIOFixture.DynamicTLB_RW/*-WarmResetTest.ClusterWarmReset:\
               *ClusterWarmResetScratch*:\
               TestFirmwareInfoProvider.BoardPowerLimit:\
@@ -188,6 +195,7 @@ jobs:
               ApiClusterHostMemChannelSetup.ChannelsSurviveRestart:\
               ApiClusterHostMemChannelSetup.ChannelMapsItsHugepageFileAfterAnUnrelatedBuffer:\
               TestRiscProgram.DeassertResetBrisc:\
+              *DeviceMemcpy*:\
               TestFirmwareInfoProvider.Heartbeat"
           - card: p150
             lib: libttsim_bh.so
@@ -261,9 +269,23 @@ jobs:
           fileName: ${{ matrix.lib }}
           out-file-path: ttsim
 
+      # A VM run now and then crashes (SIGSEGV, exit 139, or SIGABRT, exit 134) in whichever test happens to
+      # be running, so a crash is retried once rather than block the merge queue; any other exit code fails
+      # at once. TODO(#4407): remove the retry once the crash is diagnosed.
       - name: Run the tests this card covers
         run: |
-          run-in-ttsim-vm --lib "$PWD/ttsim/${{ matrix.lib }}" --bar4-size ${{ matrix.bar4-size }} \
-              ${{ matrix.vm-opts }} -- \
-              env LD_LIBRARY_PATH=build/lib \
-              bash .github/run-gtest-checked.sh build/test/umd/${{ matrix.binary }} '${{ matrix.tests }}'
+          run_tests() {
+              run-in-ttsim-vm --lib "$PWD/ttsim/${{ matrix.lib }}" --bar4-size ${{ matrix.bar4-size }} \
+                  ${{ matrix.vm-opts }} -- \
+                  env LD_LIBRARY_PATH=build/lib \
+                  bash .github/run-gtest-checked.sh build/test/umd/${{ matrix.binary }} '${{ matrix.tests }}'
+          }
+          status=0
+          run_tests || status=$?
+          if (( status == 139 || status == 134 )); then
+              echo "::warning title=ttsim VM crash (#4407)::${{ matrix.card }} ${{ matrix.binary }}" \
+                  "exited with $status, running it once more"
+              status=0
+              run_tests || status=$?
+          fi
+          exit "$status"

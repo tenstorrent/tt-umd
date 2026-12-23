@@ -34,6 +34,8 @@
 #include "tt-umd/tt_device/tt_device.hpp"
 #include "tt-umd/types/core_coordinates.hpp"
 #include "tt-umd/types/io_window_config.hpp"
+#include "tt-umd/types/noc_id.hpp"
+#include "tt-umd/types/xy_pair.hpp"
 #include "tt_device/protocol/rtl_sim_protocol.hpp"
 #include "tt_device/simulation_device_factory_internal.hpp"
 
@@ -566,5 +568,59 @@ INSTANTIATE_TEST_SUITE_P(
     MissingOrWrong,
     RtlSimSessionFlatAddressTest,
     ::testing::Values(std::nullopt, std::optional<uint64_t>(0x10'4000'0000)));
+
+// With grendel_qsr1, SMN writes and reads reach the Tensix at its package coordinate, (2, 2) past the soc
+// descriptor's; without a map, at the descriptor's.
+class RtlSimSessionSmnTest : public RtlSimSessionTest,
+                             public ::testing::WithParamInterface<std::tuple<const char*, tt_xy_pair, uint32_t>> {};
+
+TEST_P(RtlSimSessionSmnTest, SmnTargetFollowsTheAttMap) {
+    const auto [att_map, target, read_word] = GetParam();
+    const std::string address = add_socket("ut_a");
+    auto session = std::make_shared<RtlSimSession>(dir_, std::vector<std::string>{}, /*launch_simulator=*/false);
+    const SocDescriptor soc_descriptor(
+        std::make_shared<SocArchDescriptor>(test_utils::get_soc_desc_path("quasar_simulation_1x3.yaml")));
+    // Declared before the device, so the remote is still there to take the exit the device sends on closing.
+    std::unique_ptr<MockRemote> remote;
+    if (att_map != nullptr) {
+        setenv("TT_UMD_NOC_ATT", att_map, 1);
+    } else {
+        unsetenv("TT_UMD_NOC_ATT");
+    }
+    const std::unique_ptr<TTDevice> device =
+        create_rtl_sim_tt_device(session, {IpDeviceId{0}, {{AccessPointId{0}, "ut_a"}}}, dir_, soc_descriptor, 0);
+    unsetenv("TT_UMD_NOC_ATT");
+    std::thread dialer([&] { remote = std::make_unique<MockRemote>(address, DEVICE_COMMAND_EXIT); });
+    session->start(std::chrono::milliseconds(10'000));
+    dialer.join();
+    const CoreCoord tensix(0, 1, CoreType::TENSIX, CoordSystem::NOC0);
+
+    const uint32_t written = 0x5eed;
+    device->write_data(&written, tensix, 0x1000, sizeof(written), NocId::SYSTEM_NOC);
+    const std::string write_message = remote->receive();
+    ASSERT_FALSE(write_message.empty()) << "the remote got no SMN write";
+    const DeviceRequestResponse* write_request = GetDeviceRequestResponse(write_message.data());
+    ASSERT_EQ(write_request->command(), DEVICE_COMMAND_SMN_WRITE);
+    EXPECT_EQ(write_request->core()->x(), target.x);
+    EXPECT_EQ(write_request->core()->y(), target.y);
+
+    std::atomic<int> exits{0};
+    std::optional<DEVICE_COMMAND> answered;
+    std::thread server([&] { answered = remote->answer_one(5000, exits); });
+    uint32_t word = 0;
+    // A throw must not skip the join below.
+    EXPECT_NO_THROW(device->read_data(&word, tensix, 0x1000, sizeof(word), NocId::SYSTEM_NOC));
+    server.join();
+    EXPECT_EQ(answered, DEVICE_COMMAND_SMN_READ);
+    // expected_word() of the core the remote was asked for.
+    EXPECT_EQ(word, read_word);
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    WithAndWithoutAMap,
+    RtlSimSessionSmnTest,
+    ::testing::Values(
+        std::make_tuple("grendel_qsr1", tt_xy_pair(2, 3), uint32_t{0x2300'1000}),
+        std::make_tuple(nullptr, tt_xy_pair(0, 1), uint32_t{0x0100'1000})));
 
 }  // namespace

@@ -44,15 +44,16 @@ public:
 
     /**
      * @param noc_id Ignored: the SMC is reached over NOC0.
-     * @throws error::RuntimeError if the firmware has not published its table, or the table does
-     *         not hold @p tag.
+     * @throws error::RuntimeError if @p tag is not available, as is_entry_available() reports it.
      */
     uint32_t read_entry(uint8_t tag, [[maybe_unused]] NocId noc_id = NocId::DEFAULT_NOC) override;
 
     /**
      * @param noc_id Ignored: the SMC is reached over NOC0.
-     * @return false while the firmware has not published its table, or published one that would
-     *         reach outside the SMC's RAM.
+     * @return false while the firmware has published no table or an empty one, when the published
+     *         pointer is not word-aligned or its table claims more than 256 entries or would reach
+     *         outside the SMC's RAM, and when the table has no entry for @p tag with a value inside
+     *         the table.
      */
     bool is_entry_available(uint8_t tag, [[maybe_unused]] NocId noc_id = NocId::DEFAULT_NOC) override;
 

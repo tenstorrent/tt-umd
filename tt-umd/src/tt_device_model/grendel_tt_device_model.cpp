@@ -8,20 +8,13 @@
 #include "io_window/kmd_noc_window.hpp"
 #include "soc_arch_descriptor_resolver.hpp"
 #include "tt-umd/arch/architecture_implementation_factory.hpp"
+#include "tt-umd/arch/configs/keraunos_address_map.hpp"
 #include "tt-umd/soc_arch_descriptor.hpp"
 #include "tt-umd/types/arch.hpp"
 #include "tt_device/firmware/grendel_device_firmware.hpp"
 #include "tt_device/protocol/kmd_protocol.hpp"
 
 namespace tt::umd {
-
-namespace {
-
-// The Keraunos I/O chiplet's SMC, whose firmware publishes the package's telemetry: the "SMC" row
-// of keraunos::SPA_REGIONS.
-constexpr uint64_t IO_CHIPLET_SMC_BASE = 0x1202000000ULL;
-
-}  // namespace
 
 GrendelTTDeviceModel::GrendelTTDeviceModel(
     std::unique_ptr<PCIDevice> pci_device, int mmio_id, const std::shared_ptr<SocArchDescriptor> &soc_arch_descriptor) :
@@ -30,7 +23,8 @@ GrendelTTDeviceModel::GrendelTTDeviceModel(
     pci_device_(pci_device.get()),
     protocol_(std::make_unique<KmdProtocol>(std::move(pci_device), mmio_id)),
     device_firmware_(std::make_unique<GrendelDeviceFirmware>()),
-    telemetry_reader_(std::make_unique<QuasarSmcTelemetryReader>(protocol_.get(), IO_CHIPLET_SMC_BASE)) {}
+    // The I/O chiplet's SMC: its firmware publishes the package's telemetry.
+    telemetry_reader_(std::make_unique<QuasarSmcTelemetryReader>(protocol_.get(), keraunos::SMC_SPA_BASE)) {}
 
 GrendelTTDeviceModel::~GrendelTTDeviceModel() = default;
 

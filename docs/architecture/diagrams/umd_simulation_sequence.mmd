@@ -1,14 +1,14 @@
 sequenceDiagram
   autonumber
   participant CL as Cluster
-  participant SC as SimulationChip
+  participant SC as LocalChip / RemoteChip
   participant SD as Simulated device (TTDevice + SimulationProtocol)
   participant COM as Communicator
   participant SIM as Simulator
   participant HOST as Simulation host (other process)
-  CL->>CL: SimulationConnector::role_for(TT_UMD_SIMULATOR path)
+  CL->>CL: TopologyDiscovery::discover(TT_UMD_SIMULATOR path)
   alt directory of live per-chip sockets: client
-    CL->>SD: SimulationConnector::discover, per socket
+    CL->>SD: SimulationConnector::discover, through TopologyDiscovery::discover, per socket
     SD->>HOST: SimulationClient connect, GET_DEVICE_INFO, cluster descriptor
     Note over SD: backend (TTSim or RTL) taken from the host's, no local simulator
   else path is a .so: host, TTDevice over TTSimProtocol
@@ -25,8 +25,9 @@ sequenceDiagram
     COM->>COM: start receive thread
   end
   Note over SD,HOST: A host can also serve its device on a socket (opt-in), which makes it the host clients attach to
-  CL->>SC: SimulationChip(tt_device)
-  Note over SC: start/close_device are no-ops, TTDevice owns lifecycle
+  CL->>SC: LocalChip::create(tt_device), or RemoteChip::create for a chip reached over Ethernet
+  Note over SC: TTDevice owns the backend's lifecycle<br/>start_device resets the memory barriers of a LocalChip with host memory<br/>close_device requests the idle clock and asserts RISC resets
+  Note over SC,SD: LocalChip shown, a RemoteChip's I/O is tunnelled through its gateway's device
   SC->>SD: read_data(core, addr, size)
   alt client
     SD->>HOST: READ request over the socket (SimulationClient::transact)

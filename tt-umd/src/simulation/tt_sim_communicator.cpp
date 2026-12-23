@@ -94,6 +94,11 @@ TTSimCommunicator::~TTSimCommunicator() {
             callback_instance_ = nullptr;
         }
     }
+    {
+        // A device whose start failed, or that was closed, never stopped its simulator in shutdown().
+        std::lock_guard<std::mutex> lock(device_lock_);
+        stop_own_simulator();
+    }
     if (!shared_lib_ && libttsim_handle_) {
         // Legacy per-chip dlopen: this communicator owns the handle outright.  In the shared mode the
         // handle belongs to shared_lib_, and initialize() clears the raw view if it never committed.
@@ -172,15 +177,15 @@ void TTSimCommunicator::start_sim() {
         std::lock_guard<std::recursive_mutex> init_lock(s_shared_init_mutex_);
         pfn_libttsim_init_();
         running_single_chip_simulators++;
+        runs_own_simulator_ = true;
     }
     resolve_pci_bdf();
 }
 
 void TTSimCommunicator::shutdown() {
     std::lock_guard<std::mutex> lock(device_lock_);
-    // Guard against double-shutdown: close_device() calls mark_closed() then
-    // shutdown(); the destructor also calls shutdown(). Without this check the
-    // destructor would call pfn_libttsim_exit_() a second time.
+    // A closed device's simulator keeps running until this communicator is destroyed: libttsim ends the
+    // process on any access while stopped, and not every access path checks closed_.
     if (closed_) {
         return;
     }
@@ -191,9 +196,17 @@ void TTSimCommunicator::shutdown() {
         // calling exit per chip would be wrong.
         return;
     }
+    stop_own_simulator();
+}
+
+void TTSimCommunicator::stop_own_simulator() {
+    if (!runs_own_simulator_) {
+        return;
+    }
     std::lock_guard<std::recursive_mutex> init_lock(s_shared_init_mutex_);
     pfn_libttsim_exit_();
     running_single_chip_simulators--;
+    runs_own_simulator_ = false;
 }
 
 void TTSimCommunicator::tile_write_bytes(uint32_t x, uint32_t y, uint64_t addr, const void *data, uint32_t size) {

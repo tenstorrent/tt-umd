@@ -130,8 +130,8 @@ private:
     std::unique_ptr<DeviceFirmware> device_firmware_;
     std::unique_ptr<RiscReset> risc_reset_;
     // The telemetry reader and info provider belong to the concrete firmwares rather than to the
-    // DeviceFirmware interface, and an architecture firmware's exist only once init_firmware has run,
-    // so they are captured as lookups read at call time. The telemetry lookup is empty while the
+    // DeviceFirmware interface, and an architecture firmware creates them only in init_firmware, so
+    // they are captured as lookups read at call time. The telemetry lookup is empty while the
     // simulation firmware, which publishes no telemetry, is installed.
     std::function<FirmwareTelemetryReader *()> telemetry_reader_lookup_;
     std::function<FirmwareInfoProvider *()> info_provider_lookup_;

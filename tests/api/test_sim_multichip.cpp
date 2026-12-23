@@ -29,6 +29,7 @@
 
 #include "tests/test_utils/fetch_local_files.hpp"
 #include "tests/test_utils/simulation_discovery.hpp"
+#include "tests/test_utils/simulator_layout.hpp"
 #include "tt-umd-workload/chip/chip.hpp"
 #include "tt-umd-workload/chip/local_chip.hpp"
 #include "tt-umd-workload/chip/remote_chip.hpp"
@@ -269,9 +270,7 @@ TEST_F(TTSimCommunicatorTest, EnumerateMmioDeviceBdfs) {
     }
 }
 
-// Verify that write_data after close_device() is a no-op (closed_ guard).
-// Also verifies that a second close_device() and the destructor do not
-// double-call pfn_libttsim_exit_ (shutdown() honours closed_).
+// A closed device ignores writes and further close_device() calls, and can still be destroyed.
 TEST_F(TTSimCommunicatorTest, WriteAfterCloseIsNoOp) {
     auto device = create_simulation_tt_device(simulator_path_);
     ASSERT_NE(device, nullptr);
@@ -290,13 +289,45 @@ TEST_F(TTSimCommunicatorTest, WriteAfterCloseIsNoOp) {
 
     get_tt_sim_protocol(*device)->close_device();
 
-    // write_data after close must not crash (closed_ guard makes it a no-op).
     uint32_t after_close = 0xDEADBEEF;
     EXPECT_NO_THROW(device->write_data(&after_close, target, 0, sizeof(after_close)));
 
-    // A second close_device() must not crash either (shutdown() checks closed_).
     EXPECT_NO_THROW(get_tt_sim_protocol(*device)->close_device());
-    // Destructor also calls shutdown() — again honoured by the closed_ guard.
+}
+
+// An image can only be probed for the first time while no simulator runs, so the two tests below probe a fresh copy of
+// the image, which this process has never asked about, to see that the device before it left no simulator running.
+
+TEST_F(TTSimCommunicatorTest, ImageCanBeProbedAfterAFailedStart) {
+    const std::vector<uint32_t> bdfs = TTSimCommunicator::enumerate_mmio_device_bdfs(simulator_path_);
+    const test_utils::SimulatorLayout copy;
+
+    // Chip ids stop at 31, which is only checked once the simulator is up.
+    EXPECT_THROW(
+        create_tt_sim_tt_device(simulator_path_, /*chip_id=*/32, /*num_host_mem_channels=*/0, /*num_chips=*/1),
+        std::exception);
+
+    EXPECT_EQ(TTSimCommunicator::enumerate_mmio_device_bdfs(copy.add_ttsim_library(simulator_path_)), bdfs);
+}
+
+TEST_F(TTSimCommunicatorTest, ImageCanBeProbedAfterACloseAndDestroy) {
+    const std::vector<uint32_t> bdfs = TTSimCommunicator::enumerate_mmio_device_bdfs(simulator_path_);
+    const test_utils::SimulatorLayout copy;
+
+    std::unique_ptr<TTDevice> device = create_simulation_tt_device(simulator_path_);
+    get_tt_sim_protocol(*device)->close_device();
+    device.reset();
+
+    EXPECT_EQ(TTSimCommunicator::enumerate_mmio_device_bdfs(copy.add_ttsim_library(simulator_path_)), bdfs);
+}
+
+// libttsim ends the whole process when told to exit while it is not running, so a regression here shows up as the test
+// binary exiting, not as a failed expectation.
+TEST_F(TTSimCommunicatorTest, ShutdownWithoutARunningSimulatorIsNoOp) {
+    TTSimCommunicator communicator(simulator_path_);
+    communicator.initialize();
+
+    EXPECT_NO_THROW(communicator.shutdown());
 }
 
 // Two TTSim devices with distinct chip_ids writing and reading back

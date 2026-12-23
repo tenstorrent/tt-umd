@@ -187,7 +187,7 @@ protected:
     }
 };
 
-// A rectangle whose start lies past its end is sent as given, not swapped into order.
+// TTSim rejects a rectangle whose start lies past its end.
 TEST_F(TTSimMulticastRectangleDeathTest, InvertedRectangleAborts) {
     EXPECT_EXIT(
         write_to_core_range(translated(1, 1, CoreType::TENSIX), translated(0, 0, CoreType::TENSIX)),
@@ -195,7 +195,7 @@ TEST_F(TTSimMulticastRectangleDeathTest, InvertedRectangleAborts) {
         "UndefinedBehavior: .*multicast start .* past end");
 }
 
-// A rectangle on a DRAM core is outside the Tensix grid; it is sent as given, not clipped to that grid.
+// TTSim rejects a rectangle that reaches past the Tensix grid, such as one on a DRAM core.
 TEST_F(TTSimMulticastRectangleDeathTest, RectangleOutsideTensixGridAborts) {
     const CoreCoord dram = translated(0, 0, CoreType::DRAM);
     EXPECT_EXIT(

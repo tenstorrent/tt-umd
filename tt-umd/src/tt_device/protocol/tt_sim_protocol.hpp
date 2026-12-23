@@ -135,7 +135,8 @@ private:
     // (attach_client()/detach_client()).
     std::function<void()> setup_;
     std::function<void()> teardown_;
-    // Whether setup_ completed. A failed start leaves the backend half up, which teardown_ can't take down safely.
+    // Whether setup_ completed. teardown_ runs only then: after a failed start, destroying communicator_ or the
+    // client releases whatever did come up.
     bool started_ = false;
 
     // Null in client mode.

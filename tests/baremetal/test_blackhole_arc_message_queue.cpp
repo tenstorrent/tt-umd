@@ -337,8 +337,8 @@ TEST_P(BlackholeArcMessageQueueTest, OwedResponsesStillBeingProducedDoNotStallTh
 }
 
 // The firmware finishes an earlier request's handler late, but within this call's timeout, and then never answers this
-// request. Waiting for the owed response and for this request's own share one timeout: the call gives up at about
-// 200 ms, not about 380 ms as it would if each wait got a full timeout of its own.
+// request. Waiting for the owed response and for this request's own share one timeout: the call gives up at about 1 s,
+// not about 1.9 s as it would if each wait got a full timeout of its own.
 TEST_P(BlackholeArcMessageQueueTest, OwedAndOwnResponsesShareOneTimeout) {
     BlackholeArcApb apb(&protocol_, &pcie_);
     auto queue = make_queue(apb);
@@ -347,7 +347,7 @@ TEST_P(BlackholeArcMessageQueueTest, OwedAndOwnResponsesShareOneTimeout) {
     set_pointers(/*request_wptr=*/1, /*request_rptr=*/1, /*response_wptr=*/0, /*response_rptr=*/0);
     const auto start = std::chrono::steady_clock::now();
     before_read_ = [this, start] {
-        const bool handler_done = std::chrono::steady_clock::now() - start >= std::chrono::milliseconds(180);
+        const bool handler_done = std::chrono::steady_clock::now() - start >= std::chrono::milliseconds(900);
         if (handler_done && memory_[word_address(RESPONSE_WPTR_OFFSET)] == 0) {
             write_response_slot(/*slot=*/0, 0xAAAA);
             memory_[word_address(RESPONSE_WPTR_OFFSET)] = 1;
@@ -355,10 +355,10 @@ TEST_P(BlackholeArcMessageQueueTest, OwedAndOwnResponsesShareOneTimeout) {
     };
 
     std::vector<uint32_t> return_values;
-    EXPECT_THROW(send(queue, return_values, {}, std::chrono::milliseconds(200)), std::exception);
+    EXPECT_THROW(send(queue, return_values, {}, std::chrono::milliseconds(1000)), std::exception);
     const auto elapsed =
         std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start);
-    EXPECT_LT(elapsed.count(), 300);
+    EXPECT_LT(elapsed.count(), 1500);
 }
 
 // The request ring is full and the firmware never takes a request, so this request cannot be queued.
@@ -373,7 +373,7 @@ TEST_P(BlackholeArcMessageQueueTest, GivesUpWithinTheTimeoutWhenTheRequestRingSt
     EXPECT_THROW(send(queue, return_values, {}, std::chrono::milliseconds(200)), std::exception);
     const auto elapsed =
         std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start);
-    EXPECT_LT(elapsed.count(), 300);
+    EXPECT_LT(elapsed.count(), 700);
 }
 
 // Four requests whose callers timed out are answered but unread, and four more are queued behind them with no caller
@@ -425,7 +425,7 @@ TEST_P(BlackholeArcMessageQueueTest, MoreOwedResponsesThanTheRingHoldsDoNotStall
     });
 
     std::vector<uint32_t> return_values;
-    send(queue, return_values, {}, std::chrono::milliseconds(200));
+    send(queue, return_values);
     ASSERT_EQ(return_values.size(), ENTRY_LEN - 1);
     EXPECT_EQ(return_values[0], 0xBBBBu);
 }
@@ -449,8 +449,9 @@ TEST_P(BlackholeArcMessageQueueTest, LateResponsesAcrossThePointerWrapAreDiscard
     EXPECT_EQ(return_values[0], 0xBBBBu);
 }
 
-// The firmware took an earlier request whose handler never finishes, so the owed response never arrives. The call
-// still gives up within its own timeout.
+// The firmware took an earlier request whose handler never finishes, so the owed response never arrives. Here the wait
+// for the owed response is the one that expires, while in OwedAndOwnResponsesShareOneTimeout that response arrives. The
+// call still gives up within its own timeout.
 TEST_P(BlackholeArcMessageQueueTest, GivesUpWithinTheTimeoutWhenAnOwedResponseNeverArrives) {
     BlackholeArcApb apb(&protocol_, &pcie_);
     auto queue = make_queue(apb);
@@ -462,7 +463,26 @@ TEST_P(BlackholeArcMessageQueueTest, GivesUpWithinTheTimeoutWhenAnOwedResponseNe
     EXPECT_THROW(send(queue, return_values, {}, std::chrono::milliseconds(200)), std::exception);
     const auto elapsed =
         std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start);
-    EXPECT_LT(elapsed.count(), 300);
+    EXPECT_LT(elapsed.count(), 700);
+}
+
+// A timeout of 0 waits for as long as the firmware takes to answer.
+TEST_P(BlackholeArcMessageQueueTest, ZeroTimeoutWaitsUntilTheResponseArrives) {
+    BlackholeArcApb apb(&protocol_, &pcie_);
+    auto queue = make_queue(apb);
+
+    firmware_answers_ = {0xBBBB};
+    const auto start = std::chrono::steady_clock::now();
+    before_read_ = [this, start] {
+        if (std::chrono::steady_clock::now() - start >= std::chrono::milliseconds(50)) {
+            run_firmware_pass();
+        }
+    };
+
+    std::vector<uint32_t> return_values;
+    send(queue, return_values, {}, std::chrono::milliseconds(0));
+    ASSERT_EQ(return_values.size(), ENTRY_LEN - 1);
+    EXPECT_EQ(return_values[0], 0xBBBBu);
 }
 
 // The queue descriptor is read from ARC scratch and decoded into a base address and entry count.

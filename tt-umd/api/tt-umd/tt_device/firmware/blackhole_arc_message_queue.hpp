@@ -62,8 +62,8 @@ public:
         const bool noc_translation_enabled);
 
     /*
-     * Send ARC message and block until its response arrives. Throws if the request cannot be queued, or its
-     * response does not arrive, within timeout_ms.
+     * Send ARC message and block until its response arrives. Waiting for room in the request queue and waiting for
+     * the response are each bounded by timeout_ms (0 waits forever); throws if either wait runs out.
      * The response returned is always this request's own: responses still owed to earlier requests (such as ones
      * that timed out, in this or another process) are discarded, never returned. This assumes calls on a queue are
      * serialized across threads and processes (callers hold the ARC message lock).

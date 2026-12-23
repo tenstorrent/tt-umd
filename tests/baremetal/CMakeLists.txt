@@ -28,6 +28,7 @@ set(BAREMETAL_TESTS_SRCS
     test_arc_core_coordinates.cpp
     test_extended_board_id.cpp
     test_firmware_capabilities_bh.cpp
+    test_firmware_noc_routing.cpp
     test_blackhole_arc_message_queue.cpp
     test_register_access.cpp
     test_device_protocol.cpp

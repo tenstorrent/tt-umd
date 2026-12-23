@@ -73,7 +73,8 @@ FirmwareInfoProviderImplementation::FirmwareInfoProviderImplementation(
     xy_pair arc_core_noc1,
     FirmwareTelemetryReader* telemetry,
     ArcReader read_arc,
-    std::optional<uint64_t> legacy_telemetry_noc_addr) {
+    std::optional<uint64_t> legacy_telemetry_noc_addr,
+    NocId noc_id) {
     if (telemetry == nullptr) {
         UMD_THROW(error::RuntimeError, "FirmwareTelemetryReader cannot be nullptr.");
     }
@@ -84,10 +85,10 @@ FirmwareInfoProviderImplementation::FirmwareInfoProviderImplementation(
     FirmwareBundleVersion firmware_version = FirmwareBundleVersion(0, 0, 0);
     if (dynamic_cast<SmBusArcTelemetryReader*>(telemetry) != nullptr) {
         firmware_version = FirmwareBundleVersion::from_firmware_bundle_tag(
-            telemetry->read_entry(wormhole::LegacyTelemetryTag::FW_BUNDLE_VERSION));
-    } else if (telemetry->is_entry_available(TelemetryTag::FLASH_BUNDLE_VERSION)) {
-        firmware_version =
-            FirmwareBundleVersion::from_firmware_bundle_tag(telemetry->read_entry(TelemetryTag::FLASH_BUNDLE_VERSION));
+            telemetry->read_entry(wormhole::LegacyTelemetryTag::FW_BUNDLE_VERSION, noc_id));
+    } else if (telemetry->is_entry_available(TelemetryTag::FLASH_BUNDLE_VERSION, noc_id)) {
+        firmware_version = FirmwareBundleVersion::from_firmware_bundle_tag(
+            telemetry->read_entry(TelemetryTag::FLASH_BUNDLE_VERSION, noc_id));
     }
 
     switch (arch) {
@@ -397,21 +398,22 @@ FirmwareInfoProviderImplementation::FirmwareInfoProviderImplementation(
     return map;
 }
 
-uint32_t FirmwareInfoProviderImplementation::read_raw_telemetry(const FeatureKey& key) const {
+uint32_t FirmwareInfoProviderImplementation::read_raw_telemetry(const FeatureKey& key, NocId noc_id) const {
     // std::visit + if-constexpr generates a compile-time dispatch equivalent to having separate
     // overloads for each FeatureKey type (StandardTag, WormholeTag, SmBusTag, FixedValue).
     // Using a variant instead of overloads lets us store heterogeneous keys in a single map
     // and iterate over all features uniformly regardless of their underlying read mechanism.
     return std::visit(
-        [this](auto&& arg) -> uint32_t {
+        [this, noc_id](auto&& arg) -> uint32_t {
             using T = std::decay_t<decltype(arg)>;
 
             if constexpr (std::is_same_v<T, StandardTag> || std::is_same_v<T, WormholeTag>) {
-                return (telemetry_ && telemetry_->is_entry_available(arg)) ? telemetry_->read_entry(arg) : 0;
+                return (telemetry_ && telemetry_->is_entry_available(arg, noc_id)) ? telemetry_->read_entry(arg, noc_id)
+                                                                                   : 0;
             } else if constexpr (std::is_same_v<T, SmBusTag>) {
                 auto sm_bus_telemetry = std::make_unique<SmBusArcTelemetryReader>(
-                    device_protocol_, arc_core_noc0_, arc_core_noc1_, legacy_telemetry_noc_addr_);
-                return sm_bus_telemetry->read_entry(arg.tag);
+                    device_protocol_, arc_core_noc0_, arc_core_noc1_, legacy_telemetry_noc_addr_, noc_id);
+                return sm_bus_telemetry->read_entry(arg.tag, noc_id);
             } else if constexpr (std::is_same_v<T, FixedValue>) {
                 return arg.value;
             }
@@ -420,7 +422,7 @@ uint32_t FirmwareInfoProviderImplementation::read_raw_telemetry(const FeatureKey
         key);
 }
 
-bool FirmwareInfoProviderImplementation::is_feature_available(FirmwareFeature feature) const {
+bool FirmwareInfoProviderImplementation::is_feature_available(FirmwareFeature feature, NocId noc_id) const {
     auto it = firmware_feature_map.find(feature);
     if (it == firmware_feature_map.end()) {
         return false;
@@ -431,21 +433,22 @@ bool FirmwareInfoProviderImplementation::is_feature_available(FirmwareFeature fe
         return false;
     }
 
-    if (it->second.gated_by.has_value() && read_scalar<uint32_t>(it->second.gated_by.value()).value_or(0) == 0) {
+    if (it->second.gated_by.has_value() &&
+        read_scalar<uint32_t>(it->second.gated_by.value(), noc_id).value_or(0) == 0) {
         return false;
     }
 
     // Check if key is available in telemetry.
     return std::visit(
-        [this](auto&& arg) -> bool {
+        [this, noc_id](auto&& arg) -> bool {
             using T = std::decay_t<decltype(arg)>;
 
             if constexpr (std::is_same_v<T, StandardTag> || std::is_same_v<T, WormholeTag>) {
-                return telemetry_ && telemetry_->is_entry_available(arg);
+                return telemetry_ && telemetry_->is_entry_available(arg, noc_id);
             } else if constexpr (std::is_same_v<T, SmBusTag>) {
                 auto sm_bus_telemetry = std::make_unique<SmBusArcTelemetryReader>(
-                    device_protocol_, arc_core_noc0_, arc_core_noc1_, legacy_telemetry_noc_addr_);
-                return sm_bus_telemetry->is_entry_available(arg.tag);
+                    device_protocol_, arc_core_noc0_, arc_core_noc1_, legacy_telemetry_noc_addr_, noc_id);
+                return sm_bus_telemetry->is_entry_available(arg.tag, noc_id);
             } else if constexpr (std::is_same_v<T, FixedValue>) {
                 return true;
             }
@@ -454,11 +457,11 @@ bool FirmwareInfoProviderImplementation::is_feature_available(FirmwareFeature fe
         it->second.key);
 }
 
-std::optional<uint32_t> FirmwareInfoProviderImplementation::read_raw(FirmwareFeature feature) const {
-    if (!is_feature_available(feature)) {
+std::optional<uint32_t> FirmwareInfoProviderImplementation::read_raw(FirmwareFeature feature, NocId noc_id) const {
+    if (!is_feature_available(feature, noc_id)) {
         return std::nullopt;
     }
-    return read_raw_telemetry(firmware_feature_map.find(feature)->second.key);
+    return read_raw_telemetry(firmware_feature_map.find(feature)->second.key, noc_id);
 }
 
 template <typename T>
@@ -489,8 +492,8 @@ std::optional<T> FirmwareInfoProviderImplementation::convert_raw(FirmwareFeature
 }
 
 template <typename T>
-std::optional<T> FirmwareInfoProviderImplementation::read_scalar(FirmwareFeature feature) const {
-    std::optional<uint32_t> raw = read_raw(feature);
+std::optional<T> FirmwareInfoProviderImplementation::read_scalar(FirmwareFeature feature, NocId noc_id) const {
+    std::optional<uint32_t> raw = read_raw(feature, noc_id);
     if (!raw.has_value()) {
         return std::nullopt;
     }
@@ -499,31 +502,34 @@ std::optional<T> FirmwareInfoProviderImplementation::read_scalar(FirmwareFeature
 
 // Explicit instantiations.
 template std::optional<uint32_t> FirmwareInfoProviderImplementation::read_scalar<uint32_t>(
-    FirmwareFeature feature) const;
-template std::optional<double> FirmwareInfoProviderImplementation::read_scalar<double>(FirmwareFeature feature) const;
-template std::optional<uint8_t> FirmwareInfoProviderImplementation::read_scalar<uint8_t>(FirmwareFeature feature) const;
+    FirmwareFeature feature, NocId noc_id) const;
+template std::optional<double> FirmwareInfoProviderImplementation::read_scalar<double>(
+    FirmwareFeature feature, NocId noc_id) const;
+template std::optional<uint8_t> FirmwareInfoProviderImplementation::read_scalar<uint8_t>(
+    FirmwareFeature feature, NocId noc_id) const;
 template std::optional<uint16_t> FirmwareInfoProviderImplementation::read_scalar<uint16_t>(
-    FirmwareFeature feature) const;
-template std::optional<bool> FirmwareInfoProviderImplementation::read_scalar<bool>(FirmwareFeature feature) const;
+    FirmwareFeature feature, NocId noc_id) const;
+template std::optional<bool> FirmwareInfoProviderImplementation::read_scalar<bool>(
+    FirmwareFeature feature, NocId noc_id) const;
 
 FirmwareBundleVersion FirmwareInfoProviderImplementation::get_firmware_version(NocId noc_id) const {
     return firmware_version;
 }
 
 std::optional<uint64_t> FirmwareInfoProviderImplementation::get_board_id(NocId noc_id) const {
-    if (!(is_feature_available(FirmwareFeature::BOARD_ID_HIGH) &&
-          is_feature_available(FirmwareFeature::BOARD_ID_LOW))) {
+    if (!(is_feature_available(FirmwareFeature::BOARD_ID_HIGH, noc_id) &&
+          is_feature_available(FirmwareFeature::BOARD_ID_LOW, noc_id))) {
         return std::nullopt;
     }
-    uint32_t high = read_scalar<uint32_t>(FirmwareFeature::BOARD_ID_HIGH).value_or(0);
-    uint32_t low = read_scalar<uint32_t>(FirmwareFeature::BOARD_ID_LOW).value_or(0);
+    uint32_t high = read_scalar<uint32_t>(FirmwareFeature::BOARD_ID_HIGH, noc_id).value_or(0);
+    uint32_t low = read_scalar<uint32_t>(FirmwareFeature::BOARD_ID_LOW, noc_id).value_or(0);
     return (static_cast<uint64_t>(high) << 32) | low;
 }
 
 std::optional<std::string> FirmwareInfoProviderImplementation::get_extended_board_id(NocId noc_id) const {
-    std::optional<uint32_t> high = read_scalar<uint32_t>(FirmwareFeature::BOARD_ID_EXT_HIGH);
-    std::optional<uint32_t> middle = read_scalar<uint32_t>(FirmwareFeature::BOARD_ID_EXT_MIDDLE);
-    std::optional<uint32_t> low = read_scalar<uint32_t>(FirmwareFeature::BOARD_ID_EXT_LOW);
+    std::optional<uint32_t> high = read_scalar<uint32_t>(FirmwareFeature::BOARD_ID_EXT_HIGH, noc_id);
+    std::optional<uint32_t> middle = read_scalar<uint32_t>(FirmwareFeature::BOARD_ID_EXT_MIDDLE, noc_id);
+    std::optional<uint32_t> low = read_scalar<uint32_t>(FirmwareFeature::BOARD_ID_EXT_LOW, noc_id);
     if (!high.has_value() || !middle.has_value() || !low.has_value()) {
         return std::nullopt;
     }
@@ -531,11 +537,11 @@ std::optional<std::string> FirmwareInfoProviderImplementation::get_extended_boar
 }
 
 std::optional<uint32_t> FirmwareInfoProviderImplementation::get_eth_fw_version(NocId noc_id) const {
-    return read_scalar<uint32_t>(FirmwareFeature::ETH_FW_VERSION);
+    return read_scalar<uint32_t>(FirmwareFeature::ETH_FW_VERSION, noc_id);
 }
 
 std::optional<SemVer> FirmwareInfoProviderImplementation::get_eth_fw_version_semver(NocId noc_id) const {
-    auto tag_value = read_scalar<uint32_t>(FirmwareFeature::ETH_FW_VERSION);
+    auto tag_value = read_scalar<uint32_t>(FirmwareFeature::ETH_FW_VERSION, noc_id);
     if (!tag_value.has_value()) {
         return std::nullopt;
     }
@@ -554,7 +560,7 @@ std::optional<SemVer> FirmwareInfoProviderImplementation::get_eth_fw_version_sem
 }
 
 std::optional<SemVer> FirmwareInfoProviderImplementation::get_gddr_fw_version(NocId noc_id) const {
-    auto raw = read_scalar<uint32_t>(FirmwareFeature::GDDR_FW_VERSION);
+    auto raw = read_scalar<uint32_t>(FirmwareFeature::GDDR_FW_VERSION, noc_id);
     if (!raw.has_value()) {
         return std::nullopt;
     }
@@ -562,7 +568,7 @@ std::optional<SemVer> FirmwareInfoProviderImplementation::get_gddr_fw_version(No
 }
 
 std::optional<SemVer> FirmwareInfoProviderImplementation::get_cm_fw_version(NocId noc_id) const {
-    auto raw = read_scalar<uint32_t>(FirmwareFeature::CM_FW_VERSION);
+    auto raw = read_scalar<uint32_t>(FirmwareFeature::CM_FW_VERSION, noc_id);
     if (!raw.has_value()) {
         return std::nullopt;
     }
@@ -570,7 +576,7 @@ std::optional<SemVer> FirmwareInfoProviderImplementation::get_cm_fw_version(NocI
 }
 
 std::optional<SemVer> FirmwareInfoProviderImplementation::get_dm_app_fw_version(NocId noc_id) const {
-    auto raw = read_scalar<uint32_t>(FirmwareFeature::DM_APP_FW_VERSION);
+    auto raw = read_scalar<uint32_t>(FirmwareFeature::DM_APP_FW_VERSION, noc_id);
     if (!raw.has_value()) {
         return std::nullopt;
     }
@@ -578,7 +584,7 @@ std::optional<SemVer> FirmwareInfoProviderImplementation::get_dm_app_fw_version(
 }
 
 std::optional<SemVer> FirmwareInfoProviderImplementation::get_dm_bl_fw_version(NocId noc_id) const {
-    auto raw = read_scalar<uint32_t>(FirmwareFeature::DM_BL_FW_VERSION);
+    auto raw = read_scalar<uint32_t>(FirmwareFeature::DM_BL_FW_VERSION, noc_id);
     if (!raw.has_value()) {
         return std::nullopt;
     }
@@ -586,7 +592,7 @@ std::optional<SemVer> FirmwareInfoProviderImplementation::get_dm_bl_fw_version(N
 }
 
 std::optional<SemVer> FirmwareInfoProviderImplementation::get_tt_flash_version(NocId noc_id) const {
-    auto raw = read_scalar<uint32_t>(FirmwareFeature::TT_FLASH_VERSION);
+    auto raw = read_scalar<uint32_t>(FirmwareFeature::TT_FLASH_VERSION, noc_id);
     if (!raw.has_value()) {
         return std::nullopt;
     }
@@ -594,15 +600,15 @@ std::optional<SemVer> FirmwareInfoProviderImplementation::get_tt_flash_version(N
 }
 
 std::optional<double> FirmwareInfoProviderImplementation::get_asic_temperature(NocId noc_id) const {
-    return read_scalar<double>(FirmwareFeature::ASIC_TEMPERATURE);
+    return read_scalar<double>(FirmwareFeature::ASIC_TEMPERATURE, noc_id);
 }
 
 std::optional<double> FirmwareInfoProviderImplementation::get_board_temperature(NocId noc_id) const {
-    return read_scalar<double>(FirmwareFeature::BOARD_TEMPERATURE);
+    return read_scalar<double>(FirmwareFeature::BOARD_TEMPERATURE, noc_id);
 }
 
 std::optional<uint32_t> FirmwareInfoProviderImplementation::get_max_clock_freq(NocId noc_id) const {
-    return read_scalar<uint32_t>(FirmwareFeature::MAX_CLOCK_FREQ);
+    return read_scalar<uint32_t>(FirmwareFeature::MAX_CLOCK_FREQ, noc_id);
 }
 
 std::optional<uint32_t> FirmwareInfoProviderImplementation::get_min_clock_freq(NocId noc_id) const {
@@ -610,7 +616,7 @@ std::optional<uint32_t> FirmwareInfoProviderImplementation::get_min_clock_freq(N
 }
 
 std::optional<uint32_t> FirmwareInfoProviderImplementation::get_aiclk(NocId noc_id) const {
-    return read_scalar<uint32_t>(FirmwareFeature::AICLK);
+    return read_scalar<uint32_t>(FirmwareFeature::AICLK, noc_id);
 }
 
 std::optional<uint32_t> FirmwareInfoProviderImplementation::get_clock_freq(NocId noc_id) const {
@@ -618,17 +624,17 @@ std::optional<uint32_t> FirmwareInfoProviderImplementation::get_clock_freq(NocId
 }
 
 std::optional<uint32_t> FirmwareInfoProviderImplementation::get_axiclk(NocId noc_id) const {
-    return read_scalar<uint32_t>(FirmwareFeature::AXICLK);
+    return read_scalar<uint32_t>(FirmwareFeature::AXICLK, noc_id);
 }
 
 std::optional<uint32_t> FirmwareInfoProviderImplementation::get_arcclk(NocId noc_id) const {
-    return read_scalar<uint32_t>(FirmwareFeature::ARCCLK);
+    return read_scalar<uint32_t>(FirmwareFeature::ARCCLK, noc_id);
 }
 
 std::vector<std::optional<uint32_t>> FirmwareInfoProviderImplementation::get_fan_speeds(NocId noc_id) const {
     std::vector<std::optional<uint32_t>> fan_speeds(MAX_NUMBER_OF_FANS, std::nullopt);
 
-    auto fan_speed = read_scalar<uint32_t>(FirmwareFeature::FAN_SPEED);
+    auto fan_speed = read_scalar<uint32_t>(FirmwareFeature::FAN_SPEED, noc_id);
     // No fan speed information available.
     if (!fan_speed.has_value()) {
         return fan_speeds;
@@ -639,12 +645,12 @@ std::vector<std::optional<uint32_t>> FirmwareInfoProviderImplementation::get_fan
 }
 
 std::optional<uint32_t> FirmwareInfoProviderImplementation::get_tdp(NocId noc_id) const {
-    return read_scalar<uint32_t>(FirmwareFeature::TDP);
+    return read_scalar<uint32_t>(FirmwareFeature::TDP, noc_id);
 }
 
 std::vector<std::optional<uint32_t>> FirmwareInfoProviderImplementation::get_fan_rpms(NocId noc_id) const {
     std::vector<std::optional<uint32_t>> fan_rpms(MAX_NUMBER_OF_FANS, std::nullopt);
-    auto fan_rpm = read_scalar<uint32_t>(FirmwareFeature::FAN_RPM);
+    auto fan_rpm = read_scalar<uint32_t>(FirmwareFeature::FAN_RPM, noc_id);
     // No fan RPM information available.
     if (!fan_rpm.has_value()) {
         return fan_rpms;
@@ -671,19 +677,19 @@ std::optional<uint32_t> FirmwareInfoProviderImplementation::get_fan_rpm(NocId no
 }
 
 std::optional<uint32_t> FirmwareInfoProviderImplementation::get_tdc(NocId noc_id) const {
-    return read_scalar<uint32_t>(FirmwareFeature::TDC);
+    return read_scalar<uint32_t>(FirmwareFeature::TDC, noc_id);
 }
 
 std::optional<uint32_t> FirmwareInfoProviderImplementation::get_vcore(NocId noc_id) const {
-    return read_scalar<uint32_t>(FirmwareFeature::VCORE);
+    return read_scalar<uint32_t>(FirmwareFeature::VCORE, noc_id);
 }
 
 std::optional<uint8_t> FirmwareInfoProviderImplementation::get_asic_location(NocId noc_id) const {
-    return read_scalar<uint8_t>(FirmwareFeature::ASIC_LOCATION);
+    return read_scalar<uint8_t>(FirmwareFeature::ASIC_LOCATION, noc_id);
 }
 
 std::optional<uint32_t> FirmwareInfoProviderImplementation::get_heartbeat(NocId noc_id) const {
-    return read_scalar<uint32_t>(FirmwareFeature::HEARTBEAT);
+    return read_scalar<uint32_t>(FirmwareFeature::HEARTBEAT, noc_id);
 }
 
 // Legacy Wormhole: Each channel uses 4 bits.
@@ -763,7 +769,7 @@ static std::vector<DramTrainingStatus> get_modern_dram_statuses(
 
 std::vector<DramTrainingStatus> FirmwareInfoProviderImplementation::get_dram_training_status(
     uint32_t num_dram_channels, NocId noc_id) const {
-    auto telemetry_data = read_scalar<uint32_t>(FirmwareFeature::DDR_STATUS);
+    auto telemetry_data = read_scalar<uint32_t>(FirmwareFeature::DDR_STATUS, noc_id);
     if (!telemetry_data.has_value()) {
         return {};
     }
@@ -781,12 +787,12 @@ std::vector<DramTrainingStatus> FirmwareInfoProviderImplementation::get_dram_tra
                               : get_modern_dram_statuses(telemetry_data.value(), num_dram_channels, check_bist);
 }
 
-static bool gddr_telemetry_tags_available(FirmwareTelemetryReader* telemetry) {
+static bool gddr_telemetry_tags_available(FirmwareTelemetryReader* telemetry, NocId noc_id) {
     // All GDDR telemetry tags from GDDR_0_1_TEMP through MAX_GDDR_TEMP must be present.
     for (uint8_t tag = static_cast<uint8_t>(TelemetryTag::GDDR_0_1_TEMP);
          tag <= static_cast<uint8_t>(TelemetryTag::MAX_GDDR_TEMP);
          ++tag) {
-        if (!telemetry->is_entry_available(tag)) {
+        if (!telemetry->is_entry_available(tag, noc_id)) {
             return false;
         }
     }
@@ -826,33 +832,37 @@ std::optional<GddrModuleTelemetry> FirmwareInfoProviderImplementation::get_dram_
     const uint8_t module_index = static_cast<uint8_t>(gddr_module);
     const uint8_t pair_index = module_index / 2;
 
-    if (!telemetry_->is_entry_available(static_cast<uint8_t>(TelemetryTag::GDDR_0_1_TEMP) + pair_index) ||
-        !telemetry_->is_entry_available(static_cast<uint8_t>(TelemetryTag::GDDR_0_1_CORR_ERRS) + pair_index) ||
-        !telemetry_->is_entry_available(static_cast<uint8_t>(TelemetryTag::GDDR_UNCORR_ERRS))) {
+    if (!telemetry_->is_entry_available(static_cast<uint8_t>(TelemetryTag::GDDR_0_1_TEMP) + pair_index, noc_id) ||
+        !telemetry_->is_entry_available(static_cast<uint8_t>(TelemetryTag::GDDR_0_1_CORR_ERRS) + pair_index, noc_id) ||
+        !telemetry_->is_entry_available(static_cast<uint8_t>(TelemetryTag::GDDR_UNCORR_ERRS), noc_id)) {
         return std::nullopt;
     }
 
-    const uint32_t temp_word = telemetry_->read_entry(static_cast<uint8_t>(TelemetryTag::GDDR_0_1_TEMP) + pair_index);
+    const uint32_t temp_word =
+        telemetry_->read_entry(static_cast<uint8_t>(TelemetryTag::GDDR_0_1_TEMP) + pair_index, noc_id);
     const uint32_t corr_word =
-        telemetry_->read_entry(static_cast<uint8_t>(TelemetryTag::GDDR_0_1_CORR_ERRS) + pair_index);
-    const uint32_t uncorr_bitmask = telemetry_->read_entry(static_cast<uint8_t>(TelemetryTag::GDDR_UNCORR_ERRS));
+        telemetry_->read_entry(static_cast<uint8_t>(TelemetryTag::GDDR_0_1_CORR_ERRS) + pair_index, noc_id);
+    const uint32_t uncorr_bitmask =
+        telemetry_->read_entry(static_cast<uint8_t>(TelemetryTag::GDDR_UNCORR_ERRS), noc_id);
 
     return decode_gddr_module_telemetry(module_index, temp_word, corr_word, uncorr_bitmask);
 }
 
 std::optional<GddrTelemetry> FirmwareInfoProviderImplementation::get_aggregated_dram_telemetry(NocId noc_id) const {
-    if (!gddr_telemetry_tags_available(telemetry_)) {
+    if (!gddr_telemetry_tags_available(telemetry_, noc_id)) {
         return std::nullopt;
     }
 
     GddrTelemetry aggregated{};
 
-    const uint32_t uncorr_bitmask = telemetry_->read_entry(static_cast<uint8_t>(TelemetryTag::GDDR_UNCORR_ERRS));
+    const uint32_t uncorr_bitmask =
+        telemetry_->read_entry(static_cast<uint8_t>(TelemetryTag::GDDR_UNCORR_ERRS), noc_id);
 
     for (uint8_t pair = 0; pair < 4; ++pair) {
-        const uint32_t temp_word = telemetry_->read_entry(static_cast<uint8_t>(TelemetryTag::GDDR_0_1_TEMP) + pair);
+        const uint32_t temp_word =
+            telemetry_->read_entry(static_cast<uint8_t>(TelemetryTag::GDDR_0_1_TEMP) + pair, noc_id);
         const uint32_t corr_word =
-            telemetry_->read_entry(static_cast<uint8_t>(TelemetryTag::GDDR_0_1_CORR_ERRS) + pair);
+            telemetry_->read_entry(static_cast<uint8_t>(TelemetryTag::GDDR_0_1_CORR_ERRS) + pair, noc_id);
 
         const uint8_t even_module = pair * 2;
         const uint8_t odd_module = pair * 2 + 1;
@@ -867,33 +877,33 @@ std::optional<GddrTelemetry> FirmwareInfoProviderImplementation::get_aggregated_
 }
 
 std::optional<uint16_t> FirmwareInfoProviderImplementation::get_dram_speed(NocId noc_id) const {
-    return read_scalar<uint16_t>(FirmwareFeature::DDR_SPEED);
+    return read_scalar<uint16_t>(FirmwareFeature::DDR_SPEED, noc_id);
 }
 
 std::optional<double> FirmwareInfoProviderImplementation::get_current_max_dram_temperature(NocId noc_id) const {
-    return read_scalar<double>(FirmwareFeature::MAX_GDDR_TEMP);
+    return read_scalar<double>(FirmwareFeature::MAX_GDDR_TEMP, noc_id);
 }
 
 std::optional<double> FirmwareInfoProviderImplementation::get_thm_limit_shutdown(NocId noc_id) const {
     // Stored as a plain integer in degrees Celsius.
-    return read_scalar<double>(FirmwareFeature::THM_LIMIT_SHUTDOWN);
+    return read_scalar<double>(FirmwareFeature::THM_LIMIT_SHUTDOWN, noc_id);
 }
 
 std::optional<uint32_t> FirmwareInfoProviderImplementation::get_tdp_limit(NocId noc_id) const {
-    return read_scalar<uint32_t>(FirmwareFeature::TDP_LIMIT_MAX);
+    return read_scalar<uint32_t>(FirmwareFeature::TDP_LIMIT_MAX, noc_id);
 }
 
 std::optional<uint32_t> FirmwareInfoProviderImplementation::get_board_power_limit(NocId noc_id) const {
-    return read_scalar<uint32_t>(FirmwareFeature::BOARD_POWER_LIMIT);
+    return read_scalar<uint32_t>(FirmwareFeature::BOARD_POWER_LIMIT, noc_id);
 }
 
 std::optional<double> FirmwareInfoProviderImplementation::get_thm_limit_throttle(NocId noc_id) const {
     // Stored as a plain integer in degrees Celsius.
-    return read_scalar<double>(FirmwareFeature::THM_LIMIT_THROTTLE);
+    return read_scalar<double>(FirmwareFeature::THM_LIMIT_THROTTLE, noc_id);
 }
 
 std::optional<uint32_t> FirmwareInfoProviderImplementation::get_therm_trip_count(NocId noc_id) const {
-    return read_scalar<uint32_t>(FirmwareFeature::THERM_TRIP_COUNT);
+    return read_scalar<uint32_t>(FirmwareFeature::THERM_TRIP_COUNT, noc_id);
 }
 
 // The firmware bitmask is indexed by physical channel, and ETH_CORES_NOC0 holds the physical coords in that same
@@ -940,7 +950,7 @@ std::optional<std::vector<bool>> FirmwareInfoProviderImplementation::get_eth_hea
 
 std::optional<std::vector<std::pair<CoreCoord, bool>>>
 FirmwareInfoProviderImplementation::get_eth_heartbeat_status_per_core(NocId noc_id) const {
-    auto data = read_scalar<uint16_t>(FirmwareFeature::ETH_HEARTBEAT_STATUS);
+    auto data = read_scalar<uint16_t>(FirmwareFeature::ETH_HEARTBEAT_STATUS, noc_id);
     if (!data.has_value()) {
         return std::nullopt;
     }
@@ -949,7 +959,7 @@ FirmwareInfoProviderImplementation::get_eth_heartbeat_status_per_core(NocId noc_
 
 std::optional<std::vector<std::pair<CoreCoord, bool>>> FirmwareInfoProviderImplementation::get_eth_link_status_per_core(
     NocId noc_id) const {
-    auto data = read_scalar<uint16_t>(FirmwareFeature::ETH_LINK_STATUS);
+    auto data = read_scalar<uint16_t>(FirmwareFeature::ETH_LINK_STATUS, noc_id);
     if (!data.has_value()) {
         return std::nullopt;
     }
@@ -971,7 +981,7 @@ std::optional<std::vector<bool>> FirmwareInfoProviderImplementation::get_eth_ret
 
 std::optional<std::vector<std::pair<CoreCoord, bool>>>
 FirmwareInfoProviderImplementation::get_eth_retrain_status_per_core(NocId noc_id) const {
-    auto data = read_scalar<uint16_t>(FirmwareFeature::ETH_RETRAIN_STATUS);
+    auto data = read_scalar<uint16_t>(FirmwareFeature::ETH_RETRAIN_STATUS, noc_id);
     if (!data.has_value()) {
         return std::nullopt;
     }
@@ -979,11 +989,11 @@ FirmwareInfoProviderImplementation::get_eth_retrain_status_per_core(NocId noc_id
 }
 
 std::optional<uint32_t> FirmwareInfoProviderImplementation::get_vdd_max(NocId noc_id) const {
-    return read_scalar<uint32_t>(FirmwareFeature::VDD_MAX);
+    return read_scalar<uint32_t>(FirmwareFeature::VDD_MAX, noc_id);
 }
 
 std::optional<uint32_t> FirmwareInfoProviderImplementation::get_vdd_min(NocId noc_id) const {
-    return read_scalar<uint32_t>(FirmwareFeature::VDD_MIN);
+    return read_scalar<uint32_t>(FirmwareFeature::VDD_MIN, noc_id);
 }
 
 std::vector<std::optional<uint32_t>> FirmwareInfoProviderImplementation::get_l2cpu_clocks(NocId noc_id) const {
@@ -991,31 +1001,31 @@ std::vector<std::optional<uint32_t>> FirmwareInfoProviderImplementation::get_l2c
         return {};
     }
     return {
-        read_scalar<uint32_t>(FirmwareFeature::L2CPUCLK0),
-        read_scalar<uint32_t>(FirmwareFeature::L2CPUCLK1),
-        read_scalar<uint32_t>(FirmwareFeature::L2CPUCLK2),
-        read_scalar<uint32_t>(FirmwareFeature::L2CPUCLK3),
+        read_scalar<uint32_t>(FirmwareFeature::L2CPUCLK0, noc_id),
+        read_scalar<uint32_t>(FirmwareFeature::L2CPUCLK1, noc_id),
+        read_scalar<uint32_t>(FirmwareFeature::L2CPUCLK2, noc_id),
+        read_scalar<uint32_t>(FirmwareFeature::L2CPUCLK3, noc_id),
     };
 }
 
 std::optional<uint32_t> FirmwareInfoProviderImplementation::get_enabled_tensix_columns(NocId noc_id) const {
-    return read_scalar<uint32_t>(FirmwareFeature::ENABLED_TENSIX_COL);
+    return read_scalar<uint32_t>(FirmwareFeature::ENABLED_TENSIX_COL, noc_id);
 }
 
 std::optional<uint32_t> FirmwareInfoProviderImplementation::get_enabled_tensix_rows(NocId noc_id) const {
-    return read_scalar<uint32_t>(FirmwareFeature::ENABLED_TENSIX_ROW);
+    return read_scalar<uint32_t>(FirmwareFeature::ENABLED_TENSIX_ROW, noc_id);
 }
 
 std::optional<uint32_t> FirmwareInfoProviderImplementation::get_enabled_eth_cores(NocId noc_id) const {
-    return read_scalar<uint32_t>(FirmwareFeature::ENABLED_ETH);
+    return read_scalar<uint32_t>(FirmwareFeature::ENABLED_ETH, noc_id);
 }
 
 std::optional<uint32_t> FirmwareInfoProviderImplementation::get_enabled_gddr(NocId noc_id) const {
-    return read_scalar<uint32_t>(FirmwareFeature::ENABLED_GDDR);
+    return read_scalar<uint32_t>(FirmwareFeature::ENABLED_GDDR, noc_id);
 }
 
 std::optional<uint32_t> FirmwareInfoProviderImplementation::get_enabled_l2cpus(NocId noc_id) const {
-    return read_scalar<uint32_t>(FirmwareFeature::ENABLED_L2CPU);
+    return read_scalar<uint32_t>(FirmwareFeature::ENABLED_L2CPU, noc_id);
 }
 
 // Converts a raw value to an enum. Values past the last enumerator that UMD knows about, which newer firmware may add,
@@ -1061,7 +1071,7 @@ static std::vector<Enum> enum_list_from_mask(uint32_t mask, Enum last_known) {
 
 std::vector<PcieMode> FirmwareInfoProviderImplementation::get_pcie_modes(NocId noc_id) const {
     // Both instances are packed into one telemetry word, so read it once to keep them consistent.
-    const std::optional<uint32_t> raw = read_raw(FirmwareFeature::PCIE_0_MODE);
+    const std::optional<uint32_t> raw = read_raw(FirmwareFeature::PCIE_0_MODE, noc_id);
     if (!raw.has_value()) {
         return {};
     }
@@ -1072,19 +1082,19 @@ std::vector<PcieMode> FirmwareInfoProviderImplementation::get_pcie_modes(NocId n
 }
 
 std::optional<uint32_t> FirmwareInfoProviderImplementation::get_input_power(NocId noc_id) const {
-    return read_scalar<uint32_t>(FirmwareFeature::INPUT_POWER);
+    return read_scalar<uint32_t>(FirmwareFeature::INPUT_POWER, noc_id);
 }
 
 std::optional<uint32_t> FirmwareInfoProviderImplementation::get_tdc_limit(NocId noc_id) const {
-    return read_scalar<uint32_t>(FirmwareFeature::TDC_LIMIT_MAX);
+    return read_scalar<uint32_t>(FirmwareFeature::TDC_LIMIT_MAX, noc_id);
 }
 
 std::optional<uint32_t> FirmwareInfoProviderImplementation::get_gddr_west_io_power(NocId noc_id) const {
-    return read_scalar<uint32_t>(FirmwareFeature::GDDR_WEST_IO_POWER);
+    return read_scalar<uint32_t>(FirmwareFeature::GDDR_WEST_IO_POWER, noc_id);
 }
 
 std::optional<uint32_t> FirmwareInfoProviderImplementation::get_gddr_east_io_power(NocId noc_id) const {
-    return read_scalar<uint32_t>(FirmwareFeature::GDDR_EAST_IO_POWER);
+    return read_scalar<uint32_t>(FirmwareFeature::GDDR_EAST_IO_POWER, noc_id);
 }
 
 std::optional<AiclkArbitration> FirmwareInfoProviderImplementation::get_aiclk_arbitration(NocId noc_id) const {
@@ -1092,10 +1102,10 @@ std::optional<AiclkArbitration> FirmwareInfoProviderImplementation::get_aiclk_ar
     // each pack a frequency with the arbiter that set it, and PPM_INFO packs the target reason with the target arbiter,
     // so reading them through separate getters could pair a value with one from a different telemetry update. The
     // features sharing a word share its telemetry tag in the feature map.
-    const std::optional<uint32_t> min_raw = read_raw(FirmwareFeature::AICLK_ARB_MIN_FREQ);
-    const std::optional<uint32_t> max_raw = read_raw(FirmwareFeature::AICLK_ARB_MAX_FREQ);
-    const std::optional<uint32_t> enabled_min_raw = read_raw(FirmwareFeature::ENABLED_AICLK_MIN_ARBITERS);
-    const std::optional<uint32_t> enabled_max_raw = read_raw(FirmwareFeature::ENABLED_AICLK_MAX_ARBITERS);
+    const std::optional<uint32_t> min_raw = read_raw(FirmwareFeature::AICLK_ARB_MIN_FREQ, noc_id);
+    const std::optional<uint32_t> max_raw = read_raw(FirmwareFeature::AICLK_ARB_MAX_FREQ, noc_id);
+    const std::optional<uint32_t> enabled_min_raw = read_raw(FirmwareFeature::ENABLED_AICLK_MIN_ARBITERS, noc_id);
+    const std::optional<uint32_t> enabled_max_raw = read_raw(FirmwareFeature::ENABLED_AICLK_MAX_ARBITERS, noc_id);
     if (!min_raw.has_value() || !max_raw.has_value() || !enabled_min_raw.has_value() || !enabled_max_raw.has_value()) {
         return std::nullopt;
     }
@@ -1111,16 +1121,16 @@ std::optional<AiclkArbitration> FirmwareInfoProviderImplementation::get_aiclk_ar
         AiclkMaxArbiter::HOST_FMAX);
 
     // The winning arbiters and the target are published from firmware 19.7.
-    if (is_feature_available(FirmwareFeature::AICLK_ARB_MIN_ARBITER)) {
+    if (is_feature_available(FirmwareFeature::AICLK_ARB_MIN_ARBITER, noc_id)) {
         arbitration.min_arbiter = to_enum(
             convert_raw<uint32_t>(FirmwareFeature::AICLK_ARB_MIN_ARBITER, min_raw.value()), AiclkMinArbiter::BUSY);
     }
-    if (is_feature_available(FirmwareFeature::AICLK_ARB_MAX_ARBITER)) {
+    if (is_feature_available(FirmwareFeature::AICLK_ARB_MAX_ARBITER, noc_id)) {
         arbitration.max_arbiter = to_enum(
             convert_raw<uint32_t>(FirmwareFeature::AICLK_ARB_MAX_ARBITER, max_raw.value()), AiclkMaxArbiter::HOST_FMAX);
     }
 
-    const std::optional<uint32_t> target_raw = read_raw(FirmwareFeature::AICLK_TARGET_REASON);
+    const std::optional<uint32_t> target_raw = read_raw(FirmwareFeature::AICLK_TARGET_REASON, noc_id);
     if (target_raw.has_value()) {
         const uint32_t reason_raw =
             convert_raw<uint32_t>(FirmwareFeature::AICLK_TARGET_REASON, target_raw.value()).value();
@@ -1148,11 +1158,11 @@ std::optional<AiclkArbitration> FirmwareInfoProviderImplementation::get_aiclk_ar
 }
 
 std::optional<uint32_t> FirmwareInfoProviderImplementation::get_host_aiclk_limit(NocId noc_id) const {
-    return read_scalar<uint32_t>(FirmwareFeature::HOST_AICLK_LIMIT);
+    return read_scalar<uint32_t>(FirmwareFeature::HOST_AICLK_LIMIT, noc_id);
 }
 
 std::optional<uint32_t> FirmwareInfoProviderImplementation::get_smbus_error_count(NocId noc_id) const {
-    return read_scalar<uint32_t>(FirmwareFeature::SMBUS_ERRORS);
+    return read_scalar<uint32_t>(FirmwareFeature::SMBUS_ERRORS, noc_id);
 }
 
 // The firmware's bit layout of the capability and active-config words stays in the feature maps; the public API only
@@ -1184,25 +1194,25 @@ static std::optional<FirmwareFeature> capability_enabled_feature(FirmwareCapabil
 std::optional<bool> FirmwareInfoProviderImplementation::is_capability_supported(
     FirmwareCapability capability, NocId noc_id) const {
     const std::optional<FirmwareFeature> feature = capability_supported_feature(capability);
-    return feature.has_value() ? read_scalar<bool>(feature.value()) : std::nullopt;
+    return feature.has_value() ? read_scalar<bool>(feature.value(), noc_id) : std::nullopt;
 }
 
 std::optional<bool> FirmwareInfoProviderImplementation::is_capability_enabled(
     FirmwareCapability capability, NocId noc_id) const {
     const std::optional<FirmwareFeature> feature = capability_enabled_feature(capability);
-    return feature.has_value() ? read_scalar<bool>(feature.value()) : std::nullopt;
+    return feature.has_value() ? read_scalar<bool>(feature.value(), noc_id) : std::nullopt;
 }
 
 std::optional<uint32_t> FirmwareInfoProviderImplementation::get_kernel_nop_throttler_stop_freq(NocId noc_id) const {
-    return read_scalar<uint32_t>(FirmwareFeature::KERNEL_NOP_THROTTLER_STOP_FREQ);
+    return read_scalar<uint32_t>(FirmwareFeature::KERNEL_NOP_THROTTLER_STOP_FREQ, noc_id);
 }
 
 std::optional<uint32_t> FirmwareInfoProviderImplementation::get_nop_start_count(NocId noc_id) const {
-    return read_scalar<uint32_t>(FirmwareFeature::NOP_START_COUNT);
+    return read_scalar<uint32_t>(FirmwareFeature::NOP_START_COUNT, noc_id);
 }
 
 std::optional<uint32_t> FirmwareInfoProviderImplementation::get_nop_on_duration(NocId noc_id) const {
-    return read_scalar<uint32_t>(FirmwareFeature::NOP_ON_DURATION);
+    return read_scalar<uint32_t>(FirmwareFeature::NOP_ON_DURATION, noc_id);
 }
 
 std::optional<uint64_t> FirmwareInfoProviderImplementation::get_runtime_telemetry_buffer_address(NocId noc_id) const {

@@ -346,13 +346,17 @@ uint64_t TTDevice::get_refclk_counter(NocId noc) const {
     return get_device_firmware()->get_refclk_counter(get_selected_noc_id());
 }
 
-uint64_t TTDevice::get_board_id() const { return get_firmware_info_provider()->get_board_id().value_or(0); }
-
-double TTDevice::get_asic_temperature(NocId noc) const {
-    return get_firmware_info_provider()->get_asic_temperature().value_or(0.0);
+uint64_t TTDevice::get_board_id() const {
+    return get_firmware_info_provider()->get_board_id(get_selected_noc_id()).value_or(0);
 }
 
-uint8_t TTDevice::get_asic_location() const { return get_firmware_info_provider()->get_asic_location().value_or(0); }
+double TTDevice::get_asic_temperature(NocId noc) const {
+    return get_firmware_info_provider()->get_asic_temperature(get_selected_noc_id()).value_or(0.0);
+}
+
+uint8_t TTDevice::get_asic_location() const {
+    return get_firmware_info_provider()->get_asic_location(get_selected_noc_id()).value_or(0);
+}
 
 ChipInfo TTDevice::get_chip_info(NocId noc) {
     // The overrides this replaces read harvesting through ArcMessenger, which routed on the
@@ -361,7 +365,7 @@ ChipInfo TTDevice::get_chip_info(NocId noc) {
 }
 
 uint32_t TTDevice::get_max_clock_freq(NocId noc) const {
-    return get_firmware_info_provider()->get_max_clock_freq().value_or(0);
+    return get_firmware_info_provider()->get_max_clock_freq(get_selected_noc_id()).value_or(0);
 }
 
 uint32_t TTDevice::get_clock_freq(NocId noc) const {

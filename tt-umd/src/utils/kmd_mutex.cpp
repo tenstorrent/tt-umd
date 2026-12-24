@@ -156,11 +156,13 @@ std::optional<std::pair<pid_t, pid_t>> KmdMutex::probe() {
     // handle of its own instead.
     if (result == -ENODEV) {
         tt_device_t* query_device = nullptr;
-        result = tt_device_open(device_path_.c_str(), &query_device, O_APPEND);
-        if (result == 0) {
-            result = tt_lock_test(query_device, lock_index_, &state);
-            tt_device_close(query_device);
-        }
+        const int open_result = tt_device_open(device_path_.c_str(), &query_device, O_APPEND);
+        UMD_ASSERT(
+            open_result == 0,
+            error::RuntimeError,
+            fmt::format("tt_device_open() failed for KMD lock device {} errno: {}", device_path_, -open_result));
+        result = tt_lock_test(query_device, lock_index_, &state);
+        tt_device_close(query_device);
     }
 
     UMD_ASSERT(

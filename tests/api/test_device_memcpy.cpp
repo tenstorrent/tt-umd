@@ -147,3 +147,19 @@ INSTANTIATE_TEST_SUITE_P(
         return "sz" + std::to_string(info.param.size) + "_d" + std::to_string(info.param.dst_off) + "_s" +
                std::to_string(info.param.src_off);
     });
+
+class DeviceWriteWords : public ::testing::TestWithParam<size_t> {};
+
+TEST_P(DeviceWriteWords, Correctness) {
+    check_memcpy(
+        "write_words",
+        [](void* d, const void* s, size_t n) {
+            write_words_to_device(
+                static_cast<volatile uint32_t*>(d), static_cast<const uint32_t*>(s), n / sizeof(uint32_t));
+        },
+        GetParam(),
+        0,
+        0);
+}
+
+INSTANTIATE_TEST_SUITE_P(SizesInBytes, DeviceWriteWords, ::testing::Values(4, 64, 256, 260, 1024));

@@ -4,6 +4,8 @@
 
 #include "device_memcpy.hpp"
 
+#include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <cstdlib>
@@ -43,6 +45,62 @@ auto make_mmio_timeout_guard(
 
 // Opt-in per-op MMIO timing instrumentation, toggled by TT_UMD_MEMCPY_TIMING.
 const bool MEMCPY_TIMING_ENABLED = std::getenv("TT_UMD_MEMCPY_TIMING") != nullptr;
+
+// Multi-store writes check the timeout once per this many bytes. Reading the clock between two stores to the
+// same 64-byte line can make the CPU flush its write-combining buffer early (seen on AMD Zen 4), which turns
+// each store into its own PCIe write. The upper bound keeps a healthy group far below the timeout budget,
+// which a check around a whole large transfer would exceed.
+constexpr std::size_t MAX_BYTES_PER_TIMEOUT_CHECK = 256;
+
+// Phases 2-5 of memcpy_to_device: the part of a transfer smaller than one bulk block. Deliberately has no
+// timeout checks between its stores; the caller times it as one unit (see MAX_BYTES_PER_TIMEOUT_CHECK).
+void write_tail(volatile std::uint8_t* d, const std::uint8_t* s, std::size_t size) {
+#if defined(__x86_64__) || defined(_M_X64)
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast).
+    auto* d_simd = const_cast<std::uint8_t*>(static_cast<const volatile std::uint8_t*>(d));
+
+    // The SIMD stores are not volatile. The signal fences are compiler-only barriers that keep the stores in
+    // order and stop the compiler from turning the loop into a memcpy call, which could write bytes twice.
+
+    // Phase 2: Remaining 32-byte chunks.
+    while (size >= 32) {
+        __m256i v = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(s));
+        _mm256_storeu_si256(reinterpret_cast<__m256i*>(d_simd), v);
+        std::atomic_signal_fence(std::memory_order_seq_cst);
+        d_simd += 32;
+        s += 32;
+        size -= 32;
+    }
+
+    // Phase 3: Remaining 16-byte chunk.
+    if (size >= 16) {
+        __m128i v = _mm_loadu_si128(reinterpret_cast<const __m128i*>(s));
+        _mm_storeu_si128(reinterpret_cast<__m128i*>(d_simd), v);
+        std::atomic_signal_fence(std::memory_order_seq_cst);
+        d_simd += 16;
+        s += 16;
+        size -= 16;
+    }
+
+    d = reinterpret_cast<volatile std::uint8_t*>(d_simd);
+#endif
+
+    // Phase 4: Remaining 4-byte chunks.
+    while (size >= 4) {
+        std::uint32_t tmp;
+        std::memcpy(&tmp, s, sizeof(tmp));
+        *reinterpret_cast<volatile std::uint32_t*>(d) = tmp;
+        d += 4;
+        s += 4;
+        size -= 4;
+    }
+
+    // Phase 5: Trailing bytes (0-3) using byte-wide volatile stores.
+    while (size > 0) {
+        *d++ = *s++;
+        size--;
+    }
+}
 
 }  // namespace
 
@@ -101,6 +159,29 @@ std::uint64_t read64_from_device(const volatile void* src, const std::function<b
     std::uint64_t value = *reinterpret_cast<const volatile std::uint64_t*>(src);
     timer.record_and_check(t, sizeof(value));
     return value;
+}
+
+void write_words_to_device(
+    volatile std::uint32_t* dest,
+    const std::uint32_t* src,
+    std::size_t word_count,
+    const std::function<bool()>& on_timeout) {
+    constexpr std::size_t max_words_per_check = MAX_BYTES_PER_TIMEOUT_CHECK / sizeof(std::uint32_t);
+    const std::size_t total_bytes = word_count * sizeof(std::uint32_t);
+    std::size_t bytes_remaining = total_bytes;
+    auto timer = make_mmio_timeout_guard("store", total_bytes, bytes_remaining, on_timeout);
+
+    while (word_count > 0) {
+        const std::size_t group_words = std::min(word_count, max_words_per_check);
+        const std::size_t group_bytes = group_words * sizeof(std::uint32_t);
+        auto t = std::chrono::steady_clock::now();
+        for (std::size_t i = 0; i < group_words; ++i) {
+            *dest++ = *src++;
+        }
+        timer.record_and_check(t, group_bytes);
+        word_count -= group_words;
+        bytes_remaining -= group_bytes;
+    }
 }
 
 void memcpy_to_device(volatile void* dest, const void* src, std::size_t size, const std::function<bool()>& on_timeout) {
@@ -164,28 +245,6 @@ void memcpy_to_device(volatile void* dest, const void* src, std::size_t size, co
         d_simd += 256;
         s += 256;
         size -= 256;
-    }
-
-    // Phase 2: Remaining 32-byte chunks.
-    while (size >= 32) {
-        __m256i v = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(s));
-        auto t = std::chrono::steady_clock::now();
-        _mm256_storeu_si256(reinterpret_cast<__m256i*>(d_simd), v);
-        check(t, 32);
-        d_simd += 32;
-        s += 32;
-        size -= 32;
-    }
-
-    // Phase 3: Remaining 16-byte chunk.
-    if (size >= 16) {
-        __m128i v = _mm_loadu_si128(reinterpret_cast<const __m128i*>(s));
-        auto t = std::chrono::steady_clock::now();
-        _mm_storeu_si128(reinterpret_cast<__m128i*>(d_simd), v);
-        check(t, 16);
-        d_simd += 16;
-        s += 16;
-        size -= 16;
     }
 
     d = reinterpret_cast<volatile std::uint8_t*>(d_simd);
@@ -315,24 +374,11 @@ void memcpy_to_device(volatile void* dest, const void* src, std::size_t size, co
     d = reinterpret_cast<volatile std::uint8_t*>(d_wide);
 #endif
 
-    // Phase 4: Remaining 4-byte chunks.
-    while (size >= 4) {
-        std::uint32_t tmp;
-        std::memcpy(&tmp, s, sizeof(tmp));
+    // Phases 2-5: everything left after the bulk blocks.
+    if (size > 0) {
         auto t = std::chrono::steady_clock::now();
-        *reinterpret_cast<volatile std::uint32_t*>(d) = tmp;
-        check(t, 4);
-        d += 4;
-        s += 4;
-        size -= 4;
-    }
-
-    // Phase 5: Trailing bytes (0-3) using byte-wide volatile stores.
-    while (size > 0) {
-        auto t = std::chrono::steady_clock::now();
-        *d++ = *s++;
-        size--;
-        check(t, 1);
+        write_tail(d, s, size);
+        check(t, static_cast<std::uint32_t>(size));
     }
 }
 

@@ -48,6 +48,8 @@ def test_robust_mutex(mutex_name):
         assert owner_tid != 0
 
     assert contender.probe() is None, "Lock was not released"
+    assert contender.try_lock(), "Probing a free lock left it held"
+    contender.unlock()
 
 
 def test_kmd_mutex():

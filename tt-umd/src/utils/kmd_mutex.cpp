@@ -151,11 +151,16 @@ std::optional<std::pair<pid_t, pid_t>> KmdMutex::probe() {
     uint32_t state = 0;
     int result = tt_lock_test(device_, lock_index_, &state);
 
-    // A reset across our handle makes it unusable; reopen and ask again on a fresh handle, as try_lock() does.
+    // A reset across our handle makes it unusable. Reopening it would close the stale handle, which gives back any
+    // lock held through it and pulls the handle from under other threads using it, so a query asks on a short-lived
+    // handle of its own instead.
     if (result == -ENODEV) {
-        close_device();
-        open_device();
-        result = tt_lock_test(device_, lock_index_, &state);
+        tt_device_t* query_device = nullptr;
+        result = tt_device_open(device_path_.c_str(), &query_device, O_APPEND);
+        if (result == 0) {
+            result = tt_lock_test(query_device, lock_index_, &state);
+            tt_device_close(query_device);
+        }
     }
 
     UMD_ASSERT(

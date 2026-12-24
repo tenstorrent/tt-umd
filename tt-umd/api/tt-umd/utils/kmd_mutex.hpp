@@ -81,7 +81,11 @@ public:
     // Reads the lock's state from KMD without taking it. KMD tracks which handle holds a lock, not which thread, and
     // does not name another handle's process: a lock held through this handle is reported as {this process, 0}, and
     // one held through any other handle as {0, 0}.
+    // Probing never gives back a lock held through this handle. After a reset it cannot tell this handle's lock from
+    // another's, so it reports either as {0, 0}.
     std::optional<std::pair<pid_t, pid_t>> probe() override;
+
+    [[deprecated("Use probe().has_value()")]] bool is_locked_by_anyone() { return probe().has_value(); }
 
     // Releases the lock. It is also released automatically when this object (and thus its handle) is
     // destroyed, or when the owning process exits.

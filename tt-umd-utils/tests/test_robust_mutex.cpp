@@ -45,6 +45,7 @@ constexpr std::string_view kExceptionMutexName = "UMD_TEST_ROBUST_MUTEX_EXCEPTIO
 constexpr std::string_view kHangMutexName = "UMD_TEST_ROBUST_MUTEX_HANG";
 constexpr std::string_view kOrphanMutexName = "UMD_TEST_ROBUST_MUTEX_ORPHAN";
 constexpr std::string_view kCrashMutexName = "UMD_TEST_ROBUST_MUTEX_CRASH";
+constexpr std::string_view kProbeMutexName = "UMD_TEST_ROBUST_MUTEX_PROBE";
 
 // Remove any stale backing file so each crash test starts from a clean, freshly-initialized mutex
 // (otherwise a previous run's orphaned lock would poison the next run).
@@ -77,6 +78,20 @@ TEST(RobustMutex, LockReleasedWhenHolderThrows) {
 
     std::optional<std::pair<pid_t, pid_t>> owner = mutex.probe();
     EXPECT_FALSE(owner.has_value()) << "Lock was still held after the holder threw; RAII did not release it.";
+}
+
+// Probing a free lock takes it internally, and must give it back: a probe that kept it would lock out everyone else.
+TEST(RobustMutex, ProbeLeavesAFreeLockFree) {
+    RobustMutex mutex(kProbeMutexName);
+    mutex.initialize();
+    EXPECT_FALSE(mutex.probe().has_value());
+
+    // Another view of the same lock, as another process has. A non-recursive mutex refuses try_lock() from the thread
+    // holding it too, so this needs no second thread.
+    RobustMutex other(kProbeMutexName);
+    other.initialize();
+    EXPECT_TRUE(other.try_lock()) << "Probing a free lock left it held";
+    other.unlock();
 }
 
 // If a thread acquires the lock and then neither returns nor throws (modeling an unbounded poll loop

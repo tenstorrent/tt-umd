@@ -4,9 +4,11 @@
 
 #include "tt_device_model/grendel_tt_device_model.hpp"
 
+#include "firmware_telemetry/quasar_smc_telemetry_reader.hpp"
 #include "io_window/kmd_noc_window.hpp"
 #include "soc_arch_descriptor_resolver.hpp"
 #include "tt-umd/arch/architecture_implementation_factory.hpp"
+#include "tt-umd/arch/configs/keraunos_address_map.hpp"
 #include "tt-umd/soc_arch_descriptor.hpp"
 #include "tt-umd/types/arch.hpp"
 #include "tt_device/firmware/grendel_device_firmware.hpp"
@@ -20,7 +22,9 @@ GrendelTTDeviceModel::GrendelTTDeviceModel(
     architecture_impl_(create_architecture_implementation(tt::ARCH::QUASAR)),
     pci_device_(pci_device.get()),
     protocol_(std::make_unique<KmdProtocol>(std::move(pci_device), mmio_id)),
-    device_firmware_(std::make_unique<GrendelDeviceFirmware>(protocol_.get())) {}
+    device_firmware_(std::make_unique<GrendelDeviceFirmware>(protocol_.get())),
+    // The I/O chiplet's SMC: its firmware publishes the package's telemetry.
+    telemetry_reader_(std::make_unique<QuasarSmcTelemetryReader>(protocol_.get(), keraunos::SMC_SPA_BASE)) {}
 
 GrendelTTDeviceModel::~GrendelTTDeviceModel() = default;
 
@@ -35,6 +39,8 @@ std::unique_ptr<IoWindow> GrendelTTDeviceModel::create_io_window(
 DeviceProtocol *GrendelTTDeviceModel::get_device_protocol() { return protocol_.get(); }
 
 DeviceFirmware *GrendelTTDeviceModel::get_device_firmware() { return device_firmware_.get(); }
+
+FirmwareTelemetryReader *GrendelTTDeviceModel::get_firmware_telemetry_reader() { return telemetry_reader_.get(); }
 
 ArchitectureImplementation *GrendelTTDeviceModel::get_architecture_impl() { return architecture_impl_.get(); }
 

@@ -8,7 +8,6 @@
 #include <mutex>
 #include <optional>
 #include <thread>
-#include <utility>
 #include <vector>
 
 #include "tt-umd/pcie/pci_device.hpp"
@@ -123,8 +122,15 @@ TEST(TestKmdMutex, ProbeReportsStateWithoutTakingTheLock) {
     EXPECT_FALSE(prober.probe().has_value()) << "A free lock was reported as held";
     ASSERT_TRUE(holder.try_lock()) << "Probing a free lock left it held";
 
-    EXPECT_EQ(holder.probe(), std::make_pair(getpid(), 0)) << "The holding handle should be reported as this process";
-    EXPECT_EQ(prober.probe(), std::make_pair(0, 0)) << "A holder behind another handle should be reported as unknown";
+    std::optional<LockOwner> owner_seen_by_holder = holder.probe();
+    ASSERT_TRUE(owner_seen_by_holder.has_value());
+    EXPECT_EQ(owner_seen_by_holder->pid, getpid()) << "The holding handle should be reported as this process";
+    EXPECT_EQ(owner_seen_by_holder->tid, 0) << "KMD does not track threads";
+
+    std::optional<LockOwner> owner_seen_by_prober = prober.probe();
+    ASSERT_TRUE(owner_seen_by_prober.has_value());
+    EXPECT_EQ(owner_seen_by_prober->pid, 0) << "A holder behind another handle should be reported as unknown";
+    EXPECT_EQ(owner_seen_by_prober->tid, 0) << "A holder behind another handle should be reported as unknown";
 
     holder.unlock();
 }

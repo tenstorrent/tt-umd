@@ -138,6 +138,7 @@ target_sources(
         src/firmware_telemetry/wormhole_arc_telemetry_reader.cpp
         src/firmware_telemetry/blackhole_arc_telemetry_reader.cpp
         src/firmware_telemetry/smbus_arc_telemetry_reader.cpp
+        src/firmware_telemetry/quasar_smc_telemetry_reader.cpp
         src/device_events/blackhole_event_source.cpp
         src/device_events/kmd_device_event_listener.cpp
         src/device_events/kmd_device_event_reader.cpp

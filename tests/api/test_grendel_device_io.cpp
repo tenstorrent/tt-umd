@@ -46,10 +46,10 @@ using namespace tt::umd;
 
 namespace {
 
-// The SMC block seen two ways. The kernel reaches it as a system physical address through the
-// default aperture, and as a chiplet-local address through the system NOC; the remapper puts the
-// same block at both, so an access through either must land on the same register.
-constexpr uint64_t SMC_SPA_BASE = 0x1202000000ULL;
+// The SMC block seen two ways. The kernel reaches it as a system physical address
+// (keraunos::SMC_SPA_BASE) through the default aperture, and as a chiplet-local address through the
+// system NOC; the remapper puts the same block at both, so an access through either must land on the
+// same register.
 constexpr uint64_t SMC_LOCAL_BASE = 0x08000000ULL;
 
 // Every address these tests may touch, and in which direction.
@@ -125,7 +125,7 @@ constexpr uint64_t CPUCTRL_SCRATCH_BASE = 0x1202010100ULL;
 constexpr uint64_t cold_scratch(uint32_t index) { return COLD_SCRATCH_BASE + index * COLD_SCRATCH_STRIDE; }
 
 /** The same register named as a chiplet-local address instead of a system physical one. */
-constexpr uint64_t as_local_address(uint64_t spa) { return spa - SMC_SPA_BASE + SMC_LOCAL_BASE; }
+constexpr uint64_t as_local_address(uint64_t spa) { return spa - keraunos::SMC_SPA_BASE + SMC_LOCAL_BASE; }
 
 // An address is flat on Grendel and carries its own target, so every access names the origin.
 // LITERAL is what keeps TTDevice::resolve_coordinate from translating it through the descriptor:
@@ -147,7 +147,7 @@ protected:
     uint32_t read32(uint64_t addr, NocId noc = NocId::NOC0) {
         // A local address has already been rebased out of the system physical range, so it is the
         // system physical form the allowlist and the region table can speak about.
-        require_readable(noc == NocId::SYSTEM_NOC ? addr - SMC_LOCAL_BASE + SMC_SPA_BASE : addr);
+        require_readable(noc == NocId::SYSTEM_NOC ? addr - SMC_LOCAL_BASE + keraunos::SMC_SPA_BASE : addr);
 
         uint32_t value = 0;
         device_->read_data(&value, ORIGIN, addr, sizeof(value), noc);
@@ -155,7 +155,7 @@ protected:
     }
 
     void write32(uint64_t addr, uint32_t value, NocId noc = NocId::NOC0) {
-        require_writable(noc == NocId::SYSTEM_NOC ? addr - SMC_LOCAL_BASE + SMC_SPA_BASE : addr);
+        require_writable(noc == NocId::SYSTEM_NOC ? addr - SMC_LOCAL_BASE + keraunos::SMC_SPA_BASE : addr);
 
         device_->write_data(&value, ORIGIN, addr, sizeof(value), noc);
     }

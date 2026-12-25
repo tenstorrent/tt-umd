@@ -41,7 +41,7 @@ jobs:
       CCACHE_S3_PREFIX: tt-metal-for-umd
       CCACHE_S3_DEBUG: "false"
       # ttsim release assets this job needs, as a brace glob; add a variant to the braces to download it.
-      TTSIM_ASSETS: "libttsim_{wh,bh,bh_x2,qsr,wh_x2,wh_x32,bh_x32}.so"
+      TTSIM_ASSETS: "libttsim_{wh,bh,bh_x2,qsr,wh_x2,wh_x8,wh_x32,bh_x32}.so"
     container:
       image: ghcr.io/tenstorrent/tt-metal/tt-metalium/ubuntu-22.04-dev-amd64:latest
       env:
@@ -207,6 +207,8 @@ jobs:
           # Deliberately no cluster_descriptor.yaml: with nothing declaring the topology, UMD discovers it
           # from the image and enumerates both MMIO chips the way it does on silicon. TTSimDiscoveryTest
           # below asserts that it found them.
+          # wh_x8 is the T3000 simulator (4 MMIO chips, 4 reached only over Ethernet). No cluster descriptor
+          # either: discovery enumerates the MMIO chips and walks the links to the others.
           # x32 is the 6U Galaxy simulator (32 chips, all MMIO). Its topology is baked into the .so and
           # UMD discovers all 32 chips from the image's PCIe endpoints, so no cluster descriptor is given.
 
@@ -482,6 +484,16 @@ jobs:
           tt-metal/tt_metal/third_party/umd/build/test/umd/api/api_tests \
             --gtest_filter="TTSimDiscoveryTest.*:TTSimDeclaredTopology.*:TTSimEnumeratedTopology.*:SimulatedDeviceQueries.*:SimulatedClusterChips.*"
 
+      # wh_x8 is the only image with several MMIO gateways and Ethernet-only chips behind them.
+      - name: Run UMD TTSimDiscoveryTest on tt-sim wormhole x8
+        timeout-minutes: 2
+        env:
+          TT_UMD_SIMULATOR: ${{ github.workspace }}/sim_wh_x8/libttsim.so
+          TT_UMD_SIM_EXPECTED_CHIPS: 8
+        run: |
+          tt-metal/tt_metal/third_party/umd/build/test/umd/api/api_tests \
+            --gtest_filter="TTSimDiscoveryTest.*:TTSimEnumeratedTopology.*:SimulatedDeviceQueries.*:SimulatedClusterChips.*"
+
       # The wormhole galaxy steps below take all 32 chips from discovery, so check it finds them.
       - name: Run UMD TTSimDiscoveryTest on tt-sim wormhole x32
         timeout-minutes: 5
@@ -575,7 +587,7 @@ jobs:
       # wh_x2 is the N300 multichip simulator (chip 0 MMIO gateway + chip 1 remote over simulated eth).
       # Its topology is discovered rather than declared (see "Prepare sim paths"), so the standard
       # device-IO fixtures run across the gateway and the remote chip.
-      # TestMulticastWriteFixture covers multicast to the Ethernet-reached chip, which only this image has.
+      # TestMulticastWriteFixture covers multicast to the Ethernet-reached chip.
       - name: Run UMD TestDeviceIOFixture and TestMulticastWriteFixture on tt-sim wormhole x2
         timeout-minutes: 2
         env:
@@ -600,6 +612,26 @@ jobs:
         run: |
           tt-metal/tt_metal/third_party/umd/build/test/umd/api/api_tests \
             --gtest_filter="TTSimDeviceIOFixture.*:TTSimTlbWindowFixture.*:TTSimDeviceFixture.*:TTSimMulticastRectangleDeathTest.*"
+
+      # The default test cluster opens only chip 0's board in simulation, so this step and the broadcast step
+      # below cover chip 0 and its N300 partner, not the whole T3000.
+      - name: Run UMD TestDeviceIOFixture and TestMulticastWriteFixture on tt-sim wormhole x8
+        timeout-minutes: 2
+        env:
+          TT_UMD_SIMULATOR: ${{ github.workspace }}/sim_wh_x8/libttsim.so
+        run: |
+          tt-metal/tt_metal/third_party/umd/build/test/umd/api/api_tests \
+            --gtest_filter="*TestDeviceIOFixture.*:*TestMulticastWriteFixture.*:TestCluster.GetEthernetFirmware"
+
+      # On wh_x8, UMD reads the same Ethernet coordinates for chip 0 and its N300 partner (#4348), so the
+      # broadcast must decline there rather than leave chip 0 unwritten.
+      - name: Run UMD cluster broadcast tests on tt-sim wormhole x8
+        timeout-minutes: 5
+        env:
+          TT_UMD_SIMULATOR: ${{ github.workspace }}/sim_wh_x8/libttsim.so
+        run: |
+          tt-metal/tt_metal/third_party/umd/build/test/umd/api/api_tests \
+            --gtest_filter="*ClusterBroadcastWrite*.*:ClusterStartDeviceReset.*"
 
       - name: Install microbenchmark python deps
         run: |

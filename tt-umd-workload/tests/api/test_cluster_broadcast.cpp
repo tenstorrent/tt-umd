@@ -4,7 +4,7 @@
 
 // Cluster::broadcast_write_to_cluster on Wormhole clusters: every targeted core of every chip, remote chips included,
 // reads the data back, and every core or chip the call excludes keeps what it held. Runs on silicon and on TTSim
-// (wh, wh_x2) through make_default_test_cluster.
+// (wh, wh_x2, wh_x8) through make_default_test_cluster.
 
 #include <gtest/gtest.h>
 

@@ -706,11 +706,13 @@ TEST_F(TTSimDiscoveryTest, DescriptorRemoteChipsNeedNoEndpoint) {
 
 // Left unset, every MMIO chip gets one host memory channel per chip the busiest MMIO chip serves, itself included, at
 // most 4. Keyed by the image's architecture and chip count (specs/ttsim/multichip.md "Which images exist"): only wh_x2
-// has a chip reached over Ethernet among the images CI runs, so it alone needs 2.
+// and wh_x8, made of N300 boards, have chips reached over Ethernet among the images CI runs, one behind each MMIO chip,
+// so they alone need 2.
 TEST_F(TTSimDiscoveryTest, AutoDetectedHostMemChannelsCoverEveryChipServed) {
     static const std::map<std::pair<ARCH, size_t>, size_t> host_mem_channels = {
         {{ARCH::WORMHOLE_B0, 1}, 1},
         {{ARCH::WORMHOLE_B0, 2}, 2},
+        {{ARCH::WORMHOLE_B0, 8}, 2},
         {{ARCH::WORMHOLE_B0, 32}, 1},
         {{ARCH::BLACKHOLE, 1}, 1},
         {{ARCH::BLACKHOLE, 2}, 1},

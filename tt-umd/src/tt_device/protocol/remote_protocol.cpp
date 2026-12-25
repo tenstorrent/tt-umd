@@ -9,14 +9,11 @@
 #include <fmt/format.h>
 
 #include <limits>
-#include <optional>
 #include <tt-logger/tt-logger.hpp>
 #include <utility>
 
 #include "register_access.hpp"
-#include "simulation/simulation_backend.hpp"
 #include "tt-umd/arch/wormhole_implementation.hpp"
-#include "tt-umd/simulation/simulation_server_protocol.hpp"
 #include "tt-umd/tt_device/ethernet_broadcast.hpp"
 #include "tt-umd/tt_device/remote_communication.hpp"
 #include "tt-umd/tt_device/tt_device.hpp"
@@ -27,13 +24,6 @@
 namespace tt::umd {
 
 namespace {
-
-// TTSim's Ethernet firmware writes a broadcast to every Tensix of the targeted chip and ignores the exclusion masks.
-bool ethernet_broadcast_ignores_exclusion_masks(TTDevice& gateway) {
-    const std::optional<SimulationBackend::DeviceConnection> connection =
-        simulation_backend().get_device_connection(gateway);
-    return connection.has_value() && connection->backend == SimulationBackendType::TTSIM;
-}
 
 // The remote wire API carries the size as uint32_t; reject a transfer that would wrap instead of
 // silently skipping or truncating it.
@@ -121,20 +111,6 @@ bool RemoteProtocol::write_to_core_range(
                 "falling back to unicast");
             return false;
         }
-        // A gateway that ignores the exclusion masks is given only ranges that span the whole Tensix grid.
-        const bool spans_tensix_grid =
-            core_start.x <= wormhole::tensix_translated_coordinate_start_x &&
-            core_start.y <= wormhole::tensix_translated_coordinate_start_y &&
-            core_end.x >= wormhole::tensix_translated_coordinate_start_x + wormhole::TENSIX_GRID_SIZE.x - 1 &&
-            core_end.y >= wormhole::tensix_translated_coordinate_start_y + wormhole::TENSIX_GRID_SIZE.y - 1;
-        if (!spans_tensix_grid &&
-            ethernet_broadcast_ignores_exclusion_masks(*remote_communication_->get_local_device())) {
-            log_debug(
-                LogUMD,
-                "write_to_core_range: TTSim broadcasts to the whole Tensix grid, falling back to unicast for a partial "
-                "range");
-            return false;
-        }
         // Always filter out the non-TENSIX cores.
         rows_to_exclude = {16, 17};
         columns_to_exclude = {16, 17};
@@ -155,10 +131,9 @@ bool RemoteProtocol::write_to_core_range(
         }
     }
 
-    ethernet_broadcast_->broadcast_write_to_cluster(
+    // False when the Ethernet firmware can't write exactly this range; the caller then unicasts.
+    return ethernet_broadcast_->try_broadcast_write_to_cluster(
         mem_ptr, size_in_bytes, address, {}, rows_to_exclude, columns_to_exclude, use_translated_coords);
-
-    return true;
 }
 
 int RemoteProtocol::get_mmio_id() { return remote_communication_->get_local_device()->get_communication_device_id(); }

@@ -682,6 +682,22 @@ TEST_F(TTSimEnumeratedTopology, UnknownTargetDeviceIsRefused) {
         error::UmdException<error::RuntimeError>);
 }
 
+// Like on silicon, the caller's SoC descriptor shapes the discovered devices: wormhole_b0_1x1.yaml has one Tensix
+// core where the image's own Wormhole grid has 80.
+TEST_F(TTSimEnumeratedTopology, DiscoveryBuildsDevicesFromTheCallerSocDescriptor) {
+    if (arch_ != tt::ARCH::WORMHOLE_B0) {
+        GTEST_SKIP() << "wormhole_b0_1x1.yaml describes a Wormhole chip.";
+    }
+    TopologyDiscoveryOptions options = simulation_discovery_options(image_);
+    options.soc_descriptor_path = test_utils::get_soc_desc_path("wormhole_b0_1x1.yaml");
+
+    const auto [cluster_desc, devices] = TopologyDiscovery::discover(options);
+
+    const SocDescriptor& soc_desc = devices.at(0)->get_soc_descriptor();
+    EXPECT_EQ(
+        soc_desc.get_cores(tt::CoreType::TENSIX).size() + soc_desc.get_harvested_cores(tt::CoreType::TENSIX).size(), 1);
+}
+
 // TTSim runs in this process, so there is no simulator to leave for another process to launch.
 TEST_F(TTSimEnumeratedTopology, TTSimIgnoresLaunchSimulator) {
     TopologyDiscoveryOptions options = simulation_discovery_options(image_);

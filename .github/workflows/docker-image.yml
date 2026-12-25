@@ -44,11 +44,43 @@ jobs:
         run: |
           DOCKERFILE=".github/${{ inputs.docker-version }}.Dockerfile"
 
-          # Collect the Dockerfile itself plus any scripts it COPYs
+          # Collect the Dockerfile itself plus every file it COPYs out of .github. Matching only
+          # *.sh leaves anything else the image is built from out of the hash, so the image does not
+          # rebuild when that file changes and CI quietly serves the one built from the old content.
+          # Every source here happens to be a shell script today; this does not depend on that.
           FILES="$DOCKERFILE"
-          for script in $(grep -oP '(?<=COPY )\S+\.sh' "$DOCKERFILE" || true); do
-            FILES="$FILES .github/$script"
+          # This step reads only COPY, so an ADD source (a file, URL or archive) would be left out of
+          # the hash and CI would serve a stale image. Fail instead of skipping it.
+          if ADD_LINES=$(grep -niE '^[[:space:]]*ADD[[:space:]]' "$DOCKERFILE"); then
+            echo "::error::$DOCKERFILE uses ADD, which this step cannot hash into the image tag;" \
+                 "use COPY or extend this step: $(echo "$ADD_LINES" | tr '\n' ' ')"
+            exit 1
+          fi
+          # A COPY source is relative to the build context; flags and the destination are not
+          # sources, and the destinations here are all absolute. A COPY --from line reads from another
+          # stage or image, not the build context, so it has no source to hash and is skipped whole.
+          # COPY is matched in any case and with leading indentation, as Dockerfile accepts both and a
+          # COPY this step did not see would drop its source from the hash silently. Globbing is off
+          # so a wildcard source reaches the check below as written, not expanded against the repo root.
+          # Only the one-line `COPY [--flag...] <src>... <dest>` form is read: a JSON-array,
+          # backslash-continued or heredoc COPY leaves a token that is not a file, which fails the
+          # check below instead of silently dropping a source.
+          set -f
+          for src in $(sed -n '/--from=/!s/^[[:space:]]*COPY[[:space:]]\+//Ip' "$DOCKERFILE" | tr ' ' '\n'); do
+            case "$src" in --*|/*) continue ;; esac
+            case " $FILES " in *" .github/$src "*) continue ;; esac
+            if [ -f ".github/$src" ]; then
+              FILES="$FILES .github/$src"
+            else
+              # Only plain files can be hashed, so a directory or a glob source would leave the tag
+              # unchanged when it changes and CI would serve a stale image. Fail the job instead:
+              # whoever adds one needs to extend this loop, not discover the staleness later.
+              echo "::error::$DOCKERFILE COPYs '$src', which is not a plain file in .github or not" \
+                   "in the one-line COPY form this step reads, so it cannot be part of the image tag's hash"
+              exit 1
+            fi
           done
+          set +f
 
           echo "Hashing files: $FILES"
           HASH=$(cat $FILES | sha256sum | cut -c1-12)

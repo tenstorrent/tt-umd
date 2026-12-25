@@ -421,7 +421,7 @@ jobs:
         env:
           TT_UMD_SIMULATOR: ${{ github.workspace }}/sim_bh_x2/libttsim.so
         run: |
-          tt-metal/tt_metal/third_party/umd/build/test/umd/api/api_tests --gtest_filter="*TestDeviceIOFixture.*"
+          tt-metal/tt_metal/third_party/umd/build/test/umd/api/api_tests --gtest_filter="TestDeviceIOFixture.*"
 
       - name: Run UMD TTSimDeviceIOFixture on tt-sim blackhole x2
         timeout-minutes: 1
@@ -431,15 +431,12 @@ jobs:
           tt-metal/tt_metal/third_party/umd/build/test/umd/api/api_tests \
             --gtest_filter="TTSimDeviceIOFixture.*:TTSimTlbWindowFixture.*:TTSimDeviceFixture.*"
 
-      # DynamicTLB_RW/DRAM aborts the Quasar ttsim image (UnimplementedFunctionality: coord_to_tile (3,7)) on
-      # the descriptor's second DRAM tile; excluded by name until that is settled (tenstorrent/tt-umd#4118).
       - name: Run UMD TestDeviceIOFixture on tt-sim quasar
         timeout-minutes: 1
         env:
           TT_UMD_SIMULATOR: ${{ github.workspace }}/sim_qsr/libttsim.so
-          DEVICE_IO_TESTS: "*TestDeviceIOFixture.*-CoreTypes/TestDeviceIOFixture.DynamicTLB_RW/DRAM"
         run: |
-          tt-metal/tt_metal/third_party/umd/build/test/umd/api/api_tests --gtest_filter="$DEVICE_IO_TESTS"
+          tt-metal/tt_metal/third_party/umd/build/test/umd/api/api_tests --gtest_filter="TestDeviceIOFixture.*"
 
       - name: Run UMD TTSimDeviceIOFixture on tt-sim quasar
         timeout-minutes: 1
@@ -457,7 +454,7 @@ jobs:
         env:
           TT_UMD_SIMULATOR: ${{ github.workspace }}/sim_wh_x2/libttsim.so
         run: |
-          tt-metal/tt_metal/third_party/umd/build/test/umd/api/api_tests --gtest_filter="*TestDeviceIOFixture.*"
+          tt-metal/tt_metal/third_party/umd/build/test/umd/api/api_tests --gtest_filter="TestDeviceIOFixture.*"
 
       - name: Run UMD TTSimDeviceIOFixture on tt-sim wormhole x2
         timeout-minutes: 1
@@ -710,15 +707,12 @@ jobs:
           build/test/umd/api/api_tests \
             --gtest_filter="TTSimDeviceIOFixture.*:TTSimTlbWindowFixture.*:TTSimDeviceFixture.*"
 
-      # DynamicTLB_RW/DRAM aborts the Quasar ttsim image (UnimplementedFunctionality: coord_to_tile (3,7)) on
-      # the descriptor's second DRAM tile; excluded by name until that is settled (tenstorrent/tt-umd#4118).
       - name: Run UMD TestDeviceIOFixture on tt-sim quasar
         timeout-minutes: 1
         env:
           TT_UMD_SIMULATOR: ${{ github.workspace }}/sim_qsr/libttsim.so
-          DEVICE_IO_TESTS: "*TestDeviceIOFixture.*-CoreTypes/TestDeviceIOFixture.DynamicTLB_RW/DRAM"
         run: |
-          build/test/umd/api/api_tests --gtest_filter="$DEVICE_IO_TESTS"
+          build/test/umd/api/api_tests --gtest_filter="TestDeviceIOFixture.*"
 
       - name: Run UMD TTSimDeviceIOFixture on tt-sim quasar
         timeout-minutes: 1
@@ -737,7 +731,7 @@ jobs:
         env:
           TT_UMD_SIMULATOR: ${{ github.workspace }}/sim_wh_x2/libttsim.so
         run: |
-          build/test/umd/api/api_tests --gtest_filter="*TestDeviceIOFixture.*"
+          build/test/umd/api/api_tests --gtest_filter="TestDeviceIOFixture.*"
 
       - name: Run UMD TTSimDeviceIOFixture on tt-sim wormhole x2
         timeout-minutes: 1

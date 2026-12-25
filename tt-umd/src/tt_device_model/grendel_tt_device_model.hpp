@@ -22,8 +22,9 @@ class SocArchDescriptor;
  * Quasar is reached through the kernel driver's scalar accesses rather than through a mapped
  * translation window, so this model supplies a protocol built on those and declares the rest of
  * the transport interfaces absent. It is deliberately the smallest model that TTDevice can be
- * driven through: no BAR access, no DMA engine, no hang detection and no firmware, because the
- * driver exposes none of them for this architecture yet.
+ * driven through: no BAR access, no DMA engine, no hang detection and no firmware lifecycle,
+ * because the driver exposes none of them for this architecture yet. The one firmware-published
+ * state it reads is the SMC firmware's telemetry table.
  */
 class GrendelTTDeviceModel : public TTDeviceModel {
 public:
@@ -49,6 +50,12 @@ public:
     DeviceFirmware *get_device_firmware() override;
     ArchitectureImplementation *get_architecture_impl() override;
     SocArchDescriptor *get_soc_arch_descriptor() override;
+
+    /**
+     * Reads the telemetry the SMC firmware of the package's Keraunos I/O chiplet publishes. Never
+     * null: until the firmware has published its table, the reader reports every tag as unavailable.
+     */
+    FirmwareTelemetryReader *get_firmware_telemetry_reader() override;
 
     /**
      * Null, so TTDevice reports reset as unavailable: UMD's RiscReset implementations address a
@@ -79,6 +86,7 @@ private:
 
     std::unique_ptr<DeviceProtocol> protocol_;
     std::unique_ptr<DeviceFirmware> device_firmware_;
+    std::unique_ptr<FirmwareTelemetryReader> telemetry_reader_;
 
     // The qsr.s1 programming, which is the Quasar instance's own; see grendel_qsr1_att_map.hpp.
     // Built once because inverting the endpoint tables into a coordinate lookup is not free.

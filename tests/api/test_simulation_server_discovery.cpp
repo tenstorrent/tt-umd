@@ -5,8 +5,8 @@
 // Topology discovery attaching to a simulation server: SimulationDiscoveryOptions::simulator_path names the server
 // directory of a host that serves its chips over per-chip sockets. The host runs in this process on the TTSim image
 // TT_UMD_SIMULATOR names: a Cluster serving with its deprecated serve flag, or (SimulationServerShippedSocDescriptor)
-// the devices TopologyDiscovery opened, served with SimulationConnector::serve. SimulationServerDirectory needs no
-// simulator.
+// the devices TopologyDiscovery opened, served with SimulationConnector::serve. SimulationServerDiscoveryRefusal
+// needs no simulator.
 
 #include <gtest/gtest.h>
 
@@ -503,7 +503,7 @@ TEST_F(SimulationServerHost, ShutdownCallsTheClustersShutdownHandler) {
     EXPECT_EQ(shutdown_requests.load(), 1);
 }
 
-TEST(SimulationServerDirectory, DirectoryOfOnlyStaleSocketsIsRefused) {
+TEST(SimulationServerDiscoveryRefusal, DirectoryOfOnlyStaleSocketsIsRefused) {
     const ScopedServerDirectory directory(SimulationConnector::allocate_server_directory());
     leave_stale_socket(directory.path() / "tt-umd-sim-0.sock");
 

@@ -25,6 +25,7 @@ class TTDevice;
  * @param simulator_path Path to the simulator binary (.so) or RTL simulator directory
  * @param num_host_mem_channels Number of host memory channels (default: 0)
  * @return A unique_ptr to the created TTDevice
+ * @throws error::RuntimeError if UMD was built without simulation support.
  */
 std::unique_ptr<TTDevice> create_simulation_tt_device(
     const std::filesystem::path &simulator_path, int num_host_mem_channels = 0);
@@ -36,6 +37,8 @@ std::unique_ptr<TTDevice> create_simulation_tt_device(
  *
  * Intended for use from SimulationChip::create and Cluster::construct_chip_from_cluster, where
  * the SocDescriptor is already known.
+ *
+ * @throws error::RuntimeError if UMD was built without simulation support.
  */
 std::unique_ptr<TTDevice> create_simulation_tt_device(
     const std::filesystem::path &simulator_directory,
@@ -54,6 +57,7 @@ std::unique_ptr<TTDevice> create_simulation_tt_device(
  * @param simulator_path Path to the libttsim .so.
  * @param num_host_mem_channels Host memory channels per device.
  * @return One device per endpoint, keyed by chip id, in endpoint order.
+ * @throws error::RuntimeError if UMD was built without simulation support.
  */
 std::map<ChipId, std::unique_ptr<TTDevice>> create_local_simulation_tt_devices(
     const std::filesystem::path &simulator_path, int num_host_mem_channels = 0);

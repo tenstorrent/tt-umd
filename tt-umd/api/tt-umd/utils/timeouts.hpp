@@ -9,17 +9,17 @@
 namespace tt::umd::timeout {
 inline constexpr auto NON_MMIO_RW_TIMEOUT = std::chrono::milliseconds(5'000);
 
-// How long a SimulationClient waits on the host socket before the host has answered once. Guards
-// against a host that is bound but not yet serving -- a client can connect (the listen backlog
-// accepts it) and would otherwise block forever waiting for a response. Not applied once the host
-// serves: a large read from an RTL simulator can take minutes.
+// How long a simulation client waits on a simulation server's socket before the server has answered
+// once. Guards against a server that is bound but not yet serving -- a client can connect (the listen
+// backlog accepts it) and would otherwise block forever waiting for a response. Not applied once the
+// server serves: a large read from an RTL simulator can take minutes.
 inline constexpr auto SIMULATION_SOCKET_TIMEOUT = std::chrono::milliseconds(30'000);
 
-// How long RtlSimSession::start() waits for the simulator's ack on each socket. Covers job
+// How long starting an RTL simulator run waits for the simulator's ack on each socket. Covers job
 // scheduling and model load on an emulator (about 90 s when healthy, but in CI the emulation is a
 // downstream pipeline queued for a Zebu board, which tt-umd-simulators' trigger waits up to 1 h for);
-// a run that never acks, e.g. a model that fails to load, otherwise blocks the host forever.
-// TT_UMD_RTL_SIM_ACK_TIMEOUT_S overrides it, see RtlSimSession::get_ack_timeout().
+// a run that never acks, e.g. a model that fails to load, otherwise blocks UMD forever.
+// The TT_UMD_RTL_SIM_ACK_TIMEOUT_S environment variable (seconds) overrides it.
 inline constexpr auto RTL_SIM_ACK_TIMEOUT = std::chrono::minutes(60);
 
 // Default per-op budget for a single host-side MMIO (TLB-mapped) transfer, overridable at runtime via

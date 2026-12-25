@@ -3,17 +3,24 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include <gtest/gtest.h>
+#include <sys/syscall.h>
+#include <unistd.h>
 
 #include <chrono>
+#include <filesystem>
 #include <mutex>
+#include <optional>
 #include <string>
+#include <system_error>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "tt-umd-utils/robust_mutex.hpp"
 #include "tt-umd/pcie/pci_device.hpp"
 #include "tt-umd/utils/kmd_mutex.hpp"
 #include "tt-umd/utils/lock_manager.hpp"
+#include "utils/lock_manager_internal.hpp"
 
 using namespace tt::umd;
 
@@ -79,6 +86,134 @@ TEST(TestLockManager, ChipSpecificPcieLockCanOptOutOfKmd) {
     }
 
     EXPECT_FALSE(shm_lock.probe().has_value()) << "Shared memory lock should have been released";
+}
+
+// A chip specific lock set up as not shared across processes guards a device only this process can reach, such as a
+// chip simulated in it. It must still exclude this process's threads, but must leave no file in /dev/shm: such a device
+// is named after this process, so a file would outlive it with nothing left to use or remove it.
+struct PrivateDeviceLockCase {
+    std::string name;
+    IODeviceType device_type;
+    // Device ids no hardware has, distinct per case and per test: the registry keeps whichever lock was registered
+    // under a name first, so sharing one would hand a test another test's lock. For PCIe it also makes taking a KMD
+    // lock observable, since that would have to open /dev/tenstorrent/<id>.
+    int no_file_device_id;
+    int exclusion_device_id;
+    int probe_device_id;
+    // The file a shared memory lock on no_file_device_id would be backed by.
+    std::string shm_file;
+};
+
+class TestLockManagerPrivateDevice : public ::testing::TestWithParam<PrivateDeviceLockCase> {};
+
+TEST_P(TestLockManagerPrivateDevice, LockLeavesNoSharedMemoryFile) {
+    const auto& param = GetParam();
+    const std::string& shm_file = param.shm_file;
+    // Clears a file an earlier failing run may have left. The error is ignored: in sticky /dev/shm a file another user
+    // left cannot be removed, and then the check below rightly fails.
+    std::error_code ignored;
+    std::filesystem::remove(shm_file, ignored);
+
+    ASSERT_NO_THROW(initialize_chip_mutex(
+        MutexType::MEM_BARRIER, param.no_file_device_id, param.device_type, /*shared_across_processes=*/false))
+        << "A private lock should not open a KMD lock device";
+    {
+        auto lock = LockManager::acquire_mutex(MutexType::MEM_BARRIER, param.no_file_device_id, param.device_type);
+        ASSERT_TRUE(lock.owns_lock());
+    }
+
+    EXPECT_FALSE(std::filesystem::exists(shm_file)) << shm_file << " should not have been created";
+}
+
+TEST_P(TestLockManagerPrivateDevice, LockExcludesAnotherThread) {
+    const auto& param = GetParam();
+    initialize_chip_mutex(
+        MutexType::MEM_BARRIER, param.exclusion_device_id, param.device_type, /*shared_across_processes=*/false);
+
+    {
+        auto held = LockManager::acquire_mutex(MutexType::MEM_BARRIER, param.exclusion_device_id, param.device_type);
+        ASSERT_TRUE(held.owns_lock());
+        const pid_t holder_tid = static_cast<pid_t>(syscall(SYS_gettid));
+
+        std::thread contender([&param, holder_tid] {
+            auto lock =
+                LockManager::try_acquire_mutex(MutexType::MEM_BARRIER, param.exclusion_device_id, param.device_type);
+            EXPECT_FALSE(lock.owns_lock()) << "A lock held by another thread should not have been acquired";
+
+            const auto owner =
+                LockManager::probe_mutex(MutexType::MEM_BARRIER, param.exclusion_device_id, param.device_type);
+            ASSERT_TRUE(owner.has_value()) << "probe_mutex() should report the lock as held";
+            EXPECT_EQ(owner->pid, getpid()) << "The lock should be reported as held by this process";
+            EXPECT_EQ(owner->tid, holder_tid) << "The lock should be reported as held by the thread that took it";
+        });
+        contender.join();
+    }
+
+    auto relock = LockManager::try_acquire_mutex(MutexType::MEM_BARRIER, param.exclusion_device_id, param.device_type);
+    EXPECT_TRUE(relock.owns_lock()) << "The lock should have been released when it went out of scope";
+}
+
+TEST_P(TestLockManagerPrivateDevice, ProbeReportsAFreeLockAsFree) {
+    const auto& param = GetParam();
+    initialize_chip_mutex(
+        MutexType::MEM_BARRIER, param.probe_device_id, param.device_type, /*shared_across_processes=*/false);
+
+    EXPECT_FALSE(LockManager::probe_mutex(MutexType::MEM_BARRIER, param.probe_device_id, param.device_type).has_value())
+        << "A lock nobody holds should be reported as free";
+
+    // Probing must not leave the lock taken behind it.
+    auto lock = LockManager::try_acquire_mutex(MutexType::MEM_BARRIER, param.probe_device_id, param.device_type);
+    EXPECT_TRUE(lock.owns_lock()) << "A probed free lock should still be free to take";
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    TestLockManager,
+    TestLockManagerPrivateDevice,
+    ::testing::Values(
+        // A simulated device presents a PCIe surface, so its type alone cannot say it is private.
+        PrivateDeviceLockCase{"Pcie", IODeviceType::PCIe, 270, 280, 290, "/dev/shm/TT_UMD_LOCK.MEM_BARRIER_270_PCIe"},
+        PrivateDeviceLockCase{"Jtag", IODeviceType::JTAG, 271, 281, 291, "/dev/shm/TT_UMD_LOCK.MEM_BARRIER_271_JTAG"},
+        PrivateDeviceLockCase{
+            "Undefined", IODeviceType::UNDEFINED, 272, 282, 292, "/dev/shm/TT_UMD_LOCK.MEM_BARRIER_272_Undefined"}),
+    [](const ::testing::TestParamInfo<PrivateDeviceLockCase>& info) { return info.param.name; });
+
+// A chip specific lock set up as shared across processes is the one LockManager::initialize_mutex() sets up: on a JTAG
+// device that is the shared memory lock, which another process contends with by name.
+TEST(TestLockManager, SharedChipLockIsHeldInSharedMemory) {
+    // A device id no other test here registers, so the registry hands back this test's lock.
+    constexpr int device_id = 274;
+
+    RobustMutex shm_lock("MEM_BARRIER_274_JTAG");
+    shm_lock.initialize();
+
+    initialize_chip_mutex(MutexType::MEM_BARRIER, device_id, IODeviceType::JTAG, /*shared_across_processes=*/true);
+    {
+        auto lock = LockManager::acquire_mutex(MutexType::MEM_BARRIER, device_id, IODeviceType::JTAG);
+
+        EXPECT_TRUE(shm_lock.probe().has_value())
+            << "Shared memory lock should be held, so that other processes serialize against it";
+    }
+
+    EXPECT_FALSE(shm_lock.probe().has_value()) << "Shared memory lock should have been released";
+}
+
+// A private PCIe lock is backed by this process alone, so taking and probing it must work with no KMD device behind
+// the id: a simulated device has none.
+TEST(TestLockManager, PrivatePcieLockNeedsNoKmdDevice) {
+    // No hardware has this id, so anything that opened its KMD node would throw.
+    ASSERT_FALSE(std::filesystem::exists("/dev/tenstorrent/273"));
+    ASSERT_NO_THROW(
+        initialize_chip_mutex(MutexType::ARC_MSG, 273, IODeviceType::PCIe, /*shared_across_processes=*/false));
+
+    {
+        std::unique_lock<MutexInterface> lock;
+        ASSERT_NO_THROW(lock = LockManager::acquire_mutex(MutexType::ARC_MSG, 273, IODeviceType::PCIe));
+        EXPECT_TRUE(lock.owns_lock());
+    }
+
+    std::optional<LockOwner> owner;
+    ASSERT_NO_THROW(owner = LockManager::probe_mutex(MutexType::ARC_MSG, 273, IODeviceType::PCIe));
+    EXPECT_FALSE(owner.has_value()) << "The released lock should be reported as free";
 }
 
 // try_acquire_mutex() takes the lock when it is free and hands back a lock owning it, so that a

@@ -39,6 +39,7 @@
 #include <functional>
 
 #include "simulation/simulator_paths.hpp"
+#include "tt-umd-utils/robust_mutex.hpp"
 #include "tt-umd-workload/chip/chip.hpp"
 #include "tt-umd-workload/chip/remote_chip.hpp"
 #include "tt-umd-workload/cluster.hpp"
@@ -680,6 +681,72 @@ TEST_F(TTSimDiscoveryTest, DescriptorRemoteChipsNeedNoEndpoint) {
     uint32_t read = 0;
     cluster.read_from_device(&read, 1, core, 0x10000, sizeof(read));
     EXPECT_EQ(read, written);
+}
+
+namespace {
+
+// Names of the shared memory lock files in /dev/shm that carry one of the cluster's chips' device ids. A simulated chip
+// lives in this process only, so its locks must be private to it: a file named after it would outlive the process.
+std::set<std::string> lock_files_named_after_chips(Cluster& cluster) {
+    std::set<std::string> lock_files;
+    for (const ChipId chip : cluster.get_target_device_ids()) {
+        const std::string device_id_tag =
+            fmt::format("_{}_", cluster.get_chip(chip)->get_tt_device()->get_communication_device_id());
+        for (const auto& entry : std::filesystem::directory_iterator("/dev/shm")) {
+            const std::string name = entry.path().filename().string();
+            if (name.rfind(RobustMutex::SHM_FILE_PREFIX, 0) == 0 && name.find(device_id_tag) != std::string::npos) {
+                lock_files.insert(name);
+            }
+        }
+    }
+    return lock_files;
+}
+
+// Builds the cluster in a fresh process and expects no lock file named after its chips. A lock is set up once per name
+// in a process, and a simulated chip's device id is the same for every cluster a process opens on the image, so a
+// cluster an earlier test opened would have set up the same locks and hidden a file this one should have created.
+void expect_cluster_leaves_no_lock_file_named_after_its_chips(const ClusterOptions& options) {
+    GTEST_FLAG_SET(death_test_style, "threadsafe");
+    EXPECT_EXIT(
+        {
+            Cluster cluster(options);
+            const std::set<std::string> lock_files = lock_files_named_after_chips(cluster);
+            for (const std::string& name : lock_files) {
+                std::cerr << "lock file named after a chip: " << name << std::endl;
+            }
+            std::_Exit(lock_files.empty() ? 0 : 1);
+        },
+        ::testing::ExitedWithCode(0),
+        "");
+}
+
+}  // namespace
+
+TEST_F(TTSimDiscoveryTest, DiscoveredClusterLeavesNoLockFileNamedAfterItsChips) {
+    ClusterOptions options;
+    options.chip_type = ChipType::SIMULATION;
+    options.simulator_directory = simulator_path_;
+    options.num_host_mem_ch_per_mmio_device = 1;
+
+    expect_cluster_leaves_no_lock_file_named_after_its_chips(options);
+}
+
+// The declared-topology path builds wh_x2's remote chip itself instead of taking discovery's.
+TEST_F(TTSimDiscoveryTest, DescriptorClusterLeavesNoLockFileNamedAfterItsChips) {
+    if (arch_ != ARCH::WORMHOLE_B0 || expected_chips_ != 2u ||
+        TTSimCommunicator::enumerate_mmio_device_bdfs(simulator_path_).size() != 1) {
+        GTEST_SKIP() << "Needs wh_x2, the N300 image.";
+    }
+    const std::unique_ptr<ClusterDescriptor> cluster_desc =
+        ClusterDescriptor::create_from_yaml(test_utils::get_cluster_desc_path("wormhole_N300.yaml"));
+
+    ClusterOptions options;
+    options.chip_type = ChipType::SIMULATION;
+    options.simulator_directory = simulator_path_;
+    options.cluster_descriptor = cluster_desc.get();
+    options.num_host_mem_ch_per_mmio_device = 1;
+
+    expect_cluster_leaves_no_lock_file_named_after_its_chips(options);
 }
 
 // Discovery has to build its devices before the descriptor that says how many chips each MMIO chip

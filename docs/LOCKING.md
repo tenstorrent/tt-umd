@@ -52,7 +52,12 @@ convention for ERISC cores; use higher indices for general coordination.
 
 `LockManager` makes this choice for UMD's own locks: a chip specific lock on a PCIe device uses
 `KmdMutex`, so that processes sharing only the device still serialize. System wide locks and locks on
-a JTAG device use `RobustMutex`, since a KMD resource lock exists only per local PCIe device.
+a JTAG device use `RobustMutex`, since a KMD resource lock exists only per local PCIe device. A chip
+specific lock on a chip simulated in this process, or on a chip reached through one, needs neither:
+other processes reach that chip, if at all, only through this process's simulation server, never by
+taking its locks, so the lock is an ordinary mutex private to the process and leaves no file in
+`/dev/shm`. UMD decides this from how the chip was created, since the device type alone does not say
+whether other processes can take its locks.
 
 ## Benchmark
 

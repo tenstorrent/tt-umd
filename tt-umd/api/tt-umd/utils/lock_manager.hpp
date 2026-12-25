@@ -36,7 +36,7 @@ enum class MutexType {
 // Name of a mutex type, for logging and diagnostics.
 std::string to_string(MutexType mutex_type);
 
-// The locks handed out here are process wide, and the underlying ones system wide, so LockManager holds them in a
+// The locks handed out here are process wide, and most underlying ones system wide, so LockManager holds them in a
 // single registry for the whole process rather than one per owner. A lock is initialized once, by whoever needs it
 // first, and lives until the process exits.
 // Besides being the honest model, this bounds how many locks a process can have open at a time. An initialized mutex
@@ -51,7 +51,9 @@ std::string to_string(MutexType mutex_type);
 //
 // Chip specific locks on a PCIe device are backed by a KMD resource lock, so that processes which share the device but
 // not /dev/shm still serialize against each other. Everything else - system wide locks and locks on a JTAG device - is
-// backed by RobustMutex, since a KMD resource lock exists only per local PCIe device.
+// backed by RobustMutex, since a KMD resource lock exists only per local PCIe device. A chip specific lock on a device
+// no other process can reach by its locks (e.g. a chip simulated in this process) is private to this process; see
+// docs/LOCKING.md.
 class LockManager {
 public:
     LockManager() = delete;
@@ -100,13 +102,9 @@ public:
 private:
     // Locks backed by a shared memory RobustMutex, addressed by their name.
     static void initialize_robust_mutex(const std::string& mutex_name);
-    static std::unique_lock<MutexInterface> acquire_robust_mutex(const std::string& mutex_name);
-    static std::optional<LockOwner> probe_robust_mutex(const std::string& mutex_name);
 
     // Locks backed by a KMD resource lock on the device owning the lock table.
     static void initialize_kmd_mutex(MutexType mutex_type, int pci_device_num);
-    static std::unique_lock<MutexInterface> acquire_kmd_mutex(MutexType mutex_type, int pci_device_num);
-    static std::optional<LockOwner> probe_kmd_mutex(MutexType mutex_type, int pci_device_num);
 };
 
 }  // namespace tt::umd

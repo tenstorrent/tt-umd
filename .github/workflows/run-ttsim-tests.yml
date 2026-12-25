@@ -366,6 +366,22 @@ jobs:
         run: |
           tt-metal/tt_metal/third_party/umd/build/test/umd/api/api_tests --gtest_filter="$DEVICE_IO_TESTS"
 
+      # Every TRISC/NCRISC combination zeroes L1 on all Tensix cores, so the wormhole step gets more time.
+      - name: Run UMD RISC program tests on tt-sim wormhole
+        timeout-minutes: 3
+        env:
+          TT_UMD_SIMULATOR: ${{ github.workspace }}/sim_wh/libttsim.so
+        run: |
+          tt-metal/tt_metal/third_party/umd/build/test/umd/api/api_tests \
+            --gtest_filter="TestRiscProgram.*:*ClusterAssertDeassertRiscsTest*"
+
+      - name: Run UMD RISC program tests on tt-sim blackhole
+        timeout-minutes: 2
+        env:
+          TT_UMD_SIMULATOR: ${{ github.workspace }}/sim_bh/libttsim.so
+        run: |
+          tt-metal/tt_metal/third_party/umd/build/test/umd/api/api_tests --gtest_filter="TestRiscProgram.*"
+
       - name: Run UMD TTSimDeviceIOFixture on tt-sim wormhole
         timeout-minutes: 1
         env:

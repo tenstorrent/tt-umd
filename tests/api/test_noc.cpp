@@ -408,6 +408,11 @@ TEST_P(TestNocValidity, VerifyNocTranslationHostSide) {
     auto [core_type, noc, use_harvested_cores] = GetParam();
     auto arch = get_cluster()->get_cluster_description()->get_arch(0);
 
+    // Every check here compares a core's NOC0 and NOC1 coordinates, and Quasar has no NOC1.
+    if (arch == ARCH::QUASAR) {
+        GTEST_SKIP() << "Quasar has no NOC1";
+    }
+
     // Skip ROUTER_ONLY on Blackhole. This test verifies NOC_NODE_ID and NOC_ID_LOGICAL registers
     // (NOC_ID_TRANSLATED_OFFSET in blackhole_implementation.hpp) against host-side coordinate
     // translations. For ROUTER_ONLY nodes, the NOC_ID_LOGICAL register does not report the correct
@@ -478,6 +483,11 @@ TEST_P(TestNocTranslatedCoordinates, VerifyNocIdTranslatedCoordinatesMatch) {
     // for DRAM tiles when translation is turned on.
     if (arch == ARCH::BLACKHOLE && core_type == CoreType::DRAM) {
         GTEST_SKIP() << "DRAM translated coordinate mapping on Blackhole needs investigation";
+    }
+
+    // Quasar has no NOC1: no NOC1 coordinates to list and no NOC1 to read over.
+    if (arch == ARCH::QUASAR && (coord_system == CoordSystem::NOC1 || noc_index == 1)) {
+        GTEST_SKIP() << "Quasar has no NOC1";
     }
 
     // Set NOC context for the transaction.

@@ -134,13 +134,4 @@ RiscType GrendelImplementation::get_soft_reset_risc_type(uint32_t soft_reset_reg
     return risc_type;
 }
 
-namespace grendel {
-tt_xy_pair get_arc_core(const bool noc_translation_enabled, const bool use_noc1) {
-    return (noc_translation_enabled || !use_noc1) ? grendel::ARC_CORES_NOC0[0]
-                                                  : tt_xy_pair(
-                                                        grendel::NOC0_X_TO_NOC1_X[grendel::ARC_CORES_NOC0[0].x],
-                                                        grendel::NOC0_Y_TO_NOC1_Y[grendel::ARC_CORES_NOC0[0].y]);
-}
-}  // namespace grendel
-
 }  // namespace tt::umd

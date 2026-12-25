@@ -72,8 +72,7 @@ SocArchDescriptor::SocArchDescriptor(tt::ARCH arch_enum) {
             worker_l1_size_ = grendel::TENSIX_L1_SIZE;
             eth_l1_size_ = grendel::ETH_L1_SIZE;
             dram_bank_size_ = grendel::DRAM_BANK_SIZE;
-            noc0_x_to_noc1_x_ = grendel::NOC0_X_TO_NOC1_X;
-            noc0_y_to_noc1_y_ = grendel::NOC0_Y_TO_NOC1_Y;
+            // Quasar has no NOC1, so it has no NOC0 to NOC1 translation tables.
             break;
         default:
             UMD_THROW(error::RuntimeError, "Invalid architecture for creating SocArchDescriptor.");

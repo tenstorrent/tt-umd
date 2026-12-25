@@ -400,3 +400,21 @@ TEST(TestClusterDescriptor, TopologyDiscoveryPowerModes) {
         EXPECT_EQ(desc_default->get_arch(chip_id), desc_low_power->get_arch(chip_id));
     }
 }
+
+// Quasar has no firmware or ethernet to discover from yet, so each local Quasar device is found as
+// an unconnected chip. Discovery reads nothing from the device, so this is safe on the emulator.
+TEST(TestClusterDescriptor, TopologyDiscoveryFindsQuasarDevicesAsUnconnectedChips) {
+    const std::vector<int> device_ids = PCIDevice::enumerate_devices();
+    if (device_ids.empty() || PCIDevice(device_ids.front()).get_arch() != tt::ARCH::QUASAR) {
+        GTEST_SKIP() << "No Quasar device is bound to the driver.";
+    }
+
+    auto [cluster_desc, devices] = TopologyDiscovery::discover(TopologyDiscoveryOptions{});
+
+    ASSERT_FALSE(devices.empty());
+    EXPECT_EQ(cluster_desc->get_arch(), tt::ARCH::QUASAR);
+    EXPECT_EQ(cluster_desc->get_chips_with_mmio().size(), devices.size());
+    EXPECT_TRUE(cluster_desc->get_ethernet_connections().empty());
+    // A device number tells devices apart within this run only, so it is not a chip identity.
+    EXPECT_FALSE(cluster_desc->has_authentic_chip_unique_ids());
+}

@@ -89,6 +89,13 @@ protected:
 
     uint64_t get_asic_id(TTDevice* tt_device);
 
+    // False when the architecture's ETH cores run no firmware discovery can read. Its devices are then
+    // discovered as unconnected chips, and the ID used to tell them apart is not reported as their identity.
+    virtual bool is_ethernet_discoverable() const { return true; }
+
+    // The ETH cores discovery reads from: all of the device's, or none where ethernet is not discoverable.
+    std::vector<CoreCoord> get_discoverable_eth_cores(TTDevice* tt_device) const;
+
     virtual uint64_t get_unconnected_device_id(TTDevice* tt_device) = 0;
 
     virtual std::optional<EthCoord> get_local_eth_coord(TTDevice* tt_device, CoreCoord eth_core) = 0;
@@ -164,7 +171,7 @@ protected:
 
     virtual bool verify_eth_core_fw_version(TTDevice* tt_device, uint64_t asic_id, CoreCoord eth_core);
 
-    void verify_fw_bundle_version(TTDevice* tt_device, uint64_t asic_id);
+    virtual void verify_fw_bundle_version(TTDevice* tt_device, uint64_t asic_id);
 
     // The expected ETH FW version, matching the version shipped in the firmware bundle.
     // If there is no available expected version, we use the version from the first discovered local device.

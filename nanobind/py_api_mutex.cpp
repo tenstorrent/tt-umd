@@ -4,7 +4,6 @@
 
 #include <nanobind/nanobind.h>
 #include <nanobind/stl/optional.h>
-#include <nanobind/stl/pair.h>
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/string_view.h>
 #include <nanobind/stl/unique_ptr.h>
@@ -36,6 +35,11 @@ std::unique_ptr<Mutex> make_initialized(Args... args) {
 void bind_mutex(nb::module_ &m) {
     // The base is bound so that the methods both backends share are defined once and so that a Python
     // caller can treat either backend as a lock without knowing which one it holds.
+    nb::class_<LockOwner>(
+        m, "LockOwner", "Who holds a lock, as far as its backend can tell. 0 stands for whichever it cannot identify.")
+        .def_ro("pid", &LockOwner::pid)
+        .def_ro("tid", &LockOwner::tid);
+
     nb::class_<MutexInterface>(
         m,
         "MutexInterface",
@@ -54,7 +58,7 @@ void bind_mutex(nb::module_ &m) {
             &MutexInterface::probe,
             release_gil(),
             "Reports whether the lock is held, and never leaves it held. Returns None if it is free, otherwise the "
-            "owning (pid, tid), with 0 for whichever of the two the backend cannot identify. For inspecting a lock, "
+            "owning LockOwner. For inspecting a lock, "
             "not for deciding whether to take it: try_lock() does that.")
         .def(
             "__enter__",
@@ -92,7 +96,7 @@ void bind_mutex(nb::module_ &m) {
         "A cross-process lock backed by a KMD resource lock on one local PCIe device. Any process that can open "
         "/dev/tenstorrent/<N> contends over it, with no filesystem sharing needed, but its scope is that one device. "
         "Threads of one process exclude each other even when they share a single KmdMutex. KMD does not report an "
-        "owner, so probe() reports (0, 0) for a lock held through another handle.")
+        "owner, so probe() reports pid and tid 0 for a lock held through another handle.")
         .def(
             nb::new_(&make_initialized<KmdMutex, int, uint8_t>),
             nb::arg("pci_device_num"),

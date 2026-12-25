@@ -84,18 +84,18 @@ public:
         return true;
     }
 
-    std::optional<std::pair<pid_t, pid_t>> probe() override {
+    std::optional<LockOwner> probe() override {
         // The owner's tid is published after it takes the lock and cleared before it releases it, so a recorded tid
         // means held. A zero can still be a lock just taken whose owner has not recorded itself yet.
         const pid_t owner_tid = owner_tid_.load(std::memory_order_relaxed);
         if (owner_tid != 0) {
-            return std::make_pair(getpid(), owner_tid);
+            return LockOwner{getpid(), owner_tid};
         }
         if (mutex_.try_lock()) {
             mutex_.unlock();
             return std::nullopt;
         }
-        return std::make_pair(getpid(), pid_t{0});
+        return LockOwner{getpid(), 0};
     }
 
 private:
@@ -191,12 +191,11 @@ std::unique_lock<MutexInterface> LockManager::try_acquire_mutex(
         get_initialized_mutex(get_mutex_name(mutex_type, device_id, device_type)), std::try_to_lock);
 }
 
-std::optional<std::pair<pid_t, pid_t>> LockManager::probe_mutex(MutexType mutex_type) {
+std::optional<LockOwner> LockManager::probe_mutex(MutexType mutex_type) {
     return get_initialized_mutex(MUTEX_TYPE_TO_STRING.at(mutex_type)).probe();
 }
 
-std::optional<std::pair<pid_t, pid_t>> LockManager::probe_mutex(
-    MutexType mutex_type, int device_id, IODeviceType device_type) {
+std::optional<LockOwner> LockManager::probe_mutex(MutexType mutex_type, int device_id, IODeviceType device_type) {
     return get_initialized_mutex(get_mutex_name(mutex_type, device_id, device_type)).probe();
 }
 

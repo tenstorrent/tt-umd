@@ -143,8 +143,8 @@ TEST_P(TestLockManagerPrivateDevice, LockExcludesAnotherThread) {
             const auto owner =
                 LockManager::probe_mutex(MutexType::MEM_BARRIER, param.exclusion_device_id, param.device_type);
             ASSERT_TRUE(owner.has_value()) << "probe_mutex() should report the lock as held";
-            EXPECT_EQ(owner->first, getpid()) << "The lock should be reported as held by this process";
-            EXPECT_EQ(owner->second, holder_tid) << "The lock should be reported as held by the thread that took it";
+            EXPECT_EQ(owner->pid, getpid()) << "The lock should be reported as held by this process";
+            EXPECT_EQ(owner->tid, holder_tid) << "The lock should be reported as held by the thread that took it";
         });
         contender.join();
     }
@@ -211,7 +211,7 @@ TEST(TestLockManager, PrivatePcieLockNeedsNoKmdDevice) {
         EXPECT_TRUE(lock.owns_lock());
     }
 
-    std::optional<std::pair<pid_t, pid_t>> owner;
+    std::optional<LockOwner> owner;
     ASSERT_NO_THROW(owner = LockManager::probe_mutex(MutexType::ARC_MSG, 273, IODeviceType::PCIe));
     EXPECT_FALSE(owner.has_value()) << "The released lock should be reported as free";
 }

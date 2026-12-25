@@ -9,7 +9,6 @@
 #include <mutex>
 #include <optional>
 #include <string>
-#include <utility>
 #include <vector>
 
 #include "tt-umd-utils/mutex_interface.hpp"
@@ -97,9 +96,8 @@ public:
         MutexType mutex_type, int device_id, IODeviceType device_type);
 
     // Reports whether a mutex is currently held, as MutexInterface::probe() does.
-    static std::optional<std::pair<pid_t, pid_t>> probe_mutex(MutexType mutex_type);
-    static std::optional<std::pair<pid_t, pid_t>> probe_mutex(
-        MutexType mutex_type, int device_id, IODeviceType device_type);
+    static std::optional<LockOwner> probe_mutex(MutexType mutex_type);
+    static std::optional<LockOwner> probe_mutex(MutexType mutex_type, int device_id, IODeviceType device_type);
 
 private:
     // Locks backed by a shared memory RobustMutex, addressed by their name.

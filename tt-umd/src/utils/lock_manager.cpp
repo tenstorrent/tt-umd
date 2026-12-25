@@ -144,12 +144,11 @@ std::unique_lock<MutexInterface> LockManager::try_acquire_mutex(
         get_initialized_mutex(get_mutex_name(mutex_type, device_id, device_type)), std::try_to_lock);
 }
 
-std::optional<std::pair<pid_t, pid_t>> LockManager::probe_mutex(MutexType mutex_type) {
+std::optional<LockOwner> LockManager::probe_mutex(MutexType mutex_type) {
     return probe_robust_mutex(MUTEX_TYPE_TO_STRING.at(mutex_type));
 }
 
-std::optional<std::pair<pid_t, pid_t>> LockManager::probe_mutex(
-    MutexType mutex_type, int device_id, IODeviceType device_type) {
+std::optional<LockOwner> LockManager::probe_mutex(MutexType mutex_type, int device_id, IODeviceType device_type) {
     if (device_type == IODeviceType::PCIe) {
         return probe_kmd_mutex(mutex_type, device_id);
     }
@@ -164,7 +163,7 @@ std::unique_lock<MutexInterface> LockManager::acquire_robust_mutex(const std::st
     return std::unique_lock(get_initialized_mutex(mutex_name));
 }
 
-std::optional<std::pair<pid_t, pid_t>> LockManager::probe_robust_mutex(const std::string& mutex_name) {
+std::optional<LockOwner> LockManager::probe_robust_mutex(const std::string& mutex_name) {
     return get_initialized_mutex(mutex_name).probe();
 }
 
@@ -178,7 +177,7 @@ std::unique_lock<MutexInterface> LockManager::acquire_kmd_mutex(MutexType mutex_
     return std::unique_lock(get_initialized_mutex(get_mutex_name(mutex_type, pci_device_num, IODeviceType::PCIe)));
 }
 
-std::optional<std::pair<pid_t, pid_t>> LockManager::probe_kmd_mutex(MutexType mutex_type, int pci_device_num) {
+std::optional<LockOwner> LockManager::probe_kmd_mutex(MutexType mutex_type, int pci_device_num) {
     return get_initialized_mutex(get_mutex_name(mutex_type, pci_device_num, IODeviceType::PCIe)).probe();
 }
 

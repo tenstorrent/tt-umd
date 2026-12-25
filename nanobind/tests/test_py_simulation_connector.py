@@ -8,6 +8,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import tt_umd
 
@@ -46,8 +47,24 @@ def allocate_in_an_exited_process():
     return Path(output.splitlines()[-1])
 
 
+class IsolatedTempDirectoryTestCase(unittest.TestCase):
+    """Points TMPDIR at a fresh directory for each test.
+
+    The per-user server namespace lives in the temp dir, so this gives each test its own: a
+    concurrent UMD process neither sees its servers nor sweeps them away.
+    Child processes inherit it.
+    """
+
+    def setUp(self):
+        directory = tempfile.mkdtemp(prefix="tt-umd-test-")
+        self.addCleanup(shutil.rmtree, directory, ignore_errors=True)
+        patcher = mock.patch.dict(os.environ, {"TMPDIR": directory})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+
 @unittest.skipUnless(SIMULATION_BUILT, "UMD was built without simulation support")
-class TestSimulationConnector(unittest.TestCase):
+class TestSimulationConnector(IsolatedTempDirectoryTestCase):
     def test_role_for_directory_without_sockets_is_host(self):
         with tempfile.TemporaryDirectory() as directory:
             self.assertEqual(
@@ -126,7 +143,7 @@ class TestSimulationConnector(unittest.TestCase):
 
 @unittest.skipUnless(SIMULATION_BUILT, "UMD was built without simulation support")
 @unittest.skipUnless(os.environ.get("TT_UMD_SIMULATOR"), "TT_UMD_SIMULATOR is not set")
-class TestSimulationConnectorAgainstSimulator(unittest.TestCase):
+class TestSimulationConnectorAgainstSimulator(IsolatedTempDirectoryTestCase):
     """Mirrors tests/api/test_simulation_connector.cpp; needs a real simulator build."""
 
     def test_host_serves_a_socket_a_client_can_attach_to(self):

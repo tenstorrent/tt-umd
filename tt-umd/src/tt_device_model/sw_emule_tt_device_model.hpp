@@ -21,7 +21,7 @@ class SocDescriptor;
 
 // Model for a chip tt-emule emulates in this process. It owns the emulated memory, which the protocol and the IO
 // windows reach directly, and host memory laid out as a simulated device's. Built only from sources every UMD build
-// has, so an emule build does not need TT_UMD_BUILD_SIMULATION.
+// has, so an emule build does not need simulation support.
 class SWEmuleTTDeviceModel final : public TTDeviceModel {
 public:
     SWEmuleTTDeviceModel(

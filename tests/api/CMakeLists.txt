@@ -38,6 +38,7 @@ else()
     list(APPEND API_TESTS_SRCS test_topology_discovery_without_simulation.cpp)
     list(APPEND API_TESTS_SRCS test_simulator_info_without_simulation.cpp)
     list(APPEND API_TESTS_SRCS test_simulation_connector_without_simulation.cpp)
+    list(APPEND API_TESTS_SRCS test_cluster_without_simulation.cpp)
 endif()
 
 add_executable(api_tests ${API_TESTS_SRCS})

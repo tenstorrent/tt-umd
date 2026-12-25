@@ -210,7 +210,7 @@ jobs:
           # x32 is the 6U Galaxy simulator (32 chips, all MMIO). Its topology is baked into the .so and
           # UMD discovers all 32 chips from the image's PCIe endpoints, so no cluster descriptor is given.
 
-      - name: Build UMD api_tests, microbenchmark, sim_server and Python bindings with simulation support
+      - name: Build UMD tests, microbenchmark, sim_server and Python bindings with simulation support
         # Build presets are looked up in the current directory, so run from the UMD checkout.
         working-directory: tt-metal/tt_metal/third_party/umd
         run: |
@@ -220,7 +220,7 @@ jobs:
           # sim_server is the simulation-gated tool; this is the only lane that builds it (build-tests
           # builds the tools with simulation OFF, which excludes it).
           cmake --build --preset simulation-tools-python \
-            --target api_tests umd_microbenchmark sim_server nanobind_tt_umd
+            --target api_tests unit_tests_wormhole umd_microbenchmark sim_server nanobind_tt_umd
 
       # Exercises the tool, not just its build: a single-chip simulator ships no cluster_descriptor.yaml,
       # which is the case where a host with no chips would serve no sockets and still look like it started.
@@ -381,6 +381,14 @@ jobs:
           TT_UMD_SIMULATOR: ${{ github.workspace }}/sim_bh/libttsim.so
         run: |
           tt-metal/tt_metal/third_party/umd/build/test/umd/api/api_tests --gtest_filter="TestRiscProgram.*"
+
+      - name: Run UMD ClusterWH tests on tt-sim wormhole
+        timeout-minutes: 2
+        env:
+          TT_UMD_SIMULATOR: ${{ github.workspace }}/sim_wh/libttsim.so
+        run: |
+          tt-metal/tt_metal/third_party/umd/build/test/umd/wormhole_b0/unit_tests \
+            --gtest_filter="ClusterWH.HarvestingRuntime:ClusterWH.MultiThreadedMemBar:ClusterWH.LargeAddressTlb"
 
       - name: Run UMD TTSimDeviceIOFixture on tt-sim wormhole
         timeout-minutes: 1

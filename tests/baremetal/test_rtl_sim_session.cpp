@@ -26,12 +26,16 @@
 #include <string>
 #include <thread>
 #include <tuple>
+#include <utility>
 #include <vector>
 
+#include "simulation/simulation_server_socket.hpp"
 #include "simulation_device_generated.h"
 #include "tests/test_utils/fetch_local_files.hpp"
 #include "tt-umd/simulation/rtl_sim_communicator.hpp"
 #include "tt-umd/simulation/rtl_sim_session.hpp"
+#include "tt-umd/simulation/simulation_client.hpp"
+#include "tt-umd/simulation/simulation_device_identity.hpp"
 #include "tt-umd/simulation/simulation_host.hpp"
 #include "tt-umd/soc_arch_descriptor.hpp"
 #include "tt-umd/soc_descriptor.hpp"
@@ -40,6 +44,7 @@
 #include "tt-umd/types/core_coordinates.hpp"
 #include "tt-umd/types/io_window_config.hpp"
 #include "tt-umd/types/noc_id.hpp"
+#include "tt-umd/types/risc_type.hpp"
 #include "tt-umd/types/xy_pair.hpp"
 #include "tt_device/protocol/rtl_sim_protocol.hpp"
 #include "tt_device/simulation_device_factory_internal.hpp"
@@ -94,7 +99,8 @@ public:
     MockRemote& operator=(const MockRemote&) = delete;
 
     // Takes one message, waiting up to @p timeout_ms: answers a read, over the NOC or SMN, with
-    // expected_word()s and counts an exit in @p exits. Returns the message's command, or nullopt if none came.
+    // expected_word()s, counts an exit in @p exits and records every command with the core it names in
+    // received(). Returns the message's command, or nullopt if none came.
     std::optional<DEVICE_COMMAND> answer_one(int timeout_ms, std::atomic<int>& exits) {
         void* buf = nullptr;
         size_t size = 0;
@@ -104,6 +110,9 @@ public:
         }
         const DeviceRequestResponse* request = GetDeviceRequestResponse(buf);
         const DEVICE_COMMAND command = request->command();
+        received_.emplace_back(
+            command,
+            request->core() == nullptr ? tt_xy_pair(0, 0) : tt_xy_pair(request->core()->x(), request->core()->y()));
         if (command == DEVICE_COMMAND_EXIT) {
             exits++;
         } else if (command == DEVICE_COMMAND_READ || command == DEVICE_COMMAND_SMN_READ) {
@@ -135,8 +144,12 @@ public:
         return message;
     }
 
+    // Read only once the thread calling answer_one() has stopped.
+    const std::vector<std::pair<DEVICE_COMMAND, tt_xy_pair>>& received() const { return received_; }
+
 private:
     nng_socket socket_;
+    std::vector<std::pair<DEVICE_COMMAND, tt_xy_pair>> received_;
 };
 
 class RtlSimSessionTest : public ::testing::Test {
@@ -660,6 +673,152 @@ INSTANTIATE_TEST_SUITE_P(
     MissingOrWrong,
     RtlSimSessionFlatAddressTest,
     ::testing::Values(std::nullopt, std::optional<uint64_t>(0x10'4000'0000)));
+
+// A Blackhole device over the mock remote, with the 2x2 descriptor of the Blackhole RTL simulator, which has no
+// NOC1 tables. The simulator injects host accesses on NOC0 only, so an access made over NOC1 has to reach it
+// with the tile's NOC0 coordinate: Tensix NOC0 (0, 1) is NOC1 (1, 0), and NOC0 (1, 0) is the DRAM tile. The mock
+// answers a read of core (0, 1) with 0x01xx'xxxx and of core (1, 0) with 0x10xx'xxxx.
+class RtlSimBlackholeNoc1Test : public RtlSimSessionTest {
+protected:
+    void SetUp() override {
+        RtlSimSessionTest::SetUp();
+        const std::string address = add_socket("ut_a");
+        session_ = std::make_shared<RtlSimSession>(dir_, std::vector<std::string>{}, /*launch_simulator=*/false);
+        const SocDescriptor soc_descriptor(std::make_shared<SocArchDescriptor>(
+            test_utils::get_soc_desc_path("blackhole_simulation_1x2_no_noc1.yaml")));
+        device_ = create_rtl_sim_tt_device(
+            session_, RtlSimDeviceAccess{IpDeviceId{0}, {{AccessPointId{0}, "ut_a"}}}, dir_, soc_descriptor, 0);
+
+        std::thread dialer([&] { remote_ = std::make_unique<MockRemote>(address, DEVICE_COMMAND_EXIT); });
+        session_->start(std::chrono::milliseconds(10'000));
+        dialer.join();
+        server_ = std::thread([this] {
+            while (serving_.load()) {
+                remote_->answer_one(50, exits_);
+            }
+        });
+    }
+
+    void TearDown() override {
+        identity_client_.reset();
+        stop_serving();
+        device_.reset();
+        RtlSimSessionTest::TearDown();
+    }
+
+    // A client device attached to the host's socket, as a process sharing the simulator would open it.
+    std::unique_ptr<TTDevice> attach_client_device() {
+        const std::filesystem::path socket_path = dir_ / "chip.sock";
+        get_rtl_sim_protocol(*device_)->adopt_socket(
+            SimulationServerSocket::create(socket_path), device_->get_soc_descriptor(), "");
+        identity_client_ = std::make_unique<SimulationClient>(socket_path);
+        identity_client_->attach();
+        return create_rtl_sim_client_tt_device(
+            0, std::make_unique<SimulationClient>(socket_path), fetch_device_info_from_host(*identity_client_));
+    }
+
+    // Every command the remote received, with the core it named.
+    const std::vector<std::pair<DEVICE_COMMAND, tt_xy_pair>>& stop_serving() {
+        serving_.store(false);
+        if (server_.joinable()) {
+            server_.join();
+        }
+        return remote_->received();
+    }
+
+    // The remote serves the socket in order and answers only reads, so once this read returns it has recorded every
+    // command sent before it, the unanswered writes and resets included.
+    void wait_for_remote() {
+        uint32_t value = 0;
+        device_->read_data(&value, tensix_, 0x1000, sizeof(value));
+    }
+
+    const CoreCoord tensix_ = CoreCoord(0, 1, CoreType::TENSIX, CoordSystem::NOC0);
+    std::shared_ptr<RtlSimSession> session_;
+    std::unique_ptr<MockRemote> remote_;
+    std::unique_ptr<TTDevice> device_;
+    std::unique_ptr<SimulationClient> identity_client_;
+    std::atomic<bool> serving_{true};
+    std::atomic<int> exits_{0};
+    std::thread server_;
+};
+
+// Reads and writes over either NOC reach the same Tensix tile, NOC0 (0, 1), never the DRAM tile at NOC0 (1, 0).
+class RtlSimBlackholeNocAccessTest : public RtlSimBlackholeNoc1Test, public ::testing::WithParamInterface<NocId> {};
+
+TEST_P(RtlSimBlackholeNocAccessTest, ReadReachesTheTileAtItsNoc0Coordinate) {
+    std::array<uint32_t, 4> data{};
+    device_->read_data(data.data(), tensix_, 0x1000, sizeof(data), GetParam());
+
+    EXPECT_EQ(data, (std::array<uint32_t, 4>{0x0100'1000, 0x0100'1004, 0x0100'1008, 0x0100'100C}));
+}
+
+TEST_P(RtlSimBlackholeNocAccessTest, WriteReachesTheTileAtItsNoc0Coordinate) {
+    const std::array<uint32_t, 4> data{1, 2, 3, 4};
+    device_->write_data(data.data(), tensix_, 0x1000, sizeof(data), GetParam());
+    wait_for_remote();
+
+    const auto& received = stop_serving();
+    EXPECT_THAT(received, ::testing::Contains(std::make_pair(DEVICE_COMMAND_WRITE, tt_xy_pair(0, 1))));
+    EXPECT_THAT(received, ::testing::Not(::testing::Contains(std::make_pair(DEVICE_COMMAND_WRITE, tt_xy_pair(1, 0)))));
+}
+
+// A range write over either NOC reaches both Tensix tiles of the grid, NOC0 (0, 1) and (1, 1), and no other tile.
+TEST_P(RtlSimBlackholeNocAccessTest, RangeWriteReachesEveryTensixInTheRange) {
+    const uint32_t data = 0x1234'5678;
+    device_->write_to_core_range(
+        &data,
+        sizeof(data),
+        CoreCoord(0, 1, CoreType::TENSIX, CoordSystem::NOC0),
+        CoreCoord(1, 1, CoreType::TENSIX, CoordSystem::NOC0),
+        0x1000,
+        GetParam());
+    wait_for_remote();
+
+    const auto& received = stop_serving();
+    EXPECT_THAT(received, ::testing::Contains(std::make_pair(DEVICE_COMMAND_WRITE, tt_xy_pair(0, 1))));
+    EXPECT_THAT(received, ::testing::Contains(std::make_pair(DEVICE_COMMAND_WRITE, tt_xy_pair(1, 1))));
+    EXPECT_THAT(received, ::testing::Not(::testing::Contains(std::make_pair(DEVICE_COMMAND_WRITE, tt_xy_pair(1, 0)))));
+    EXPECT_THAT(received, ::testing::Not(::testing::Contains(std::make_pair(DEVICE_COMMAND_WRITE, tt_xy_pair(0, 0)))));
+}
+
+// A client device attached to the host's socket: its write over either NOC reaches the tile the host's own write
+// would, Tensix NOC0 (0, 1), never the DRAM tile at NOC0 (1, 0).
+TEST_P(RtlSimBlackholeNocAccessTest, ClientWriteReachesTheTileAtItsNoc0Coordinate) {
+    const std::unique_ptr<TTDevice> client_device = attach_client_device();
+
+    const std::array<uint32_t, 4> data{1, 2, 3, 4};
+    client_device->write_data(data.data(), tensix_, 0x1000, sizeof(data), GetParam());
+    wait_for_remote();
+
+    const auto& received = stop_serving();
+    EXPECT_THAT(received, ::testing::Contains(std::make_pair(DEVICE_COMMAND_WRITE, tt_xy_pair(0, 1))));
+    EXPECT_THAT(received, ::testing::Not(::testing::Contains(std::make_pair(DEVICE_COMMAND_WRITE, tt_xy_pair(1, 0)))));
+}
+
+// A client device's read over either NOC returns what the host's own read would: Tensix NOC0 (0, 1)'s data.
+TEST_P(RtlSimBlackholeNocAccessTest, ClientReadReachesTheTileAtItsNoc0Coordinate) {
+    const std::unique_ptr<TTDevice> client_device = attach_client_device();
+
+    std::array<uint32_t, 4> data{};
+    client_device->read_data(data.data(), tensix_, 0x1000, sizeof(data), GetParam());
+
+    EXPECT_EQ(data, (std::array<uint32_t, 4>{0x0100'1000, 0x0100'1004, 0x0100'1008, 0x0100'100C}));
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    BothNocs,
+    RtlSimBlackholeNocAccessTest,
+    ::testing::Values(NocId::NOC0, NocId::NOC1),
+    [](const ::testing::TestParamInfo<NocId>& info) { return info.param == NocId::NOC0 ? "Noc0" : "Noc1"; });
+
+TEST_F(RtlSimBlackholeNoc1Test, DeassertRiscResetOverNoc1) {
+    EXPECT_NO_THROW(device_->deassert_risc_reset(tensix_, RiscType::ALL, /*staggered_start=*/false, NocId::NOC1));
+    wait_for_remote();
+
+    EXPECT_THAT(
+        stop_serving(), ::testing::Contains(::testing::Pair(DEVICE_COMMAND_ALL_TENSIX_RESET_DEASSERT, ::testing::_)));
+}
 
 // With grendel_qsr1, SMN writes and reads reach the Tensix at its package coordinate, (2, 2) past the soc
 // descriptor's; without a map, at the descriptor's.

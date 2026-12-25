@@ -156,6 +156,11 @@ protected:
     // Post-read clocking hook.
     virtual void after_read() {}
 
+    // The coordinate a client request carries for core, which arrives resolved for the thread-selected NOC. The
+    // request carries no NOC and the host serves it on NOC0 (tenstorrent/tt-umd#3780), so it has to name the tile by
+    // its NOC0 coordinate. Accepts only NOC0 unless the backend can map the selected NOC's coordinate to NOC0's.
+    virtual tt_xy_pair client_request_core(tt_xy_pair core);
+
     tt::ARCH arch_;
     std::shared_ptr<SimulationTlbAllocator> tlb_allocator_;
     std::unique_ptr<IoWindow> cached_tlb_window_ = nullptr;

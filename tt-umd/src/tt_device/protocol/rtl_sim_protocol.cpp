@@ -13,6 +13,7 @@
 
 #include "pcie/rtl_sim_tlb_handle.hpp"
 #include "pcie/rtl_sim_tlb_window.hpp"
+#include "simulation/rtl_sim_wire_core.hpp"
 #include "simulation/word_access.hpp"
 #include "system_memory/simulation_sysmem_manager.hpp"
 #include "tt-umd-utils/internal/host.hpp"
@@ -330,6 +331,13 @@ bool RtlSimProtocol::should_use_cached_tlb_window() {
     // A global address already names its destination, so the dummy window Quasar would allocate to
     // carry that coordinate in tlb_data has nothing left to carry.
     return !global_address_mode_;
+}
+
+tt_xy_pair RtlSimProtocol::client_request_core(tt_xy_pair core) {
+    if (get_selected_noc_id() == NocId::NOC1) {
+        return rtl_sim_wire_core(&soc_descriptor_, core, NocId::NOC1);
+    }
+    return SimulationProtocol::client_request_core(core);
 }
 
 void RtlSimProtocol::initialize_backend() {

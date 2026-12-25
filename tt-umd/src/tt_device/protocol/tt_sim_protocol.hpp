@@ -48,7 +48,9 @@ public:
         std::optional<uint32_t> pci_bdf = std::nullopt);
 
     // Client mode: this process does not own a simulator (.so); every access goes to a remote host through client.
-    TTSimProtocol(tt::ARCH arch, std::unique_ptr<SimulationClient> client);
+    // simulator_directory is the simulator the host reports it runs.
+    TTSimProtocol(
+        tt::ARCH arch, const std::filesystem::path& simulator_directory, std::unique_ptr<SimulationClient> client);
 
     ~TTSimProtocol() override;
 

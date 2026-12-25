@@ -801,6 +801,19 @@ std::optional<ChipId> SimulationServerSocket::chip_id_from_socket_path(const std
     return static_cast<ChipId>(chip_id);
 }
 
+void SimulationServerSocket::assert_directory_readable(const std::filesystem::path& directory) {
+    std::error_code ec;
+    std::filesystem::directory_iterator listing(directory, ec);
+    UMD_ASSERT(
+        !ec,
+        error::RuntimeError,
+        fmt::format(
+            "Cannot read simulator directory {}: {}. A simulation server directory is private to the user who "
+            "started the server.",
+            directory.string(),
+            ec.message()));
+}
+
 std::map<ChipId, std::filesystem::path> SimulationServerSocket::sockets_in_directory(
     const std::filesystem::path& directory) {
     std::map<ChipId, std::filesystem::path> sockets;

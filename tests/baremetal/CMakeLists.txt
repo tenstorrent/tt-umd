@@ -30,6 +30,7 @@ set(BAREMETAL_TESTS_SRCS
     test_extended_board_id.cpp
     test_firmware_capabilities_bh.cpp
     test_blackhole_arc_message_queue.cpp
+    test_quasar_smc_message_queue.cpp
     test_register_access.cpp
     test_device_protocol.cpp
     # SimulationServerSocket and SimulationClient have no simulation deps (always compiled), so

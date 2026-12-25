@@ -22,9 +22,10 @@ class SocArchDescriptor;
  * Quasar is reached through the kernel driver's scalar accesses rather than through a mapped
  * translation window, so this model supplies a protocol built on those and declares the rest of
  * the transport interfaces absent. It is deliberately the smallest model that TTDevice can be
- * driven through: no BAR access, no DMA engine, no hang detection and no firmware lifecycle,
- * because the driver exposes none of them for this architecture yet. The one firmware-published
- * state it reads is the SMC firmware's telemetry table.
+ * driven through: no BAR access, no DMA engine and no hang detection, because the driver exposes
+ * none of them for this architecture yet. The firmware is reached through the same scalar accesses
+ * and offers messaging only; the one firmware-published state the model reads is the SMC
+ * firmware's telemetry table.
  */
 class GrendelTTDeviceModel : public TTDeviceModel {
 public:

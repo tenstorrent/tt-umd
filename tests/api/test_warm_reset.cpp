@@ -43,6 +43,7 @@
 #include "tt-umd/types/core_coordinates.hpp"
 #include "tt-umd/types/risc_type.hpp"
 #include "tt-umd/types/xy_pair.hpp"
+#include "tt-umd/utils/kmd_mutex.hpp"
 
 using namespace tt;
 using namespace tt::umd;
@@ -181,6 +182,45 @@ TEST(WarmResetTest, ClusterWarmReset) {
             ASSERT_EQ(data, readback_data);
         }
     }
+}
+
+// A reset leaves a KMD lock recorded against the stale handle that held it, and only closing that handle gives it
+// back. Probing through that handle after the reset must therefore leave the lock held.
+TEST(WarmResetTest, KmdLockProbedAfterResetStaysHeld) {
+    if constexpr (utils::is_arm_platform()) {
+        if (!utils::is_ampereone()) {
+            GTEST_SKIP() << "Warm reset is not supported on this ARM platform.";
+        }
+    }
+    {
+        std::unique_ptr<Cluster> cluster = test_utils::make_default_test_cluster();
+        if (cluster->get_target_device_ids().empty()) {
+            GTEST_SKIP() << "No chips present on the system.";
+        }
+        if (is_galaxy_configuration(cluster.get())) {
+            GTEST_SKIP() << "Skipping test calling warm_reset() on Galaxy configurations.";
+        }
+    }
+
+    // Test-only index, kept away from the ones UMD takes on a real device.
+    constexpr uint8_t TEST_KMD_LOCK_INDEX = 33;
+    const int device_num = PCIDevice::enumerate_devices().front();
+
+    KmdMutex holder(device_num, TEST_KMD_LOCK_INDEX);
+    holder.initialize();
+    ASSERT_TRUE(holder.try_lock());
+
+    ASSERT_TRUE(WarmResetWithRecovery::warm_reset()) << "Warm reset failed";
+
+    EXPECT_TRUE(holder.probe().has_value()) << "The lock held across the reset was reported as free";
+
+    KmdMutex contender(device_num, TEST_KMD_LOCK_INDEX);
+    contender.initialize();
+    EXPECT_FALSE(contender.try_lock()) << "Probing after the reset gave the lock back";
+
+    holder.unlock();
+    EXPECT_TRUE(contender.try_lock()) << "Unlocking after the reset did not give the lock back";
+    contender.unlock();
 }
 
 // The *_WITH_UNMATCHED methods append entries that name no device to the request; those entries are skipped and the

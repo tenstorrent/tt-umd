@@ -39,13 +39,6 @@ std::unique_ptr<SimulationSysmemManager> make_sysmem_manager(int num_host_mem_ch
     return std::make_unique<SimulationSysmemManager>(num_host_mem_channels, arch, static_cast<uint32_t>(chip_id));
 }
 
-// The TTSim protocol serves multicast clipped to the device's Tensix grid, which only the device's SoC descriptor
-// knows, so it is handed over once the device has one.
-std::unique_ptr<TTDevice> with_soc_descriptor_on_protocol(std::unique_ptr<TTDevice> device) {
-    get_tt_sim_protocol(*device)->set_soc_descriptor(&device->get_soc_descriptor());
-    return device;
-}
-
 std::unique_ptr<TTDevice> create_rtl_sim_tt_device(
     std::unique_ptr<RtlSimProtocol> protocol,
     const SocDescriptor &soc_descriptor,
@@ -79,7 +72,7 @@ std::unique_ptr<TTDevice> create_tt_sim_tt_device(
         make_sysmem_manager(num_host_mem_channels, arch, chip_id),
         soc_arch_descriptor));
     device->init_device();
-    return with_soc_descriptor_on_protocol(std::move(device));
+    return device;
 }
 
 std::unique_ptr<TTDevice> create_tt_sim_client_tt_device(
@@ -93,12 +86,12 @@ std::unique_ptr<TTDevice> create_tt_sim_client_tt_device(
     // The connector already fetched the device identity over the socket (it needed the backend type
     // to pick this device); build the SoC descriptor from it -- a client does not read a local build.
     const SocDescriptor soc_descriptor = build_soc_descriptor(device_info);
-    return with_soc_descriptor_on_protocol(create_tt_device_with_soc_descriptor(
+    return create_tt_device_with_soc_descriptor(
         std::make_unique<SimulationTTDeviceModel>(
             std::make_unique<TTSimProtocol>(soc_descriptor.get_arch(), device_info.simulator_path, std::move(client)),
             soc_descriptor,
             /*sysmem_manager=*/nullptr),
-        soc_descriptor));
+        soc_descriptor);
 }
 
 TTSimProtocol *get_tt_sim_protocol(TTDevice &device) {
@@ -171,12 +164,12 @@ std::unique_ptr<TTDevice> open_simulation_tt_device(
     size_t num_chips,
     int num_host_mem_channels) {
     if (simulator_directory.extension() == ".so") {
-        return with_soc_descriptor_on_protocol(create_tt_device_with_soc_descriptor(
+        return create_tt_device_with_soc_descriptor(
             std::make_unique<SimulationTTDeviceModel>(
                 std::make_unique<TTSimProtocol>(simulator_directory, soc_descriptor.get_arch(), chip_id, num_chips),
                 soc_descriptor,
                 make_sysmem_manager(num_host_mem_channels, soc_descriptor.get_arch(), chip_id)),
-            soc_descriptor));
+            soc_descriptor);
     }
     return create_rtl_sim_tt_device(simulator_directory, soc_descriptor, chip_id, num_host_mem_channels);
 }

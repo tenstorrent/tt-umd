@@ -6,7 +6,6 @@
 
 #include <fmt/format.h>
 
-#include <algorithm>
 #include <limits>
 #include <mutex>
 #include <tt-logger/tt-logger.hpp>
@@ -20,7 +19,6 @@
 #include "system_memory/simulation_sysmem_manager.hpp"
 #include "tt-kmd-lib/pci_ids.h"
 #include "tt-umd/simulation/tt_sim_communicator.hpp"
-#include "tt-umd/soc_descriptor.hpp"
 #include "tt-umd/types/arch.hpp"
 #include "tt-umd/types/noc_id.hpp"
 #include "tt-umd/utils/error.hpp"
@@ -191,31 +189,18 @@ void TTSimProtocol::tile_write_bytes(tt_xy_pair core, uint64_t addr, const void*
         static_cast<uint32_t>(core.x), static_cast<uint32_t>(core.y), addr, mem_ptr, static_cast<uint32_t>(size));
 }
 
-void TTSimProtocol::set_soc_descriptor(const SocDescriptor* soc_descriptor) { soc_descriptor_ = soc_descriptor; }
-
 bool TTSimProtocol::write_to_core_range(
     const void* src, tt_xy_pair core_start, tt_xy_pair core_end, uint64_t addr, size_t size, NocId noc_id) {
     // Without a TLB window there is no NOC multicast to reach, so the caller emulates it.
-    if (!uses_cached_tlb_window() || soc_descriptor_ == nullptr) {
+    if (!uses_cached_tlb_window()) {
         return false;
     }
     if (is_device_closed()) {
         return true;
     }
-    // Silicon delivers a multicast to Tensix cores only, while TTSim rejects a rectangle reaching past the
-    // Tensix grid. Clipping the rectangle to that grid gives TTSim the cores silicon would write.
-    const auto [tensix_first, tensix_last] = soc_descriptor_->get_bounding_rectangle();
-    const tt_xy_pair clipped_start = {
-        std::max(std::min(core_start.x, core_end.x), tensix_first.x),
-        std::max(std::min(core_start.y, core_end.y), tensix_first.y)};
-    const tt_xy_pair clipped_end = {
-        std::min(std::max(core_start.x, core_end.x), tensix_last.x),
-        std::min(std::max(core_start.y, core_end.y), tensix_last.y)};
-    if (clipped_start.x > clipped_end.x || clipped_start.y > clipped_end.y) {
-        return true;
-    }
+    // The rectangle reaches TTSim as given, as it reaches silicon, so TTSim flags a caller's out-of-contract one.
     std::lock_guard<std::recursive_mutex> lock(get_device_lock());
-    noc_multicast_write_reconfigure(*cached_tlb_window_, src, size, clipped_start, clipped_end, addr, noc_id);
+    noc_multicast_write_reconfigure(*cached_tlb_window_, src, size, core_start, core_end, addr, noc_id);
     return true;
 }
 

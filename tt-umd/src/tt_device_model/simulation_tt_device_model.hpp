@@ -10,6 +10,7 @@
 #include "system_memory/simulation_sysmem_manager.hpp"
 #include "tt-umd/tt_device_model/tt_device_model.hpp"
 #include "tt-umd/types/arch.hpp"
+#include "tt-umd/types/cluster_descriptor_types.hpp"
 
 namespace tt::umd {
 
@@ -42,7 +43,8 @@ public:
         std::unique_ptr<TTSimProtocol> protocol,
         tt::ARCH arch,
         std::unique_ptr<SimulationSysmemManager> sysmem_manager,
-        const std::shared_ptr<SocArchDescriptor> &soc_arch_descriptor);
+        const std::shared_ptr<SocArchDescriptor> &soc_arch_descriptor,
+        const ChipInfo &built_chip_info = {});
 
     // An RTL simulation chip over protocol, which this brings up. The architecture descriptor comes from the
     // simulator's own SoC descriptor YAML when it exists, and from the architecture's constants otherwise.
@@ -104,6 +106,7 @@ private:
     // The components every simulated device has, whichever backend serves it.
     SimulationTTDeviceModel(
         tt::ARCH arch,
+        const ChipInfo &built_chip_info,
         std::unique_ptr<SimulationSysmemManager> sysmem_manager,
         const std::shared_ptr<SocArchDescriptor> &soc_arch_descriptor);
 

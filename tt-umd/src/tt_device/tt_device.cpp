@@ -477,13 +477,12 @@ void TTDevice::dma_write(const void *src, uint64_t dst_addr, size_t size, CoreCo
     if (is_remote()) {
         UMD_THROW(error::RuntimeError, "DMA write not supported for remote device.");
     }
-    // Returns true if DMA transfer succeeded, false if DMA is not available.
-    bool dma_success = get_dma_interface()->dma_write(src, dst_addr, size, resolve_coordinate(core, noc), noc);
-    if (dma_success) {
+    DmaInterface *dma_interface = model_->get_dma_interface();
+    if (dma_interface != nullptr && dma_interface->dma_write(src, dst_addr, size, resolve_coordinate(core, noc), noc)) {
         return;
     }
 
-    // DMA unavailable, fall back to regular write.
+    // No DMA, or DMA unavailable: plain write.
     write_data(src, core, dst_addr, size, noc);
 }
 
@@ -492,13 +491,12 @@ void TTDevice::dma_read(void *dst, uint64_t src_addr, size_t size, CoreCoord cor
     if (is_remote()) {
         UMD_THROW(error::RuntimeError, "DMA read from device not supported for remote device.");
     }
-    // Returns true if DMA transfer succeeded, false if DMA is not available.
-    bool dma_success = get_dma_interface()->dma_read(dst, src_addr, size, resolve_coordinate(core, noc), noc);
-    if (dma_success) {
+    DmaInterface *dma_interface = model_->get_dma_interface();
+    if (dma_interface != nullptr && dma_interface->dma_read(dst, src_addr, size, resolve_coordinate(core, noc), noc)) {
         return;
     }
 
-    // DMA unavailable, fall back to regular read.
+    // No DMA, or DMA unavailable: plain read.
     read_data(dst, core, src_addr, size, noc);
 }
 
@@ -508,15 +506,14 @@ void TTDevice::dma_write_to_core_range(
     if (is_remote()) {
         UMD_THROW(error::RuntimeError, "DMA write to core range not supported for remote device.");
     }
-    // Returns true if DMA transfer succeeded, false if DMA is not available.
-    bool dma_success = get_dma_interface()->dma_multicast_write(
-        src, dst_addr, size, resolve_coordinate(core_start, noc), resolve_coordinate(core_end, noc), noc);
-
-    if (dma_success) {
+    DmaInterface *dma_interface = model_->get_dma_interface();
+    if (dma_interface != nullptr &&
+        dma_interface->dma_multicast_write(
+            src, dst_addr, size, resolve_coordinate(core_start, noc), resolve_coordinate(core_end, noc), noc)) {
         return;
     }
 
-    // DMA unavailable, fall back to regular multicast write.
+    // No DMA, or DMA unavailable: plain multicast write.
     write_to_core_range(src, size, core_start, core_end, dst_addr, noc);
 }
 

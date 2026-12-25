@@ -56,6 +56,14 @@ std::shared_ptr<SocArchDescriptor> resolve(
     return resolve_soc_arch_descriptor(soc_descriptor.get_arch(), soc_arch_descriptor);
 }
 
+// The chip a simulated device was built as, as far as its SoC descriptor records it.
+ChipInfo get_built_chip_info(const SocDescriptor &soc_descriptor) {
+    ChipInfo chip_info;
+    chip_info.noc_translation_enabled = soc_descriptor.noc_translation_enabled;
+    chip_info.harvesting_masks = soc_descriptor.harvesting_masks;
+    return chip_info;
+}
+
 // A simulator cannot hang the way a bus can: an access either reaches it in-process or throws. So
 // reporting healthy is accurate rather than a stub, and a detector must exist because a device
 // serving a PcieInterface is asked for one during startup.
@@ -106,14 +114,16 @@ SimulationTTDeviceModel::SimulationTTDeviceModel(
         std::move(protocol),
         soc_descriptor.get_arch(),
         std::move(sysmem_manager),
-        resolve(soc_descriptor, /*soc_arch_descriptor=*/nullptr)) {}
+        resolve(soc_descriptor, /*soc_arch_descriptor=*/nullptr),
+        get_built_chip_info(soc_descriptor)) {}
 
 SimulationTTDeviceModel::SimulationTTDeviceModel(
     std::unique_ptr<TTSimProtocol> protocol,
     tt::ARCH arch,
     std::unique_ptr<SimulationSysmemManager> sysmem_manager,
-    const std::shared_ptr<SocArchDescriptor> &soc_arch_descriptor) :
-    SimulationTTDeviceModel(arch, std::move(sysmem_manager), soc_arch_descriptor) {
+    const std::shared_ptr<SocArchDescriptor> &soc_arch_descriptor,
+    const ChipInfo &built_chip_info) :
+    SimulationTTDeviceModel(arch, built_chip_info, std::move(sysmem_manager), soc_arch_descriptor) {
     // Quasar holds its DM cores in reset with the bit cleared, which is all the register write
     // differs by between architectures.
     const bool inverted_reset_polarity = arch == tt::ARCH::QUASAR;
@@ -130,6 +140,7 @@ SimulationTTDeviceModel::SimulationTTDeviceModel(
     std::unique_ptr<SimulationSysmemManager> sysmem_manager) :
     SimulationTTDeviceModel(
         soc_descriptor.get_arch(),
+        get_built_chip_info(soc_descriptor),
         std::move(sysmem_manager),
         resolve(soc_descriptor, /*soc_arch_descriptor=*/nullptr)) {
     risc_reset_ = make_rtl_sim_risc_reset(*protocol, soc_descriptor);
@@ -140,6 +151,7 @@ SimulationTTDeviceModel::SimulationTTDeviceModel(
 
 SimulationTTDeviceModel::SimulationTTDeviceModel(
     tt::ARCH arch,
+    const ChipInfo &built_chip_info,
     std::unique_ptr<SimulationSysmemManager> sysmem_manager,
     const std::shared_ptr<SocArchDescriptor> &soc_arch_descriptor) :
     arch_(arch),
@@ -147,7 +159,7 @@ SimulationTTDeviceModel::SimulationTTDeviceModel(
     architecture_impl_(create_architecture_implementation(arch)),
     sysmem_manager_(std::move(sysmem_manager)),
     hang_detector_(std::make_unique<SimulationHangDetector>()) {
-    auto firmware = std::make_unique<SimulationDeviceFirmware>(arch);
+    auto firmware = std::make_unique<SimulationDeviceFirmware>(built_chip_info);
     auto *raw = firmware.get();
     info_provider_lookup_ = [raw]() { return raw->get_firmware_info_provider(); };
     device_firmware_ = std::move(firmware);

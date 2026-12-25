@@ -70,6 +70,8 @@ public:
 
     void grow_host_mem_channels(TTDevice& /*tt_device*/, int /*num_host_mem_channels*/) const override {}
 
+    const HostMemChannels* get_owned_host_mem_channels(TTDevice& /*tt_device*/) const override { return nullptr; }
+
     std::optional<DeviceConnection> get_device_connection(TTDevice& /*tt_device*/) const override {
         return std::nullopt;
     }

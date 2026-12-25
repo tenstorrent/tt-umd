@@ -423,7 +423,7 @@ void RobustMutex::unlock() {
     }
 }
 
-std::optional<std::pair<pid_t, pid_t>> RobustMutex::probe_lock(std::chrono::seconds timeout) {
+bool RobustMutex::try_lock_for(std::chrono::seconds timeout) {
     int lock_res;
 
     if (timeout.count() == 0) {
@@ -437,7 +437,7 @@ std::optional<std::pair<pid_t, pid_t>> RobustMutex::probe_lock(std::chrono::seco
 
     if (lock_res == 0) {
         record_acquisition();
-        return std::nullopt;
+        return true;
     } else if (lock_res == EOWNERDEAD) {
         // Previous owner crashed; recover the mutex so it can be used normally.
         int err = pthread_mutex_consistent(&(mutex_wrapper_ptr_->mutex));
@@ -448,13 +448,9 @@ std::optional<std::pair<pid_t, pid_t>> RobustMutex::probe_lock(std::chrono::seco
                     "pthread_mutex_consistent() failed for mutex {} errno: {}", mutex_name_, std::to_string(err)));
         }
         record_acquisition();
-        return std::nullopt;
+        return true;
     } else if (lock_res == EBUSY || lock_res == ETIMEDOUT) {
-        // Best-effort snapshot of the current owner; we do not hold the mutex here, so use relaxed
-        // atomic loads to avoid a data race with record_acquisition()/unlock() on the owner.
-        return std::make_pair(
-            __atomic_load_n(&mutex_wrapper_ptr_->owner_pid, __ATOMIC_RELAXED),
-            __atomic_load_n(&mutex_wrapper_ptr_->owner_tid, __ATOMIC_RELAXED));
+        return false;
     } else {
         UMD_THROW(
             error::RuntimeError,
@@ -465,17 +461,33 @@ std::optional<std::pair<pid_t, pid_t>> RobustMutex::probe_lock(std::chrono::seco
     }
 }
 
-bool RobustMutex::try_lock() { return !probe_lock(std::chrono::seconds(0)).has_value(); }
+std::pair<pid_t, pid_t> RobustMutex::read_owner() const {
+    // Relaxed atomic loads, since record_acquisition()/unlock() may be writing the owner concurrently.
+    return std::make_pair(
+        __atomic_load_n(&mutex_wrapper_ptr_->owner_pid, __ATOMIC_RELAXED),
+        __atomic_load_n(&mutex_wrapper_ptr_->owner_tid, __ATOMIC_RELAXED));
+}
+
+bool RobustMutex::try_lock() { return try_lock_for(std::chrono::seconds(0)); }
+
+std::optional<std::pair<pid_t, pid_t>> RobustMutex::probe() {
+    if (try_lock()) {
+        unlock();
+        return std::nullopt;
+    }
+    return read_owner();
+}
 
 void RobustMutex::lock() {
     // Use a 1-second timed attempt first so we can emit a warning when the lock is contended.
-    if (auto owner = probe_lock(std::chrono::seconds(1))) {
+    if (!try_lock_for(std::chrono::seconds(1))) {
+        auto [owner_pid, owner_tid] = read_owner();
         log_warning(
             LogUMD,
             "Waiting for lock '{}' which is currently held by thread TID: {}, PID: {}",
             mutex_name_,
-            owner->second,
-            owner->first);
+            owner_tid,
+            owner_pid);
 
         // Block indefinitely until the lock becomes available.
         int lock_res = pthread_mutex_lock(&(mutex_wrapper_ptr_->mutex));

@@ -6,7 +6,6 @@
 
 #include <sys/types.h>  // pid_t
 
-#include <chrono>
 #include <optional>
 #include <utility>
 
@@ -15,8 +14,8 @@ namespace tt::umd {
 // Common interface of UMD's locking backends, so that a lock can be guarded by whichever
 // backend suits it without its users having to know which one. See docs/LOCKING.md for how the
 // backends compare.
-// Implementations meet the C++ BasicLockable requirement, so they work with std::lock_guard and
-// std::unique_lock.
+// Implementations meet the C++ Lockable requirement, so they work with std::lock_guard and
+// std::unique_lock, including std::unique_lock's std::try_to_lock.
 //
 // What an implementation owes its callers, and what it does not:
 //   - The mutex is not recursive. A thread already holding it must not take it again.
@@ -41,11 +40,15 @@ public:
 
     virtual void lock() = 0;
 
+    // Takes the lock if it is free and returns right away either way. Returns whether it was taken.
+    virtual bool try_lock() = 0;
+
     virtual void unlock() = 0;
 
-    // Tries to acquire the lock, waiting up to timeout. Returns std::nullopt if the lock was acquired,
-    // otherwise the owning {pid, tid} if the backend can identify the owner, {0, 0} if it cannot.
-    virtual std::optional<std::pair<pid_t, pid_t>> probe_lock(std::chrono::seconds timeout) = 0;
+    // Reports whether the lock is held, and never leaves it held. Returns std::nullopt if it is free, otherwise the
+    // owning {pid, tid}, with 0 for whichever of the two the backend cannot identify. The answer can be stale by the
+    // time it is returned, so it is for inspecting a lock, not for deciding whether to take it: try_lock() does that.
+    virtual std::optional<std::pair<pid_t, pid_t>> probe() = 0;
 };
 
 }  // namespace tt::umd

@@ -76,24 +76,32 @@ public:
         mutex_.unlock();
     }
 
-    std::optional<std::pair<pid_t, pid_t>> probe_lock(std::chrono::seconds timeout) override {
-        if (mutex_.try_lock_for(timeout)) {
-            owner_tid_.store(current_tid(), std::memory_order_relaxed);
+    bool try_lock() override {
+        if (!mutex_.try_lock()) {
+            return false;
+        }
+        owner_tid_.store(current_tid(), std::memory_order_relaxed);
+        return true;
+    }
+
+    std::optional<std::pair<pid_t, pid_t>> probe() override {
+        // The owner's tid is published after it takes the lock and cleared before it releases it, so a recorded tid
+        // means held. A zero can still be a lock just taken whose owner has not recorded itself yet.
+        const pid_t owner_tid = owner_tid_.load(std::memory_order_relaxed);
+        if (owner_tid != 0) {
+            return std::make_pair(getpid(), owner_tid);
+        }
+        if (mutex_.try_lock()) {
+            mutex_.unlock();
             return std::nullopt;
         }
-        // Best effort: between the failed attempt and this read the owner may release the lock, or not have recorded
-        // its tid yet, and is then unknown.
-        const pid_t owner_tid = owner_tid_.load(std::memory_order_relaxed);
-        if (owner_tid == 0) {
-            return std::make_pair(pid_t{0}, pid_t{0});
-        }
-        return std::make_pair(getpid(), owner_tid);
+        return std::make_pair(getpid(), pid_t{0});
     }
 
 private:
     static pid_t current_tid() { return static_cast<pid_t>(::syscall(SYS_gettid)); }
 
-    std::timed_mutex mutex_;
+    std::mutex mutex_;
     std::atomic<pid_t> owner_tid_{0};
 };
 
@@ -134,15 +142,6 @@ void add_mutex(const std::string& mutex_name, std::unique_ptr<MutexInterface> mu
     // Another thread may have set the same lock up in the meantime, in which case theirs is the one in the registry and
     // ours is dropped here. Setting the same one up twice is harmless: every backend makes that safe.
     registry.mutexes.try_emplace(mutex_name, std::move(mutex));
-}
-
-// Probing has to acquire a free mutex to find out it was free, so release it again to keep probing a query.
-std::optional<std::pair<pid_t, pid_t>> probe_and_release(MutexInterface& mutex) {
-    std::optional<std::pair<pid_t, pid_t>> owner = mutex.probe_lock(std::chrono::seconds(0));
-    if (!owner.has_value()) {
-        mutex.unlock();
-    }
-    return owner;
 }
 
 // Looking a mutex up hands out a reference into the registry, which stays valid because entries are only ever added.
@@ -188,22 +187,17 @@ std::unique_lock<MutexInterface> LockManager::acquire_mutex(
 
 std::unique_lock<MutexInterface> LockManager::try_acquire_mutex(
     MutexType mutex_type, int device_id, IODeviceType device_type) {
-    MutexInterface& mutex = get_initialized_mutex(get_mutex_name(mutex_type, device_id, device_type));
-
-    // probe_lock() with no timeout is a non-blocking acquire: it takes a free lock, or reports the owner of a held one.
-    if (mutex.probe_lock(std::chrono::seconds(0)).has_value()) {
-        return std::unique_lock(mutex, std::defer_lock);
-    }
-    return std::unique_lock(mutex, std::adopt_lock);
+    return std::unique_lock(
+        get_initialized_mutex(get_mutex_name(mutex_type, device_id, device_type)), std::try_to_lock);
 }
 
 std::optional<std::pair<pid_t, pid_t>> LockManager::probe_mutex(MutexType mutex_type) {
-    return probe_and_release(get_initialized_mutex(MUTEX_TYPE_TO_STRING.at(mutex_type)));
+    return get_initialized_mutex(MUTEX_TYPE_TO_STRING.at(mutex_type)).probe();
 }
 
 std::optional<std::pair<pid_t, pid_t>> LockManager::probe_mutex(
     MutexType mutex_type, int device_id, IODeviceType device_type) {
-    return probe_and_release(get_initialized_mutex(get_mutex_name(mutex_type, device_id, device_type)));
+    return get_initialized_mutex(get_mutex_name(mutex_type, device_id, device_type)).probe();
 }
 
 void LockManager::initialize_robust_mutex(const std::string& mutex_name) {

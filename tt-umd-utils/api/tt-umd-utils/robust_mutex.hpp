@@ -22,8 +22,6 @@ namespace tt::umd {
 
 // RobustMutex is a class that provides a robust locking mechanism using POSIX shared memory mutexes.
 // Robust means that it survives process crashes and can be used across multiple processes.
-// It meets BasicLockable requirement, so it can be used with C++ standard library RAII lock classes like lock_guard and
-// unique_lock.
 // Note that the implementation relies on the client not deleting underlying /dev/shm files.
 // Also, if the pthread implementation changes, we can enter some weird states if one process is holding the old mutex,
 // and the new one tries to initialize it with the new pthread.
@@ -53,6 +51,9 @@ public:
     // Locks the mutex, blocking indefinitely.  Uses a 1-second timed attempt first so that a
     // warning can be emitted when the lock is contended before blocking without a timeout.
     void lock() override;
+
+    // A dead owner's lock is recovered and taken, like a free one.
+    bool try_lock() override;
 
     // Unlocks the mutex.
     void unlock() override;

@@ -465,6 +465,8 @@ std::optional<std::pair<pid_t, pid_t>> RobustMutex::probe_lock(std::chrono::seco
     }
 }
 
+bool RobustMutex::try_lock() { return !probe_lock(std::chrono::seconds(0)).has_value(); }
+
 void RobustMutex::lock() {
     // Use a 1-second timed attempt first so we can emit a warning when the lock is contended.
     if (auto owner = probe_lock(std::chrono::seconds(1))) {

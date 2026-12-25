@@ -103,8 +103,8 @@ TEST(TestLockManager, TryAcquireTakesAFreeLockAndReportsAHeldOne) {
         EXPECT_TRUE(same_lock.probe_lock(std::chrono::seconds(0)).has_value()) << "Lock should be held";
     }
 
-    // Leaving the scope released it, so it can be taken again. Anything short of adopting what
-    // probe_lock() acquired - locking a second time, or not owning it at all - shows up here.
+    // Leaving the scope released it, so it can be taken again. Anything short of owning exactly what
+    // try_lock() acquired - locking a second time, or not owning it at all - shows up here.
     auto relock = LockManager::try_acquire_mutex(MutexType::MEM_BARRIER, UNUSED_DEVICE_ID, IODeviceType::JTAG);
     EXPECT_TRUE(relock.owns_lock()) << "The lock should have been released when it went out of scope";
 }

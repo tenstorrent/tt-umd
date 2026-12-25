@@ -44,6 +44,11 @@ void bind_mutex(nb::module_ &m) {
         "one thread, unlocking from a thread that does not hold it, unlocking twice) is not diagnosed: it may throw, "
         "be ignored, or block forever. Use the object as a context manager to avoid all three.")
         .def("lock", &MutexInterface::lock, release_gil(), "Blocks until the lock is acquired.")
+        .def(
+            "try_lock",
+            &MutexInterface::try_lock,
+            release_gil(),
+            "Takes the lock if it is free and returns right away either way. Returns True if it was taken.")
         .def("unlock", &MutexInterface::unlock, release_gil(), "Releases the lock.")
         .def(
             "probe_lock",
@@ -96,11 +101,6 @@ void bind_mutex(nb::module_ &m) {
             nb::arg("lock_index"),
             release_gil(),
             "pci_device_num is N in /dev/tenstorrent/N, lock_index is the KMD resource lock index.")
-        .def(
-            "try_lock",
-            &KmdMutex::try_lock,
-            release_gil(),
-            "Attempts to acquire without blocking. Returns True if acquired, False if held by another handle.")
         .def(
             "is_locked_by_anyone",
             &KmdMutex::is_locked_by_anyone,

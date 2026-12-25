@@ -82,11 +82,6 @@ public:
         std::unique_ptr<RemoteCommunication> remote_communication,
         const std::shared_ptr<SocArchDescriptor> &soc_arch_descriptor = nullptr);
 
-#ifdef TT_UMD_BUILD_SIMULATION
-    static std::unique_ptr<TTDevice> create_simulation_remote(
-        std::unique_ptr<RemoteCommunication> remote_communication, const SocDescriptor &soc_descriptor);
-#endif  // TT_UMD_BUILD_SIMULATION
-
     // Assigns the SoC descriptor at creation, for devices that never initialize over ARC.
     // TODO: not in Base API spec 1.1.0; remove once simulated and emulated devices build theirs in init_device().
     friend std::unique_ptr<TTDevice> create_tt_device_with_soc_descriptor(

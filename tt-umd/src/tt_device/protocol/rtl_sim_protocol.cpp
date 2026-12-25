@@ -201,8 +201,6 @@ RtlSimProtocol::RtlSimProtocol(
 }
 
 RtlSimProtocol::~RtlSimProtocol() {
-    // Stop serving (and remove the socket) before tearing the backend down.
-    stop_serving();
     // teardown_ is communicator_->shutdown() (host), which tells the simulator to exit once the last device on its
     // socket is gone, or client_->detach() (client). The destructor is implicitly noexcept, so this is best-effort.
     try {

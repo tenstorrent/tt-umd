@@ -249,6 +249,21 @@ jobs:
           ./sim_server prune | grep -q "pruned server"
           ./sim_server list | grep -q "No simulation servers running."
 
+      # wh_x2 ships no cluster_descriptor.yaml, so the host must discover its chip reached over Ethernet
+      # and serve it too: `list` shows one row per served chip.
+      - name: Run sim_server start / list / kill on tt-sim wormhole x2
+        timeout-minutes: 2
+        run: |
+          simulator=$(pwd)/sim_wh_x2/libttsim.so
+          cd tt-metal/tt_metal/third_party/umd/build/tools/umd
+          ./sim_server start --detach "$simulator" | tee /tmp/sim_server_start.txt
+          log=$(sed -n 's/^sim_server up: .*, log \(.*\)$/\1/p' /tmp/sim_server_start.txt)
+          ./sim_server list | tee /tmp/sim_server_list.txt
+          [ "$(grep -c "wormhole_b0/ttsim" /tmp/sim_server_list.txt)" -eq 2 ]   # CHIP 0 and CHIP 1
+          ./sim_server kill 0
+          sleep 2  # let the host finish tearing down
+          test ! -e "$log"
+
       # The point of the server: a second process attaches to a hosted simulation and device I/O
       # crosses the socket. SimulationConnector covers exactly that at the Cluster level (a host
       # Cluster writes, a client Cluster reads it back), but was in no gtest filter, so it never ran.
@@ -259,8 +274,8 @@ jobs:
           tt-metal/tt_metal/third_party/umd/build/test/umd/api/api_tests \
             --gtest_filter="SimulationConnector.*:SimulationServer*.*"
 
-      # Discovery attaching to a server directory, one process per image: wh_x2's host serves no socket for the chip
-      # it reaches over Ethernet, and bh_x2 is served as two single-chip boards to select one of them.
+      # Discovery attaching to a server directory, one process per image: wh_x2 serves a chip the host reaches over
+      # Ethernet, and bh_x2 is served as two single-chip boards to select one of them.
       - name: Run UMD SimulationServerDiscovery on tt-sim wormhole
         timeout-minutes: 2
         env:

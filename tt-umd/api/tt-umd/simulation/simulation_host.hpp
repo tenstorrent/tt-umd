@@ -36,6 +36,8 @@ public:
     size_t recv_from_device(void **data_ptr, int timeout_ms);
 
 private:
+    friend class RtlSimChannel;
+
     std::unique_ptr<nng_socket> host_socket;
     std::unique_ptr<nng_listener> host_listener;
 };

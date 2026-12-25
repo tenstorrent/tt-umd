@@ -11,6 +11,7 @@
 
 #include "soc_arch_descriptor_resolver.hpp"
 #include "tt-umd/arch/architecture_implementation_factory.hpp"
+#include "tt-umd/firmware/firmware_info_provider.hpp"
 #include "tt-umd/soc_arch_descriptor.hpp"
 #include "tt-umd/soc_descriptor.hpp"
 #include "tt-umd/tt_device/hang_detection/hang_detector.hpp"
@@ -145,8 +146,12 @@ SimulationTTDeviceModel::SimulationTTDeviceModel(
     soc_arch_descriptor_(resolve_soc_arch_descriptor(arch, soc_arch_descriptor)),
     architecture_impl_(create_architecture_implementation(arch)),
     sysmem_manager_(std::move(sysmem_manager)),
-    hang_detector_(std::make_unique<SimulationHangDetector>()),
-    device_firmware_(std::make_unique<SimulationDeviceFirmware>(arch)) {}
+    hang_detector_(std::make_unique<SimulationHangDetector>()) {
+    auto firmware = std::make_unique<SimulationDeviceFirmware>(arch);
+    auto *raw = firmware.get();
+    info_provider_lookup_ = [raw]() { return raw->get_firmware_info_provider(); };
+    device_firmware_ = std::move(firmware);
+}
 
 // Out-of-line: the unique_ptr members hold forward-declared types, whose deleters need a
 // complete type where the destructor is instantiated.
@@ -207,9 +212,9 @@ FirmwareTelemetryReader *SimulationTTDeviceModel::get_firmware_telemetry_reader(
     return telemetry_reader_lookup_ ? telemetry_reader_lookup_() : nullptr;
 }
 
-FirmwareInfoProvider *SimulationTTDeviceModel::get_firmware_info_provider() {
-    return info_provider_lookup_ ? info_provider_lookup_() : nullptr;
-}
+// An architecture firmware's provider exists only once that firmware is initialized, so until then the
+// device reports itself uninitialized, as silicon does.
+FirmwareInfoProvider *SimulationTTDeviceModel::get_firmware_info_provider() { return info_provider_lookup_(); }
 
 ArchitectureImplementation *SimulationTTDeviceModel::get_architecture_impl() { return architecture_impl_.get(); }
 

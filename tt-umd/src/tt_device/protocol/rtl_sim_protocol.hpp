@@ -18,6 +18,7 @@
 #include "tt-umd/coordinates/att/att_resolver.hpp"
 #include "tt-umd/soc_descriptor.hpp"
 #include "tt-umd/topology/ip_block_layout.hpp"
+#include "tt-umd/types/cluster_descriptor_types.hpp"
 #include "tt_device/protocol/simulation_protocol.hpp"
 
 namespace tt::umd {
@@ -53,17 +54,19 @@ struct RtlSimDeviceAccess {
  */
 class RtlSimProtocol : public SimulationProtocol {
 public:
-    // Host mode, over a session of its own on the build at simulator_directory.
-    RtlSimProtocol(const std::filesystem::path& simulator_directory, const SocDescriptor& soc_descriptor);
+    // Host mode, over a session of its own on the build at simulator_directory, as chip chip_id of this process.
+    RtlSimProtocol(
+        const std::filesystem::path& simulator_directory, const SocDescriptor& soc_descriptor, ChipId chip_id);
 
-    // Host mode, as device layout_device of the build's ip_layout.yaml, in session. The device talks over one of its
-    // access points, and adds only that one's socket to the session, so the session starts once every device in it
-    // has been constructed. Devices talking over the same socket share it.
+    // Host mode, as device layout_device of the build's ip_layout.yaml, in session, and chip chip_id of this process.
+    // The device talks over one of its access points, and adds only that one's socket to the session, so the session
+    // starts once every device in it has been constructed. Devices talking over the same socket share it.
     RtlSimProtocol(
         const std::shared_ptr<RtlSimSession>& session,
         const RtlSimDeviceAccess& layout_device,
         const std::filesystem::path& simulator_directory,
-        const SocDescriptor& soc_descriptor);
+        const SocDescriptor& soc_descriptor,
+        ChipId chip_id);
 
     // Client mode: this process does not own a simulator; every access goes to a remote host through client.
     // simulator_directory is the simulator the host reports it runs.
@@ -116,11 +119,13 @@ private:
         const RtlSimSocket& socket,
         const RtlSimDeviceAccess& layout_device,
         const std::filesystem::path& simulator_directory,
-        const SocDescriptor& soc_descriptor);
+        const SocDescriptor& soc_descriptor,
+        ChipId chip_id);
     // Host mode over communicator; socket is empty when the communicator owns its socket.
     RtlSimProtocol(
         const std::filesystem::path& simulator_directory,
         const SocDescriptor& soc_descriptor,
+        ChipId chip_id,
         std::optional<RtlSimSocket> socket,
         std::optional<RtlSimDeviceAccess> layout_device,
         std::unique_ptr<RtlSimCommunicator> communicator);
@@ -157,6 +162,9 @@ private:
 
     // Set by start(). Null in client mode.
     SimulationSysmemManager* sysmem_manager_ = nullptr;
+
+    // The chip this device is in this process; what get_mmio_id() is resolved from. Unused in client mode.
+    ChipId chip_id_ = 0;
 
     // This device's place in the build's ip_layout.yaml, when it has one.
     std::optional<RtlSimDeviceAccess> layout_device_;

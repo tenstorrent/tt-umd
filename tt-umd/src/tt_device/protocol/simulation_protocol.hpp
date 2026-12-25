@@ -57,8 +57,19 @@ public:
     [[nodiscard]] bool write_to_core_range(
         const void* src, tt_xy_pair core_start, tt_xy_pair core_end, uint64_t addr, size_t size, NocId noc_id) override;
 
-    // -1: a simulated chip has no MMIO endpoint unless its backend models one.
+    // process_local_mmio_id() of the chip once the backend is up; -1 until then, and in client mode, whose
+    // simulator another process serves.
     int get_mmio_id() override;
+
+    // The id a simulated chip this process serves is addressed and locked by: the pid, with chip_id in
+    // the low 5 bits. A simulated device exists only inside the process that brought its simulator up,
+    // so its chip id alone means nothing outside it, and UMD names the cross-process locks keyed on
+    // this id after it: every simulator run on a machine would contend with every other, and with
+    // silicon's PCI device of the same number. Linux caps pids at 2^22, so the value fits an int.
+    // Backends resolve it once their simulator is up rather than live, so a process which forks after
+    // its devices are up keeps the names it registered.
+    // @throws error::RuntimeError when chip_id does not fit 5 bits.
+    static int process_local_mmio_id(int chip_id);
 
     // --- IoWindowFactory ---
     //
@@ -97,6 +108,9 @@ protected:
     // simulator_directory is the simulator the host reports it runs, kept only to say what backs the chip.
     SimulationProtocol(
         tt::ARCH arch, std::filesystem::path simulator_directory, std::unique_ptr<SimulationClient> client);
+
+    // A backend calls this once its simulator is up, which is when get_mmio_id() starts answering.
+    void resolve_mmio_id(int chip_id);
 
     // Attach to / detach from the remote host in client mode.
     void attach_client();
@@ -166,6 +180,7 @@ private:
 
     std::recursive_mutex device_lock_;
     std::filesystem::path simulator_directory_;
+    int mmio_id_ = -1;
 
     // Set only in client mode: the remote host this protocol talks to, instead of a local backend. Null in host mode.
     std::unique_ptr<SimulationClient> client_;

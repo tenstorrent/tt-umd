@@ -657,8 +657,7 @@ uint64_t TopologyDiscoveryBase::get_asic_id(TTDevice* tt_device) {
 void TopologyDiscoveryBase::patch_eth_connections() {}
 
 void TopologyDiscoveryBase::verify_fw_bundle_version(TTDevice* tt_device, uint64_t asic_id) {
-    FirmwareBundleVersion fw_bundle_version =
-        tt_device->get_firmware_info_provider()->get_firmware_version(options.noc);
+    FirmwareBundleVersion fw_bundle_version = tt_device->get_firmware_version(options.noc);
 
     if (first_fw_bundle_version.has_value()) {
         if (fw_bundle_version != first_fw_bundle_version.value()) {
@@ -734,7 +733,11 @@ bool TopologyDiscoveryBase::verify_eth_core_fw_version(TTDevice* tt_device, uint
 
     bool eth_fw_problem = false;
     if (!expected_eth_fw_version.has_value()) {
-        expected_eth_fw_version = tt_device->get_firmware_info_provider()->get_eth_fw_version_semver(options.noc);
+        // Without a firmware info provider there is no telemetry to take the version from, so the first core sets it.
+        FirmwareInfoProvider* info_provider = tt_device->get_firmware_info_provider();
+        if (info_provider != nullptr) {
+            expected_eth_fw_version = info_provider->get_eth_fw_version_semver(options.noc);
+        }
         if (expected_eth_fw_version.has_value()) {
             log_debug(LogUMD, "Expected ETH FW version from telemetry: {}", expected_eth_fw_version->to_string());
         } else {

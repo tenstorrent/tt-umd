@@ -174,7 +174,22 @@ void SiliconTlbWindow::read_block_impl(uint64_t offset, void *data, size_t size)
 // A fault here updates nothing (the handle assigns tlb_config_ only after the write lands), and every
 // transfer reconfigures first, so a half-written window is always fully rewritten before it is used.
 void SiliconTlbWindow::configure_impl(const tlb_data &new_config) {
+#if defined(__aarch64__)
+    // The window is a fixed host VA whose device target is about to change. tt-kmd maps it
+    // pgprot_writecombine, which on AArch64 is Normal Non-cacheable: bufferable, mergeable and
+    // speculatable, and not ordered against the Device-nGnRE / ioctl write that reprograms the
+    // window. Drain accesses aimed at the OLD target before the reprogram ...
+    asm volatile("dsb sy" : : : "memory");
+#endif
     offset_from_aligned_addr_ = configure_tlb_aligned(*tlb_handle_, new_config);
+#if defined(__aarch64__)
+    // ... and make the reprogram complete, and visible to subsequent accesses, before the first
+    // access to the NEW target is issued. Without this a load through the unchanged VA can be
+    // satisfied with the previous target's data. x86 is saved by TSO plus the serialising
+    // syscall; AArch64 is not.
+    asm volatile("dsb sy" : : : "memory");
+    asm volatile("isb" : : : "memory");
+#endif
     update_io_timeout_callback();
 }
 

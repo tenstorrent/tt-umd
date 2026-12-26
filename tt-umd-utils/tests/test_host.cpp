@@ -24,15 +24,12 @@ TEST(CreateUniqueTempDir, CreatesDistinctPrivateDirectories) {
         EXPECT_TRUE(fs::equivalent(dir.parent_path(), fs::temp_directory_path()));
         EXPECT_TRUE(fs::is_directory(dir));
         EXPECT_TRUE(fs::is_empty(dir));
-#ifndef _WIN32  // Windows has no POSIX permission bits.
         EXPECT_EQ(fs::status(dir).permissions(), fs::perms::owner_all);
-#endif
     }
     fs::remove(a);
     fs::remove(b);
 }
 
-#ifndef _WIN32  // Windows reads the temp directory from TMP/TEMP and falls back silently.
 // A filesystem failure surfaces as a UMD error, not a std::filesystem::filesystem_error.
 TEST(CreateUniqueTempDir, ThrowsUmdErrorWhenTempDirIsMissing) {
     const auto saved_tmpdir = utils::get_env_var_value("TMPDIR");
@@ -44,4 +41,3 @@ TEST(CreateUniqueTempDir, ThrowsUmdErrorWhenTempDirIsMissing) {
         unsetenv("TMPDIR");
     }
 }
-#endif

@@ -48,8 +48,16 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         python3-venv \
     && rm -rf /var/lib/apt/lists/*
 
+# QEMU's access_ptr() compares against `size1 - len`, which wraps when fewer than `len` bytes are left on
+# the first page. An 8-byte store spanning two guest pages, such as the low half of an x87 `fstpt`, then
+# runs past that page into whatever is next to it in host memory and corrupts an unrelated guest page.
+# The grep fails the build if a new commit no longer has the line sed rewrites.
+# TODO(#4407): remove this once TTSIM_QEMU_COMMIT contains the fix.
 RUN git clone --filter=blob:none --no-checkout https://github.com/tenstorrent/ttsim-qemu.git /src \
     && cd /src && git checkout ${TTSIM_QEMU_COMMIT} \
+    && sed -i 's/if (likely(offset <= ac->size1 - len))/if (likely(offset + len <= ac->size1))/' \
+        target/i386/tcg/access.c \
+    && grep -qF 'if (likely(offset + len <= ac->size1))' target/i386/tcg/access.c \
     && ./configure --target-list=x86_64-softmmu --prefix=/opt/ttsim-qemu \
         --enable-virtfs --disable-docs --disable-werror \
     && make -j"$(nproc)" install \

@@ -55,8 +55,8 @@ public:
      * @param src Pointer to the source host memory.
      * @param dst_addr Destination address on the target cores.
      * @param size Number of bytes to transfer.
-     * @param core_start Top-left core of the multicast rectangle.
-     * @param core_end Bottom-right core of the multicast rectangle.
+     * @param core_start Corner the multicast starts at: the top-left one on NOC0, the bottom-right one on NOC1.
+     * @param core_end The opposite corner: the bottom-right one on NOC0, the top-left one on NOC1.
      * @param noc_id NOC to route through.
      * @return true on success; false if DMA is unavailable.
      */
@@ -92,8 +92,8 @@ public:
      * @param src_iova IOVA of the source pinned host memory buffer.
      * @param dst_addr Destination address on the target cores.
      * @param size Number of bytes to transfer.
-     * @param core_start Top-left core of the multicast rectangle.
-     * @param core_end Bottom-right core of the multicast rectangle.
+     * @param core_start Start corner of the rectangle, as for dma_multicast_write().
+     * @param core_end End corner of the rectangle, as for dma_multicast_write().
      * @param noc_id NOC to route through.
      * @return true on success; false if DMA is unavailable.
      */

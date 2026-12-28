@@ -150,6 +150,7 @@ inline constexpr MapData HORIZON_X2_DEV0_COLUMN0_MAP{
     .package_offset_x = 0,
     .package_offset_y = 0,
     .worker_atomic_compare = 0x10'4C00'0000,
+    .worker_snoop_compare = 0x10'4800'0000,
 };
 
 inline constexpr MapData HORIZON_X2_DEV0_COLUMN1_MAP{
@@ -159,6 +160,7 @@ inline constexpr MapData HORIZON_X2_DEV0_COLUMN1_MAP{
     .package_offset_x = 1,
     .package_offset_y = 0,
     .worker_atomic_compare = 0x11'4C00'0000,
+    .worker_snoop_compare = 0x11'4800'0000,
 };
 
 inline constexpr MapData HORIZON_X2_DEV1_COLUMN0_MAP{
@@ -168,6 +170,7 @@ inline constexpr MapData HORIZON_X2_DEV1_COLUMN0_MAP{
     .package_offset_x = 0,
     .package_offset_y = 0,
     .worker_atomic_compare = 0x20'4C00'0000,
+    .worker_snoop_compare = 0x20'4800'0000,
 };
 
 inline constexpr MapData HORIZON_X2_DEV1_COLUMN1_MAP{
@@ -177,6 +180,7 @@ inline constexpr MapData HORIZON_X2_DEV1_COLUMN1_MAP{
     .package_offset_x = 1,
     .package_offset_y = 0,
     .worker_atomic_compare = 0x21'4C00'0000,
+    .worker_snoop_compare = 0x21'4800'0000,
 };
 
 }  // namespace tt::umd::att

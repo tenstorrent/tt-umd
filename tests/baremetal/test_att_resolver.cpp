@@ -366,6 +366,51 @@ INSTANTIATE_TEST_SUITE_P(
     AttIoWindowAtomic,
     ::testing::Values(WindowFlags::Atomic, WindowFlags::UnicastWrite | WindowFlags::Atomic));
 
+// A snoop write to a Tensix L1 word resolves through the map's snoop window, the L1 window at the snoop
+// base: Tensix (0,0)'s L1 is at 0x10_4080_0000 through horizon_x2's device 0, NOC2AXI 0.
+class AttIoWindowSnoop : public ::testing::TestWithParam<WindowFlags> {};
+
+TEST_P(AttIoWindowSnoop, ResolvesThroughTheSnoopWindow) {
+    const att::EndpointResolver resolver(att::HORIZON_X2_DEV0_NOC2AXI0_MAP);
+    const CoreCoord tensix(0, 0, CoreType::TENSIX, CoordSystem::LITERAL);
+    EXPECT_EQ(
+        att::resolve_io_window(resolver, quasar_soc_descriptor(), tensix, GetParam(), IoOrdering::POSTED, 0x100),
+        std::optional<uint64_t>(0x10'4880'0100));
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    WriteDirections,
+    AttIoWindowSnoop,
+    ::testing::Values(WindowFlags::Snoop, WindowFlags::UnicastWrite | WindowFlags::Snoop));
+
+// A snoop can't read, the snoop window only covers L1, and a map may have no snoop window, so none of
+// these has a snoop address.
+struct SnoopWithoutAWindow {
+    const att::MapData* map;
+    WindowFlags flags;
+    uint64_t offset;
+};
+
+class AttIoWindowSnoopWithoutAWindow : public ::testing::TestWithParam<SnoopWithoutAWindow> {};
+
+TEST_P(AttIoWindowSnoopWithoutAWindow, HasNoFlatAddress) {
+    const SnoopWithoutAWindow& c = GetParam();
+    const att::EndpointResolver resolver(*c.map);
+    const CoreCoord tensix(0, 0, CoreType::TENSIX, CoordSystem::LITERAL);
+    EXPECT_EQ(
+        att::resolve_io_window(resolver, quasar_soc_descriptor(), tensix, c.flags, IoOrdering::STRICT, c.offset),
+        std::nullopt);
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    ReadPastL1OrNoWindow,
+    AttIoWindowSnoopWithoutAWindow,
+    ::testing::Values(
+        SnoopWithoutAWindow{&att::HORIZON_X2_DEV0_NOC2AXI0_MAP, WindowFlags::UnicastRead | WindowFlags::Snoop, 0x100},
+        // The first byte past the L1 slot.
+        SnoopWithoutAWindow{&att::HORIZON_X2_DEV0_NOC2AXI0_MAP, WindowFlags::Snoop, 0x40'0000},
+        SnoopWithoutAWindow{&att::HORIZON_2X3_MAP, WindowFlags::Snoop, 0x100}));
+
 // An atomic can't read, the atomic window only covers L1, and an atomic needs a 16-byte-aligned word,
 // so none of these has an atomic address.
 struct AtomicWithoutAWindow {

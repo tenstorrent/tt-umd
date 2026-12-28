@@ -81,6 +81,11 @@ struct MapData {
      * has none.
      */
     uint64_t worker_atomic_compare = 0;
+    /**
+     * Base of the WORKER window's snoop copy: the same selectors and offsets at this compare, where a
+     * write is tagged snoopable. 0 when the map has none.
+     */
+    uint64_t worker_snoop_compare = 0;
 };
 
 }  // namespace tt::umd::att

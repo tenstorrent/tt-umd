@@ -296,6 +296,37 @@ TEST_F(RtlSimIpPartitionTest, AtomicFlatAddressesIncrementL1) {
     }
 }
 
+// A write to a Tensix L1 word's snoop flat address lands in that word, through every access point. The
+// snoop itself isn't observable from the host. Skips without snoop flat addresses (TT_UMD_NOC_ATT).
+TEST_F(RtlSimIpPartitionTest, SnoopFlatAddressesWriteL1) {
+    constexpr uint64_t UPPER_L1_ADDR = 0x20'0000;
+    const size_t bytes = marker(0).size() * sizeof(uint32_t);
+    bool checked = false;
+    for (tt::ChipId chip : cluster_->get_target_device_ids()) {
+        TTDevice* device = cluster_->get_tt_device(chip);
+        RtlSimProtocol* protocol = get_rtl_sim_protocol(*device);
+        ASSERT_NE(protocol, nullptr);
+        for (const AccessPointId access_point : device->get_access_points()) {
+            const std::optional<uint64_t> address = device->get_flat_address(
+                access_point, tensix(chip), WindowFlags::Snoop, IoOrdering::STRICT, UPPER_L1_ADDR);
+            if (!address.has_value()) {
+                continue;
+            }
+            checked = true;
+            const auto data =
+                marker(0xE0000000u | (static_cast<uint32_t>(chip) << 20) | (static_cast<uint32_t>(access_point) << 16));
+            protocol->get_communicator()->global_write_words(*address, data.data(), static_cast<uint32_t>(bytes));
+            std::vector<uint32_t> readback(data.size());
+            cluster_->read_from_device(readback.data(), chip, tensix(chip), UPPER_L1_ADDR, bytes);
+            EXPECT_EQ(readback, data) << "chip " << chip << ": written through access point "
+                                      << static_cast<uint32_t>(access_point) << " at 0x" << std::hex << *address;
+        }
+    }
+    if (!checked) {
+        GTEST_SKIP() << "No device has snoop flat addresses.";
+    }
+}
+
 // On Horizon (the SoC descriptor's ip_variant), UMD resets a core by writing its TSC itself, so a
 // reset reaches that core of that device only, whichever socket the device talks over. It holds and
 // releases the DM uncore, which runs nothing while the DM cores stay held.

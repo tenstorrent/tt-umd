@@ -14,6 +14,7 @@
 namespace tt::umd {
 
 class ArchitectureImplementation;
+class RiscReset;
 class SocArchDescriptor;
 
 /**
@@ -58,9 +59,8 @@ public:
     FirmwareTelemetryReader *get_firmware_telemetry_reader() override;
 
     /**
-     * Null, so TTDevice reports reset as unavailable: UMD's RiscReset implementations address a
-     * tile by coordinate, which a Quasar access does not carry, and how the host resets Quasar
-     * RISCs is not settled yet.
+     * Resets the DM cores, their uncore and the TRISCs through each tile's own reset registers. It folds
+     * coordinates itself, because TTDevice passes a reset's coordinate on unfolded.
      */
     RiscReset *get_risc_reset() override;
 
@@ -91,6 +91,9 @@ private:
     // The qsr.s1 programming, which is the Quasar instance's own; see grendel_qsr1_att_map.hpp.
     // Built once because inverting the endpoint tables into a coordinate lookup is not free.
     att::EndpointResolver endpoint_resolver_{att::GRENDEL_QSR1_MAP};
+
+    // Declared last: it borrows the protocol and the resolver.
+    std::unique_ptr<RiscReset> risc_reset_;
 };
 
 }  // namespace tt::umd

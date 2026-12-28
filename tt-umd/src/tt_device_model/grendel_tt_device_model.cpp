@@ -13,6 +13,7 @@
 #include "tt-umd/types/arch.hpp"
 #include "tt_device/firmware/grendel_device_firmware.hpp"
 #include "tt_device/protocol/kmd_protocol.hpp"
+#include "tt_device/reset/grendel_risc_reset.hpp"
 
 namespace tt::umd {
 
@@ -24,7 +25,8 @@ GrendelTTDeviceModel::GrendelTTDeviceModel(
     protocol_(std::make_unique<KmdProtocol>(std::move(pci_device), mmio_id)),
     device_firmware_(std::make_unique<GrendelDeviceFirmware>()),
     // The I/O chiplet's SMC: its firmware publishes the package's telemetry.
-    telemetry_reader_(std::make_unique<QuasarSmcTelemetryReader>(protocol_.get(), keraunos::SMC_SPA_BASE)) {}
+    telemetry_reader_(std::make_unique<QuasarSmcTelemetryReader>(protocol_.get(), keraunos::SMC_SPA_BASE)),
+    risc_reset_(std::make_unique<GrendelRiscReset>(protocol_.get(), &endpoint_resolver_, DmUncoreReset::DRIVEN)) {}
 
 GrendelTTDeviceModel::~GrendelTTDeviceModel() = default;
 
@@ -46,7 +48,7 @@ ArchitectureImplementation *GrendelTTDeviceModel::get_architecture_impl() { retu
 
 SocArchDescriptor *GrendelTTDeviceModel::get_soc_arch_descriptor() { return soc_arch_descriptor_.get(); }
 
-RiscReset *GrendelTTDeviceModel::get_risc_reset() { return nullptr; }
+RiscReset *GrendelTTDeviceModel::get_risc_reset() { return risc_reset_.get(); }
 
 SystemMemoryAllocator *GrendelTTDeviceModel::get_system_memory_allocator() { return nullptr; }
 

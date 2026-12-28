@@ -111,6 +111,8 @@ void bind_basic_types(nb::module_ &m) {
         .value("ALL_NEO_TRISCS", RiscType::ALL_NEO_TRISCS)
         .value("ALL_NEO_DMS", RiscType::ALL_NEO_DMS)
         .value("ALL_NEO", RiscType::ALL_NEO)
+        .value("ALL_NEO_DMS_UNCORE", RiscType::ALL_NEO_DMS_UNCORE)
+        .value("NEO_DM_UNCORE", RiscType::NEO_DM_UNCORE)
         .def("__int__", [](RiscType rt) { return static_cast<uint64_t>(rt); })
         .def("__str__", [](RiscType rt) { return RiscTypeToString(rt); })
         .def("__or__", [](RiscType lhs, RiscType rhs) { return lhs | rhs; })

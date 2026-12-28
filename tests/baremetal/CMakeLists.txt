@@ -23,6 +23,7 @@ set(BAREMETAL_TESTS_SRCS
     test_blackhole_arc_apb.cpp
     test_risc_reset.cpp
     test_tsc_risc_reset.cpp
+    test_grendel_risc_reset.cpp
     test_wormhole_arc_window.cpp
     test_quasar_smc_telemetry_reader.cpp
     test_refclk_counter.cpp

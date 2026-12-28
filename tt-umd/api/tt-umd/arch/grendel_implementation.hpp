@@ -194,7 +194,14 @@ inline constexpr uint32_t ARC_CSM_OFFSET = 0x1FE80000;
 inline constexpr uint32_t ARC_CSM_MAILBOX_OFFSET = ARC_CSM_OFFSET + 0x783C4;
 inline constexpr uint32_t ARC_CSM_MAILBOX_SIZE_OFFSET = ARC_CSM_OFFSET + 0x784C4;
 
+// SMN_SLV_TILE_RESET, a tile's 64-bit reset register. It holds the resets of the DM cores and their uncore, not those
+// of the TRISCs, which are in each Neo's SOFT_RESET_0.
 inline constexpr uint32_t TENSIX_SOFT_RESET_ADDR = 0x030179B0;
+
+// SOFT_RESET_0 of Neo 0, a 32-bit register holding the resets of that Neo's TRISCs. Neo n's is n strides further.
+inline constexpr uint32_t NEO_SOFT_RESET_0_ADDR = 0x018000B8;
+inline constexpr uint32_t NEO_REGISTER_STRIDE = 0x10000;
+inline constexpr uint32_t NUM_NEOS_PER_TENSIX = 4;
 
 inline constexpr uint32_t RISCV_DEBUG_REG_DBG_BUS_CNTL_REG = 0xFFB12000 + 0x54;
 
@@ -275,7 +282,7 @@ inline constexpr size_t pcie_translated_coordinate_start_y = 24;
 inline constexpr size_t dram_translated_coordinate_start_x = 17;
 inline constexpr size_t dram_translated_coordinate_start_y = 12;
 
-// Constants related to bits in the soft reset register.
+// Bits of TENSIX_SOFT_RESET_ADDR, active-low: a cleared bit holds the core in reset.
 inline constexpr uint32_t SOFT_RESET_DM0 = 1 << 8;
 inline constexpr uint32_t SOFT_RESET_DM1 = 1 << 9;
 inline constexpr uint32_t SOFT_RESET_DM2 = 1 << 10;
@@ -284,6 +291,9 @@ inline constexpr uint32_t SOFT_RESET_DM4 = 1 << 12;
 inline constexpr uint32_t SOFT_RESET_DM5 = 1 << 13;
 inline constexpr uint32_t SOFT_RESET_DM6 = 1 << 14;
 inline constexpr uint32_t SOFT_RESET_DM7 = 1 << 15;
+inline constexpr uint32_t SOFT_RESET_DM_UNCORE = 1 << 16;
+
+// Bits of each Neo's SOFT_RESET_0, active-high: a set bit holds the TRISC in reset.
 inline constexpr uint32_t SOFT_RESET_TRISC0 = 1 << 11;
 inline constexpr uint32_t SOFT_RESET_TRISC1 = 1 << 12;
 inline constexpr uint32_t SOFT_RESET_TRISC2 = 1 << 13;
@@ -320,8 +330,19 @@ public:
 
     uint64_t get_tensix_soft_reset_addr() const override { return grendel::TENSIX_SOFT_RESET_ADDR; }
 
+    /**
+     * The bits of the register at get_tensix_soft_reset_addr() that belong to the DM cores and the DM uncore in
+     * @p risc_type; RiscType::ALL includes the uncore. TRISCs have no bit in that register and add nothing. The bits
+     * are active-low there, so clear them to hold the cores and set them to release them.
+     * @throws error::RuntimeError if @p risc_type has a Tensix or Ethernet flag of another architecture.
+     */
     uint32_t get_soft_reset_reg_value(RiscType risc_type) const override;
 
+    /**
+     * The DM cores, and NEO_DM_UNCORE for the uncore, whose bits are set in @p soft_reset_reg_value, with ALL and
+     * ALL_DATA_MOVEMENT added when at least one DM core is among them. Other bits are ignored. For the cores held in
+     * reset, pass the register's value inverted.
+     */
     RiscType get_soft_reset_risc_type(uint32_t soft_reset_reg_value) const override;
 
     uint32_t get_soft_reset_staggered_start() const override {

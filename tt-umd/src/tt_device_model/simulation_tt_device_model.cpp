@@ -21,6 +21,7 @@
 #include "tt_device/protocol/rtl_sim_protocol.hpp"
 #include "tt_device/protocol/simulation_protocol.hpp"
 #include "tt_device/protocol/tt_sim_protocol.hpp"
+#include "tt_device/reset/grendel_risc_reset.hpp"
 #include "tt_device/reset/rtl_sim_risc_reset.hpp"
 #include "tt_device/reset/tsc_risc_reset.hpp"
 #include "tt_device/reset/tt_sim_risc_reset.hpp"
@@ -95,6 +96,14 @@ std::unique_ptr<RiscReset> make_rtl_sim_risc_reset(RtlSimProtocol &protocol, con
     return std::make_unique<TscRiscReset>(&protocol, *known->layout);
 }
 
+std::unique_ptr<RiscReset> make_tt_sim_risc_reset(TTSimProtocol &protocol, tt::ARCH arch) {
+    if (arch == tt::ARCH::QUASAR) {
+        // TTSim does not model the DM uncore's reset and ends the process when its bit is cleared.
+        return std::make_unique<GrendelRiscReset>(&protocol, /*resolver=*/nullptr, DmUncoreReset::LEFT_ALONE);
+    }
+    return std::make_unique<TTSimRiscReset>(&protocol, arch, protocol.get_device_lock());
+}
+
 }  // namespace
 
 SimulationTTDeviceModel::SimulationTTDeviceModel(
@@ -113,11 +122,7 @@ SimulationTTDeviceModel::SimulationTTDeviceModel(
     std::unique_ptr<SimulationSysmemManager> sysmem_manager,
     const std::shared_ptr<SocArchDescriptor> &soc_arch_descriptor) :
     SimulationTTDeviceModel(arch, std::move(sysmem_manager), soc_arch_descriptor) {
-    // Quasar holds its DM cores in reset with the bit cleared, which is all the register write
-    // differs by between architectures.
-    const bool inverted_reset_polarity = arch == tt::ARCH::QUASAR;
-    risc_reset_ =
-        std::make_unique<TTSimRiscReset>(protocol.get(), arch, inverted_reset_polarity, protocol->get_device_lock());
+    risc_reset_ = make_tt_sim_risc_reset(*protocol, arch);
     TTSimProtocol &tt_sim_protocol = *protocol;
     protocol_ = std::move(protocol);
     tt_sim_protocol.start(*this);

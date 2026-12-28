@@ -29,12 +29,9 @@ uint32_t GrendelImplementation::get_soft_reset_reg_value(RiscType risc_type) con
         UMD_THROW(error::RuntimeError, "TENSIX risc cores should not be used on Grendel architecture.");
     }
 
-    // Fill up Tensix related bits based on architecture agnostic bits.
+    // Fill up DM related bits based on architecture agnostic bits.
     if ((risc_type & RiscType::ALL) != RiscType::NONE) {
-        risc_type |= RiscType::ALL_NEO;
-    }
-    if ((risc_type & RiscType::ALL_TRISCS) != RiscType::NONE) {
-        risc_type |= RiscType::ALL_NEO_TRISCS;
+        risc_type |= RiscType::ALL_NEO_DMS | RiscType::NEO_DM_UNCORE;
     }
     if ((risc_type & RiscType::ALL_DATA_MOVEMENT) != RiscType::NONE) {
         risc_type |= RiscType::ALL_NEO_DMS;
@@ -65,17 +62,8 @@ uint32_t GrendelImplementation::get_soft_reset_reg_value(RiscType risc_type) con
     if ((risc_type & RiscType::DM7) != RiscType::NONE) {
         soft_reset_reg_value |= grendel::SOFT_RESET_DM7;
     }
-    if ((risc_type & RiscType::ALL_NEO0_TRISCS) != RiscType::NONE) {
-        soft_reset_reg_value |= grendel::SOFT_RESET_TRISC0;
-    }
-    if ((risc_type & RiscType::ALL_NEO1_TRISCS) != RiscType::NONE) {
-        soft_reset_reg_value |= grendel::SOFT_RESET_TRISC1;
-    }
-    if ((risc_type & RiscType::ALL_NEO2_TRISCS) != RiscType::NONE) {
-        soft_reset_reg_value |= grendel::SOFT_RESET_TRISC2;
-    }
-    if ((risc_type & RiscType::ALL_NEO3_TRISCS) != RiscType::NONE) {
-        soft_reset_reg_value |= grendel::SOFT_RESET_TRISC3;
+    if ((risc_type & (RiscType::ALL_NEO_DMS_UNCORE | RiscType::NEO_DM_UNCORE)) != RiscType::NONE) {
+        soft_reset_reg_value |= grendel::SOFT_RESET_DM_UNCORE;
     }
 
     return soft_reset_reg_value;
@@ -107,28 +95,13 @@ RiscType GrendelImplementation::get_soft_reset_risc_type(uint32_t soft_reset_reg
     if (soft_reset_reg_value & grendel::SOFT_RESET_DM7) {
         risc_type |= RiscType::DM7;
     }
-    if (soft_reset_reg_value & grendel::SOFT_RESET_TRISC0) {
-        risc_type |= RiscType::ALL_NEO0_TRISCS;
-    }
-    if (soft_reset_reg_value & grendel::SOFT_RESET_TRISC1) {
-        risc_type |= RiscType::ALL_NEO1_TRISCS;
-    }
-    if (soft_reset_reg_value & grendel::SOFT_RESET_TRISC2) {
-        risc_type |= RiscType::ALL_NEO2_TRISCS;
-    }
-    if (soft_reset_reg_value & grendel::SOFT_RESET_TRISC3) {
-        risc_type |= RiscType::ALL_NEO3_TRISCS;
+    if (soft_reset_reg_value & grendel::SOFT_RESET_DM_UNCORE) {
+        risc_type |= RiscType::NEO_DM_UNCORE;
     }
 
-    // Set arhitecture agnostic bits based on tensix bits.
-    if ((risc_type & RiscType::ALL_NEO) != RiscType::NONE) {
-        risc_type |= RiscType::ALL;
-    }
-    if ((risc_type & RiscType::ALL_NEO_TRISCS) != RiscType::NONE) {
-        risc_type |= RiscType::ALL_TRISCS;
-    }
+    // Set architecture agnostic bits based on the DM bits.
     if ((risc_type & RiscType::ALL_NEO_DMS) != RiscType::NONE) {
-        risc_type |= RiscType::ALL_DATA_MOVEMENT;
+        risc_type |= RiscType::ALL | RiscType::ALL_DATA_MOVEMENT;
     }
 
     return risc_type;

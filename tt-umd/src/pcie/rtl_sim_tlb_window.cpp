@@ -10,12 +10,14 @@
 #include "pcie/rtl_sim_tlb_handle.hpp"
 #include "pcie/tlb_window_common.hpp"
 #include "register_access.hpp"
+#include "simulation/rtl_sim_wire_core.hpp"
 #include "simulation/word_access.hpp"
 #include "tt-umd/coordinates/att/att_resolver.hpp"
 #include "tt-umd/pcie/tlb_handle.hpp"
 #include "tt-umd/simulation/rtl_sim_communicator.hpp"
 #include "tt-umd/tt_device/tt_device.hpp"
 #include "tt-umd/types/io_window_config.hpp"
+#include "tt-umd/types/noc_id.hpp"
 #include "tt-umd/types/tlb.hpp"
 
 namespace tt::umd {
@@ -51,9 +53,10 @@ void RtlSimTlbWindow::translate_and_write(uint64_t offset, const void* data, siz
     const uint64_t device_addr = simulated_tlb_device_address(*tlb_handle_, offset_from_aligned_addr_ + offset);
     const uint64_t user_bits = user_bits_from_window_flags(window_flags_);
     if (resolver_ == nullptr) {
+        const tt_xy_pair wire_core = rtl_sim_wire_core(soc_descriptor_, core, static_cast<NocId>(config.noc_sel));
         communicator_->tile_write_bytes(
-            static_cast<uint32_t>(core.x),
-            static_cast<uint32_t>(core.y),
+            static_cast<uint32_t>(wire_core.x),
+            static_cast<uint32_t>(wire_core.y),
             device_addr,
             data,
             static_cast<uint32_t>(size),
@@ -78,9 +81,10 @@ void RtlSimTlbWindow::translate_and_read(uint64_t offset, void* data, size_t siz
     const uint64_t device_addr = simulated_tlb_device_address(*tlb_handle_, offset_from_aligned_addr_ + offset);
     const uint64_t user_bits = user_bits_from_window_flags(window_flags_);
     if (resolver_ == nullptr) {
+        const tt_xy_pair wire_core = rtl_sim_wire_core(soc_descriptor_, core, static_cast<NocId>(config.noc_sel));
         communicator_->tile_read_bytes(
-            static_cast<uint32_t>(core.x),
-            static_cast<uint32_t>(core.y),
+            static_cast<uint32_t>(wire_core.x),
+            static_cast<uint32_t>(wire_core.y),
             device_addr,
             data,
             static_cast<uint32_t>(size),

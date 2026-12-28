@@ -105,6 +105,8 @@ protected:
     bool handle_special_write(const void* mem_ptr, tt_xy_pair core, uint64_t addr, size_t size) override;
     uint64_t resolve_noc_address(tt_xy_pair core, uint64_t addr, size_t size) override;
     bool should_use_cached_tlb_window() override;
+    // Also takes NOC1: maps the coordinate to the same tile's NOC0 one, which the host sends the simulator as is.
+    tt_xy_pair client_request_core(tt_xy_pair core) override;
 
 private:
     // Host mode over socket, one of an RtlSimSession's, as device layout_device of its layout.

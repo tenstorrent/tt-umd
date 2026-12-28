@@ -16,7 +16,7 @@ struct LockOwner {
     pid_t tid = 0;
 };
 
-// Common interface of UMD's cross-process locking backends, so that a lock can be guarded by whichever
+// Common interface of UMD's locking backends, so that a lock can be guarded by whichever
 // backend suits it without its users having to know which one. See docs/LOCKING.md for how the
 // backends compare.
 // Implementations meet the C++ Lockable requirement, so they work with std::lock_guard and

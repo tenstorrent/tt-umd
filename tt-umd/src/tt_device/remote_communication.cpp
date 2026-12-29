@@ -14,17 +14,11 @@
 #include "tt-umd/types/arch.hpp"
 #include "tt-umd/types/cluster_descriptor_types.hpp"
 #include "tt-umd/utils/error.hpp"
-#include "tt-umd/utils/lock_manager.hpp"
 
 namespace tt::umd {
 
 RemoteCommunication::RemoteCommunication(TTDevice* local_tt_device, const HostMemChannels* host_mem_channels) :
-    local_tt_device_(local_tt_device), host_mem_channels_(host_mem_channels) {
-    LockManager::initialize_mutex(
-        MutexType::NON_MMIO,
-        local_tt_device->get_communication_device_id(),
-        local_tt_device->get_communication_device_type());
-}
+    local_tt_device_(local_tt_device), host_mem_channels_(host_mem_channels) {}
 
 std::unique_ptr<RemoteCommunication> RemoteCommunication::create_remote_communication(
     TTDevice* local_tt_device, EthCoord target_chip, const HostMemChannels* host_mem_channels) {

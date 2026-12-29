@@ -16,6 +16,7 @@
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -49,6 +50,8 @@ struct PciDeviceInfo {
     // for machine provisioning tool at the moment, it is not explicitly used by UMD.
     // TODO: We should think about proper place for this field to live, probably some of the higher layers.
     std::optional<int> physical_slot;
+    // Device DMA does not snoop host CPU caches (KMD >= 2.13 reports it; false from older drivers).
+    bool dma_noncoherent = false;
 
     tt::ARCH get_arch() const;
 
@@ -239,6 +242,30 @@ public:
      * @return whether the system is protected from this device by an IOMMU
      */
     bool is_iommu_enabled() const { return iommu_enabled; }
+
+    /**
+     * Whether device DMA is coherent with host CPU caches. False on e.g. SpacemiT K3 (RISC-V), where pinned
+     * cacheable host memory reads stale device writes even through an IOMMU; host<->device data must then live in
+     * uncached KMD DMA buffers. This is what the KMD reports (KMD >= 2.13); with an older KMD it is always true.
+     */
+    bool is_dma_coherent() const;
+
+    /**
+     * Whether sysmem is the uncached KMD DMA buffer rather than cacheable hugepage/IOMMU memory. Code above UMD that
+     * shares other cacheable host memory with the device (pinned buffers, sockets) should treat that memory as unsafe
+     * when this is true. Today this is exactly !is_dma_coherent(); once host cache maintenance is available it is true
+     * only on non-coherent hosts that cannot maintain caches from user space.
+     *
+     * Uncached sysmem is much slower to read from the host than cached memory on x86: host reads of device-written
+     * data (completion queue, readback) cost far more. This is expected until host cache maintenance (#3860) lands.
+     */
+    bool uses_uncached_sysmem() const;
+
+    /**
+     * Allocate a KMD DMA buffer (dma_alloc_coherent: physically contiguous, uncached on non-coherent hosts) mapped
+     * into the device's NOC-to-host window, bottom-up. Returns {mapping, dma_address, noc_address}; throws on failure.
+     */
+    std::tuple<void *, uint64_t, uint64_t> allocate_noc_dma_buffer(size_t size, uint8_t buf_index);
 
     /**
      * Map a buffer for hugepage access.

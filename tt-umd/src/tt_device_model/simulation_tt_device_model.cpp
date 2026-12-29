@@ -99,7 +99,8 @@ std::unique_ptr<RiscReset> make_rtl_sim_risc_reset(RtlSimProtocol &protocol, con
 std::unique_ptr<RiscReset> make_tt_sim_risc_reset(TTSimProtocol &protocol, tt::ARCH arch) {
     if (arch == tt::ARCH::QUASAR) {
         // TTSim does not model the DM uncore's reset and ends the process when its bit is cleared.
-        return std::make_unique<GrendelRiscReset>(&protocol, /*resolver=*/nullptr, DmUncoreReset::LEFT_ALONE);
+        return std::make_unique<GrendelRiscReset>(
+            &protocol, /*resolver=*/nullptr, DmUncoreReset::LEFT_ALONE, &protocol.get_device_lock());
     }
     return std::make_unique<TTSimRiscReset>(&protocol, arch, protocol.get_device_lock());
 }

@@ -26,7 +26,8 @@ GrendelTTDeviceModel::GrendelTTDeviceModel(
     device_firmware_(std::make_unique<GrendelDeviceFirmware>()),
     // The I/O chiplet's SMC: its firmware publishes the package's telemetry.
     telemetry_reader_(std::make_unique<QuasarSmcTelemetryReader>(protocol_.get(), keraunos::SMC_SPA_BASE)),
-    risc_reset_(std::make_unique<GrendelRiscReset>(protocol_.get(), &endpoint_resolver_, DmUncoreReset::DRIVEN)) {}
+    risc_reset_(std::make_unique<GrendelRiscReset>(
+        protocol_.get(), &endpoint_resolver_, DmUncoreReset::DRIVEN, /*device_lock=*/nullptr)) {}
 
 GrendelTTDeviceModel::~GrendelTTDeviceModel() = default;
 

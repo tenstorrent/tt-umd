@@ -9,10 +9,13 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
+#include <future>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -28,6 +31,7 @@
 #include "tt-umd/types/core_coordinates.hpp"
 #include "tt-umd/types/io_window_config.hpp"
 #include "tt-umd/types/noc_id.hpp"
+#include "tt-umd/types/register_access_width.hpp"
 #include "tt-umd/types/risc_type.hpp"
 #include "tt-umd/types/xy_pair.hpp"
 #include "tt_device/protocol/tt_sim_protocol.hpp"
@@ -227,6 +231,46 @@ TEST_F(TTSimDeviceFixture, QuasarReleasesAndHoldsOneDmCore) {
 
     tt_device->assert_risc_reset(core, RiscType::DM2);
     EXPECT_EQ(tt_device->get_risc_reset_state(core) & RiscType::ALL_NEO, RiscType::ALL_NEO);
+}
+
+// The second thread stands in for the simulator's other users, such as the thread serving an attached client's
+// accesses, which take the device lock.
+TEST_F(TTSimDeviceFixture, QuasarDmResetKeepsChangesMadeUnderTheDeviceLock) {
+    if (tt_device->get_arch() != tt::ARCH::QUASAR) {
+        GTEST_SKIP() << "Checks the resets of a Quasar tile.";
+    }
+    const CoreCoord core = first_tensix_core();
+    tt_device->assert_risc_reset(core, RiscType::ALL_NEO_DMS);
+    write_jump_to_self(core);
+
+    std::future<int> lost_changes = std::async(std::launch::async, [&] {
+        constexpr uint64_t tile_reset = 0x030179B0;
+        constexpr uint64_t dm1_released = 0x0200;
+        TTSimProtocol* protocol = get_tt_sim_protocol(*tt_device);
+        uint64_t last_written = 0;
+        int lost = 0;
+        for (int i = 0; i < 1000; i++) {
+            const std::lock_guard<std::recursive_mutex> lock(protocol->get_device_lock());
+            uint64_t value = 0;
+            protocol->read_ctrl(
+                &value, core.to_pair(), tile_reset, sizeof(value), NocId::NOC0, RegisterAccessWidth::BITS64);
+            if ((value & dm1_released) != last_written) {
+                lost++;
+            }
+            value ^= dm1_released;
+            protocol->write_ctrl(
+                &value, core.to_pair(), tile_reset, sizeof(value), NocId::NOC0, RegisterAccessWidth::BITS64);
+            last_written = value & dm1_released;
+        }
+        return lost;
+    });
+    while (lost_changes.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
+        tt_device->deassert_risc_reset(core, RiscType::DM0);
+        tt_device->assert_risc_reset(core, RiscType::DM0);
+    }
+
+    EXPECT_EQ(lost_changes.get(), 0);
+    tt_device->assert_risc_reset(core, RiscType::ALL_NEO_DMS);
 }
 
 // TTSim ends the process when the DM uncore is put into reset, so a caller's uncore flags do nothing.

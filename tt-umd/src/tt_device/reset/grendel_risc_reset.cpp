@@ -57,14 +57,20 @@ const TensixSoftResetLayout& tile_reset_layout() { return get_tensix_soft_reset_
 }  // namespace
 
 GrendelRiscReset::GrendelRiscReset(
-    DeviceProtocol* device_protocol, const att::EndpointResolver* resolver, DmUncoreReset dm_uncore_reset) :
-    device_protocol_(device_protocol), resolver_(resolver), dm_uncore_reset_(dm_uncore_reset) {
+    DeviceProtocol* device_protocol,
+    const att::EndpointResolver* resolver,
+    DmUncoreReset dm_uncore_reset,
+    std::recursive_mutex* device_lock) :
+    device_protocol_(device_protocol),
+    resolver_(resolver),
+    dm_uncore_reset_(dm_uncore_reset),
+    lock_(device_lock != nullptr ? *device_lock : own_lock_) {
     UMD_ASSERT(device_protocol_ != nullptr, error::RuntimeError, "GrendelRiscReset requires a DeviceProtocol.");
 }
 
 void GrendelRiscReset::assert_risc_reset(tt_xy_pair core, RiscType selected_riscs, NocId noc_id) {
     const TileResetBits tile_bits = select_tile_reset_bits(selected_riscs);
-    std::lock_guard<std::mutex> lock(reset_register_mutex_);
+    std::lock_guard<std::recursive_mutex> lock(lock_);
     for (uint32_t neo = 0; neo < grendel::NUM_NEOS_PER_TENSIX; neo++) {
         update_register<uint32_t>(
             core, neo_soft_reset_addr(neo), trisc_bits(selected_riscs, neo), /*set_bits=*/true, noc_id);
@@ -76,7 +82,7 @@ void GrendelRiscReset::assert_risc_reset(tt_xy_pair core, RiscType selected_risc
 void GrendelRiscReset::deassert_risc_reset(
     tt_xy_pair core, RiscType selected_riscs, [[maybe_unused]] bool staggered_start, NocId noc_id) {
     const TileResetBits tile_bits = select_tile_reset_bits(selected_riscs);
-    std::lock_guard<std::mutex> lock(reset_register_mutex_);
+    std::lock_guard<std::recursive_mutex> lock(lock_);
     update_register<uint64_t>(core, tile_reset_layout().address, tile_bits.dm_uncore, /*set_bits=*/true, noc_id);
     update_register<uint64_t>(core, tile_reset_layout().address, tile_bits.dm_cores, /*set_bits=*/true, noc_id);
     for (uint32_t neo = 0; neo < grendel::NUM_NEOS_PER_TENSIX; neo++) {
@@ -86,6 +92,7 @@ void GrendelRiscReset::deassert_risc_reset(
 }
 
 std::optional<RiscType> GrendelRiscReset::get_risc_reset_state(tt_xy_pair core, NocId noc_id) {
+    std::lock_guard<std::recursive_mutex> lock(lock_);
     // The layout decodes set bits, and a held DM core's bit is cleared.
     const uint64_t released = read_register<uint64_t>(core, tile_reset_layout().address, noc_id);
     RiscType held = tile_reset_layout().to_risc_type(static_cast<uint32_t>(~released));

@@ -5,17 +5,20 @@
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <functional>
+#include <future>
 #include <map>
 #include <mutex>
 #include <optional>
 #include <ostream>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "tests/test_utils/protocol_mocks.hpp"
@@ -129,7 +132,7 @@ protected:
     std::vector<uint64_t> reads_;
     std::vector<RegisterWrite> writes_;
     NiceMock<MockDeviceProtocol> protocol_;
-    GrendelRiscReset risc_reset_{&protocol_, nullptr, DmUncoreReset::DRIVEN};
+    GrendelRiscReset risc_reset_{&protocol_, nullptr, DmUncoreReset::DRIVEN, /*device_lock=*/nullptr};
 };
 
 // A selection held by one register, and what is written there when it is asserted with everything
@@ -259,14 +262,93 @@ TEST_F(GrendelRiscResetTest, ConcurrentCallsKeepEachOthersChange) {
     EXPECT_EQ(registers_[TILE_RESET], 0x0000'00FF'FF0F'FCFF);
 }
 
+// A reset that shares its lock with the device's other users.
+class GrendelRiscResetDeviceLock : public GrendelRiscResetTest {
+protected:
+    /**
+     * Makes a second thread run @p access under the device's lock once the first register was read. If the lock is
+     * free at that point, the reader gets its value only after @p access; if it is held, @p access waits for it.
+     */
+    void access_after_first_read(std::function<void()> access) {
+        after_read_ = [this, access = std::move(access)] {
+            if (!is_first_read_.exchange(false)) {
+                return;
+            }
+            other_user_ = std::async(std::launch::async, [this, access] {
+                std::unique_lock<std::recursive_mutex> lock(device_lock_, std::try_to_lock);
+                if (!lock.owns_lock()) {
+                    reader_may_continue_.set_value();
+                    lock.lock();
+                    access();
+                    return;
+                }
+                access();
+                reader_may_continue_.set_value();
+            });
+            // Bounded only so that an access that can never finish does not hang the test.
+            EXPECT_EQ(reader_may_continue_.get_future().wait_for(std::chrono::seconds(10)), std::future_status::ready);
+        };
+    }
+
+    std::recursive_mutex device_lock_;
+    GrendelRiscReset locked_risc_reset_{&protocol_, nullptr, DmUncoreReset::DRIVEN, &device_lock_};
+    std::atomic<bool> is_first_read_ = true;
+    std::promise<void> reader_may_continue_;
+    // Declared last: its destructor joins the thread, which uses the members above.
+    std::future<void> other_user_;
+};
+
+TEST_F(GrendelRiscResetDeviceLock, AssertKeepsAChangeMadeUnderTheDeviceLock) {
+    access_after_first_read([this] {
+        const std::lock_guard<std::mutex> lock(registers_mutex_);
+        registers_[TILE_RESET] &= ~uint64_t{0x0200};  // Holds DM1.
+    });
+
+    locked_risc_reset_.assert_risc_reset(TENSIX_CORE, RiscType::DM0, NocId::NOC1);
+    other_user_.get();
+
+    EXPECT_EQ(registers_[TILE_RESET], 0x0000'00FF'FF0F'FCFF);
+}
+
+TEST_F(GrendelRiscResetDeviceLock, DeassertKeepsAChangeMadeUnderTheDeviceLock) {
+    set_registers(TILE_ALL_HELD, NEO_ALL_HELD);
+    access_after_first_read([this] {
+        const std::lock_guard<std::mutex> lock(registers_mutex_);
+        registers_[TILE_RESET] |= uint64_t{0x0200};  // Releases DM1.
+    });
+
+    locked_risc_reset_.deassert_risc_reset(TENSIX_CORE, RiscType::DM0, /*staggered_start=*/false, NocId::NOC1);
+    other_user_.get();
+
+    EXPECT_EQ(registers_[TILE_RESET], 0x0000'00FF'FF0E'03FF);
+}
+
+TEST_F(GrendelRiscResetDeviceLock, StateReadDoesNotSeeAHalfDoneDeassert) {
+    set_registers(TILE_ALL_HELD, NEO_ALL_HELD);
+    access_after_first_read([this] {
+        locked_risc_reset_.deassert_risc_reset(TENSIX_CORE, RiscType::ALL, /*staggered_start=*/false, NocId::NOC1);
+    });
+
+    const std::optional<RiscType> held = locked_risc_reset_.get_risc_reset_state(TENSIX_CORE, NocId::NOC1);
+    other_user_.get();
+
+    EXPECT_EQ(
+        held,
+        std::optional<RiscType>(
+            RiscType::ALL_NEO | RiscType::NEO_DM_UNCORE | RiscType::ALL_DATA_MOVEMENT | RiscType::ALL_TRISCS |
+            RiscType::ALL));
+}
+
 TEST_F(GrendelRiscResetTest, RejectsANullProtocol) {
-    EXPECT_THROW(GrendelRiscReset(nullptr, nullptr, DmUncoreReset::DRIVEN), error::UmdException<error::RuntimeError>);
+    EXPECT_THROW(
+        GrendelRiscReset(nullptr, nullptr, DmUncoreReset::DRIVEN, /*device_lock=*/nullptr),
+        error::UmdException<error::RuntimeError>);
 }
 
 // A device that cannot reset its uncore.
 class GrendelRiscResetUncoreLeftAlone : public GrendelRiscResetTest {
 protected:
-    GrendelRiscReset uncore_left_alone_{&protocol_, nullptr, DmUncoreReset::LEFT_ALONE};
+    GrendelRiscReset uncore_left_alone_{&protocol_, nullptr, DmUncoreReset::LEFT_ALONE, /*device_lock=*/nullptr};
 };
 
 TEST_F(GrendelRiscResetUncoreLeftAlone, AssertAllKeepsTheUncoreReleased) {
@@ -379,7 +461,7 @@ protected:
 
     att::EndpointResolver resolver_{att::GRENDEL_QSR1_MAP};
     NiceMock<MockDeviceProtocol> protocol_;
-    GrendelRiscReset risc_reset_{&protocol_, &resolver_, DmUncoreReset::DRIVEN};
+    GrendelRiscReset risc_reset_{&protocol_, &resolver_, DmUncoreReset::DRIVEN, /*device_lock=*/nullptr};
 };
 
 TEST_F(GrendelRiscResetFolded, ReachesTheTileRegisterAtItsFlatAddress) {

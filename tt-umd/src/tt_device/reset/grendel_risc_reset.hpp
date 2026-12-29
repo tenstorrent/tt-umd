@@ -52,8 +52,9 @@ enum class DmUncoreReset {
  * - The uncore must be released whenever its cores are, so the cores and the uncore never change in the same write: a
  *   selection with both reads and writes SMN_SLV_TILE_RESET twice.
  *
- * Calls on one object are safe from several threads. Nothing serializes them with other writers of these registers,
- * such as another process or firmware on the tile.
+ * Calls on one object are safe from several threads and run one at a time, so a state read never sees another call half
+ * done. With a device lock, a call is also serialized with every access that takes that lock. Nothing serializes it
+ * with other writers of these registers, such as another process's resets or firmware on the tile.
  *
  * ALL, the TRISC flags and get_risc_reset_state() need a Tensix tile. A dispatch tile has DM cores and an uncore but
  * no Neo registers, so select only DM and uncore flags there.
@@ -66,10 +67,15 @@ public:
      *        protocol that carries no coordinate: accesses then go to core (0, 0) at the folded address. Non-owning,
      *        must outlive this object. Null hands the protocol the caller's coordinate and the tile-local address.
      * @param dm_uncore_reset Whether the uncore's reset may be changed.
+     * @param device_lock The lock that serializes the device's other accesses, held for the whole of each call.
+     *        Non-owning, must outlive this object. Null uses a lock of this object's own.
      * @throws error::RuntimeError if @p device_protocol is null.
      */
     GrendelRiscReset(
-        DeviceProtocol* device_protocol, const att::EndpointResolver* resolver, DmUncoreReset dm_uncore_reset);
+        DeviceProtocol* device_protocol,
+        const att::EndpointResolver* resolver,
+        DmUncoreReset dm_uncore_reset,
+        std::recursive_mutex* device_lock);
 
     /**
      * Holds the selected RISCs: first the TRISCs, from Neo 0 to Neo 3, then the DM cores, then the uncore.
@@ -132,8 +138,10 @@ private:
     DeviceProtocol* device_protocol_ = nullptr;
     const att::EndpointResolver* resolver_ = nullptr;
     DmUncoreReset dm_uncore_reset_;
-    // Serializes each read-modify-write so concurrent resets of different RISCs on one tile keep each other's bits.
-    std::mutex reset_register_mutex_;
+    std::recursive_mutex own_lock_;
+    // The device lock, or own_lock_ without one. Held for a whole call, so concurrent resets of different RISCs on one
+    // tile keep each other's bits. Recursive because the protocol may take the device lock again for each access.
+    std::recursive_mutex& lock_;
 };
 
 }  // namespace tt::umd

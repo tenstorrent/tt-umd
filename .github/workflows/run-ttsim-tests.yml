@@ -81,12 +81,19 @@ jobs:
           path: tt-metal/tt_metal/third_party/umd
           submodules: recursive
 
+      - name: Read the pinned ttsim release
+        id: ttsim-version
+        run: |
+          tag=$(cat tt-metal/tt_metal/third_party/umd/.github/ttsim-version)
+          echo "ttsim release: ${tag:?tt-metal/tt_metal/third_party/umd/.github/ttsim-version is empty}"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
       - name: Download ttsim binaries
         id: ttsim
         uses: robinraju/release-downloader@28fc21f50d76778e7023361aa1f863e717d3d56f  # v1.13
         with:
           repository: tenstorrent/ttsim
-          latest: true
+          tag: ${{ steps.ttsim-version.outputs.tag }}
           fileName: ${{ env.TTSIM_ASSETS }}
           out-file-path: /tmp/ttsim
 
@@ -573,12 +580,19 @@ jobs:
         with:
           submodules: recursive
 
+      - name: Read the pinned ttsim release
+        id: ttsim-version
+        run: |
+          tag=$(cat .github/ttsim-version)
+          echo "ttsim release: ${tag:?.github/ttsim-version is empty}"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
       - name: Download ttsim binaries
         id: ttsim
         uses: robinraju/release-downloader@28fc21f50d76778e7023361aa1f863e717d3d56f  # v1.13
         with:
           repository: tenstorrent/ttsim
-          latest: true
+          tag: ${{ steps.ttsim-version.outputs.tag }}
           fileName: ${{ env.TTSIM_ASSETS }}
           out-file-path: /tmp/ttsim
 

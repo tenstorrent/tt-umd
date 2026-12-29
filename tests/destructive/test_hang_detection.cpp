@@ -255,12 +255,14 @@ TEST_P(NocHangDetectionTest, MultiWordWriteOnHungNocReturnsQuickly) {
     target.core_start = tt_xy_pair(tensix_core.x, tensix_core.y);
     target.addr = 0x10000;
     target.noc = noc_to_hang;
+    // Large enough to fill the buffers that absorb posted writes, so that a stall can reach the host.
+    const std::vector<uint32_t> data(16384, 0x5a5a5a5a);
     // On an uncached mapping every store is its own PCIe write, the most a group can stall for.
-    std::unique_ptr<IoWindow> window =
-        tt_device_->create_io_window(target, {.mapping = HostMemoryCaching::UC, .size = 4096});
-    const std::vector<uint32_t> data(256, 0x5a5a5a5a);
+    std::unique_ptr<IoWindow> window = tt_device_->create_io_window(
+        target, {.mapping = HostMemoryCaching::UC, .size = data.size() * sizeof(uint32_t)});
 
     hang_noc(tensix_core, noc_to_hang);
+    ASSERT_TRUE(tt_device_->is_noc_hung(noc_to_hang, TTDevice::HangAction::RETURN)) << "Failed to hang the NOC.";
 
     const auto original_budget = MmioTimeoutConfig::get_op_timeout();
     MmioTimeoutConfig::set_op_timeout(std::chrono::milliseconds(20));

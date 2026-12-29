@@ -729,4 +729,21 @@ TEST_F(TTSimDiscoveryTest, ExplicitHostMemChannelsAreHonoured) {
     }
 }
 
+// Quasar TTSim models no ARC, so its chips have no firmware info provider to report an extended board ID.
+TEST_F(TTSimDiscoveryTest, ExtendedBoardIdIsUnavailableWithoutFirmware) {
+    if (arch_ != ARCH::QUASAR) {
+        GTEST_SKIP() << "Only Quasar TTSim chips have no firmware info provider.";
+    }
+    ClusterOptions options;
+    options.chip_type = ChipType::SIMULATION;
+    options.simulator_directory = simulator_path_;
+    options.num_host_mem_ch_per_mmio_device = 1;
+    Cluster cluster(options);
+
+    ClusterDescriptor* cluster_desc = cluster.get_cluster_description();
+    for (const ChipId chip : cluster_desc->get_all_chips()) {
+        EXPECT_EQ(cluster_desc->get_extended_board_id_for_chip(chip), std::nullopt) << "chip " << chip;
+    }
+}
+
 #endif  // TT_UMD_BUILD_SIMULATION

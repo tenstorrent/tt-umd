@@ -7,10 +7,12 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <stdexcept>
 #include <vector>
 
 #include "tt-umd/arch/wormhole_implementation.hpp"
 #include "tt-umd/topology/ip_block_layout.hpp"
+#include "tt-umd/tt_device/device_locks.hpp"
 #include "tt-umd/tt_device/tt_device.hpp"
 #include "tt-umd/tt_device/tt_device_error.hpp"
 #include "tt-umd/tt_device_model/tt_device_model.hpp"
@@ -20,6 +22,12 @@
 using namespace tt::umd;
 
 namespace {
+
+// Serves no lock: the queries below take none, but every model has to have DeviceLocks.
+class NoLocks : public DeviceLocks {
+public:
+    MutexInterface &get_mutex(MutexType) override { throw std::runtime_error("No lock is served."); }
+};
 
 // A model with no components: enough for the queries TTDevice answers from the model alone.
 class EmptyModel : public TTDeviceModel {
@@ -36,11 +44,16 @@ public:
 
     RiscReset *get_risc_reset() override { return nullptr; }
 
+    DeviceLocks *get_device_locks() override { return &device_locks_; }
+
     std::unique_ptr<IoWindow> create_io_window(TargetIoWindowConfig, HostIoWindowConfig, IoOrdering) override {
         return nullptr;
     }
 
     std::shared_ptr<SocArchDescriptor> get_shared_soc_arch_descriptor() override { return nullptr; }
+
+private:
+    NoLocks device_locks_;
 };
 
 struct FlatAddressQuery {

@@ -26,6 +26,7 @@ class DeviceFirmware;
 class RiscReset;
 
 class ArchitectureImplementation;
+class DeviceLocks;
 class DmaInterface;
 class FirmwareInfoProvider;
 class FirmwareTelemetryReader;
@@ -81,6 +82,10 @@ public:
     // Controls the reset state of the device's RISC cores. Every model has to state its choice;
     // null means the device has no RISC reset control.
     virtual RiscReset *get_risc_reset() = 0;
+
+    // The locks that serialize work on this device. Never null. A remote device answers with those of the local
+    // device it is reached through, since that is where its traffic contends.
+    virtual DeviceLocks *get_device_locks() = 0;
 
     // Optional components.
     virtual HangDetector *get_hang_detector() { return nullptr; }

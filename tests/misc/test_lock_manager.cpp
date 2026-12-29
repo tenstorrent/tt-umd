@@ -52,33 +52,6 @@ TEST(TestLockManager, ChipSpecificPcieLockIsHeldInKmd) {
     EXPECT_FALSE(kmd_lock.probe().has_value()) << "KMD resource lock should have been released";
 }
 
-// A device that presents a PCIe surface with no /dev/tenstorrent node behind it opts out of the KMD lock and gets a
-// shared memory one instead. Two things have to hold for that to work, and neither needs hardware to check: setting
-// the lock up must not reach for a KMD node, and the shared memory lock must be registered under the name
-// acquire_mutex() looks a PCIe lock up by.
-TEST(TestLockManager, ChipSpecificPcieLockCanOptOutOfKmd) {
-    // A device number no hardware has, for two reasons. The registry keeps whichever lock was registered under a name
-    // first, so sharing a number with the test above would hand this one that test's KMD lock instead. And it is what
-    // makes the opt-out observable: taking a KMD lock here would have to open /dev/tenstorrent/250.
-    constexpr int device_num = 250;
-
-    RobustMutex shm_lock(mem_barrier_lock_name(device_num));
-    shm_lock.initialize();
-
-    ASSERT_NO_THROW(LockManager::initialize_mutex(
-        MutexType::MEM_BARRIER, device_num, IODeviceType::PCIe, /* kmd_lock_available= */ false))
-        << "Opting out should not open a KMD lock device";
-
-    {
-        auto lock = LockManager::acquire_mutex(MutexType::MEM_BARRIER, device_num, IODeviceType::PCIe);
-
-        EXPECT_TRUE(shm_lock.probe().has_value())
-            << "Shared memory lock should be held, under the name the KMD-backed path registers under";
-    }
-
-    EXPECT_FALSE(shm_lock.probe().has_value()) << "Shared memory lock should have been released";
-}
-
 // try_acquire_mutex() takes the lock when it is free and hands back a lock owning it, so that a
 // caller can tell the two apart with owns_lock() and does not have to wait to find out. A lock on a
 // JTAG device is backed by shared memory alone, so this needs no hardware.

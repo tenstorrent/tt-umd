@@ -20,6 +20,7 @@
 #include "tt-umd/firmware_telemetry/arc_telemetry_reader.hpp"
 #include "tt-umd/firmware_telemetry/firmware_telemetry_reader.hpp"
 #include "tt-umd/firmware_telemetry/smbus_arc_telemetry_reader.hpp"
+#include "tt-umd/tt_device/device_locks.hpp"
 #include "tt-umd/tt_device/protocol/device_protocol.hpp"
 #include "tt-umd/tt_device/protocol/pcie_interface.hpp"
 #include "tt-umd/tt_device/protocol/remote_interface.hpp"
@@ -30,7 +31,6 @@
 #include "tt-umd/types/wormhole_eth.hpp"
 #include "tt-umd/utils/common.hpp"
 #include "tt-umd/utils/error.hpp"
-#include "tt-umd/utils/lock_manager.hpp"
 #include "tt-umd/utils/timeouts.hpp"
 
 namespace tt::umd {
@@ -45,11 +45,12 @@ WormholeDeviceFirmware::WormholeDeviceFirmware(
     PcieInterface* pcie_interface,
     RemoteInterface* remote_interface,
     ArchitectureImplementation* architecture_impl,
-    bool kmd_lock_available) :
+    DeviceLocks* device_locks) :
     device_protocol_(device_protocol),
     pcie_interface_(pcie_interface),
     remote_interface_(remote_interface),
     architecture_impl_(architecture_impl),
+    device_locks_(device_locks),
     arc_apb_(WormholeArcWindow::arc_apb(device_protocol, pcie_interface, remote_interface)),
     arc_csm_(WormholeArcWindow::arc_csm(device_protocol, pcie_interface, remote_interface)) {
     UMD_ASSERT(device_protocol_ != nullptr, error::RuntimeError, "WormholeDeviceFirmware requires a DeviceProtocol.");
@@ -57,6 +58,7 @@ WormholeDeviceFirmware::WormholeDeviceFirmware(
         architecture_impl_ != nullptr,
         error::RuntimeError,
         "WormholeDeviceFirmware requires an ArchitectureImplementation.");
+    UMD_ASSERT(device_locks_ != nullptr, error::RuntimeError, "WormholeDeviceFirmware requires DeviceLocks.");
     UMD_ASSERT(
         (pcie_interface_ != nullptr) != (remote_interface_ != nullptr),
         error::RuntimeError,
@@ -66,23 +68,6 @@ WormholeDeviceFirmware::WormholeDeviceFirmware(
     // Read after the checks above, not in the member initialiser list: that runs first, so a null
     // protocol would fault there before the assert could report it.
     device_id_ = device_protocol_->get_mmio_id();
-
-    // For a remote device, device_id_ is the local chip used to reach the remote ARC, so REMOTE_ARC_MSG serializes all
-    // remote ARC traffic flowing through that same local chip.
-    // Two local chips reaching the same remote chip would not be serialized against each other, since each would hold
-    // a different device's lock. That does not arise as the code is written - a remote chip is only ever reached
-    // through its own local counterpart - and UMD assumes it stays that way.
-    // Set up front, before the lock's first use would pick a KMD lock regardless of kmd_lock_available.
-    // The type has to describe the same device as device_id_, which for a remote device is the local one the messages
-    // travel through. get_io_device_type() answers for this device instead, and calls it PCIe, which over a simulated
-    // gateway would name the lock after PCIe device -1.
-    LockManager::initialize_mutex(
-        remote_interface_ != nullptr ? MutexType::REMOTE_ARC_MSG : MutexType::ARC_MSG,
-        device_id_,
-        remote_interface_ != nullptr
-            ? remote_interface_->get_remote_communication()->get_local_device()->get_communication_device_type()
-            : get_io_device_type(),
-        kmd_lock_available);
 
     // The ARC core is at a fixed NOC0 coordinate on Wormhole, so both coordinates are known without
     // reading anything from the device.
@@ -298,13 +283,13 @@ DeviceCommandResult WormholeDeviceFirmware::send_device_command(
         arg1 = static_cast<uint16_t>(args[1]);
     }
 
-    // Serializes against everything else reaching this device's ARC, on the local chip the messages travel through.
-    auto lock = LockManager::acquire_mutex(
-        remote_interface_ != nullptr ? MutexType::REMOTE_ARC_MSG : MutexType::ARC_MSG,
-        device_id_,
-        remote_interface_ != nullptr
-            ? remote_interface_->get_remote_communication()->get_local_device()->get_communication_device_type()
-            : get_io_device_type());
+    // Serializes against everything else reaching this device's ARC. A remote device's locks are those of the local
+    // chip its messages travel through, so REMOTE_ARC_MSG serializes all remote ARC traffic through that chip.
+    // Two local chips reaching the same remote chip would not be serialized against each other, since each would hold
+    // a different device's lock. That does not arise as the code is written - a remote chip is only ever reached
+    // through its own local counterpart - and UMD assumes it stays that way.
+    std::unique_lock lock(
+        device_locks_->get_mutex(remote_interface_ != nullptr ? MutexType::REMOTE_ARC_MSG : MutexType::ARC_MSG));
 
     uint32_t fw_arg = arg0 | (arg1 << 16);
     write_to_arc_apb(&fw_arg, wormhole::ARC_RESET_SCRATCH_RES0_OFFSET, sizeof(uint32_t), noc_id);

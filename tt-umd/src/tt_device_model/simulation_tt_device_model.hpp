@@ -15,6 +15,7 @@ namespace tt::umd {
 
 class RiscReset;
 class RtlSimProtocol;
+class SimulationDeviceLocks;
 class SimulationProtocol;
 class SocDescriptor;
 class TTSimProtocol;
@@ -71,6 +72,8 @@ public:
 
     RiscReset *get_risc_reset() override;
 
+    DeviceLocks *get_device_locks() override;
+
     // Lent onward from the firmware, exactly as the silicon models do.
     FirmwareTelemetryReader *get_firmware_telemetry_reader() override;
 
@@ -122,6 +125,8 @@ private:
     std::unique_ptr<SimulationProtocol> protocol_;
     // protocol_, typed, for what only an RTL simulation answers. Null for TTSim.
     RtlSimProtocol *rtl_sim_protocol_ = nullptr;
+    // Names the device by the protocol's id, so it is declared after the protocol.
+    std::unique_ptr<SimulationDeviceLocks> device_locks_;
     std::unique_ptr<HangDetector> hang_detector_;
     // Declared after the protocol, which they borrow, so they are destroyed first.
     std::unique_ptr<DeviceFirmware> device_firmware_;

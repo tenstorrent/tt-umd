@@ -60,7 +60,11 @@ enum class RiscType : std::uint64_t;
     SiliconTlbWindow::set_sigbus_safe_handler(set_safe_handler);
 }
 
-TTDevice::TTDevice(std::unique_ptr<TTDeviceModel> model) : model_(std::move(model)) {}
+TTDevice::TTDevice(std::unique_ptr<TTDeviceModel> model) : model_(std::move(model)) {
+    // Checked once here, so that everything taking a lock can rely on it.
+    UMD_ASSERT(
+        model_->get_device_locks() != nullptr, error::RuntimeError, "TTDevice requires a model that has DeviceLocks.");
+}
 
 TTDevice::~TTDevice() = default;
 
@@ -141,6 +145,8 @@ bool TTDevice::get_noc_translation_enabled(NocId noc) const {
 }
 
 DeviceProtocol *TTDevice::get_device_protocol() { return model_->get_device_protocol(); }
+
+DeviceLocks *TTDevice::get_device_locks() { return model_->get_device_locks(); }
 
 PcieInterface *TTDevice::get_pcie_interface() { return model_->get_pcie_interface(); }
 

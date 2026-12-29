@@ -64,16 +64,20 @@ if(COMMAND TT_ENABLE_UNITY_BUILD)
     tt_enable_unity_build(tt-umd-base)
 endif()
 
-# The files an IP client replaces with its own.
-set(TT_UMD_FACTORY_SOURCES
-    src/arch/architecture_implementation_factory.cpp
-    src/coordinates/coordinate_manager_arch_factory.cpp
-    src/pcie/tt_kmd_device_queries.cpp
-    src/tt_device/tt_device_factory.cpp
-    src/soc_arch_descriptor_factory.cpp
-    CACHE STRING
-    "Per-architecture factory sources"
-)
+# The per-architecture factory files. An IP client passes its own as -DTT_UMD_FACTORY_SOURCES="...".
+if(NOT DEFINED TT_UMD_FACTORY_SOURCES)
+    set(TT_UMD_FACTORY_SOURCES
+        src/arch/architecture_implementation_factory.cpp
+        src/coordinates/coordinate_manager_arch_factory.cpp
+        src/pcie/tt_kmd_device_queries.cpp
+        src/tt_device/tt_device_factory.cpp
+        src/soc_arch_descriptor_factory.cpp
+        # Topology discovery is replaced as a whole: the Wormhole and Blackhole files build on topology_discovery.cpp.
+        src/topology/topology_discovery.cpp
+        src/topology/topology_discovery_blackhole.cpp
+        src/topology/topology_discovery_wormhole.cpp
+    )
+endif()
 
 target_sources(
     tt-umd-base
@@ -154,9 +158,6 @@ target_sources(
         src/utils/lock_manager.cpp
         src/utils/kmd_mutex.cpp
         src/utils/noc_cleanup_write.cpp
-        src/topology/topology_discovery.cpp
-        src/topology/topology_discovery_blackhole.cpp
-        src/topology/topology_discovery_wormhole.cpp
         src/topology/topology_discovery_error.cpp
         src/topology/ip_block_layout.cpp
         src/tt_device/remote_communication.cpp

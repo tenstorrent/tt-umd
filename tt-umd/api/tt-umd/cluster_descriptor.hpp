@@ -182,6 +182,13 @@ public:
      */
     uint64_t get_board_id_for_chip(const ChipId chip) const;
 
+    /**
+     * Returns the board ID of a chip's board in the 20-digit format, as 20 hex digits, or std::nullopt if the board
+     * was not flashed with one. Unlike get_board_id_for_chip(), it identifies the board uniquely.
+     * @param chip Logical chip ID to get the extended board ID for.
+     */
+    std::optional<std::string> get_extended_board_id_for_chip(const ChipId chip) const;
+
     std::unordered_set<ChipId> get_chips_from_same_boards(const std::unordered_set<ChipId> &chips) const;
 
     /**
@@ -376,6 +383,7 @@ private:
     std::map<uint64_t, std::unordered_set<ChipId>> board_to_chips;
     std::map<ChipId, uint8_t> asic_locations;
     std::unordered_map<ChipId, uint64_t> chip_to_board_id;
+    std::unordered_map<ChipId, std::string> chip_extended_board_ids;
     std::unordered_map<ChipId, std::string> chip_pci_bdfs;
     std::unordered_map<ChipId, std::optional<uint32_t>> chip_pcie_lane_counts;
 

@@ -75,6 +75,13 @@ public:
         return true;
     }
 
+    // Memory is usable as soon as the device is reachable, so there is no training to report on: like the
+    // wait above, every channel counts as trained.
+    DramTrainingStatus get_dram_channel_training_status(
+        [[maybe_unused]] uint32_t dram_channel, [[maybe_unused]] NocId noc_id = NocId::DEFAULT_NOC) override {
+        return DramTrainingStatus::SUCCESS;
+    }
+
     /**
      * Unlike the calls above, there is no no-op that would be honest here: zero is a valid reading
      * of a stopped counter, and a caller cannot tell it apart from one this device cannot take.

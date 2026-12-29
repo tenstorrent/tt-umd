@@ -54,7 +54,7 @@ protected:
         }
 
         tt_device->set_power_state(PowerState::HIGH);
-        tt_device->get_device_firmware()->init_firmware(timeout::FIRMWARE_STARTUP_TIMEOUT);
+        tt_device->init_firmware(timeout::FIRMWARE_STARTUP_TIMEOUT);
     }
 
     void TearDown() override {
@@ -64,7 +64,7 @@ protected:
     }
 
     void publish_test_event(uint16_t source, uint32_t cause, uint32_t data0, uint32_t data1, uint32_t data2) {
-        DeviceCommandResult result = tt_device->get_device_firmware()->send_device_command(
+        DeviceCommandResult result = tt_device->send_device_command(
             TEST_EVENT_RECORD_MSG,
             test_event_record_args({.source = source, .cause = cause, .data0 = data0, .data1 = data1, .data2 = data2}),
             timeout::FIRMWARE_MESSAGE_TIMEOUT);

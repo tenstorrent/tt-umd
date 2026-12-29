@@ -39,21 +39,11 @@ struct CoreDescriptor {
 // per-chip runtime state like harvesting masks or NOC translation settings.
 class SocArchDescriptor {
 public:
-    virtual ~SocArchDescriptor() = default;
-
     // Create from architecture enum (uses hardcoded constants).
     SocArchDescriptor(tt::ARCH arch);
 
     // Create from a YAML SoC descriptor file.
     SocArchDescriptor(const std::string& soc_descriptor_path);
-
-    // Populates the descriptor with the topology data selected at construction (architecture
-    // constants or the YAML file) and rebuilds the derived data. The constructors invoke it
-    // non-virtually (virtual dispatch does not reach derived overrides during base construction),
-    // so it always runs this class' population. It is virtual to reserve an override point for
-    // future TTDeviceModel compositions, which would invoke init() explicitly on a fully
-    // constructed object rather than rely on the base constructor.
-    virtual void init();
 
     // Helpers for extracting info from a YAML descriptor file without fully constructing.
     static tt::ARCH get_arch_from_path(const std::string& soc_descriptor_path);
@@ -93,6 +83,9 @@ public:
     uint32_t get_eth_l1_size() const { return eth_l1_size_; }
 
     uint64_t get_dram_bank_size() const { return dram_bank_size_; }
+
+    // 0 when the architecture declares no L3.
+    uint64_t get_l3_bank_size() const { return l3_bank_size_; }
 
     // NOC0 to NOC1 coordinate translation tables.
     const std::vector<uint32_t>& get_noc0_x_to_noc1_x() const { return noc0_x_to_noc1_x_; }
@@ -162,6 +155,7 @@ private:
     uint32_t worker_l1_size_ = 0;
     uint32_t eth_l1_size_ = 0;
     uint64_t dram_bank_size_ = 0;
+    uint64_t l3_bank_size_ = 0;
     std::vector<uint32_t> noc0_x_to_noc1_x_;
     std::vector<uint32_t> noc0_y_to_noc1_y_;
     int overlay_version_ = 0;

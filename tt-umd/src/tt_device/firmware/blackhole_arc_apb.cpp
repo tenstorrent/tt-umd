@@ -8,7 +8,6 @@
 
 #include "tt-umd/arch/blackhole_implementation.hpp"
 #include "tt-umd/tt_device/protocol/device_protocol.hpp"
-#include "tt-umd/tt_device/protocol/jtag_interface.hpp"
 #include "tt-umd/tt_device/protocol/pcie_interface.hpp"
 #include "tt-umd/utils/error.hpp"
 
@@ -29,24 +28,10 @@ uint32_t arc_apb_bar_address(uint64_t arc_addr_offset) {
 
 }  // namespace
 
-// How this class picks a route: a non-null JtagInterface means the device is reached over JTAG,
-// otherwise it is reached over PCIe. Inferring the protocol from which optional interface is present
-// is sound because a TTDevice is built for exactly one communication protocol - reaching the same
-// chip over both PCIe and JTAG today requires two TTDevice objects, so the two interfaces are never
-// both handed to the same object. The constructor enforces that exactly one of them is given, so the
-// route the null check picks always has an interface behind it. If UMD ever supports using both
-// protocols against a single device, this has to become an explicit protocol selection rather than a
-// null check.
-
-BlackholeArcApb::BlackholeArcApb(
-    DeviceProtocol* device_protocol, PcieInterface* pcie_interface, JtagInterface* jtag_interface) :
-    device_protocol_(device_protocol), pcie_interface_(pcie_interface), jtag_interface_(jtag_interface) {
+BlackholeArcApb::BlackholeArcApb(DeviceProtocol* device_protocol, PcieInterface* pcie_interface) :
+    device_protocol_(device_protocol), pcie_interface_(pcie_interface) {
     UMD_ASSERT(device_protocol_ != nullptr, error::RuntimeError, "BlackholeArcApb requires a DeviceProtocol.");
-    UMD_ASSERT(
-        (pcie_interface_ != nullptr) != (jtag_interface_ != nullptr),
-        error::RuntimeError,
-        "BlackholeArcApb requires exactly one of a PcieInterface or a JtagInterface, since which one is present is "
-        "how it picks the route for an access.");
+    UMD_ASSERT(pcie_interface_ != nullptr, error::RuntimeError, "BlackholeArcApb requires a PcieInterface.");
 }
 
 void BlackholeArcApb::read(void* mem_ptr, uint64_t arc_addr_offset, size_t size, tt_xy_pair arc_core, NocId noc_id) {
@@ -54,16 +39,6 @@ void BlackholeArcApb::read(void* mem_ptr, uint64_t arc_addr_offset, size_t size,
         UMD_THROW(error::RuntimeError, "Address is out of ARC XBAR address range.");
     }
 
-    if (jtag_interface_ != nullptr) {
-        device_protocol_->read_ctrl(
-            mem_ptr,
-            arc_core,
-            blackhole::ARC_NOC_XBAR_ADDRESS_START + arc_addr_offset,
-            sizeof(uint32_t),
-            noc_id,
-            RegisterAccessWidth::BITS32);
-        return;
-    }
     if (!is_arc_available_over_axi()) {
         device_protocol_->read_ctrl(
             mem_ptr,
@@ -84,16 +59,6 @@ void BlackholeArcApb::write(
         UMD_THROW(error::RuntimeError, "Address is out of ARC XBAR address range.");
     }
 
-    if (jtag_interface_ != nullptr) {
-        device_protocol_->write_ctrl(
-            mem_ptr,
-            arc_core,
-            blackhole::ARC_NOC_XBAR_ADDRESS_START + arc_addr_offset,
-            sizeof(uint32_t),
-            noc_id,
-            RegisterAccessWidth::BITS32);
-        return;
-    }
     if (!is_arc_available_over_axi()) {
         device_protocol_->write_ctrl(
             mem_ptr,

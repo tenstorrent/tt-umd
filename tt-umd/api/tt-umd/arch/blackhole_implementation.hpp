@@ -270,9 +270,6 @@ inline constexpr uint32_t SCRATCH_RAM_23 = ARC_RESET_UNIT_OFFSET + 0x45C;
 inline constexpr uint32_t NIU_CFG_NOC0_BAR_PCIE_ADDR = 0x1FD04000;
 inline constexpr uint32_t NIU_CFG_NOC1_BAR_PCIE_ADDR = 0x1FD14000;
 
-inline constexpr uint64_t NIU_CFG_NOC0_ARC_ADDR = 0x80050100;
-inline constexpr uint64_t NIU_CFG_NOC1_ARC_ADDR = 0x80058100;
-
 inline constexpr uint32_t AICLK_BUSY_VAL = 1350;
 inline constexpr uint32_t AICLK_IDLE_VAL = 800;
 

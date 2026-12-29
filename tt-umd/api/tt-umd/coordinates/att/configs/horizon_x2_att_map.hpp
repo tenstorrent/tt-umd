@@ -30,9 +30,9 @@ inline constexpr uint16_t HORIZON_X2_DEV1_L1_WORDS[] = {0x040, 0x041, 0x000, 0x0
 // Tensix CSR, 128 MB per selector: each tile's whole map, L1 included.
 inline constexpr uint16_t HORIZON_X2_CSR_WORDS[] = {0x040, 0x041, 0x000, 0x001};
 
-// DRAM, 1 GB per bank, behind NOC2AXI (0,2) and (1,2), reached straight through the crossbar. The
+// DRAM, 2 GB per bank, behind NOC2AXI (0,2) and (1,2), reached straight through the crossbar. The
 // tables hold the two banks as two pass-through windows at the crossbar's dram_0 and dram_1 ranges;
-// one 2 GB window with a one-bit selector gives the same addresses.
+// one 4 GB window with a one-bit selector gives the same addresses.
 inline constexpr uint16_t HORIZON_X2_DRAM_WORDS[] = {0x080, 0x081};
 
 inline constexpr Window HORIZON_X2_DEV0_NOC2AXI0_L1_WINDOW{
@@ -73,8 +73,8 @@ inline constexpr Window HORIZON_X2_DEV0_NOC2AXI1_CSR_WINDOW{
 
 inline constexpr Window HORIZON_X2_DEV0_DRAM_WINDOW{
     .compare = 0x13'0000'0000,
-    .mask_bits = 31,
-    .endpoint_shift = 30,
+    .mask_bits = 32,
+    .endpoint_shift = 31,
     .endpoint_size = 1,
     .endpoint_table_offset = 6,
     .translate_address = false,
@@ -118,8 +118,8 @@ inline constexpr Window HORIZON_X2_DEV1_NOC2AXI1_CSR_WINDOW{
 
 inline constexpr Window HORIZON_X2_DEV1_DRAM_WINDOW{
     .compare = 0x23'0000'0000,
-    .mask_bits = 31,
-    .endpoint_shift = 30,
+    .mask_bits = 32,
+    .endpoint_shift = 31,
     .endpoint_size = 1,
     .endpoint_table_offset = 1,
     .translate_address = false,

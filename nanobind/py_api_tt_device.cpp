@@ -25,11 +25,9 @@
 #include "tt-umd/system_memory/system_memory_allocator.hpp"
 #include "tt-umd/tt_device/firmware/device_firmware.hpp"
 #include "tt-umd/tt_device/remote_communication.hpp"
-#include "tt-umd/tt_device/rtl_simulation_tt_device.hpp"
 #include "tt-umd/tt_device/simulation_device_factory.hpp"
 #include "tt-umd/tt_device/tt_device.hpp"
 #include "tt-umd/tt_device/tt_device_factory.hpp"
-#include "tt-umd/tt_device/tt_sim_tt_device.hpp"
 #include "tt-umd/types/communication_protocol.hpp"
 #include "tt-umd/types/core_coordinates.hpp"
 #include "tt-umd/types/risc_type.hpp"
@@ -555,6 +553,23 @@ void bind_tt_device(nb::module_ &m) {
             nb::arg("noc_id") = NocId::DEFAULT_NOC,
             release_gil(),
             "Get which RISCs are held in soft reset for a core in translated coordinates.")
+        .def(
+            "assert_risc_reset",
+            &TTDevice::assert_risc_reset,
+            nb::arg("core"),
+            nb::arg("selected_riscs"),
+            nb::arg("noc_id") = NocId::DEFAULT_NOC,
+            release_gil(),
+            "Assert RISC reset for selected RISC cores on a given core.")
+        .def(
+            "deassert_risc_reset",
+            &TTDevice::deassert_risc_reset,
+            nb::arg("core"),
+            nb::arg("selected_riscs"),
+            nb::arg("staggered_start") = false,
+            nb::arg("noc_id") = NocId::DEFAULT_NOC,
+            release_gil(),
+            "Deassert RISC reset for selected RISC cores on a given core.")
         // TODO: rename dma_read_from_device/dma_write_to_device to dma_read/dma_write to match
         // TTDevice. tt-exalens vendors a UMD version and uplifts on its own schedule, so there's no
         // atomic flip: register the new name as an additional alias here, let tt-exalens's
@@ -736,77 +751,11 @@ void bind_tt_device(nb::module_ &m) {
         nb::rv_policy::take_ownership,
         release_gil(),
         "Creates a simulation TTDevice from a simulator path. "
-        "If the path ends with '.so', creates a TTSimTTDevice (functional simulator). "
-        "Otherwise, creates an RtlSimulationTTDevice (RTL simulator).");
-
-    nb::class_<TTSimTTDevice, TTDevice>(m, "TTSimTTDevice")
-        .def_static(
-            "create",
-            &TTSimTTDevice::create,
-            nb::arg("simulator_directory"),
-            nb::arg("num_host_mem_channels") = 0,
-            release_gil(),
-            "Creates a TTSimTTDevice for functional simulation communication.")
-        .def(
-            "assert_risc_reset",
-            &TTSimTTDevice::assert_risc_reset,
-            nb::arg("core"),
-            nb::arg("selected_riscs"),
-            nb::arg("noc_id") = NocId::DEFAULT_NOC,
-            release_gil(),
-            "Assert RISC reset for selected RISC cores on a given core.")
-        .def(
-            "deassert_risc_reset",
-            &TTSimTTDevice::deassert_risc_reset,
-            nb::arg("core"),
-            nb::arg("selected_riscs"),
-            nb::arg("staggered_start") = false,
-            nb::arg("noc_id") = NocId::DEFAULT_NOC,
-            release_gil(),
-            "Deassert RISC reset for selected RISC cores on a given core.")
-        .def(
-            "get_soc_descriptor",
-            &TTSimTTDevice::get_soc_descriptor,
-            nb::rv_policy::reference_internal,
-            "Get the SocDescriptor associated with this simulation device.")
-
-        .def("get_clock", &TTSimTTDevice::get_clock_freq, release_gil(), "Get the clock frequency.")
-        .def(
-            "get_min_clock_freq", &TTSimTTDevice::get_min_clock_freq, release_gil(), "Get the minimum clock frequency.")
-        .def_rw("bar0_base", &TTSimTTDevice::bar0_base, "Base address for BAR0.")
-        .def_rw("bar4_base", &TTSimTTDevice::bar4_base, "Base address for BAR4.");
-
-    nb::class_<RtlSimulationTTDevice, TTDevice>(m, "RtlSimulationTTDevice")
-        .def_static(
-            "create",
-            &RtlSimulationTTDevice::create,
-            nb::arg("simulator_directory"),
-            nb::arg("num_host_mem_channels") = 0,
-            release_gil(),
-            "Creates an RtlSimulationTTDevice for RTL simulation communication.")
-        .def(
-            "assert_risc_reset",
-            &RtlSimulationTTDevice::assert_risc_reset,
-            nb::arg("core"),
-            nb::arg("selected_riscs"),
-            nb::arg("noc_id") = NocId::DEFAULT_NOC,
-            release_gil(),
-            "Assert RISC reset for selected RISC cores on a given core.")
-        .def(
-            "deassert_risc_reset",
-            &RtlSimulationTTDevice::deassert_risc_reset,
-            nb::arg("core"),
-            nb::arg("selected_riscs"),
-            nb::arg("staggered_start") = false,
-            nb::arg("noc_id") = NocId::DEFAULT_NOC,
-            release_gil(),
-            "Deassert RISC reset for selected RISC cores on a given core.")
-        .def(
-            "get_soc_descriptor",
-            &RtlSimulationTTDevice::get_soc_descriptor,
-            nb::rv_policy::reference_internal,
-            release_gil(),
-            "Get the SocDescriptor associated with this RTL simulation device.");
+        "If the path ends with '.so', creates a TTDevice over the TTSim functional simulator. "
+        "Otherwise, creates a TTDevice over the RTL simulator build in that directory.");
+    // TODO(tenstorrent/tt-exalens#1381): remove once tt-exalens's umd_api.py stops checking isinstance against it.
+    // tt-exalens vendors UMD and uplifts on its own schedule, so the old class name stays as an alias until then.
+    m.attr("RtlSimulationTTDevice") = tt_device_class;
 #endif
 
     m.def(

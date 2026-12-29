@@ -29,9 +29,11 @@
 #include "tt-umd-workload/cluster.hpp"
 #include "tt-umd/simulation/rtl_sim_communicator.hpp"
 #include "tt-umd/topology/ip_block_layout.hpp"
-#include "tt-umd/tt_device/rtl_simulation_tt_device.hpp"
+#include "tt-umd/tt_device/tt_device.hpp"
 #include "tt-umd/types/io_window_config.hpp"
 #include "tt-umd/types/risc_type.hpp"
+#include "tt_device/protocol/rtl_sim_protocol.hpp"
+#include "tt_device/simulation_device_factory_internal.hpp"
 
 using namespace tt::umd;
 
@@ -198,8 +200,9 @@ TEST_F(RtlSimIpPartitionTest, AccessPointsReachTheSameTile) {
     const size_t bytes = marker(0).size() * sizeof(uint32_t);
     bool checked = false;
     for (tt::ChipId chip : cluster_->get_target_device_ids()) {
-        auto* device = dynamic_cast<RtlSimulationTTDevice*>(cluster_->get_tt_device(chip));
-        ASSERT_NE(device, nullptr);
+        TTDevice* device = cluster_->get_tt_device(chip);
+        RtlSimProtocol* protocol = get_rtl_sim_protocol(*device);
+        ASSERT_NE(protocol, nullptr);
         std::vector<uint64_t> addresses;
         for (const AccessPointId access_point : device->get_access_points()) {
             const std::optional<uint64_t> address = device->get_flat_address(
@@ -215,11 +218,11 @@ TEST_F(RtlSimIpPartitionTest, AccessPointsReachTheSameTile) {
         for (size_t writer = 0; writer < addresses.size(); writer++) {
             const auto data =
                 marker(0xC0000000u | (static_cast<uint32_t>(chip) << 20) | (static_cast<uint32_t>(writer) << 16));
-            device->get_communicator()->global_write_words(
+            protocol->get_communicator()->global_write_words(
                 addresses[writer], data.data(), static_cast<uint32_t>(bytes));
             for (size_t reader = 0; reader < addresses.size(); reader++) {
                 std::vector<uint32_t> readback(data.size());
-                device->get_communicator()->global_read_words(
+                protocol->get_communicator()->global_read_words(
                     addresses[reader], readback.data(), static_cast<uint32_t>(bytes));
                 EXPECT_EQ(readback, data) << "chip " << chip << ": written through access point " << writer << " at 0x"
                                           << std::hex << addresses[writer] << ", read through " << std::dec << reader
@@ -239,8 +242,9 @@ TEST_F(RtlSimIpPartitionTest, FlatAddressesReachUpperL1) {
     const size_t bytes = marker(0).size() * sizeof(uint32_t);
     bool checked = false;
     for (tt::ChipId chip : cluster_->get_target_device_ids()) {
-        auto* device = dynamic_cast<RtlSimulationTTDevice*>(cluster_->get_tt_device(chip));
-        ASSERT_NE(device, nullptr);
+        TTDevice* device = cluster_->get_tt_device(chip);
+        RtlSimProtocol* protocol = get_rtl_sim_protocol(*device);
+        ASSERT_NE(protocol, nullptr);
         for (const AccessPointId access_point : device->get_access_points()) {
             const std::optional<uint64_t> address = device->get_flat_address(
                 access_point, tensix(chip), WindowFlags::Bidirectional, IoOrdering::STRICT, UPPER_L1_ADDR);
@@ -250,7 +254,7 @@ TEST_F(RtlSimIpPartitionTest, FlatAddressesReachUpperL1) {
             checked = true;
             const auto data =
                 marker(0xD0000000u | (static_cast<uint32_t>(chip) << 20) | (static_cast<uint32_t>(access_point) << 16));
-            device->get_communicator()->global_write_words(*address, data.data(), static_cast<uint32_t>(bytes));
+            protocol->get_communicator()->global_write_words(*address, data.data(), static_cast<uint32_t>(bytes));
             std::vector<uint32_t> readback(data.size());
             cluster_->read_from_device(readback.data(), chip, tensix(chip), UPPER_L1_ADDR, bytes);
             EXPECT_EQ(readback, data) << "chip " << chip << ": written through access point "
@@ -270,8 +274,9 @@ TEST_F(RtlSimIpPartitionTest, AtomicFlatAddressesIncrementL1) {
     constexpr uint32_t INCREMENT = 3;
     bool checked = false;
     for (tt::ChipId chip : cluster_->get_target_device_ids()) {
-        auto* device = dynamic_cast<RtlSimulationTTDevice*>(cluster_->get_tt_device(chip));
-        ASSERT_NE(device, nullptr);
+        TTDevice* device = cluster_->get_tt_device(chip);
+        RtlSimProtocol* protocol = get_rtl_sim_protocol(*device);
+        ASSERT_NE(protocol, nullptr);
         for (const AccessPointId access_point : device->get_access_points()) {
             const std::optional<uint64_t> address = device->get_flat_address(
                 access_point, tensix(chip), WindowFlags::Atomic, IoOrdering::POSTED, COUNTER_ADDR);
@@ -280,7 +285,7 @@ TEST_F(RtlSimIpPartitionTest, AtomicFlatAddressesIncrementL1) {
             }
             checked = true;
             write32(chip, COUNTER_ADDR, START);
-            device->get_communicator()->global_write_words(*address, &INCREMENT, sizeof(INCREMENT));
+            protocol->get_communicator()->global_write_words(*address, &INCREMENT, sizeof(INCREMENT));
             EXPECT_EQ(read32(chip, COUNTER_ADDR), START + INCREMENT)
                 << "chip " << chip << ": incremented through access point " << static_cast<uint32_t>(access_point)
                 << " at 0x" << std::hex << *address;

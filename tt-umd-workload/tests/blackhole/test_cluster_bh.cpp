@@ -529,7 +529,7 @@ namespace {
 
 // Publishes a TEST record, with data[2] set to data2 and the given source, through the chip's firmware.
 void publish_cluster_test_event(TTDevice& tt_device, uint32_t data2, uint16_t source = 0) {
-    DeviceCommandResult result = tt_device.get_device_firmware()->send_device_command(
+    DeviceCommandResult result = tt_device.send_device_command(
         test_utils::TEST_EVENT_RECORD_MSG,
         test_utils::test_event_record_args({.source = source, .data2 = data2}),
         timeout::FIRMWARE_MESSAGE_TIMEOUT);
@@ -645,7 +645,7 @@ TEST(ClusterBH, EventListenerReadsAfterItsClusterIsDestroyed) {
 
     std::unique_ptr<TTDevice> tt_device = TTDevice::create(pci_device_num);
     tt_device->set_power_state(PowerState::HIGH);
-    tt_device->get_device_firmware()->init_firmware(timeout::FIRMWARE_STARTUP_TIMEOUT);
+    tt_device->init_firmware(timeout::FIRMWARE_STARTUP_TIMEOUT);
     publish_cluster_test_event(*tt_device, 19);
     std::vector<ChipEventBatch> batches = listener->read_for(4, test_utils::EVENT_READ_TIMEOUT);
     tt_device->set_power_state(PowerState::LOW);

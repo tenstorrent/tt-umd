@@ -25,8 +25,8 @@
 #include "tt-umd/cluster_descriptor.hpp"
 #include "tt-umd/io_window/io_window.hpp"
 #include "tt-umd/system_memory/host_mem_channels.hpp"
-#include "tt-umd/system_memory/sysmem_buffer.hpp"
 #include "tt-umd/system_memory/system_memory_allocator.hpp"
+#include "tt-umd/system_memory/system_memory_buffer.hpp"
 #include "tt-umd/types/host_memory.hpp"
 #include "tt-umd/types/io_window_config.hpp"
 #include "tt-umd/types/noc_id.hpp"
@@ -296,12 +296,12 @@ TEST(ApiEmuleClusterTest, DeviceFirmwareMatchesTheSocDescriptor) {
     SWEmuleChip chip(soc);
     TTDevice* device = chip.get_tt_device();
     ASSERT_NE(device, nullptr);
-    EXPECT_EQ(device->get_noc_translation_enabled(), soc.noc_translation_enabled);
+    EXPECT_EQ(device->get_noc_translation_enabled(), soc.get_noc_translation_enabled());
     const ChipInfo info = device->get_chip_info();
-    EXPECT_EQ(info.noc_translation_enabled, soc.noc_translation_enabled);
-    EXPECT_EQ(info.harvesting_masks.tensix_harvesting_mask, soc.harvesting_masks.tensix_harvesting_mask);
-    EXPECT_EQ(info.harvesting_masks.dram_harvesting_mask, soc.harvesting_masks.dram_harvesting_mask);
-    EXPECT_EQ(info.harvesting_masks.eth_harvesting_mask, soc.harvesting_masks.eth_harvesting_mask);
+    EXPECT_EQ(info.noc_translation_enabled, soc.get_noc_translation_enabled());
+    EXPECT_EQ(info.harvesting_masks.tensix_harvesting_mask, soc.get_harvesting_masks().tensix_harvesting_mask);
+    EXPECT_EQ(info.harvesting_masks.dram_harvesting_mask, soc.get_harvesting_masks().dram_harvesting_mask);
+    EXPECT_EQ(info.harvesting_masks.eth_harvesting_mask, soc.get_harvesting_masks().eth_harvesting_mask);
 }
 
 // An access that starts in a core's memory may not run past it, on either tt-emule API.
@@ -359,7 +359,7 @@ TEST(ApiEmuleClusterTest, HostMemoryGoesThroughTheChipsAllocator) {
 
     uint64_t noc_addr = 0;
     {
-        std::unique_ptr<SysmemBuffer> buffer = allocator->allocate_buffer(0x2000, true);
+        std::unique_ptr<SystemMemoryBuffer> buffer = allocator->allocate_buffer(0x2000, true);
         ASSERT_TRUE(buffer->get_noc_address().has_value());
         noc_addr = *buffer->get_noc_address();
         EXPECT_GE(noc_addr, allocator->get_noc_base() + 2 * HostMemChannels::CHANNEL_STRIDE);
@@ -367,7 +367,7 @@ TEST(ApiEmuleClusterTest, HostMemoryGoesThroughTheChipsAllocator) {
         EXPECT_EQ(chip.get_mapped_host_ptr(noc_addr + 0x2000), nullptr);
 
         std::vector<uint8_t> user(0x100);
-        std::unique_ptr<SysmemBuffer> mapped = allocator->map_user_buffer(user.data(), user.size(), true);
+        std::unique_ptr<SystemMemoryBuffer> mapped = allocator->map_user_buffer(user.data(), user.size(), true);
         ASSERT_TRUE(mapped->get_noc_address().has_value());
         EXPECT_EQ(chip.get_mapped_host_ptr(*mapped->get_noc_address()), user.data());
         EXPECT_THROW(
@@ -431,7 +431,7 @@ TEST(ApiEmuleClusterTest, IoWindowReportsTheRequestedOrdering) {
 // TTDevice over NOC1 must still reach that bank, not a core the TRANSLATED lookup of those coordinates misses.
 TEST(ApiEmuleClusterTest, WormholeDramOverNoc1ReachesTheBank) {
     WormholeEmuleCluster wh;
-    ASSERT_TRUE(wh.soc().noc_translation_enabled);
+    ASSERT_TRUE(wh.soc().get_noc_translation_enabled());
     const CoreCoord dram = wh.soc().get_cores(CoreType::DRAM)[0];
     constexpr uint64_t base = 0x100;
 
@@ -487,3 +487,30 @@ TEST(ApiEmuleClusterTest, TTDeviceReachesTheEmulatedCoreMemory) {
     EXPECT_EQ(seen, word);
     EXPECT_EQ(*reinterpret_cast<const uint32_t*>(chip.get_core(tt_xy_pair(core.x, core.y))->l1_ptr(0x400)), word);
 }
+
+// A device without NOC translation has no multicast, so a write to a range of cores reaches each of them in turn.
+// NOC1 addresses the cores by mirrored coordinates, so it is the case that differs.
+class CoreRangeWriteWithoutNocTranslationTest : public ::testing::TestWithParam<NocId> {};
+
+TEST_P(CoreRangeWriteWithoutNocTranslationTest, ReachesEveryCore) {
+    const NocId noc = GetParam();
+    const SocDescriptor soc(
+        std::make_shared<SocArchDescriptor>(test_utils::get_soc_desc_path("quasar_32_arch.yaml")),
+        ChipInfo{.noc_translation_enabled = false});
+    SWEmuleChip chip(soc);
+    TTDevice& device = *chip.get_tt_device();
+
+    const uint32_t word = 0xC0FFEE00;
+    device.write_to_core_range(&word, sizeof(word), 0x500, noc);
+    for (const CoreCoord& core : soc.get_cores(CoreType::TENSIX)) {
+        uint32_t seen = 0;
+        device.read_data(&seen, core, 0x500, sizeof(seen), noc);
+        EXPECT_EQ(seen, word) << core.str();
+    }
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    ApiEmuleClusterTest,
+    CoreRangeWriteWithoutNocTranslationTest,
+    ::testing::Values(NocId::NOC0, NocId::NOC1),
+    [](const ::testing::TestParamInfo<NocId>& info) { return info.param == NocId::NOC0 ? "NOC0" : "NOC1"; });

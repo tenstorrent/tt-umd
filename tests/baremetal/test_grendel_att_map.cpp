@@ -16,13 +16,14 @@
 #include "tt-umd/coordinates/att/att_resolver.hpp"
 #include "tt-umd/coordinates/att/att_window.hpp"
 #include "tt-umd/coordinates/att/configs/grendel_qsr1_att_map.hpp"
+#include "tt-umd/coordinates/att/configs/grendel_quasar_att_map.hpp"
 #include "tt-umd/types/core_coordinates.hpp"
 #include "tt-umd/types/xy_pair.hpp"
 
 using namespace tt;
 using namespace tt::umd;
 
-// Coordinates below are in the frame of the qsr.s1 soc descriptor
+// GrendelAttMap's coordinates are in the frame of the qsr.s1 soc descriptor
 // (tt-umd-simulators emu/qsr-s1-t6x1_DM/qsr-s1-t6x1_DM_emu.yaml), not the POR package frame.
 
 TEST(GrendelAttMap, ResolvesTheFunctionalWorkerThroughTheNeoL1Window) {
@@ -154,4 +155,27 @@ TEST(GrendelAttMap, MatchesTheTablesTheFirmwareProgrammes) {
         }
     }
     EXPECT_EQ(matched_rows, programmed.size());
+}
+
+// GrendelQuasarAttMap's coordinates are in the standalone Quasar model's package frame, which its soc
+// descriptor (tt-umd-simulators emu/grendel-quasar-t6x1_DM/grendel-quasar-t6x1_DM_emu.yaml) shares.
+
+TEST(GrendelQuasarAttMap, ResolvesTheFunctionalWorkerThroughTheNeoL1Window) {
+    const att::EndpointResolver resolver(att::GRENDEL_QUASAR_MAP);
+
+    // As on qsr.s1, the functional NEO takes the first slot of the L1 window.
+    EXPECT_EQ(resolver.resolve({2, 2}, CoreType::TENSIX, 0x10'0000, 4), 0x100'0010'0000ULL);
+}
+
+TEST(GrendelQuasarAttMap, ResolvesTheSmuThroughTheFirstConfigSlot) {
+    const att::EndpointResolver resolver(att::GRENDEL_QUASAR_MAP);
+
+    EXPECT_EQ(resolver.resolve({1, 1}, CoreType::ROUTER_ONLY, 0, 4), 0x18'0000'0000ULL);
+}
+
+TEST(GrendelQuasarAttMap, ResolvesATensixRegisterThroughItsOwnConfigSlot) {
+    const att::EndpointResolver resolver(att::GRENDEL_QUASAR_MAP);
+
+    // Config slots are 256 MiB, row-major from the SMU at (1, 1), so (2, 2) is slot 11.
+    EXPECT_EQ(resolver.resolve({2, 2}, CoreType::TENSIX, 0x0300'0000, 4), 0x18'B300'0000ULL);
 }

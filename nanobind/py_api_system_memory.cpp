@@ -8,8 +8,8 @@
 
 #include <cstddef>
 
-#include "tt-umd/system_memory/sysmem_buffer.hpp"
 #include "tt-umd/system_memory/system_memory_allocator.hpp"
+#include "tt-umd/system_memory/system_memory_buffer.hpp"
 
 namespace nb = nanobind;
 using release_gil = nb::call_guard<nb::gil_scoped_release>;
@@ -17,20 +17,20 @@ using release_gil = nb::call_guard<nb::gil_scoped_release>;
 using namespace tt::umd;
 
 void bind_system_memory(nb::module_ &m) {
-    nb::class_<SysmemBuffer>(
+    nb::class_<SystemMemoryBuffer>(
         m,
         "SystemMemoryBuffer",
         "Host memory that the device can reach, released when the object is destroyed. Created by "
         "SystemMemoryAllocator.allocate_buffer().")
-        .def("get_size", &SysmemBuffer::get_size, "Size of the buffer in bytes.")
+        .def("get_size", &SystemMemoryBuffer::get_size, "Size of the buffer in bytes.")
         .def(
             "get_noc_address",
-            &SysmemBuffer::get_noc_address,
+            &SystemMemoryBuffer::get_noc_address,
             "Address on the PCIe tile at which every tile reaches the start of the buffer over the NOC, or None if "
             "the buffer is not bound to the NOC.")
         .def(
             "write_to_sysmem",
-            [](SysmemBuffer &self, nb::bytes data, size_t offset) {
+            [](SystemMemoryBuffer &self, nb::bytes data, size_t offset) {
                 const char *source = data.c_str();
                 const size_t size = data.size();
                 nb::gil_scoped_release release;
@@ -41,7 +41,7 @@ void bind_system_memory(nb::module_ &m) {
             "Copies data into the buffer at offset. The device is not involved.")
         .def(
             "read_from_sysmem",
-            [](SysmemBuffer &self, size_t size, size_t offset) {
+            [](SystemMemoryBuffer &self, size_t size, size_t offset) {
                 // Filled in place, so the bytes are copied once.
                 nb::bytearray data;
                 data.resize(size);

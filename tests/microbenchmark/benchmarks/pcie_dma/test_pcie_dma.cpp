@@ -22,8 +22,8 @@
 #include "tt-umd/cluster_descriptor.hpp"
 #include "tt-umd/pcie/pci_device.hpp"
 #include "tt-umd/soc_descriptor.hpp"
-#include "tt-umd/system_memory/sysmem_buffer.hpp"
 #include "tt-umd/system_memory/system_memory_allocator.hpp"
+#include "tt-umd/system_memory/system_memory_buffer.hpp"
 #include "tt-umd/types/arch.hpp"
 #include "tt-umd/types/cluster_descriptor_types.hpp"
 #include "tt-umd/types/cluster_types.hpp"
@@ -220,7 +220,7 @@ TEST(MicrobenchmarkPCIeDMA, DRAMZeroCopy) {
     cluster->set_clock_state(DevicePowerState::BUSY);
     const ChipId mmio_chip = *cluster->get_target_mmio_device_ids().begin();
     SystemMemoryAllocator* allocator = cluster->get_chip(mmio_chip)->get_system_memory_allocator();
-    std::unique_ptr<SysmemBuffer> sysmem_buffer = allocator->allocate_buffer(200 * ONE_MIB);
+    std::unique_ptr<SystemMemoryBuffer> sysmem_buffer = allocator->allocate_buffer(200 * ONE_MIB);
     const CoreCoord dram_core = cluster->get_soc_descriptor(mmio_chip).get_cores(CoreType::DRAM)[0];
 
     bench.batch(BUFFER_SIZE).name(fmt::format("DMA, write, {} bytes", BUFFER_SIZE)).run([&]() {
@@ -255,7 +255,7 @@ TEST(MicrobenchmarkPCIeDMA, TensixZeroCopy) {
 
     const ChipId mmio_chip = *cluster->get_target_mmio_device_ids().begin();
     SystemMemoryAllocator* allocator = cluster->get_chip(mmio_chip)->get_system_memory_allocator();
-    std::unique_ptr<SysmemBuffer> sysmem_buffer = allocator->allocate_buffer(2 * ONE_MIB);
+    std::unique_ptr<SystemMemoryBuffer> sysmem_buffer = allocator->allocate_buffer(2 * ONE_MIB);
     const CoreCoord tensix_core = cluster->get_soc_descriptor(mmio_chip).get_cores(CoreType::TENSIX)[0];
 
     bench.batch(BUFFER_SIZE).name(fmt::format("DMA, write, {} bytes", BUFFER_SIZE)).run([&]() {
@@ -292,12 +292,12 @@ TEST(MicrobenchmarkPCIeDMA, TensixMapBufferZeroCopy) {
     const CoreCoord tensix_core = cluster->get_soc_descriptor(mmio_chip).get_cores(CoreType::TENSIX)[0];
 
     bench.batch(BUFFER_SIZE).name(fmt::format("DMA, write, {} bytes", BUFFER_SIZE)).run([&]() {
-        std::unique_ptr<SysmemBuffer> sysmem_buffer = allocator->map_user_buffer(mapping, BUFFER_SIZE);
+        std::unique_ptr<SystemMemoryBuffer> sysmem_buffer = allocator->map_user_buffer(mapping, BUFFER_SIZE);
         cluster->get_chip(mmio_chip)->dma_write_zero_copy(*sysmem_buffer, 0, BUFFER_SIZE, tensix_core, ADDRESS);
     });
     if (d2h_supported) {
         bench.batch(BUFFER_SIZE).name(fmt::format("DMA, read, {} bytes", BUFFER_SIZE)).run([&]() {
-            std::unique_ptr<SysmemBuffer> sysmem_buffer = allocator->map_user_buffer(mapping, BUFFER_SIZE);
+            std::unique_ptr<SystemMemoryBuffer> sysmem_buffer = allocator->map_user_buffer(mapping, BUFFER_SIZE);
             cluster->get_chip(mmio_chip)->dma_read_zero_copy(*sysmem_buffer, 0, BUFFER_SIZE, tensix_core, ADDRESS);
         });
     }

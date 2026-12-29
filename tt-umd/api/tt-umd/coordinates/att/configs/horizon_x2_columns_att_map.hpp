@@ -27,7 +27,9 @@ inline constexpr uint16_t HORIZON_X2_COLUMN0_WORDS[] = {0x000, 0x040, 0x080};
 inline constexpr uint16_t HORIZON_X2_COLUMN1_WORDS[] = {0x001, 0x041, 0x081};
 
 // DRAM bank P, reached straight through the crossbar's dram_P range, which the NOC2AXI does not
-// translate.
+// translate. The range is 2 GB, but each column window is 1 GB because the column soc descriptor
+// declares 1 GB (tt-umd-simulators' horizon_split_emu.yaml, which the horizon_split builds also use
+// on their own aether tags).
 inline constexpr uint16_t HORIZON_X2_COLUMN0_DRAM_WORDS[] = {0x080};
 inline constexpr uint16_t HORIZON_X2_COLUMN1_DRAM_WORDS[] = {0x081};
 
@@ -77,7 +79,7 @@ inline constexpr Window HORIZON_X2_DEV0_COLUMN1_CSR_WINDOW{
 };
 
 inline constexpr Window HORIZON_X2_DEV0_COLUMN1_DRAM_WINDOW{
-    .compare = 0x13'4000'0000,
+    .compare = 0x13'8000'0000,
     .mask_bits = 30,
     .endpoint_shift = 30,
     .endpoint_size = 0,
@@ -131,7 +133,7 @@ inline constexpr Window HORIZON_X2_DEV1_COLUMN1_CSR_WINDOW{
 };
 
 inline constexpr Window HORIZON_X2_DEV1_COLUMN1_DRAM_WINDOW{
-    .compare = 0x23'4000'0000,
+    .compare = 0x23'8000'0000,
     .mask_bits = 30,
     .endpoint_shift = 30,
     .endpoint_size = 0,

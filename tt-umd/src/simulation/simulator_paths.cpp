@@ -11,7 +11,7 @@
 
 #include "tt-umd/pcie/pci_device.hpp"
 #include "tt-umd/simulation/tt_sim_communicator.hpp"
-#include "tt-umd/soc_descriptor.hpp"
+#include "tt-umd/soc_arch_descriptor.hpp"
 #include "tt-umd/utils/error.hpp"
 
 namespace tt::umd {
@@ -19,7 +19,7 @@ namespace tt::umd {
 tt::ARCH get_simulator_arch(const std::filesystem::path& simulator_path) {
     const std::string soc_descriptor_path = find_simulator_soc_descriptor_path(simulator_path);
     if (!soc_descriptor_path.empty()) {
-        return SocDescriptor::get_arch_from_soc_descriptor_path(soc_descriptor_path);
+        return SocArchDescriptor::get_arch_from_path(soc_descriptor_path);
     }
     UMD_ASSERT(
         simulator_path.extension() == ".so",

@@ -112,6 +112,12 @@ void bind_topology_discovery(nb::module_& m) {
             release_gil(),
             "Get board ID for a chip")
         .def(
+            "get_extended_board_id_for_chip",
+            &ClusterDescriptor::get_extended_board_id_for_chip,
+            nb::arg("chip"),
+            release_gil(),
+            "Get the 20-digit board ID for a chip, or None if its board has none")
+        .def(
             "get_tray_id",
             &ClusterDescriptor::get_tray_id,
             nb::arg("chip_id"),

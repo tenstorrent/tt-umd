@@ -138,6 +138,11 @@ properties:
     minimum: 0
     description: Size of each DRAM bank in bytes
 
+  l3_bank_size:
+    type: integer
+    minimum: 0
+    description: Size of each L3 bank in bytes. Optional; an architecture without L3 omits it.
+
   eth_l1_size:
     type: integer
     minimum: 0

@@ -57,7 +57,7 @@ protected:
 
         tt_device = TTDevice::create(pci_device_id);
         tt_device->set_power_state(PowerState::HIGH);
-        tt_device->get_device_firmware()->init_firmware(timeout::FIRMWARE_STARTUP_TIMEOUT);
+        tt_device->init_firmware(timeout::FIRMWARE_STARTUP_TIMEOUT);
     }
 
     void TearDown() override {
@@ -72,7 +72,7 @@ protected:
     // Firmware stamps record i with data[2] = data2 + i.
     void publish_test_events(
         uint16_t source, uint16_t repeat, uint32_t cause, uint32_t data0, uint32_t data1, uint32_t data2) {
-        DeviceCommandResult result = tt_device->get_device_firmware()->send_device_command(
+        DeviceCommandResult result = tt_device->send_device_command(
             TEST_EVENT_RECORD_MSG,
             test_event_record_args(
                 {.source = source, .repeat = repeat, .cause = cause, .data0 = data0, .data1 = data1, .data2 = data2}),

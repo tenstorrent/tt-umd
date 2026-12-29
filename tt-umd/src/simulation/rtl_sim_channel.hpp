@@ -53,6 +53,9 @@ public:
      */
     void detach(bool send_exit);
 
+    /** Whether the remote was told to exit. */
+    bool sent_exit() const;
+
     /**
      * Held for a whole request: from its send to its response, and across the read and write of a
      * sub-word write. Communicators on the socket take turns through it.
@@ -97,6 +100,7 @@ private:
     std::mutex users_mutex_;
     size_t users_ = 0;
     bool started_ = false;
+    std::atomic<bool> sent_exit_{false};
 
     std::thread receive_thread_;
     std::atomic<bool> receiving_{false};

@@ -12,8 +12,8 @@
 #include <vector>
 
 #include "tt-umd/system_memory/host_mem_channels.hpp"
-#include "tt-umd/system_memory/sysmem_buffer.hpp"
 #include "tt-umd/system_memory/system_memory_allocator.hpp"
+#include "tt-umd/system_memory/system_memory_buffer.hpp"
 #include "tt-umd/types/arch.hpp"
 #include "tt-umd/types/cluster_types.hpp"
 
@@ -59,9 +59,9 @@ public:
      */
     const HostMemChannels* get_host_mem_channels() const { return &host_mem_channels_; }
 
-    std::unique_ptr<SysmemBuffer> allocate_buffer(size_t size, bool bind_to_noc = false) override;
+    std::unique_ptr<SystemMemoryBuffer> allocate_buffer(size_t size, bool bind_to_noc = false) override;
 
-    std::unique_ptr<SysmemBuffer> map_user_buffer(
+    std::unique_ptr<SystemMemoryBuffer> map_user_buffer(
         void* user_ptr,
         size_t size,
         bool bind_to_noc = false,
@@ -78,7 +78,7 @@ public:
 
     bool is_user_buffer_mapping_supported() const override { return true; }
 
-    // Called by TTSimTTDevice::pci_dma_{read,write}_bytes when the simulator
+    // Called by TTSimProtocol::pci_dma_{read,write}_bytes when the simulator
     // fires a DMA callback with a raw device IO address (pcie_base_ + offset).
     //
     // Searches the mapped-buffer registry for a buffer whose device_io_addr
@@ -100,7 +100,7 @@ public:
     // host-facing (PCIe) NOC address to a host pointer the emulated kernel dereferences
     // directly — the way silicon's NOC reaches host memory — and a copy cannot back the
     // kernel's in-place read/write. The pointer is valid only while the mapped buffer stays
-    // mapped: the caller must not retain it across the manager's or the SysmemBuffer's
+    // mapped: the caller must not retain it across the manager's or the SystemMemoryBuffer's
     // teardown. The registry lock guards the lookup, not the returned pointer's lifetime.
     // This is a pure address translation — the caller owns the access length (the returned bare
     // pointer carries none); the bounded copies write/read_mapped_buffer are where a size is checked.
@@ -120,24 +120,25 @@ public:
 private:
     void init_sysmem(uint32_t num_host_mem_channels);
 
-    // Caller holds registry_->mutex for capacity checks and registration.
-    void check_arena_capacity(uint64_t extent) const;
+    // Caller holds registry_->mutex. The lowest arena offset with extent bytes not held by a live buffer.
+    uint64_t find_arena_offset(uint64_t extent) const;
 
     struct MappedBuffer {
         // Device IO address (pcie_base_ + arena offset) of the first byte.
         uint64_t device_io_addr = 0;
         void* buffer = nullptr;
         size_t size = 0;
+        // Arena pages this buffer holds, from its arena offset; they return to the arena when it is freed.
+        uint64_t arena_offset = 0;
+        uint64_t extent = 0;
     };
 
     // Shared registry of active mapped-buffer entries.  Held by shared_ptr so
-    // that SysmemBuffer unmap callbacks can capture a weak_ptr and safely
+    // that SystemMemoryBuffer unmap callbacks can capture a weak_ptr and safely
     // become no-ops when the manager is destroyed before the buffer.
     struct MappedBufferRegistry {
         std::mutex mutex;
         std::vector<MappedBuffer> buffers;
-        // Bump allocator: next arena offset (relative to pcie_base_) to assign.
-        uint64_t next_arena_offset = 0;
     };
 
     // Releases the hugepage-channel mapping without touching the registry, so grow_host_mem_channels
@@ -151,12 +152,12 @@ private:
     // Shared by the allocate and map
     // paths, which differ only in who owns the memory: allocate passes a release callable that frees
     // the mapping, map passes none because the caller owns it. Mirrors SiliconSysmemManager::pin_and_wrap().
-    std::unique_ptr<SysmemBuffer> register_and_wrap(
+    std::unique_ptr<SystemMemoryBuffer> register_and_wrap(
         void* buffer,
         size_t size,
         const bool bind_to_noc,
         DeviceBufferAccess device_access,
-        SysmemBuffer::Deleter release_backing_memory);
+        SystemMemoryBuffer::Deleter release_backing_memory);
 
     uint8_t* system_memory_ = nullptr;
     size_t system_memory_size_ = 0;

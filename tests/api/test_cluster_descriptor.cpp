@@ -22,7 +22,7 @@
 
 #include "tests/test_utils/device_test_utils.hpp"
 #include "tt-umd-workload/cluster.hpp"
-#include "tt-umd/arch/architecture_implementation.hpp"
+#include "tt-umd/arch/architecture_implementation_factory.hpp"
 #include "tt-umd/cluster_descriptor.hpp"
 #include "tt-umd/pcie/pci_device.hpp"
 #include "tt-umd/soc_descriptor.hpp"
@@ -141,7 +141,7 @@ TEST(TestClusterDescriptor, EthernetConnectivity) {
     for (auto chip : cluster_desc->get_all_chips()) {
         // Wormhole has 16 and Blackhole has 14 ethernet channels.
         for (int eth_chan = 0;
-             eth_chan < ArchitectureImplementation::create(cluster_desc->get_arch(chip))->get_num_eth_channels();
+             eth_chan < create_architecture_implementation(cluster_desc->get_arch(chip))->get_num_eth_channels();
              eth_chan++) {
             bool has_active_link = cluster_desc->ethernet_core_has_active_ethernet_link(chip, eth_chan);
             std::cout << "Chip " << chip << " channel " << eth_chan << " has active link: " << has_active_link

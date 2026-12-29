@@ -175,8 +175,8 @@ TEST_P(HorizonX2DramBank, MatchesTheTables) {
     ASSERT_TRUE(mask_entry.IsDefined());
     EXPECT_EQ(mask_entry["mask"].as<uint32_t>(), window.endpoint_shift);
     EXPECT_EQ(mask_entry["ep_id_size"].as<uint32_t>(), 0u);
-    // The folded window spans both 1 GB banks.
-    EXPECT_EQ(window.mask_bits, 31u);
+    // The folded window spans both 2 GB banks.
+    EXPECT_EQ(window.mask_bits, 32u);
     EXPECT_EQ(window.translate_address, mask_entry["translate_addr"].as<int>() == 1);
     EXPECT_EQ(entry.map->endpoint_words[index][bank], row_word(tables, mask_entry["table_offset"].as<uint32_t>()));
 }
@@ -222,7 +222,9 @@ INSTANTIATE_TEST_SUITE_P(
         ResolveCase{3, {0, 0}, CoreType::TENSIX, 0x0303'3088, 0x21'9303'3088},
         ResolveCase{0, {0, 1}, CoreType::DISPATCH, 0, 0x10'8000'0000},
         ResolveCase{3, {1, 1}, CoreType::DISPATCH, 0, 0x21'8800'0000},
-        ResolveCase{1, {1, 2}, CoreType::DRAM, 0x100, 0x13'4000'0100},
+        ResolveCase{1, {1, 2}, CoreType::DRAM, 0x100, 0x13'8000'0100},
+        // Past 1 GB, still in bank 0.
+        ResolveCase{0, {0, 2}, CoreType::DRAM, 0x4000'0000, 0x13'4000'0000},
         ResolveCase{2, {0, 2}, CoreType::DRAM, 0x100, 0x23'0000'0100}));
 
 // The column maps are transcriptions too, of each column's NOC2AXI tables in
@@ -286,12 +288,12 @@ INSTANTIATE_TEST_SUITE_P(
         ColumnResolveCase{&att::HORIZON_X2_DEV0_COLUMN0_MAP, {0, 2}, CoreType::DRAM, 0x100, 0x13'0000'0100},
         ColumnResolveCase{&att::HORIZON_X2_DEV0_COLUMN1_MAP, {0, 0}, CoreType::TENSIX, 0x5'0000, 0x11'4005'0000},
         ColumnResolveCase{&att::HORIZON_X2_DEV0_COLUMN1_MAP, {0, 0}, CoreType::TENSIX, 0x0303'3088, 0x11'8303'3088},
-        ColumnResolveCase{&att::HORIZON_X2_DEV0_COLUMN1_MAP, {0, 2}, CoreType::DRAM, 0x100, 0x13'4000'0100},
+        ColumnResolveCase{&att::HORIZON_X2_DEV0_COLUMN1_MAP, {0, 2}, CoreType::DRAM, 0x100, 0x13'8000'0100},
         ColumnResolveCase{&att::HORIZON_X2_DEV1_COLUMN0_MAP, {0, 0}, CoreType::TENSIX, 0x5'0000, 0x20'4005'0000},
         ColumnResolveCase{&att::HORIZON_X2_DEV1_COLUMN0_MAP, {0, 2}, CoreType::DRAM, 0x100, 0x23'0000'0100},
         ColumnResolveCase{&att::HORIZON_X2_DEV1_COLUMN1_MAP, {0, 0}, CoreType::TENSIX, 0x5'0000, 0x21'4005'0000},
         ColumnResolveCase{&att::HORIZON_X2_DEV1_COLUMN1_MAP, {0, 1}, CoreType::DISPATCH, 0x40, 0x21'8800'0040},
-        ColumnResolveCase{&att::HORIZON_X2_DEV1_COLUMN1_MAP, {0, 2}, CoreType::DRAM, 0x100, 0x23'4000'0100}));
+        ColumnResolveCase{&att::HORIZON_X2_DEV1_COLUMN1_MAP, {0, 2}, CoreType::DRAM, 0x100, 0x23'8000'0100}));
 
 // Column 0's device has no core at x = 1: in the tables' frame that is column 1's Tensix.
 TEST(HorizonX2Columns, RefusesTheOtherColumn) {

@@ -37,10 +37,12 @@ public:
     // AICLK frequency the chip parks at when idle, in MHz.
     virtual uint32_t get_min_clock_freq() const = 0;
     virtual uint32_t get_num_eth_channels() const = 0;
-    virtual uint64_t get_tensix_soft_reset_addr() const = 0;
-    virtual uint32_t get_soft_reset_reg_value(RiscType risc_type) const = 0;
-    virtual RiscType get_soft_reset_risc_type(uint32_t soft_reset_reg_value) const = 0;
-    virtual uint32_t get_soft_reset_staggered_start() const = 0;
+    // RiscReset replaces the soft-reset getters, which leave the interface in 2.0.0. A concrete implementation may
+    // keep them for its own RiscReset.
+    [[deprecated("Use RiscReset")]] virtual uint64_t get_tensix_soft_reset_addr() const = 0;
+    [[deprecated("Use RiscReset")]] virtual uint32_t get_soft_reset_reg_value(RiscType risc_type) const = 0;
+    [[deprecated("Use RiscReset")]] virtual RiscType get_soft_reset_risc_type(uint32_t soft_reset_reg_value) const = 0;
+    [[deprecated("Use RiscReset")]] virtual uint32_t get_soft_reset_staggered_start() const = 0;
     // Maps the harvesting indexes firmware reports onto NOC coordinates along the harvesting axis,
     // rows for Wormhole and columns for Blackhole.
     virtual std::vector<uint32_t> get_harvesting_noc_locations() const = 0;
@@ -53,7 +55,9 @@ public:
      */
     virtual DeviceDramAddressParams get_dram_address_params() const { return {}; }
 
-    static std::unique_ptr<ArchitectureImplementation> create(tt::ARCH architecture);
+    // Kept so downstream callers can move over before it is removed.
+    [[deprecated("Use create_architecture_implementation()")]] static std::unique_ptr<ArchitectureImplementation>
+    create(tt::ARCH architecture);
 };
 
 }  // namespace tt::umd

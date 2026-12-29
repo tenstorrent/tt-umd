@@ -46,9 +46,9 @@ BlackholeTTDeviceModel::BlackholeTTDeviceModel(
         SiliconTlbWindow::set_sigbus_safe_handler(true);
     }
 
-    risc_reset_ = std::make_unique<ClassicTileRiscReset>(protocol_.get(), architecture_impl_.get());
-    device_firmware_ = std::make_unique<BlackholeDeviceFirmware>(
-        protocol_.get(), pcie_interface_, jtag_interface_, architecture_impl_.get());
+    risc_reset_ = std::make_unique<ClassicTileRiscReset>(protocol_.get(), tt::ARCH::BLACKHOLE);
+    device_firmware_ =
+        std::make_unique<BlackholeDeviceFirmware>(protocol_.get(), pcie_interface_, architecture_impl_.get());
     // The detector probes through a reader the protocol builds, and picks the core it probes from the NOC
     // translation state the firmware reads, so it comes after both.
     hang_detector_ = std::make_unique<BlackholeHangDetector>(
@@ -94,8 +94,6 @@ PcieInterface *BlackholeTTDeviceModel::get_pcie_interface() { return pcie_interf
 DmaInterface *BlackholeTTDeviceModel::get_dma_interface() { return dma_interface_; }
 
 PeerDmaInterface *BlackholeTTDeviceModel::get_peer_dma_interface() { return peer_dma_interface_; }
-
-JtagInterface *BlackholeTTDeviceModel::get_jtag_interface() { return jtag_interface_; }
 
 RemoteInterface *BlackholeTTDeviceModel::get_remote_interface() { return remote_interface_; }
 

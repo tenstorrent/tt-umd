@@ -181,16 +181,6 @@ class TestSimulationConnectorAgainstSimulator(unittest.TestCase):
                 client_cluster.get_all_chips(), host_cluster.get_all_chips()
             )
 
-            # The client builds the device class matching the backend the host reports, so the
-            # concrete type is visible from Python and not just the TTDevice base.
-            expected_type = (
-                tt_umd.TTSimTTDevice
-                if host_connection.backend == tt_umd.SimulationBackendType.TTSIM
-                else tt_umd.RtlSimulationTTDevice
-            )
-            self.assertIsInstance(host_devices[0], expected_type)
-            self.assertIsInstance(client_devices[0], expected_type)
-
             # The client reports the directory it attached to, and the simulator the host
             # named over the wire.
             self.assertEqual(

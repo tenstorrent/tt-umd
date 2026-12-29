@@ -6,18 +6,19 @@
 
 #include <fmt/format.h>
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cstdlib>
 #include <memory>
 #include <string>
+#include <tt-logger/tt-logger.hpp>
 #include <vector>
 
 #include "tt-umd-utils/internal/polling.hpp"
 #include "tt-umd/arch/blackhole_implementation.hpp"
 #include "tt-umd/tt_device/firmware/blackhole_arc_apb.hpp"
 #include "tt-umd/tt_device/protocol/device_protocol.hpp"
-#include "tt-umd/tt_device/protocol/jtag_interface.hpp"
 #include "tt-umd/utils/error.hpp"
 
 namespace tt::umd {
@@ -68,10 +69,18 @@ void BlackholeArcMessageQueue::push_request(
     uint32_t request_queue_wptr = read_word(request_wptr_offset, noc_id);
 
     auto start = std::chrono::steady_clock::now();
+    bool rang_doorbell = false;
     while (true) {
         uint32_t request_queue_rptr = read_word(request_rptr_offset, noc_id);
         if (abs((int)request_queue_rptr - (int)request_queue_wptr) % (2 * size) != size) {
             break;
+        }
+
+        // The firmware may have stopped on a full response ring that send_message freed before pushing, and it runs
+        // the queues only on a doorbell, so a full request ring would never drain without one.
+        if (!rang_doorbell) {
+            trigger_fw_int(noc_id);
+            rang_doorbell = true;
         }
 
         utils::check_timeout(start, timeout_ms, "Timeout waiting for ARC msg request queue.");
@@ -88,10 +97,9 @@ void BlackholeArcMessageQueue::push_request(
 }
 
 std::array<uint32_t, BlackholeArcMessageQueue::entry_len> BlackholeArcMessageQueue::pop_response(
-    const std::chrono::milliseconds timeout_ms, const NocId noc_id) {
+    const std::chrono::steady_clock::time_point start, const std::chrono::milliseconds timeout_ms, const NocId noc_id) {
     uint32_t response_queue_rptr = read_word(response_rptr_offset, noc_id);
 
-    auto start = std::chrono::steady_clock::now();
     while (true) {
         uint32_t response_queue_wptr = read_word(response_wptr_offset, noc_id);
 
@@ -133,9 +141,49 @@ uint32_t BlackholeArcMessageQueue::send_message(
         request[i + 1] = args[i];
     }
 
+    // The firmware answers every request in order, and a response does not say which request it answers. Callers
+    // hold the ARC message lock, so every response owed to a request pushed before ours belongs to an earlier caller
+    // that stopped waiting (it timed out or died) and is discarded, never taken as ours.
+    //
+    // Up to size requests can wait in the request ring and up to size more can be taken but not popped, so a single
+    // pointer difference across both rings would read two full rings as none owed. Each ring's part is at most size
+    // and never wraps; reading request_rptr once makes the parts add up to the exact count.
+    const uint64_t pointer_range = 2 * size;
+    uint32_t response_queue_rptr = read_word(response_rptr_offset, noc_id);
+    const uint32_t request_queue_rptr = read_word(request_rptr_offset, noc_id);
+    const uint64_t queued_requests =
+        (read_word(request_wptr_offset, noc_id) + pointer_range - request_queue_rptr) % pointer_range;
+    const uint64_t taken_requests = (request_queue_rptr + pointer_range - response_queue_rptr) % pointer_range;
+    const uint64_t owed_responses = queued_requests + taken_requests;
+    const uint64_t written_responses =
+        (read_word(response_wptr_offset, noc_id) + pointer_range - response_queue_rptr) % pointer_range;
+
+    // The owed responses already written are skipped before the push: the firmware takes a request only while the
+    // response ring has a free slot and runs the queues only on a doorbell, so with a full ring it would skip the
+    // doorbell our push rings and nothing would ring again.
+    const uint64_t skipped_responses = std::min(owed_responses, written_responses);
+    if (skipped_responses > 0) {
+        response_queue_rptr = static_cast<uint32_t>((response_queue_rptr + skipped_responses) % pointer_range);
+        write_words(&response_queue_rptr, 1, response_rptr_offset, noc_id);
+    }
+    if (owed_responses > 0) {
+        log_debug(LogUMD, "Dropping {} ARC message responses owed to earlier requests.", owed_responses);
+    }
+
     push_request(request, timeout_ms, noc_id);
 
-    std::array<uint32_t, BlackholeArcMessageQueue::entry_len> response = pop_response(timeout_ms, noc_id);
+    // The owed responses still being produced and ours share one deadline, so waiting on late responses does not
+    // stretch the wait for ours past timeout_ms.
+    const auto response_wait_start = std::chrono::steady_clock::now();
+    for (uint64_t i = skipped_responses; i < owed_responses; i++) {
+        pop_response(response_wait_start, timeout_ms, noc_id);
+        // Owed responses written after the push can fill the ring again and stop the firmware's pass, with our
+        // doorbell already spent. Ringing after every freed slot lets it go on to the next owed request and to ours;
+        // a doorbell with nothing left to process only runs an empty pass.
+        trigger_fw_int(noc_id);
+    }
+    std::array<uint32_t, BlackholeArcMessageQueue::entry_len> response =
+        pop_response(response_wait_start, timeout_ms, noc_id);
 
     uint32_t status = response[0] & 0xFF;
 
@@ -156,14 +204,12 @@ uint32_t BlackholeArcMessageQueue::send_message(
 
 /* static */ std::unique_ptr<BlackholeArcMessageQueue> BlackholeArcMessageQueue::get_blackhole_arc_message_queue(
     DeviceProtocol* device_protocol,
-    JtagInterface* jtag_interface,
     BlackholeArcApb* arc_apb,
     const bool noc_translation_enabled,
     const size_t queue_index,
     const NocId noc_id) {
     // Checked here as well as in the constructor: both are dereferenced below to read the queue
-    // descriptor, which happens before there is an object to construct. jtag_interface is exempt --
-    // it is optional, and its being null is what selects the non-JTAG route.
+    // descriptor, which happens before there is an object to construct.
     UMD_ASSERT(device_protocol != nullptr, error::RuntimeError, "BlackholeArcMessageQueue requires a DeviceProtocol.");
     UMD_ASSERT(arc_apb != nullptr, error::RuntimeError, "BlackholeArcMessageQueue requires a BlackholeArcApb.");
 
@@ -173,12 +219,7 @@ uint32_t BlackholeArcMessageQueue::send_message(
     arc_apb->read(&queue_control_block_addr, blackhole::SCRATCH_RAM_11, sizeof(uint32_t), arc_core, noc_id);
 
     uint64_t queue_control_block;
-    if (jtag_interface != nullptr) {
-        queue_control_block = jtag_interface->mmio_read32(queue_control_block_addr);
-        queue_control_block |= ((uint64_t)jtag_interface->mmio_read32(queue_control_block_addr + 4) << 32);
-    } else {
-        device_protocol->read_data(&queue_control_block, arc_core, queue_control_block_addr, sizeof(uint64_t), noc_id);
-    }
+    device_protocol->read_data(&queue_control_block, arc_core, queue_control_block_addr, sizeof(uint64_t), noc_id);
 
     uint32_t queue_base_addr = queue_control_block & 0xFFFFFFFF;
     uint32_t num_entries_per_queue = (queue_control_block >> 32) & 0xFF;

@@ -46,11 +46,12 @@
 #include "tt-umd/cluster_descriptor.hpp"
 #include "tt-umd/firmware_telemetry/firmware_telemetry_reader.hpp"
 #include "tt-umd/simulation/tt_sim_communicator.hpp"
-#include "tt-umd/tt_device/protocol/tt_sim_protocol.hpp"
 #include "tt-umd/tt_device/remote_communication.hpp"
-#include "tt-umd/tt_device/tt_sim_tt_device.hpp"
+#include "tt-umd/tt_device/simulation_device_factory.hpp"
 #include "tt-umd/types/telemetry.hpp"
 #include "tt-umd/utils/error.hpp"
+#include "tt_device/protocol/tt_sim_protocol.hpp"
+#include "tt_device/simulation_device_factory_internal.hpp"
 #endif
 
 using namespace tt;
@@ -236,9 +237,9 @@ protected:
     const char* simulator_path_ = nullptr;
 };
 
-// Verify that TTSimTTDevice::create produces a non-null device.
+// Verify that create_simulation_tt_device produces a non-null device.
 TEST_F(TTSimCommunicatorTest, CreateSimDevice) {
-    auto device = TTSimTTDevice::create(simulator_path_);
+    auto device = create_simulation_tt_device(simulator_path_);
     ASSERT_NE(device, nullptr);
     // The device should have a valid soc descriptor.
     const auto& soc = device->get_soc_descriptor();
@@ -281,7 +282,7 @@ TEST_F(TTSimCommunicatorTest, EnumerateMmioDeviceBdfs) {
 // Also verifies that a second close_device() and the destructor do not
 // double-call pfn_libttsim_exit_ (shutdown() honours closed_).
 TEST_F(TTSimCommunicatorTest, WriteAfterCloseIsNoOp) {
-    auto device = TTSimTTDevice::create(simulator_path_);
+    auto device = create_simulation_tt_device(simulator_path_);
     ASSERT_NE(device, nullptr);
 
     const auto& soc = device->get_soc_descriptor();
@@ -296,18 +297,18 @@ TEST_F(TTSimCommunicatorTest, WriteAfterCloseIsNoOp) {
     uint32_t sentinel = 0xCAFEBABE;
     device->write_data(&sentinel, target, 0, sizeof(sentinel));
 
-    device->close_device();
+    get_tt_sim_protocol(*device)->close_device();
 
     // write_data after close must not crash (closed_ guard makes it a no-op).
     uint32_t after_close = 0xDEADBEEF;
     EXPECT_NO_THROW(device->write_data(&after_close, target, 0, sizeof(after_close)));
 
     // A second close_device() must not crash either (shutdown() checks closed_).
-    EXPECT_NO_THROW(device->close_device());
+    EXPECT_NO_THROW(get_tt_sim_protocol(*device)->close_device());
     // Destructor also calls shutdown() — again honoured by the closed_ guard.
 }
 
-// Two TTSimTTDevice instances with distinct chip_ids writing and reading back
+// Two TTSim devices with distinct chip_ids writing and reading back
 // independently.
 TEST_F(TTSimCommunicatorTest, TwoDevicesIndependentIO) {
     // Enumerate before bringing anything up: the simulator aborts the process rather than throwing
@@ -321,14 +322,14 @@ TEST_F(TTSimCommunicatorTest, TwoDevicesIndependentIO) {
 
     // A chip count above one selects shared-BDF addressing: the two devices share one image, each
     // reaching its own endpoint by the BDF enumeration found it at.
-    auto dev_0 = TTSimTTDevice::create_for_chip(
+    auto dev_0 = create_tt_sim_tt_device(
         simulator_path_,
         static_cast<ChipId>(0),
         /*num_host_mem_channels=*/0,
         num_chips,
         bdfs[0]);
     ASSERT_NE(dev_0, nullptr);
-    auto dev_1 = TTSimTTDevice::create_for_chip(
+    auto dev_1 = create_tt_sim_tt_device(
         simulator_path_,
         static_cast<ChipId>(1),
         /*num_host_mem_channels=*/0,
@@ -362,8 +363,8 @@ TEST_F(TTSimCommunicatorTest, TwoDevicesIndependentIO) {
     dev_1->read_data(&readback_1, target, 0, sizeof(readback_1));
     EXPECT_EQ(readback_1, pattern_1);
 
-    dev_0->close_device();
-    dev_1->close_device();
+    get_tt_sim_protocol(*dev_0)->close_device();
+    get_tt_sim_protocol(*dev_1)->close_device();
 }
 
 // ---------------------------------------------------------------------------

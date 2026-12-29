@@ -65,10 +65,11 @@ protected:
      *
      * @param verify_config Require every subsequent configure() to confirm the new configuration has
      *                       reached the device before returning, at the cost of a PCIe round trip per
-     *                       reconfigure. False is correct whenever the host itself is the next user of
-     *                       the window: the host's access to the window travels behind the config
-     *                       write, into the same block, so it cannot be translated by the old
-     *                       configuration. Pass true for a window whose next user is on-chip --
+     *                       reconfigure. False is for a window whose next user is the host itself: the
+     *                       host's accesses to the window only have to stay ordered behind the config
+     *                       write, since both travel into the same block. On aarch64 and riscv64 hosts
+     *                       configure() guarantees that order for a window whose registers the host
+     *                       writes. Pass true for a window whose next user is on-chip --
      *                       notably the PCIe DMA engine, which is a separate requester started by a
      *                       doorbell to a different register block, and so is not ordered behind the
      *                       config write at all.

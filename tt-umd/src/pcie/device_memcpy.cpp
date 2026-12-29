@@ -12,6 +12,7 @@
 
 #include "pcie/memcpy_timing_recorder.hpp"
 #include "tt-umd-utils/op_timeout_guard.hpp"
+#include "tt-umd/driver_atomics.hpp"
 #include "tt-umd/utils/error.hpp"
 #include "tt-umd/utils/mmio_timeout_config.hpp"
 
@@ -231,10 +232,9 @@ void memcpy_to_device(volatile void* dest, const void* src, std::size_t size, co
     }
 #elif defined(__GNUC__)
     // Like the x86 path, these wide stores are not volatile — compiler reordering is
-    // bounded by the Phase 0/4/5 volatile loops. On Clang, __builtin_nontemporal_store
-    // lowers to STNP (weakly ordered on AArch64), so a release fence is inserted after
-    // Phases 1-3 to ensure all NT stores retire before Phase 4/5 volatile writes or any
-    // subsequent caller doorbell write. GCC uses regular STP stores (strongly ordered).
+    // bounded by the barrier at the end of the function. Clang lowers __builtin_nontemporal_store
+    // to STNP, GCC emits regular STP. Through a write-combined mapping (Normal Non-cacheable
+    // memory on AArch64) the CPU may reorder either of them with other stores.
 
     // Further align destination to 16 bytes: STP Q / STNP Q to Device/UC memory (PCIe BAR)
     // require 16-byte-aligned addresses; Phase 0 only guaranteed 4-byte alignment.
@@ -307,11 +307,6 @@ void memcpy_to_device(volatile void* dest, const void* src, std::size_t size, co
         size -= 16;
     }
 
-    // DMB ISH: ensure all STNP stores above are globally visible before Phase 4/5
-    // volatile writes and before the function returns to the caller.
-#if defined(__clang__)
-    __atomic_thread_fence(__ATOMIC_RELEASE);
-#endif
     d = reinterpret_cast<volatile std::uint8_t*>(d_wide);
 #endif
 
@@ -334,6 +329,11 @@ void memcpy_to_device(volatile void* dest, const void* src, std::size_t size, co
         size--;
         check(t, 1);
     }
+
+    // Order the whole copy before anything the caller writes next, such as a doorbell through an
+    // uncached mapping. A C++ release fence is not enough: it is DMB ISH on AArch64, and the
+    // device is outside the inner shareable domain.
+    tt_driver_atomics::device_order_barrier();
 }
 
 void memcpy_from_device(

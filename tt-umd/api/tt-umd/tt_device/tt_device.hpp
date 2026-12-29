@@ -125,8 +125,8 @@ public:
      * Check if the bus communication is hung.
      *
      * Reads a known register over BAR and compares the result against the hang
-     * signature. If the device is not locally accessible (e.g. JTAG or remote),
-     * the check is skipped and false is returned.
+     * signature. If the device is not locally accessible (e.g. JTAG or remote), or its
+     * model has no HangDetector, the check is skipped and false is returned.
      *
      * @param data_read  Value to compare against the hang signature. Defaults to
      *                   HANG_READ_VALUE so callers can simply invoke is_bus_hung()
@@ -142,7 +142,8 @@ public:
      *
      * Sends a read over the specified NOC and compares the result against the
      * hang signature. Only meaningful for locally accessible devices; on remote
-     * devices the check is skipped and false is returned.
+     * devices, or when the model has no HangDetector, the check is skipped and false
+     * is returned.
      *
      * @param noc     NOC to check (NOC0 or NOC1).
      * @param action  What to do when a hang is confirmed. Defaults to Throw.

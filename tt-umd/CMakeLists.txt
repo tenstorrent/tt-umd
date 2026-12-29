@@ -64,10 +64,21 @@ if(COMMAND TT_ENABLE_UNITY_BUILD)
     tt_enable_unity_build(tt-umd-base)
 endif()
 
+# The files an IP client replaces with its own.
+set(TT_UMD_FACTORY_SOURCES
+    src/arch/architecture_implementation_factory.cpp
+    src/coordinates/coordinate_manager_arch_factory.cpp
+    src/pcie/tt_kmd_device_queries.cpp
+    src/tt_device/tt_device_factory.cpp
+    src/soc_arch_descriptor_factory.cpp
+    CACHE STRING
+    "Per-architecture factory sources"
+)
+
 target_sources(
     tt-umd-base
     PRIVATE
-        src/arch/architecture_implementation_factory.cpp
+        ${TT_UMD_FACTORY_SOURCES}
         src/arch/architecture_registers.cpp
         src/arch/architecture_tlbs.cpp
         src/arch/tensix_soft_reset_layout.cpp
@@ -90,7 +101,6 @@ target_sources(
         src/tt_device_model/grendel_tt_device_model.cpp
         src/tt_device/ethernet_broadcast.cpp
         src/coordinates/coordinate_manager.cpp
-        src/coordinates/coordinate_manager_arch_factory.cpp
         src/cpuset_lib.cpp
         src/arch/wormhole_implementation.cpp
         src/arch/blackhole_implementation.cpp
@@ -99,11 +109,9 @@ target_sources(
         src/logging/config.cpp
         src/pcie/pci_device.cpp
         src/pcie/sysfs.cpp
-        src/pcie/tt_kmd_device_queries.cpp
         src/types/tlb.cpp
         src/cluster_descriptor.cpp
         src/tt_device/tt_device.cpp
-        src/tt_device/tt_device_factory.cpp
         src/tt_device/tt_device_error.cpp
         src/tt_device/reset/classic_tile_risc_reset.cpp
         src/tt_device/reset/tsc_risc_reset.cpp
@@ -126,7 +134,6 @@ target_sources(
         src/firmware/firmware_utils.cpp
         src/types/risc_type.cpp
         src/soc_arch_descriptor.cpp
-        src/soc_arch_descriptor_factory.cpp
         src/soc_descriptor.cpp
         src/coordinates/wormhole_coordinate_manager.cpp
         src/coordinates/blackhole_coordinate_manager.cpp

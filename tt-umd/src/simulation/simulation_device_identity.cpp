@@ -16,8 +16,8 @@
 #include <sstream>
 #include <vector>
 
-#include "simulation/simulator_paths.hpp"
 #include "tt-umd/simulation/simulation_client.hpp"
+#include "tt-umd/simulation/simulator_paths.hpp"
 #include "tt-umd/soc_arch_descriptor.hpp"
 #include "tt-umd/soc_arch_descriptor_factory.hpp"
 #include "tt-umd/utils/error.hpp"

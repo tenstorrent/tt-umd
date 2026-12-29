@@ -9,7 +9,6 @@
 #include <mutex>
 #include <tt-logger/tt-logger.hpp>
 
-#include "simulation/simulator_paths.hpp"
 #include "system_memory/simulation_sysmem_manager.hpp"
 #include "tt-umd-utils/internal/tracy.hpp"
 #include "tt-umd/soc_descriptor.hpp"

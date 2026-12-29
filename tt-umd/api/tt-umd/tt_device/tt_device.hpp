@@ -372,10 +372,10 @@ public:
      */
     void write_to_core_range(const void *src, size_t size, uint64_t addr, NocId noc = NocId::DEFAULT_NOC);
 
-    ChipInfo get_chip_info([[maybe_unused]] NocId noc = NocId::DEFAULT_NOC);
+    ChipInfo get_chip_info(NocId noc = NocId::DEFAULT_NOC);
 
     // A default-constructed version when the device has no firmware info provider.
-    FirmwareBundleVersion get_firmware_version([[maybe_unused]] NocId noc = NocId::DEFAULT_NOC);
+    FirmwareBundleVersion get_firmware_version(NocId noc = NocId::DEFAULT_NOC);
 
     /**
      * @brief Waits for the device's management firmware to signal that it is fully initialized and operational.
@@ -483,10 +483,10 @@ public:
      * @return uint32_t Current AICLK frequency in MHz, or 0 if the device has no firmware info provider or its
      * firmware publishes no AICLK telemetry.
      */
-    uint32_t get_clock_freq([[maybe_unused]] NocId noc = NocId::DEFAULT_NOC) const;
+    uint32_t get_clock_freq(NocId noc = NocId::DEFAULT_NOC) const;
 
     // 0 when the device has no firmware info provider.
-    uint32_t get_max_clock_freq([[maybe_unused]] NocId noc = NocId::DEFAULT_NOC) const;
+    uint32_t get_max_clock_freq(NocId noc = NocId::DEFAULT_NOC) const;
 
     /**
      * @brief Retrieves the minimum supported clock frequency of the device.
@@ -513,10 +513,10 @@ public:
     // CUSTOM_BOARD when the device has no firmware info provider.
     BoardType get_board_type() const;
 
-    bool get_noc_translation_enabled([[maybe_unused]] NocId noc = NocId::DEFAULT_NOC) const;
+    bool get_noc_translation_enabled(NocId noc = NocId::DEFAULT_NOC) const;
 
     // 0 when the device has no firmware info provider.
-    double get_asic_temperature([[maybe_unused]] NocId noc = NocId::DEFAULT_NOC) const;
+    double get_asic_temperature(NocId noc = NocId::DEFAULT_NOC) const;
 
     /**
      * @brief Blocks until all in-flight, non-MMIO data writes have reached their destination.
@@ -530,10 +530,9 @@ public:
     bool is_remote() const;
 
     void init_device(
-        std::chrono::milliseconds timeout_ms = timeout::FIRMWARE_STARTUP_TIMEOUT,
-        [[maybe_unused]] NocId noc = NocId::DEFAULT_NOC);
+        std::chrono::milliseconds timeout_ms = timeout::FIRMWARE_STARTUP_TIMEOUT, NocId noc = NocId::DEFAULT_NOC);
 
-    uint64_t get_refclk_counter([[maybe_unused]] NocId noc = NocId::DEFAULT_NOC) const;
+    uint64_t get_refclk_counter(NocId noc = NocId::DEFAULT_NOC) const;
 
     int get_communication_device_id() const;
 

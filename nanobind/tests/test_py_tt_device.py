@@ -517,21 +517,20 @@ class TestTTDevice(unittest.TestCase):
             dev.set_power_state(tt_umd.TTDevice.PowerState.LOW)
 
     def test_use_noc1(self):
-        """Test use_noc1 static method."""
+        """Test device access routed on NOC1 through the noc_id argument."""
         pci_ids = tt_umd.PCIDevice.enumerate_devices()
         if len(pci_ids) == 0:
             print("No PCI devices found. Skipping test.")
             return
 
-        # Test setting use_noc1 to True
-        tt_umd.set_thread_noc_id(tt_umd.NocId.NOC1)
-        print("Set thread NocId to NOC1")
+        # The thread stays on NOC0, so only the noc_id argument puts these calls on NOC1.
+        noc_id = tt_umd.NocId.NOC1
 
-        # Perform basic read/write operations to verify use_noc1 works
+        # Perform basic read/write operations to verify NOC1 works
         for pci_id in pci_ids:
             dev = tt_umd.TTDevice.create(pci_id)
-            dev.set_power_state(tt_umd.TTDevice.PowerState.HIGH)
-            dev.init_tt_device()
+            dev.set_power_state(tt_umd.TTDevice.PowerState.HIGH, noc_id=noc_id)
+            dev.init_tt_device(noc_id=noc_id)
             print(
                 f"TTDevice id {pci_id} has arch {dev.get_arch()} and board id {dev.get_board_id()}"
             )
@@ -546,20 +545,78 @@ class TestTTDevice(unittest.TestCase):
             )[0]
 
             # Test noc_read and noc_write
-            original_data = dev.noc_read(tensix_core.x, tensix_core.y, 0x200, 16)
+            original_data = dev.noc_read(
+                tensix_core.x, tensix_core.y, 0x200, 16, noc_id=noc_id
+            )
             # Modify original data by XORing with a pattern to ensure it's different
             test_data = bytes([(b ^ 0x55) for b in original_data])
-            dev.noc_write(tensix_core.x, tensix_core.y, 0x200, test_data)
-            read_data = dev.noc_read(tensix_core.x, tensix_core.y, 0x200, 16)
+            dev.noc_write(tensix_core.x, tensix_core.y, 0x200, test_data, noc_id=noc_id)
+            read_data = dev.noc_read(
+                tensix_core.x, tensix_core.y, 0x200, 16, noc_id=noc_id
+            )
             print(f"noc_write/read: wrote {test_data.hex()}, read {read_data.hex()}")
             self.assertEqual(
                 read_data, test_data, "Read data should match written data"
             )
-            dev.noc_write(tensix_core.x, tensix_core.y, 0x200, original_data)  # Restore
-            dev.set_power_state(tt_umd.TTDevice.PowerState.LOW)
+            dev.noc_write(
+                tensix_core.x, tensix_core.y, 0x200, original_data, noc_id=noc_id
+            )  # Restore
+            dev.set_power_state(tt_umd.TTDevice.PowerState.LOW, noc_id=noc_id)
 
-        tt_umd.set_thread_noc_id(tt_umd.NocId.NOC0)
-        print("Set thread NocId back to NOC0")
+    def test_omitted_noc_follows_thread_noc(self):
+        """Without noc_id, device access goes out on the NOC selected with set_thread_noc_id().
+
+        The access uses NOC1 coordinates, as tt-exalens does, so sending it over NOC0 would reach a
+        different core and the data would not match what was written over NOC0.
+        """
+        pci_ids = tt_umd.PCIDevice.enumerate_devices()
+        if len(pci_ids) == 0:
+            print("No PCI devices found. Skipping test.")
+            return
+
+        for pci_id in pci_ids:
+            dev = tt_umd.TTDevice.create(pci_id)
+            # Blackhole translates coordinates on both NOCs alike, so no coordinate reaches a different
+            # core per NOC and the check could not tell which NOC carried the access.
+            if dev.get_arch() == tt_umd.ARCH.BLACKHOLE:
+                print(f"Skipping Blackhole device {pci_id}")
+                continue
+            dev.set_power_state(tt_umd.TTDevice.PowerState.HIGH)
+            dev.init_tt_device()
+            soc_descriptor = tt_umd.SocDescriptor(dev)
+            core_noc0 = soc_descriptor.get_cores(
+                tt_umd.CoreType.TENSIX, tt_umd.CoordSystem.NOC0
+            )[0]
+            core_noc1 = soc_descriptor.translate_coord_to(
+                core_noc0, tt_umd.CoordSystem.NOC1
+            )
+            noc0 = tt_umd.NocId.NOC0
+
+            original_data = dev.noc_read(
+                core_noc0.x, core_noc0.y, 0x200, 16, noc_id=noc0
+            )
+            written_over_noc0 = bytes(b ^ 0x55 for b in original_data)
+            written_over_thread_noc = bytes(b ^ 0xAA for b in original_data)
+            dev.noc_write(
+                core_noc0.x, core_noc0.y, 0x200, written_over_noc0, noc_id=noc0
+            )
+
+            tt_umd.set_thread_noc_id(tt_umd.NocId.NOC1)
+            try:
+                read_over_thread_noc = dev.noc_read(core_noc1.x, core_noc1.y, 0x200, 16)
+                dev.noc_write(core_noc1.x, core_noc1.y, 0x200, written_over_thread_noc)
+            finally:
+                tt_umd.set_thread_noc_id(noc0)
+
+            read_over_noc0 = dev.noc_read(
+                core_noc0.x, core_noc0.y, 0x200, 16, noc_id=noc0
+            )
+            dev.noc_write(
+                core_noc0.x, core_noc0.y, 0x200, original_data, noc_id=noc0
+            )  # Restore
+            dev.set_power_state(tt_umd.TTDevice.PowerState.LOW)
+            self.assertEqual(read_over_thread_noc, written_over_noc0)
+            self.assertEqual(read_over_noc0, written_over_thread_noc)
 
     def test_sigbus_exception_type_binding(self):
         """

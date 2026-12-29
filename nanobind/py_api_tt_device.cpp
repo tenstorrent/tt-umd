@@ -266,20 +266,33 @@ void bind_tt_device(nb::module_ &m) {
             nb::rv_policy::take_ownership,
             release_gil(),
             "Creates a TTDevice. device_number is the PCIe device number, or the J-Link serial number for JTAG.")
+        // Python callers such as tt-exalens still choose the NOC with set_thread_noc_id(), so where noc_id is
+        // omitted it follows that selection, unlike the C++ default of NOC0. Drop the fallback once they pass
+        // noc_id on every call.
         .def(
             "set_power_state",
-            &TTDevice::set_power_state,
+            [](TTDevice &self, PowerState state, std::optional<NocId> noc_id) {
+                self.set_power_state(state, noc_id.value_or(get_selected_noc_id()));
+            },
             nb::arg("state"),
-            nb::arg("noc_id") = NocId::DEFAULT_NOC,
+            nb::arg("noc_id") = nb::none(),
             release_gil())
         .def(
             "init_tt_device",
-            &TTDevice::init_device,
+            [](TTDevice &self, std::chrono::milliseconds timeout_ms, std::optional<NocId> noc_id) {
+                self.init_device(timeout_ms, noc_id.value_or(get_selected_noc_id()));
+            },
             nb::arg("timeout_ms") = timeout::FIRMWARE_STARTUP_TIMEOUT,
-            nb::arg("noc_id") = NocId::DEFAULT_NOC,
+            nb::arg("noc_id") = nb::none(),
             release_gil())
         .def("get_soc_descriptor", &TTDevice::get_soc_descriptor, release_gil())
-        .def("get_chip_info", &TTDevice::get_chip_info, nb::arg("noc_id") = NocId::DEFAULT_NOC, release_gil())
+        .def(
+            "get_chip_info",
+            [](TTDevice &self, std::optional<NocId> noc_id) {
+                return self.get_chip_info(noc_id.value_or(get_selected_noc_id()));
+            },
+            nb::arg("noc_id") = nb::none(),
+            release_gil())
         .def(
             "get_firmware_telemetry_reader",
             &TTDevice::get_firmware_telemetry_reader,
@@ -292,8 +305,10 @@ void bind_tt_device(nb::module_ &m) {
         .def("get_communication_device_id", &TTDevice::get_communication_device_id, release_gil())
         .def(
             "get_noc_translation_enabled",
-            &TTDevice::get_noc_translation_enabled,
-            nb::arg("noc_id") = NocId::DEFAULT_NOC,
+            [](const TTDevice &self, std::optional<NocId> noc_id) {
+                return self.get_noc_translation_enabled(noc_id.value_or(get_selected_noc_id()));
+            },
+            nb::arg("noc_id") = nb::none(),
             release_gil())
         .def("is_remote", &TTDevice::is_remote, release_gil(), "Returns true if this is a remote TTDevice")
         .def("get_remote_communication", &TTDevice::get_remote_communication, nb::rv_policy::reference_internal)
@@ -314,23 +329,22 @@ void bind_tt_device(nb::module_ &m) {
             [](TTDevice &self) -> TTDevice * { return self.get_arch() == tt::ARCH::BLACKHOLE ? &self : nullptr; },
             nb::rv_policy::reference_internal,
             "Return self if Blackhole, else None - for compatibility with luwen's API")
-        // noc_id is accepted but not yet honored: transfers still use the NOC selected with set_thread_noc_id().
         .def(
             "noc_read32",
-            [](TTDevice &self, uint32_t core_x, uint32_t core_y, uint64_t addr, [[maybe_unused]] NocId noc_id)
+            [](TTDevice &self, uint32_t core_x, uint32_t core_y, uint64_t addr, std::optional<NocId> noc_id)
                 -> uint32_t {
                 tt_xy_pair core = {core_x, core_y};
                 uint32_t value = 0;
                 {
                     nb::gil_scoped_release release;
-                    self.read_data(&value, core, addr, sizeof(uint32_t), get_selected_noc_id());
+                    self.read_data(&value, core, addr, sizeof(uint32_t), noc_id.value_or(get_selected_noc_id()));
                 }
                 return value;
             },
             nb::arg("core_x"),
             nb::arg("core_y"),
             nb::arg("addr"),
-            nb::arg("noc_id") = NocId::DEFAULT_NOC,
+            nb::arg("noc_id") = nb::none(),
             "Read a 32-bit value from a core at the specified address")
         .def(
             "noc_write32",
@@ -339,18 +353,18 @@ void bind_tt_device(nb::module_ &m) {
                uint32_t core_y,
                uint64_t addr,
                uint32_t value,
-               [[maybe_unused]] NocId noc_id) -> void {
+               std::optional<NocId> noc_id) -> void {
                 tt_xy_pair core = {core_x, core_y};
                 {
                     nb::gil_scoped_release release;
-                    self.write_data(&value, core, addr, sizeof(uint32_t), get_selected_noc_id());
+                    self.write_data(&value, core, addr, sizeof(uint32_t), noc_id.value_or(get_selected_noc_id()));
                 }
             },
             nb::arg("core_x"),
             nb::arg("core_y"),
             nb::arg("addr"),
             nb::arg("value"),
-            nb::arg("noc_id") = NocId::DEFAULT_NOC,
+            nb::arg("noc_id") = nb::none(),
             "Write a 32-bit value to a core at the specified address")
         .def(
             "noc_read",
@@ -359,12 +373,12 @@ void bind_tt_device(nb::module_ &m) {
                uint32_t core_y,
                uint64_t addr,
                size_t size,
-               [[maybe_unused]] NocId noc_id) -> nb::bytes {
+               std::optional<NocId> noc_id) -> nb::bytes {
                 tt_xy_pair core = {core_x, core_y};
                 std::vector<uint8_t> buffer(size);
                 {
                     nb::gil_scoped_release release;
-                    self.read_data(buffer.data(), core, addr, size, get_selected_noc_id());
+                    self.read_data(buffer.data(), core, addr, size, noc_id.value_or(get_selected_noc_id()));
                 }
                 return nb::bytes(reinterpret_cast<const char *>(buffer.data()), buffer.size());
             },
@@ -372,7 +386,7 @@ void bind_tt_device(nb::module_ &m) {
             nb::arg("core_y"),
             nb::arg("addr"),
             nb::arg("size"),
-            nb::arg("noc_id") = NocId::DEFAULT_NOC,
+            nb::arg("noc_id") = nb::none(),
             "Read arbitrary-length data from a core at the specified address")
         .def(
             "noc_read",
@@ -381,23 +395,23 @@ void bind_tt_device(nb::module_ &m) {
                uint32_t core_y,
                uint64_t addr,
                nb::handle buffer,
-               [[maybe_unused]] NocId noc_id) -> void {
+               std::optional<NocId> noc_id) -> void {
                 PyBufferView view(buffer, /*writable=*/true);
                 void *data_ptr = view.writable_data();
                 size_t data_size = view.size();
                 tt_xy_pair core = {core_x, core_y};
                 {
                     nb::gil_scoped_release release;
-                    self.read_data(data_ptr, core, addr, data_size, get_selected_noc_id());
+                    self.read_data(data_ptr, core, addr, data_size, noc_id.value_or(get_selected_noc_id()));
                 }
             },
             nb::arg("core_x"),
             nb::arg("core_y"),
             nb::arg("addr"),
             nb::arg("buffer"),
-            nb::arg("noc_id") = NocId::DEFAULT_NOC,
+            nb::arg("noc_id") = nb::none(),
             nb::sig("def noc_read(self, core_x: int, core_y: int, addr: int, buffer: bytearray | memoryview, "
-                    "noc_id: NocId = ...) -> None"),
+                    "noc_id: NocId | None = None) -> None"),
             "Read data into the provided buffer from a core at the specified address. buffer must be a writable "
             "buffer-protocol object (bytearray, writable memoryview, ...).")
         .def(
@@ -407,21 +421,22 @@ void bind_tt_device(nb::module_ &m) {
                uint32_t core_y,
                uint64_t addr,
                nb::handle data,
-               [[maybe_unused]] NocId noc_id) -> void {
+               std::optional<NocId> noc_id) -> void {
                 PyBufferView buffer(data);
                 tt_xy_pair core = {core_x, core_y};
                 {
                     nb::gil_scoped_release release;
-                    self.write_data(buffer.readable_data(), core, addr, buffer.size(), get_selected_noc_id());
+                    self.write_data(
+                        buffer.readable_data(), core, addr, buffer.size(), noc_id.value_or(get_selected_noc_id()));
                 }
             },
             nb::arg("core_x"),
             nb::arg("core_y"),
             nb::arg("addr"),
             nb::arg("data"),
-            nb::arg("noc_id") = NocId::DEFAULT_NOC,
+            nb::arg("noc_id") = nb::none(),
             nb::sig("def noc_write(self, core_x: int, core_y: int, addr: int, data: bytes | bytearray | memoryview, "
-                    "noc_id: NocId = ...) -> None"),
+                    "noc_id: NocId | None = None) -> None"),
             "Write arbitrary-length data to a core at the specified address")
         .def(
             "write_to_core_range",
@@ -432,14 +447,19 @@ void bind_tt_device(nb::module_ &m) {
                uint32_t end_y,
                uint64_t addr,
                nb::handle data,
-               [[maybe_unused]] NocId noc_id) -> void {
+               std::optional<NocId> noc_id) -> void {
                 PyBufferView buffer(data);
                 const tt_xy_pair core_start = {start_x, start_y};
                 const tt_xy_pair core_end = {end_x, end_y};
                 {
                     nb::gil_scoped_release release;
                     self.write_to_core_range(
-                        buffer.readable_data(), buffer.size(), core_start, core_end, addr, get_selected_noc_id());
+                        buffer.readable_data(),
+                        buffer.size(),
+                        core_start,
+                        core_end,
+                        addr,
+                        noc_id.value_or(get_selected_noc_id()));
                 }
             },
             nb::arg("start_x"),
@@ -448,25 +468,26 @@ void bind_tt_device(nb::module_ &m) {
             nb::arg("end_y"),
             nb::arg("addr"),
             nb::arg("data"),
-            nb::arg("noc_id") = NocId::DEFAULT_NOC,
+            nb::arg("noc_id") = nb::none(),
             nb::sig("def write_to_core_range(self, start_x: int, start_y: int, end_x: int, end_y: int, addr: int, "
-                    "data: bytes | bytearray | memoryview, noc_id: NocId = ...) -> None"),
+                    "data: bytes | bytearray | memoryview, noc_id: NocId | None = None) -> None"),
             "Multicast data to every core in the rectangle [start, end] at the specified address. Cores are in "
             "translated coordinates, and the device needs NOC translation enabled.")
         .def(
             "write_to_core_range",
-            [](TTDevice &self, uint64_t addr, nb::handle data, [[maybe_unused]] NocId noc_id) -> void {
+            [](TTDevice &self, uint64_t addr, nb::handle data, std::optional<NocId> noc_id) -> void {
                 PyBufferView buffer(data);
                 {
                     nb::gil_scoped_release release;
-                    self.write_to_core_range(buffer.readable_data(), buffer.size(), addr, get_selected_noc_id());
+                    self.write_to_core_range(
+                        buffer.readable_data(), buffer.size(), addr, noc_id.value_or(get_selected_noc_id()));
                 }
             },
             nb::arg("addr"),
             nb::arg("data"),
-            nb::arg("noc_id") = NocId::DEFAULT_NOC,
+            nb::arg("noc_id") = nb::none(),
             nb::sig("def write_to_core_range(self, addr: int, data: bytes | bytearray | memoryview, "
-                    "noc_id: NocId = ...) -> None"),
+                    "noc_id: NocId | None = None) -> None"),
             "Multicast data to every Tensix core at the specified address. The device needs NOC translation enabled.")
         .def(
             "read_from_device_reg",
@@ -475,12 +496,12 @@ void bind_tt_device(nb::module_ &m) {
                uint32_t core_y,
                uint64_t addr,
                size_t size,
-               [[maybe_unused]] NocId noc_id) -> nb::bytes {
+               std::optional<NocId> noc_id) -> nb::bytes {
                 tt_xy_pair core = {core_x, core_y};
                 std::vector<uint8_t> buffer(size);
                 {
                     nb::gil_scoped_release release;
-                    self.read_ctrl(buffer.data(), core, addr, size, get_selected_noc_id());
+                    self.read_ctrl(buffer.data(), core, addr, size, noc_id.value_or(get_selected_noc_id()));
                 }
                 return nb::bytes(reinterpret_cast<const char *>(buffer.data()), buffer.size());
             },
@@ -488,7 +509,7 @@ void bind_tt_device(nb::module_ &m) {
             nb::arg("core_y"),
             nb::arg("addr"),
             nb::arg("size"),
-            nb::arg("noc_id") = NocId::DEFAULT_NOC,
+            nb::arg("noc_id") = nb::none(),
             "Read registers from a core at the specified address with one 32-bit access per register. addr and size "
             "must be multiples of 4.")
         .def(
@@ -498,21 +519,22 @@ void bind_tt_device(nb::module_ &m) {
                uint32_t core_y,
                uint64_t addr,
                nb::handle data,
-               [[maybe_unused]] NocId noc_id) -> void {
+               std::optional<NocId> noc_id) -> void {
                 PyBufferView buffer(data);
                 tt_xy_pair core = {core_x, core_y};
                 {
                     nb::gil_scoped_release release;
-                    self.write_ctrl(buffer.readable_data(), core, addr, buffer.size(), get_selected_noc_id());
+                    self.write_ctrl(
+                        buffer.readable_data(), core, addr, buffer.size(), noc_id.value_or(get_selected_noc_id()));
                 }
             },
             nb::arg("core_x"),
             nb::arg("core_y"),
             nb::arg("addr"),
             nb::arg("data"),
-            nb::arg("noc_id") = NocId::DEFAULT_NOC,
+            nb::arg("noc_id") = nb::none(),
             nb::sig("def write_to_device_reg(self, core_x: int, core_y: int, addr: int, data: bytes | bytearray | "
-                    "memoryview, noc_id: NocId = ...) -> None"),
+                    "memoryview, noc_id: NocId | None = None) -> None"),
             "Write registers to a core at the specified address with one 32-bit access per register. addr and the data "
             "size must be multiples of 4. data may be any buffer-protocol object (bytes, bytearray, memoryview, ...).")
         .def(
@@ -544,30 +566,38 @@ void bind_tt_device(nb::module_ &m) {
             "Check if the specified NOC is hung.")
         .def(
             "get_risc_reset_state",
-            [](TTDevice &self, uint32_t core_x, uint32_t core_y, NocId noc_id) -> RiscType {
+            [](TTDevice &self, uint32_t core_x, uint32_t core_y, std::optional<NocId> noc_id) -> RiscType {
                 tt_xy_pair core = {core_x, core_y};
-                return self.get_risc_reset_state(core, noc_id);
+                return self.get_risc_reset_state(core, noc_id.value_or(get_selected_noc_id()));
             },
             nb::arg("core_x"),
             nb::arg("core_y"),
-            nb::arg("noc_id") = NocId::DEFAULT_NOC,
+            nb::arg("noc_id") = nb::none(),
             release_gil(),
             "Get which RISCs are held in soft reset for a core in translated coordinates.")
         .def(
             "assert_risc_reset",
-            &TTDevice::assert_risc_reset,
+            [](TTDevice &self, CoreCoord core, RiscType selected_riscs, std::optional<NocId> noc_id) {
+                self.assert_risc_reset(core, selected_riscs, noc_id.value_or(get_selected_noc_id()));
+            },
             nb::arg("core"),
             nb::arg("selected_riscs"),
-            nb::arg("noc_id") = NocId::DEFAULT_NOC,
+            nb::arg("noc_id") = nb::none(),
             release_gil(),
             "Assert RISC reset for selected RISC cores on a given core.")
         .def(
             "deassert_risc_reset",
-            &TTDevice::deassert_risc_reset,
+            [](TTDevice &self,
+               CoreCoord core,
+               RiscType selected_riscs,
+               bool staggered_start,
+               std::optional<NocId> noc_id) {
+                self.deassert_risc_reset(core, selected_riscs, staggered_start, noc_id.value_or(get_selected_noc_id()));
+            },
             nb::arg("core"),
             nb::arg("selected_riscs"),
             nb::arg("staggered_start") = false,
-            nb::arg("noc_id") = NocId::DEFAULT_NOC,
+            nb::arg("noc_id") = nb::none(),
             release_gil(),
             "Deassert RISC reset for selected RISC cores on a given core.")
         // TODO: rename dma_read_from_device/dma_write_to_device to dma_read/dma_write to match
@@ -581,12 +611,12 @@ void bind_tt_device(nb::module_ &m) {
                uint32_t core_y,
                uint64_t addr,
                size_t size,
-               [[maybe_unused]] NocId noc_id) -> nb::bytes {
+               std::optional<NocId> noc_id) -> nb::bytes {
                 tt_xy_pair core = {core_x, core_y};
                 std::vector<uint8_t> buffer(size);
                 {
                     nb::gil_scoped_release release;
-                    self.dma_read(buffer.data(), addr, size, core, get_selected_noc_id());
+                    self.dma_read(buffer.data(), addr, size, core, noc_id.value_or(get_selected_noc_id()));
                 }
                 return nb::bytes(reinterpret_cast<const char *>(buffer.data()), buffer.size());
             },
@@ -594,7 +624,7 @@ void bind_tt_device(nb::module_ &m) {
             nb::arg("core_y"),
             nb::arg("addr"),
             nb::arg("size"),
-            nb::arg("noc_id") = NocId::DEFAULT_NOC,
+            nb::arg("noc_id") = nb::none(),
             "Read arbitrary-length data from a core at the specified address")
         .def(
             "dma_read_from_device",
@@ -603,24 +633,24 @@ void bind_tt_device(nb::module_ &m) {
                uint32_t core_y,
                uint64_t addr,
                nb::handle buffer,
-               [[maybe_unused]] NocId noc_id) -> void {
+               std::optional<NocId> noc_id) -> void {
                 PyBufferView view(buffer, /*writable=*/true);
                 void *data_ptr = view.writable_data();
                 size_t data_size = view.size();
                 tt_xy_pair core = {core_x, core_y};
                 {
                     nb::gil_scoped_release release;
-                    self.dma_read(data_ptr, addr, data_size, core, get_selected_noc_id());
+                    self.dma_read(data_ptr, addr, data_size, core, noc_id.value_or(get_selected_noc_id()));
                 }
             },
             nb::arg("core_x"),
             nb::arg("core_y"),
             nb::arg("addr"),
             nb::arg("buffer"),
-            nb::arg("noc_id") = NocId::DEFAULT_NOC,
+            nb::arg("noc_id") = nb::none(),
             nb::sig(
                 "def dma_read_from_device(self, core_x: int, core_y: int, addr: int, buffer: bytearray | memoryview, "
-                "noc_id: NocId = ...) -> None"),
+                "noc_id: NocId | None = None) -> None"),
             "Read data into the provided buffer from a core at the specified address. buffer must be a writable "
             "buffer-protocol object (bytearray, writable memoryview, ...).")
         // TODO: rename, see dma_read_from_device above.
@@ -631,21 +661,22 @@ void bind_tt_device(nb::module_ &m) {
                uint32_t core_y,
                uint64_t addr,
                nb::handle data,
-               [[maybe_unused]] NocId noc_id) -> void {
+               std::optional<NocId> noc_id) -> void {
                 PyBufferView buffer(data);
                 tt_xy_pair core = {core_x, core_y};
                 {
                     nb::gil_scoped_release release;
-                    self.dma_write(buffer.readable_data(), addr, buffer.size(), core, get_selected_noc_id());
+                    self.dma_write(
+                        buffer.readable_data(), addr, buffer.size(), core, noc_id.value_or(get_selected_noc_id()));
                 }
             },
             nb::arg("core_x"),
             nb::arg("core_y"),
             nb::arg("addr"),
             nb::arg("data"),
-            nb::arg("noc_id") = NocId::DEFAULT_NOC,
+            nb::arg("noc_id") = nb::none(),
             nb::sig("def dma_write_to_device(self, core_x: int, core_y: int, addr: int, data: bytes | bytearray | "
-                    "memoryview, noc_id: NocId = ...) -> None"),
+                    "memoryview, noc_id: NocId | None = None) -> None"),
             "Write arbitrary-length data to a core at the specified address")
         .def(
             "arc_msg",
@@ -654,7 +685,7 @@ void bind_tt_device(nb::module_ &m) {
                bool wait_for_done,
                std::vector<uint32_t> args,
                uint32_t timeout_ms,
-               [[maybe_unused]] NocId noc_id) -> std::tuple<uint32_t, uint32_t, uint32_t> {
+               std::optional<NocId> noc_id) -> std::tuple<uint32_t, uint32_t, uint32_t> {
                 // Warn if wait_for_done is False.
                 if (!wait_for_done) {
                     log_warning(
@@ -668,7 +699,7 @@ void bind_tt_device(nb::module_ &m) {
                 {
                     nb::gil_scoped_release release;
                     result = self.send_device_command(
-                        msg_code, args, std::chrono::milliseconds(timeout_ms), get_selected_noc_id());
+                        msg_code, args, std::chrono::milliseconds(timeout_ms), noc_id.value_or(get_selected_noc_id()));
                 }
                 return std::make_tuple(
                     result.exit_code,
@@ -679,7 +710,7 @@ void bind_tt_device(nb::module_ &m) {
             nb::arg("wait_for_done") = true,
             nb::arg("args") = std::vector<uint32_t>{},
             nb::arg("timeout_ms") = 1000,
-            nb::arg("noc_id") = NocId::DEFAULT_NOC,
+            nb::arg("noc_id") = nb::none(),
             "Send ARC message and return (exit_code, return_3, return_4). "
             "Args is a list of uint32_t arguments. For Wormhole, max 2 args (each <= 0xFFFF). For Blackhole, max 7 "
             "args. Timeout is in milliseconds.")

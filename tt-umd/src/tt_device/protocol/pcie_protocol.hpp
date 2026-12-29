@@ -16,7 +16,7 @@
 #include <thread>
 #include <utility>
 
-#include "tt-umd-utils/mutex_interface.hpp"
+#include "tt-umd/tt_device/device_locks.hpp"
 #include "tt-umd/tt_device/protocol/device_protocol.hpp"
 #include "tt-umd/tt_device/protocol/dma_interface.hpp"
 #include "tt-umd/tt_device/protocol/pcie_interface.hpp"
@@ -34,7 +34,6 @@ enum class ARCH;
 
 namespace tt::umd {
 
-class DeviceLocks;
 class IoWindow;
 class PCIDevice;
 class SiliconTlbWindow;
@@ -166,7 +165,7 @@ private:
         DmaDirection direction;
         std::chrono::steady_clock::time_point deadline;
         // Keeps other processes off the engine, from the start until the owner's check sees the transfer end.
-        std::unique_lock<MutexInterface> pcie_dma_lock;
+        std::unique_lock<DeviceMutex> pcie_dma_lock;
     };
 
     tlb_data create_dma_tlb_config(
@@ -181,11 +180,11 @@ private:
     DmaTransferState dma_zero_copy_check(DmaDirection direction);
 
     // Keeps other processes off this device's DMA engine. Taken while holding dma_mutex_, never before it.
-    std::unique_lock<MutexInterface> lock_dma_engine();
+    std::unique_lock<DeviceMutex> lock_dma_engine();
     // Takes the engine for a blocking transfer: waits out an asynchronous one in flight, then holds dma_mutex_ and
     // the PCIE_DMA lock. Throws if the calling thread owns that transfer, since only it could finish it, or if that
     // transfer outlives its deadline, since its owner may have stopped checking it.
-    std::pair<std::unique_lock<std::mutex>, std::unique_lock<MutexInterface>> lock_dma_for_blocking_transfer();
+    std::pair<std::unique_lock<std::mutex>, std::unique_lock<DeviceMutex>> lock_dma_for_blocking_transfer();
 
     // Offset used to access NOC2AXI config + ARC specific memory (ICCM + CSM + APB).
     static constexpr uint32_t BAR0_OFFSET = 0x1FD00000;

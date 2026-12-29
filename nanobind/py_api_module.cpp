@@ -18,6 +18,7 @@ void bind_logging(nb::module_ &m);
 void bind_error(nb::module_ &m);
 void bind_simulation(nb::module_ &m);
 void bind_mutex(nb::module_ &m);
+void bind_device_locks(nb::module_ &m);
 void bind_system_memory(nb::module_ &m);
 
 // Main module entry point.
@@ -33,5 +34,6 @@ NB_MODULE(tt_umd, m) {
     bind_error(m);
     bind_simulation(m);
     bind_mutex(m);
+    bind_device_locks(m);
     bind_system_memory(m);
 }

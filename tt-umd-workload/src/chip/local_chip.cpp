@@ -228,6 +228,8 @@ LocalChip::~LocalChip() {
         log_debug(LogUMD, "Could not set low power state during teardown: {}", e.what());
     }
     unmap_host_mem_channels();
+    // Still held if the chip was never stopped. The mutex belongs to the device, so it is released first.
+    chip_started_lock_.reset();
     tt_device_.reset();
 }
 

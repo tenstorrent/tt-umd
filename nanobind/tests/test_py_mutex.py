@@ -19,6 +19,9 @@ import tt_umd
 # tests use, so the two suites cannot contend with each other.
 TEST_KMD_LOCK_INDEX = 34
 
+# The lock index UMD takes its MEM_BARRIER lock on.
+MEM_BARRIER_KMD_LOCK_INDEX = 19
+
 
 @pytest.fixture
 def mutex_name():
@@ -70,6 +73,22 @@ def test_kmd_mutex():
         assert (
             owner.pid == 0 and owner.tid == 0
         ), "A holder behind another handle should be unknown"
+
+    assert contender.probe() is None, "Lock was not released"
+
+
+def test_device_locks():
+    devices = tt_umd.PCIDevice.enumerate_devices()
+    if not devices:
+        pytest.skip("No /dev/tenstorrent device present")
+
+    device_locks = tt_umd.TTDevice.create(devices[0]).get_device_locks()
+
+    # What another process taking the same device's lock works with.
+    contender = tt_umd.KmdMutex(devices[0], MEM_BARRIER_KMD_LOCK_INDEX)
+
+    with device_locks.get_mutex(tt_umd.MutexType.MEM_BARRIER):
+        assert contender.probe() is not None, "The device's lock was not taken"
 
     assert contender.probe() is None, "Lock was not released"
 

@@ -13,11 +13,11 @@
 #include <unordered_set>
 #include <vector>
 
-#include "tt-umd-utils/mutex_interface.hpp"
 #include "tt-umd-workload/chip/chip.hpp"
 #include "tt-umd/system_memory/host_mem_channels.hpp"
 #include "tt-umd/system_memory/system_memory_allocator.hpp"
 #include "tt-umd/system_memory/system_memory_buffer.hpp"
+#include "tt-umd/tt_device/device_locks.hpp"
 #include "tt-umd/tt_device/tt_device.hpp"
 #include "tt-umd/types/arch.hpp"
 #include "tt-umd/types/communication_protocol.hpp"
@@ -104,7 +104,7 @@ private:
 
     // unique_lock is RAII, so if this member holds an object, the mutex is locked, if it is empty, the
     // mutex is unlocked.
-    std::optional<std::unique_lock<MutexInterface>> chip_started_lock_;
+    std::optional<std::unique_lock<DeviceMutex>> chip_started_lock_;
 
     void initialize_membars(uint32_t dram_subchannel);
 

@@ -11,7 +11,9 @@
 #include <memory>
 #include <tt-umd-utils/mutex_interface.hpp>
 #include <tt-umd-utils/robust_mutex.hpp>
+#include <tt-umd/tt_device/device_locks.hpp>
 #include <tt-umd/utils/kmd_mutex.hpp>
+#include <tt-umd/utils/mutex_type.hpp>
 
 namespace nb = nanobind;
 // Releases Python's Global Interpreter Lock (GIL) for the duration of the C++ call,
@@ -32,6 +34,67 @@ std::unique_ptr<Mutex> make_initialized(Args... args) {
     return mutex;
 }
 
+// Makes a lock usable in a with statement, which holds it for the block.
+template <typename Mutex>
+void def_context_manager(nb::class_<Mutex> &mutex_class) {
+    mutex_class
+        .def(
+            "__enter__",
+            [](nb::object self) {
+                Mutex &mutex = nb::cast<Mutex &>(self);
+                {
+                    nb::gil_scoped_release no_gil;
+                    mutex.lock();
+                }
+                return self;
+            })
+        .def(
+            "__exit__",
+            [](Mutex &self, nb::handle, nb::handle, nb::handle) { self.unlock(); },
+            // The exception triple is None when the block exits normally, and nanobind rejects None
+            // arguments unless they are declared to accept it.
+            nb::arg("exc_type").none(),
+            nb::arg("exc_value").none(),
+            nb::arg("traceback").none(),
+            release_gil());
+}
+
+void bind_device_locks(nb::module_ &m) {
+    nb::enum_<MutexType>(m, "MutexType", "The locks UMD takes to serialize work on a device, or on the whole system.")
+        .value("ARC_MSG", MutexType::ARC_MSG)
+        .value("REMOTE_ARC_MSG", MutexType::REMOTE_ARC_MSG)
+        .value("NON_MMIO", MutexType::NON_MMIO)
+        .value("MEM_BARRIER", MutexType::MEM_BARRIER)
+        .value("CREATE_ETH_MAP", MutexType::CREATE_ETH_MAP)
+        .value("CHIP_IN_USE", MutexType::CHIP_IN_USE)
+        .value("PCIE_DMA", MutexType::PCIE_DMA);
+
+    nb::class_<DeviceMutex> device_mutex(
+        m,
+        "DeviceMutex",
+        "A lock on one device. It is not recursive, and has to be unlocked by the thread that locked it. Use the "
+        "object as a context manager so that it is always released.");
+    device_mutex.def("lock", &DeviceMutex::lock, release_gil(), "Blocks until the lock is acquired.")
+        .def(
+            "try_lock",
+            &DeviceMutex::try_lock,
+            release_gil(),
+            "Takes the lock if it is free and returns right away either way. Returns True if it was taken.")
+        .def("unlock", &DeviceMutex::unlock, release_gil(), "Releases the lock.");
+    def_context_manager(device_mutex);
+
+    nb::class_<DeviceLocks>(m, "DeviceLocks", "The locks that serialize work on one device.")
+        .def(
+            "get_mutex",
+            // By pointer, since nanobind copies what a guarded function returns by reference.
+            [](DeviceLocks &self, MutexType mutex_type) { return &self.get_mutex(mutex_type); },
+            nb::arg("mutex_type"),
+            nb::rv_policy::reference_internal,
+            release_gil(),
+            "Returns the device's lock of the given type. Raises for a type the device does not serve, which includes "
+            "every system wide one.");
+}
+
 void bind_mutex(nb::module_ &m) {
     // The base is bound so that the methods both backends share are defined once and so that a Python
     // caller can treat either backend as a lock without knowing which one it holds.
@@ -40,13 +103,13 @@ void bind_mutex(nb::module_ &m) {
         .def_ro("pid", &LockOwner::pid)
         .def_ro("tid", &LockOwner::tid);
 
-    nb::class_<MutexInterface>(
+    nb::class_<MutexInterface> mutex_interface(
         m,
         "MutexInterface",
         "Common interface of UMD's cross-process locks. The lock is not recursive, and misuse (taking it twice from "
         "one thread, unlocking from a thread that does not hold it, unlocking twice) is not diagnosed: it may throw, "
-        "be ignored, or block forever. Use the object as a context manager to avoid all three.")
-        .def("lock", &MutexInterface::lock, release_gil(), "Blocks until the lock is acquired.")
+        "be ignored, or block forever. Use the object as a context manager to avoid all three.");
+    mutex_interface.def("lock", &MutexInterface::lock, release_gil(), "Blocks until the lock is acquired.")
         .def(
             "try_lock",
             &MutexInterface::try_lock,
@@ -59,26 +122,8 @@ void bind_mutex(nb::module_ &m) {
             release_gil(),
             "Reports whether the lock is held, and never leaves it held. Returns None if it is free, otherwise the "
             "owning LockOwner. For inspecting a lock, "
-            "not for deciding whether to take it: try_lock() does that.")
-        .def(
-            "__enter__",
-            [](nb::object self) {
-                MutexInterface &mutex = nb::cast<MutexInterface &>(self);
-                {
-                    nb::gil_scoped_release no_gil;
-                    mutex.lock();
-                }
-                return self;
-            })
-        .def(
-            "__exit__",
-            [](MutexInterface &self, nb::handle, nb::handle, nb::handle) { self.unlock(); },
-            // The exception triple is None when the block exits normally, and nanobind rejects None
-            // arguments unless they are declared to accept it.
-            nb::arg("exc_type").none(),
-            nb::arg("exc_value").none(),
-            nb::arg("traceback").none(),
-            release_gil());
+            "not for deciding whether to take it: try_lock() does that.");
+    def_context_manager(mutex_interface);
 
     nb::class_<RobustMutex, MutexInterface> robust_mutex(
         m,

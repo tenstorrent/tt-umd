@@ -193,6 +193,4 @@ private:
     int communication_id_;
 };
 
-using SysmemBuffer [[deprecated("Use SystemMemoryBuffer instead.")]] = SystemMemoryBuffer;
-
 }  // namespace tt::umd

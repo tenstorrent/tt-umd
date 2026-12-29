@@ -17,8 +17,8 @@
 #include <vector>
 
 #include "common.hpp"
+#include "pcie/pci_device.hpp"
 #include "tt-umd/arch/architecture_tlbs.hpp"
-#include "tt-umd/pcie/pci_device.hpp"
 #include "tt-umd/types/arch.hpp"
 #include "tt-umd/types/tlb.hpp"
 

@@ -25,6 +25,7 @@
 
 #include "arch/tlb_window_size.hpp"
 #include "pcie/io_window_reconfigure.hpp"
+#include "pcie/pci_device.hpp"
 #include "pcie/power_state.hpp"
 #include "tt-kmd-lib/tt_kmd_lib.h"
 #include "tt-umd-utils/internal/host.hpp"
@@ -32,7 +33,6 @@
 #include "tt-umd/arch/architecture_implementation.hpp"
 #include "tt-umd/arch/architecture_tlbs.hpp"
 #include "tt-umd/io_window/io_window.hpp"
-#include "tt-umd/pcie/pci_device.hpp"
 #include "tt-umd/pcie/silicon_tlb_window.hpp"
 #include "tt-umd/types/arch.hpp"
 #include "tt-umd/types/tlb.hpp"

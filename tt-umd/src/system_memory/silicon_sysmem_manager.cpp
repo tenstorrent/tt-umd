@@ -26,9 +26,9 @@
 
 #include "cpuset_lib.hpp"
 #include "hugepage.hpp"
+#include "pcie/pci_device.hpp"
 #include "system_memory/pcie_base.hpp"
 #include "tt-umd-utils/internal/tracy.hpp"
-#include "tt-umd/pcie/pci_device.hpp"
 #include "tt-umd/system_memory/system_memory_buffer.hpp"
 #include "tt-umd/types/arch.hpp"
 #include "tt-umd/types/cluster_types.hpp"

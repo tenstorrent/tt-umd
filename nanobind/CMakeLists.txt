@@ -105,6 +105,9 @@ target_link_libraries(
         tt-logger::tt-logger
 )
 
+# The PCIDevice bindings need UMD's private headers, so the module builds in-tree only.
+target_include_directories(nanobind_tt_umd SYSTEM PRIVATE "$<TARGET_PROPERTY:umd::tt-umd-base,INCLUDE_DIRECTORIES>")
+
 # Function to install common Python package files (__init__.py, stubs, py.typed)
 function(install_python_package_files DESTINATION COMPONENT)
     # Generate __init__.py at install time if not already built

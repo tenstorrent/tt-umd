@@ -7,9 +7,9 @@
 #include <utility>
 
 #include "device_events/kmd_device_event_reader.hpp"
+#include "pcie/pci_device.hpp"
 #include "system_memory/silicon_sysmem_manager.hpp"
 #include "tt-umd/arch/blackhole_implementation.hpp"
-#include "tt-umd/pcie/pci_device.hpp"
 #include "tt-umd/pcie/silicon_tlb_window.hpp"
 #include "tt-umd/types/noc_id.hpp"
 #include "tt_device/firmware/blackhole_device_firmware.hpp"

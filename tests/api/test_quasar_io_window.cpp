@@ -29,8 +29,8 @@
 #include <stdexcept>
 #include <string>
 
+#include "pcie/pci_device.hpp"
 #include "tt-umd/arch/architecture_tlbs.hpp"
-#include "tt-umd/pcie/pci_device.hpp"
 #include "tt-umd/pcie/silicon_tlb_window.hpp"
 #include "tt-umd/types/arch.hpp"
 #include "tt-umd/types/io_window_config.hpp"

@@ -18,6 +18,7 @@
 #include <unordered_set>
 #include <vector>
 
+#include "pcie/pci_device.hpp"
 #include "tests/test_utils/device_event_test_utils.hpp"
 #include "tests/test_utils/device_test_utils.hpp"
 #include "tests/test_utils/setup_risc_cores.hpp"
@@ -26,7 +27,6 @@
 #include "tt-umd/cluster_descriptor.hpp"
 #include "tt-umd/device_events/blackhole_event_source.hpp"
 #include "tt-umd/device_events/device_event_listener.hpp"
-#include "tt-umd/pcie/pci_device.hpp"
 #include "tt-umd/soc_descriptor.hpp"
 #include "tt-umd/tt_device/firmware/device_firmware.hpp"
 #include "tt-umd/tt_device/tt_device.hpp"

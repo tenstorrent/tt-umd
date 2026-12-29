@@ -17,8 +17,8 @@
 #include <tuple>
 #include <utility>
 
+#include "pcie/pci_device.hpp"
 #include "tt-umd-utils/internal/tracy.hpp"
-#include "tt-umd/pcie/pci_device.hpp"
 #include "tt-umd/system_memory/system_memory_allocator.hpp"
 #include "tt-umd/utils/error.hpp"
 

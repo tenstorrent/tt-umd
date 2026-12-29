@@ -16,8 +16,8 @@
 #include <tt-logger/tt-logger.hpp>
 #include <vector>
 
+#include "pcie/pci_device.hpp"
 #include "pcie/sysfs.hpp"
-#include "tt-umd/pcie/pci_device.hpp"
 #include "tt-umd/pcie/pcie_device_info.hpp"
 #include "tt-umd/tt_device/tt_device_factory.hpp"
 #include "tt-umd/types/arch.hpp"

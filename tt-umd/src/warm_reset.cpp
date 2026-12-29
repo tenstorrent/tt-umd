@@ -36,11 +36,11 @@
 #include <utility>
 #include <vector>
 
+#include "pcie/pci_device.hpp"
 #include "tt-umd-utils/internal/host.hpp"
 #include "tt-umd-utils/internal/polling.hpp"
 #include "tt-umd-utils/internal/string_utils.hpp"
 #include "tt-umd/arch/wormhole_implementation.hpp"
-#include "tt-umd/pcie/pci_device.hpp"
 #include "tt-umd/tt_device/firmware/device_firmware.hpp"
 #include "tt-umd/tt_device/tt_device.hpp"
 #include "tt-umd/tt_device/tt_device_error.hpp"

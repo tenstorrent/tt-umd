@@ -10,8 +10,8 @@
 #include <thread>
 #include <vector>
 
+#include "pcie/pci_device.hpp"
 #include "tt-umd-utils/robust_mutex.hpp"
-#include "tt-umd/pcie/pci_device.hpp"
 #include "tt-umd/utils/kmd_mutex.hpp"
 #include "tt-umd/utils/lock_manager.hpp"
 

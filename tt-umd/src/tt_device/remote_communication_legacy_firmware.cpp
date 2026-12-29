@@ -17,11 +17,11 @@
 #include "tt-umd/arch/wormhole_implementation.hpp"
 #include "tt-umd/driver_atomics.hpp"
 #include "tt-umd/system_memory/host_mem_channels.hpp"
+#include "tt-umd/tt_device/device_locks.hpp"
 #include "tt-umd/tt_device/tt_device.hpp"
 #include "tt-umd/types/arch.hpp"
 #include "tt-umd/types/cluster_types.hpp"
 #include "tt-umd/utils/error.hpp"
-#include "tt-umd/utils/lock_manager.hpp"
 
 namespace tt::umd {
 
@@ -162,10 +162,7 @@ void RemoteCommunicationLegacyFirmware::read_non_mmio(
     NocId transport_noc,
     NocId target_noc,
     const std::chrono::milliseconds timeout_ms) {
-    auto lock = LockManager::acquire_mutex(
-        MutexType::NON_MMIO,
-        local_tt_device_->get_communication_device_id(),
-        local_tt_device_->get_communication_device_type());
+    std::unique_lock lock(local_tt_device_->get_device_locks()->get_mutex(MutexType::NON_MMIO));
 
     using data_word_t = uint32_t;
     constexpr int DATA_WORD_SIZE = sizeof(data_word_t);
@@ -458,10 +455,7 @@ void RemoteCommunicationLegacyFirmware::write_to_non_mmio_impl(
     bool broadcast,
     std::vector<int> broadcast_header,
     const std::chrono::milliseconds timeout_ms) {
-    auto lock = LockManager::acquire_mutex(
-        MutexType::NON_MMIO,
-        local_tt_device_->get_communication_device_id(),
-        local_tt_device_->get_communication_device_type());
+    std::unique_lock lock(local_tt_device_->get_device_locks()->get_mutex(MutexType::NON_MMIO));
     flush_non_mmio_ = true;
 
     using data_word_t = uint32_t;

@@ -37,9 +37,10 @@ WormholeTTDeviceModel::WormholeTTDeviceModel(
     // The detector probes through a reader the protocol builds, so it comes after the protocol, and the
     // protocol's timeout check looks it up only when an op overruns. Until it exists, an overrun is not
     // judged a hang, as when no check is wired.
-    auto pcie_protocol = std::make_unique<PcieProtocol>(std::move(pci_device), use_safe_api, [this](NocId noc) -> bool {
-        return hang_detector_ != nullptr && hang_detector_->is_noc_hung(noc).value_or(false);
-    });
+    auto pcie_protocol =
+        std::make_unique<PcieProtocol>(std::move(pci_device), device_locks_, use_safe_api, [this](NocId noc) -> bool {
+            return hang_detector_ != nullptr && hang_detector_->is_noc_hung(noc).value_or(false);
+        });
     hang_detector_ =
         std::make_unique<WormholeHangDetector>(pcie_protocol.get(), pcie_protocol->make_noc_probe_reader());
     pcie_interface_ = pcie_protocol.get();

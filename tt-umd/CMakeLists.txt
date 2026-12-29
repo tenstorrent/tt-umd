@@ -136,6 +136,7 @@ target_sources(
         src/firmware_telemetry/wormhole_arc_telemetry_reader.cpp
         src/firmware_telemetry/blackhole_arc_telemetry_reader.cpp
         src/firmware_telemetry/smbus_arc_telemetry_reader.cpp
+        src/firmware_telemetry/quasar_smc_telemetry_reader.cpp
         src/device_events/blackhole_event_source.cpp
         src/device_events/kmd_device_event_listener.cpp
         src/device_events/kmd_device_event_reader.cpp
@@ -232,6 +233,7 @@ if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.23)
                 api/tt-umd/coordinates/att/att_window.hpp
                 api/tt-umd/coordinates/att/att_resolver.hpp
                 api/tt-umd/coordinates/att/configs/grendel_qsr1_att_map.hpp
+                api/tt-umd/coordinates/att/configs/grendel_quasar_att_map.hpp
                 api/tt-umd/coordinates/att/configs/horizon_2x3_att_map.hpp
                 api/tt-umd/coordinates/att/configs/horizon_x2_att_map.hpp
                 api/tt-umd/coordinates/att/configs/horizon_x2_columns_att_map.hpp

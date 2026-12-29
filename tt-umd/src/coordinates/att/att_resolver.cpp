@@ -20,7 +20,7 @@ constexpr uint32_t COORD_LIMIT = 1u << 6;
 constexpr uint64_t ATOMIC_ALIGNMENT = 16;
 
 /** Endpoint tables hold coordinates the way the hardware register does. */
-constexpr uint16_t pack_coord(uint32_t x, uint32_t y) { return static_cast<uint16_t>((y << 6) | x); }
+constexpr uint16_t pack_coord(tt_xy_pair core) { return static_cast<uint16_t>((core.y << 6) | core.x); }
 
 WindowClass window_class_for(CoreType core_type) {
     switch (core_type) {
@@ -83,8 +83,6 @@ EndpointResolver::EndpointResolver(const MapData& map) : map_(map) {
 }
 
 uint64_t EndpointResolver::resolve(tt_xy_pair core, CoreType core_type, uint64_t offset, uint64_t size) const {
-    const auto x = static_cast<uint32_t>(core.x);
-    const auto y = static_cast<uint32_t>(core.y);
     WindowClass window_class = window_class_for(core_type);
 
     // The worker window only covers a Tensix tile's L1. Its registers (NEO_REGS, semaphores, overlay)
@@ -97,31 +95,30 @@ uint64_t EndpointResolver::resolve(tt_xy_pair core, CoreType core_type, uint64_t
         window_class = WindowClass::FULL_TILE;
     }
 
-    const uint32_t package_x = x + map_.package_offset_x;
-    const uint32_t package_y = y + map_.package_offset_y;
+    const tt_xy_pair package_core = package_coordinate(core);
 
     // An endpoint word carries six bits per axis. A coordinate past that wraps into a different
     // one -- (64, 4) packs the same word as (0, 5) -- so it would resolve to a real endpoint and
     // reach the wrong core instead of being refused.
     UMD_ASSERT(
-        package_x < COORD_LIMIT && package_y < COORD_LIMIT,
+        package_core.x < COORD_LIMIT && package_core.y < COORD_LIMIT,
         error::RuntimeError,
         fmt::format(
             "Core ({}, {}) is at package ({}, {}), outside the {} by {} frame an endpoint word can "
             "carry.",
-            x,
-            y,
-            package_x,
-            package_y,
+            core.x,
+            core.y,
+            package_core.x,
+            package_core.y,
             COORD_LIMIT,
             COORD_LIMIT));
 
     const auto& selectors = selectors_[static_cast<size_t>(window_class)];
-    const auto entry = selectors.find(pack_coord(package_x, package_y));
+    const auto entry = selectors.find(pack_coord(package_core));
     UMD_ASSERT(
         entry != selectors.end(),
         error::RuntimeError,
-        fmt::format("Core ({}, {}) type {} has no endpoint in this ATT map.", x, y, to_str(core_type)));
+        fmt::format("Core ({}, {}) type {} has no endpoint in this ATT map.", core.x, core.y, to_str(core_type)));
 
     const Window& window = map_.windows[static_cast<size_t>(window_class)];
     UMD_ASSERT(
@@ -133,10 +130,14 @@ uint64_t EndpointResolver::resolve(tt_xy_pair core, CoreType core_type, uint64_t
             size,
             offset,
             window.local_address_limit(),
-            x,
-            y));
+            core.x,
+            core.y));
 
     return window.make_address(entry->second, offset);
+}
+
+tt_xy_pair EndpointResolver::package_coordinate(tt_xy_pair core) const {
+    return {core.x + map_.package_offset_x, core.y + map_.package_offset_y};
 }
 
 uint64_t resolve_core(

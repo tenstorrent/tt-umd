@@ -58,13 +58,15 @@ ttsim_device="ttsim,lib=$lib,bar4-size=$bar4_size"
 # The default 64-bit PCI window cannot fit a Blackhole BAR4. 64G covers its 32G BAR4 plus the other
 # BARs at their natural alignment. A BAR4 over 32G needs a bigger hole and a wider -cpu phys-bits, or
 # firmware leaves it unassigned without an error.
+# loglevel=7 lets KERN_INFO through to the console, where the kernel reports a user-space segfault with
+# its faulting ip and library.
 # TCG rather than KVM: every BAR access is emulated MMIO forwarded to libttsim, and KVM cannot emulate
 # the AVX2 loads and stores UMD uses for device copies, so the guest would get SIGILL.
 "$QEMU" \
     -machine q35,accel=tcg -cpu max -smp 4 -m 4G \
     -global q35-pcihost.pci-hole64-size=64G \
     -kernel "$VM_DIR/vmlinuz" -initrd "$VM_DIR/rootfs.cpio.gz" \
-    -append "console=ttyS0 loglevel=4 panic=-1" \
+    -append "console=ttyS0 loglevel=7 panic=-1" \
     -nographic -no-reboot \
     -virtfs "local,path=$control,mount_tag=ttsim-vm,security_model=none" \
     -virtfs "local,path=$PWD,mount_tag=workdir,security_model=none" \

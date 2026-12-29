@@ -28,10 +28,9 @@ std::string mem_barrier_lock_name(int device_num) { return "MEM_BARRIER_" + std:
 
 }  // namespace
 
-// A chip specific lock on a PCIe device has to be held in both places at once: in KMD, so that processes sharing only
-// the device serialize, and in shared memory, so that processes on an older UMD - which know only about that one -
-// still serialize too.
-TEST(TestLockManager, ChipSpecificPcieLockIsHeldInBothBackends) {
+// A chip specific lock on a PCIe device is held in KMD, and only there. Nothing takes the shared memory lock of the
+// same name any more, so a process sharing only the device is what it serializes against.
+TEST(TestLockManager, ChipSpecificPcieLockIsHeldInKmd) {
     std::vector<int> devices = PCIDevice::enumerate_devices();
     if (devices.empty()) {
         GTEST_SKIP() << "No /dev/tenstorrent device present";
@@ -48,24 +47,21 @@ TEST(TestLockManager, ChipSpecificPcieLockIsHeldInBothBackends) {
     {
         auto lock = LockManager::acquire_mutex(MutexType::MEM_BARRIER, device_num, IODeviceType::PCIe);
 
-        EXPECT_TRUE(kmd_lock.is_locked_by_anyone()) << "KMD resource lock should be held";
-        EXPECT_TRUE(shm_lock.probe_lock(std::chrono::seconds(0)).has_value()) << "Shared memory lock should be held";
+        EXPECT_TRUE(kmd_lock.probe().has_value()) << "KMD resource lock should be held";
+        EXPECT_FALSE(shm_lock.probe().has_value()) << "Shared memory lock should not be taken";
     }
 
-    EXPECT_FALSE(kmd_lock.is_locked_by_anyone()) << "KMD resource lock should have been released";
-    EXPECT_FALSE(shm_lock.probe_lock(std::chrono::seconds(0)).has_value())
-        << "Shared memory lock should have been released";
-    shm_lock.unlock();
+    EXPECT_FALSE(kmd_lock.probe().has_value()) << "KMD resource lock should have been released";
 }
 
-// A device that presents a PCIe surface with no /dev/tenstorrent node behind it opts out of the KMD half of the
-// lock. Two things have to hold for that to be safe, and neither needs hardware to check: setting the lock up must
-// not reach for a KMD node, and the shared memory half must keep the very name the KMD-backed path registers under,
-// so that a caller which did take the KMD half still contends with this one.
+// A device that presents a PCIe surface with no /dev/tenstorrent node behind it opts out of the KMD lock and gets a
+// shared memory one instead. Two things have to hold for that to work, and neither needs hardware to check: setting
+// the lock up must not reach for a KMD node, and the shared memory lock must be registered under the name
+// acquire_mutex() looks a PCIe lock up by.
 TEST(TestLockManager, ChipSpecificPcieLockCanOptOutOfKmd) {
     // A device number no hardware has, for two reasons. The registry keeps whichever lock was registered under a name
-    // first, so sharing a number with the test above would hand this one that test's composite lock instead. And it
-    // is what makes the opt-out observable: taking the KMD half here would have to open /dev/tenstorrent/250.
+    // first, so sharing a number with the test above would hand this one that test's KMD lock instead. And it is what
+    // makes the opt-out observable: taking a KMD lock here would have to open /dev/tenstorrent/250.
     constexpr int device_num = 250;
 
     RobustMutex shm_lock(mem_barrier_lock_name(device_num));
@@ -78,13 +74,11 @@ TEST(TestLockManager, ChipSpecificPcieLockCanOptOutOfKmd) {
     {
         auto lock = LockManager::acquire_mutex(MutexType::MEM_BARRIER, device_num, IODeviceType::PCIe);
 
-        EXPECT_TRUE(shm_lock.probe_lock(std::chrono::seconds(0)).has_value())
+        EXPECT_TRUE(shm_lock.probe().has_value())
             << "Shared memory lock should be held, under the name the KMD-backed path registers under";
     }
 
-    EXPECT_FALSE(shm_lock.probe_lock(std::chrono::seconds(0)).has_value())
-        << "Shared memory lock should have been released";
-    shm_lock.unlock();
+    EXPECT_FALSE(shm_lock.probe().has_value()) << "Shared memory lock should have been released";
 }
 
 // try_acquire_mutex() takes the lock when it is free and hands back a lock owning it, so that a
@@ -99,14 +93,13 @@ TEST(TestLockManager, TryAcquireTakesAFreeLockAndReportsAHeldOne) {
         auto lock = LockManager::try_acquire_mutex(MutexType::MEM_BARRIER, UNUSED_DEVICE_ID, IODeviceType::JTAG);
         ASSERT_TRUE(lock.owns_lock()) << "A free lock should have been acquired";
 
-        // The lock is taken, so probing it from here reports an owner rather than acquiring it.
         RobustMutex same_lock("MEM_BARRIER_" + std::to_string(UNUSED_DEVICE_ID) + "_JTAG");
         same_lock.initialize();
-        EXPECT_TRUE(same_lock.probe_lock(std::chrono::seconds(0)).has_value()) << "Lock should be held";
+        EXPECT_TRUE(same_lock.probe().has_value()) << "Lock should be held";
     }
 
-    // Leaving the scope released it, so it can be taken again. Anything short of adopting what
-    // probe_lock() acquired - locking a second time, or not owning it at all - shows up here.
+    // Leaving the scope released it, so it can be taken again. Anything short of owning exactly what
+    // try_lock() acquired - locking a second time, or not owning it at all - shows up here.
     auto relock = LockManager::try_acquire_mutex(MutexType::MEM_BARRIER, UNUSED_DEVICE_ID, IODeviceType::JTAG);
     EXPECT_TRUE(relock.owns_lock()) << "The lock should have been released when it went out of scope";
 }

@@ -46,7 +46,7 @@ jobs:
             #   cases multicast to a lone DRAM or Ethernet core, a rectangle ttsim refuses. Both end QEMU.
             # - DMA: the transfer reads back a TLB config register (window 166, BAR0 0x1FC00530), which ttsim keeps
             #   write-only, so it ends QEMU.
-            # - TTDeviceRegIO and UninitializedError reach RISC-V debug and ARC reset unit registers ttsim does not
+            # - TTDeviceRegIO and ValuesBeforeInit reach RISC-V debug and ARC reset unit registers ttsim does not
             #   model, which ends QEMU.
             # - Sysmem, host memory channels and TestDeviceIOFixture.SysmemReadWrite need a hugepage the guest does
             #   not have.
@@ -79,7 +79,7 @@ jobs:
               TestDeviceIO.DMA*:\
               TestDeviceIOFixture.TestDmaMulticastWrite:\
               ApiTTDeviceTest.TTDeviceRegIO:\
-              ApiTTDeviceTest.UninitializedError:\
+              ApiTTDeviceTest.ValuesBeforeInit:\
               ApiSysmemManager.AutoNumChannels:\
               TestDeviceIOFixture.SysmemReadWrite:\
               ApiSysmemManager.AllocatedBufferBoundToNocIsReachableOverNoc:\
@@ -149,7 +149,7 @@ jobs:
             #   ttsim refuses, which ends QEMU.
             # - DMA: the transfer reads back a TLB config register (BAR0 0x1FC00024), which ttsim keeps write-only, so
             #   it ends QEMU.
-            # - TTDeviceRegIO and UninitializedError reach RISC-V debug and ARC reset unit registers ttsim does not
+            # - TTDeviceRegIO and ValuesBeforeInit reach RISC-V debug and ARC reset unit registers ttsim does not
             #   model, which ends QEMU.
             # - Sysmem, host memory channels and TestDeviceIOFixture.SysmemReadWrite need a hugepage the guest does
             #   not have.
@@ -183,7 +183,7 @@ jobs:
               TestDeviceIO.DMA*:\
               TestDeviceIOFixture.TestDmaMulticastWrite:\
               ApiTTDeviceTest.TTDeviceRegIO:\
-              ApiTTDeviceTest.UninitializedError:\
+              ApiTTDeviceTest.ValuesBeforeInit:\
               ApiSysmemManager.AutoNumChannels:\
               TestDeviceIOFixture.SysmemReadWrite:\
               ApiSysmemManager.AllocatedBufferBoundToNocIsReachableOverNoc:\

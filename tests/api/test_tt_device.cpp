@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <set>
 #include <stdexcept>
@@ -28,8 +29,10 @@
 #include "tt-umd/soc_descriptor.hpp"
 #include "tt-umd/system_memory/system_memory_allocator.hpp"
 #include "tt-umd/system_memory/system_memory_buffer.hpp"
+#include "tt-umd/tt_device/device_locks.hpp"
 #include "tt-umd/tt_device/firmware/device_firmware.hpp"
 #include "tt-umd/tt_device/protocol/pcie_interface.hpp"
+#include "tt-umd/tt_device/remote_communication.hpp"
 #include "tt-umd/tt_device/tt_device.hpp"
 #include "tt-umd/tt_device/tt_device_error.hpp"
 #include "tt-umd/tt_device/tt_device_factory.hpp"
@@ -41,6 +44,7 @@
 #include "tt-umd/types/xy_pair.hpp"
 #include "tt-umd/utils/error.hpp"
 #include "tt-umd/utils/kmd_versions.hpp"
+#include "tt-umd/utils/lock_manager.hpp"
 #include "tt-umd/utils/semver.hpp"
 
 using namespace tt;
@@ -384,6 +388,39 @@ TEST(ApiTTDeviceTest, RemoteDeviceHasNoSystemMemoryAllocator) {
     for (ChipId chip_id : cluster->get_target_remote_device_ids()) {
         EXPECT_EQ(cluster->get_chip(chip_id)->get_tt_device()->get_system_memory_allocator(), nullptr);
     }
+}
+
+// Whoever takes a silicon device's lock by its number, such as a tool, meets the device's own users on it.
+TEST(ApiTTDeviceTest, DeviceLocksAreTheOnesLockManagerNames) {
+    const std::vector<int> device_ids = enumerate_tt_devices();
+    if (device_ids.empty()) {
+        GTEST_SKIP() << "No PCI devices found.";
+    }
+    const int device_id = device_ids.front();
+    std::unique_ptr<TTDevice> tt_device = create_tt_device(device_id);
+
+    std::unique_lock lock(tt_device->get_device_locks()->get_mutex(MutexType::MEM_BARRIER));
+    EXPECT_TRUE(LockManager::probe_mutex(MutexType::MEM_BARRIER, device_id, IODeviceType::PCIe).has_value());
+
+    lock.unlock();
+    EXPECT_FALSE(LockManager::probe_mutex(MutexType::MEM_BARRIER, device_id, IODeviceType::PCIe).has_value());
+}
+
+// Traffic to a remote device contends on its gateway, so that is whose locks it has to take.
+TEST(ApiTTDeviceTest, RemoteDeviceTakesItsGatewaysLocks) {
+    std::unique_ptr<Cluster> cluster = test_utils::make_default_test_cluster();
+    if (cluster->get_target_remote_device_ids().empty()) {
+        GTEST_SKIP() << "No remote chips in the cluster.";
+    }
+    const ChipId remote_chip_id = *cluster->get_target_remote_device_ids().begin();
+    TTDevice* remote = cluster->get_chip(remote_chip_id)->get_tt_device();
+    TTDevice* gateway = remote->get_remote_communication()->get_local_device();
+
+    std::unique_lock lock(remote->get_device_locks()->get_mutex(MutexType::REMOTE_ARC_MSG));
+    EXPECT_TRUE(gateway->get_device_locks()->get_mutex(MutexType::REMOTE_ARC_MSG).probe().has_value());
+
+    lock.unlock();
+    EXPECT_FALSE(gateway->get_device_locks()->get_mutex(MutexType::REMOTE_ARC_MSG).probe().has_value());
 }
 
 // A remote device has no host mapping into its own address space, so it cannot hand out an I/O window.

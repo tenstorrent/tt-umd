@@ -62,8 +62,11 @@ backend its device can hold locks in: a silicon PCIe device's locks are `KmdMute
 simulated device has no KMD device behind it and gets `RobustMutex`es. A remote device hands out the
 locks of the local device it is reached through, since that is where its traffic contends.
 
-`LockManager` remains for system wide locks and for code that names a device without having a
-`TTDevice`, such as tools. Both draw from the same per-process registry, so a lock is set up once
+All locking of a device goes through its `DeviceLocks`. A model from outside UMD may bring locks of
+its own, and code that took the device's lock from `LockManager` instead would not exclude it.
+
+`LockManager` remains for system wide locks and for tools that name a device without having a
+`TTDevice`. For UMD's own models both draw from the same per-process registry, so a lock is set up once
 however it is reached.
 
 ## Benchmark

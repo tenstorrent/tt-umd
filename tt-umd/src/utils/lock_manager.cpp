@@ -4,6 +4,7 @@
 
 #include "tt-umd/utils/lock_manager.hpp"
 
+#include <algorithm>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -124,6 +125,11 @@ void LockManager::initialize_mutex(MutexType mutex_type, int device_id, IODevice
 }
 
 MutexInterface& LockManager::get_mutex(MutexType mutex_type, int device_id, IODeviceType device_type) {
+    UMD_ASSERT(
+        std::find(CHIP_SPECIFIC_MUTEX_TYPES.begin(), CHIP_SPECIFIC_MUTEX_TYPES.end(), mutex_type) !=
+            CHIP_SPECIFIC_MUTEX_TYPES.end(),
+        error::RuntimeError,
+        "Mutex " + to_string(mutex_type) + " is system wide, so no device has one of its own");
     if (device_type == IODeviceType::PCIe) {
         return get_kmd_mutex(mutex_type, device_id);
     }

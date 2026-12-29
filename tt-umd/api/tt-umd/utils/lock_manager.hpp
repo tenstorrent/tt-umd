@@ -59,7 +59,8 @@ public:
     static void initialize_mutex(MutexType mutex_type);
     [[nodiscard]] static std::unique_lock<MutexInterface> acquire_mutex(MutexType mutex_type);
 
-    // This set of functions is used to manage mutexes which are chip specific.
+    // This set of functions is used to manage mutexes which are chip specific. They throw for a type that is not in
+    // CHIP_SPECIFIC_MUTEX_TYPES.
     static void initialize_mutex(MutexType mutex_type, int device_id, IODeviceType device_type);
     // The mutex itself, for a caller that takes it through std::unique_lock or probes it.
     static MutexInterface& get_mutex(MutexType mutex_type, int device_id, IODeviceType device_type);

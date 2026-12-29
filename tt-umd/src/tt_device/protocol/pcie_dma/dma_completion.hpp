@@ -7,7 +7,7 @@
 
 #include <cstdint>
 
-#include "tt-umd/pcie/pci_device.hpp"
+#include "pcie/pci_device.hpp"
 
 namespace tt::umd {
 

@@ -12,9 +12,9 @@
 #include <memory>
 #include <vector>
 
+#include "pcie/pci_device.hpp"
 #include "tests/test_utils/test_api_common.hpp"
 #include "tt-kmd-lib/tt_kmd_lib.h"
-#include "tt-umd/pcie/pci_device.hpp"
 #include "tt-umd/soc_descriptor.hpp"
 #include "tt-umd/tt_device/tt_device.hpp"
 #include "tt-umd/tt_device/tt_device_factory.hpp"

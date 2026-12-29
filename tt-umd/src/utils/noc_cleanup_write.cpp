@@ -9,9 +9,9 @@
 #include <cstring>
 #include <tt-logger/tt-logger.hpp>
 
+#include "pcie/pci_device.hpp"
 #include "pcie/power_state.hpp"
 #include "tt-kmd-lib/tt_kmd_lib.h"
-#include "tt-umd/pcie/pci_device.hpp"
 #include "tt-umd/utils/error.hpp"
 #include "tt-umd/utils/kmd_versions.hpp"
 

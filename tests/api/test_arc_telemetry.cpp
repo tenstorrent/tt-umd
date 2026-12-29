@@ -11,11 +11,11 @@
 #include <tt-logger/tt-logger.hpp>
 #include <vector>
 
+#include "pcie/pci_device.hpp"
 #include "tests/test_utils/device_test_utils.hpp"
 #include "tt-umd-workload/chip/remote_chip.hpp"
 #include "tt-umd-workload/cluster.hpp"
 #include "tt-umd/firmware_telemetry/arc_telemetry_reader.hpp"
-#include "tt-umd/pcie/pci_device.hpp"
 #include "tt-umd/tt_device/remote_communication.hpp"
 #include "tt-umd/tt_device/tt_device.hpp"
 #include "tt-umd/tt_device/tt_device_factory.hpp"

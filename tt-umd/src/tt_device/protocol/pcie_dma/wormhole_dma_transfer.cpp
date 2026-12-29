@@ -6,7 +6,7 @@
 
 #include "tt_device/protocol/pcie_dma/wormhole_dma_transfer.hpp"
 
-#include "tt-umd/pcie/pci_device.hpp"
+#include "pcie/pci_device.hpp"
 #include "tt_device/protocol/pcie_dma/dma_completion.hpp"
 
 namespace tt::umd {

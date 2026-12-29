@@ -23,7 +23,6 @@
 #include "tt-umd/firmware_telemetry/arc_telemetry_reader.hpp"
 #include "tt-umd/firmware_telemetry/firmware_telemetry_reader.hpp"
 #include "tt-umd/io_window/io_window.hpp"
-#include "tt-umd/pcie/pci_device.hpp"
 #include "tt-umd/soc_arch_descriptor.hpp"
 #include "tt-umd/soc_descriptor.hpp"
 #include "tt-umd/topology/ip_block_layout.hpp"

@@ -14,8 +14,8 @@
 #include <cstdint>
 #include <memory>
 
+#include "pcie/pci_device.hpp"
 #include "tt-umd/firmware_telemetry/firmware_telemetry_reader.hpp"
-#include "tt-umd/pcie/pci_device.hpp"
 #include "tt-umd/tt_device/tt_device.hpp"
 #include "tt-umd/tt_device/tt_device_factory.hpp"
 #include "tt-umd/types/arch.hpp"

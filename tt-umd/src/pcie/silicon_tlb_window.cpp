@@ -19,9 +19,9 @@
 #include <utility>
 
 #include "device_memcpy.hpp"
+#include "pcie/pci_device.hpp"
 #include "pcie/tlb_window_common.hpp"
 #include "tt-umd/arch/architecture_tlbs.hpp"
-#include "tt-umd/pcie/pci_device.hpp"
 #include "tt-umd/pcie/tlb_handle.hpp"
 #include "tt-umd/types/arch.hpp"
 #include "tt-umd/utils/error.hpp"

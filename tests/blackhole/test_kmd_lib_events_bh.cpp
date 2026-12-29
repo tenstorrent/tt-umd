@@ -13,9 +13,9 @@
 #include <string>
 #include <vector>
 
+#include "pcie/pci_device.hpp"
 #include "tests/test_utils/device_event_test_utils.hpp"
 #include "tt-kmd-lib/tt_kmd_lib.h"
-#include "tt-umd/pcie/pci_device.hpp"
 #include "tt-umd/tt_device/firmware/device_firmware.hpp"
 #include "tt-umd/tt_device/tt_device.hpp"
 #include "tt-umd/utils/kmd_versions.hpp"

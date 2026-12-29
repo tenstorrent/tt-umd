@@ -576,6 +576,7 @@ class TestTTDevice(unittest.TestCase):
 
         for pci_id in pci_ids:
             dev = tt_umd.TTDevice.create(pci_id)
+            dev.set_power_state(tt_umd.TTDevice.PowerState.HIGH)
             dev.init_tt_device()
             soc_descriptor = tt_umd.SocDescriptor(dev)
             core_noc0 = soc_descriptor.get_cores(
@@ -608,6 +609,7 @@ class TestTTDevice(unittest.TestCase):
             dev.noc_write(
                 core_noc0.x, core_noc0.y, 0x200, original_data, noc_id=noc0
             )  # Restore
+            dev.set_power_state(tt_umd.TTDevice.PowerState.LOW)
             self.assertEqual(read_over_thread_noc, written_over_noc0)
             self.assertEqual(read_over_noc0, written_over_thread_noc)
 

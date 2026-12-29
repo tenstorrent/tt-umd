@@ -39,15 +39,14 @@ namespace {
 // keeping its locks apart from a real device's.
 constexpr int UNUSED_DEVICE_ID = 4244;
 
-// The local device a remote firmware is reached through. The firmware only asks it which transport
-// it uses, to name its message lock.
-class LocalPcieModel : public TTDeviceModel {
+// The local device a remote firmware is reached through, only asked for its id and transport to name
+// the locks claimed for it. It has no transport, so those are process-local mutexes: a PCIe transport
+// would claim KMD locks, which need a real device node.
+class LocalDeviceModel : public TTDeviceModel {
 public:
-    explicit LocalPcieModel(DeviceProtocol *protocol) : protocol_(protocol) {}
+    explicit LocalDeviceModel(DeviceProtocol *protocol) : protocol_(protocol) {}
 
     DeviceProtocol *get_device_protocol() override { return protocol_; }
-
-    PcieInterface *get_pcie_interface() override { return &pcie_; }
 
     DeviceFirmware *get_device_firmware() override { return nullptr; }
 
@@ -67,7 +66,6 @@ public:
 
 private:
     DeviceProtocol *protocol_;
-    NiceMock<MockPcieInterface> pcie_;
 };
 
 // Ethernet transfers are never reached: the remote firmware's ARC reads go through the device protocol.
@@ -94,7 +92,7 @@ public:
 class FirmwareOnlyModel : public TTDeviceModel {
 public:
     FirmwareOnlyModel() :
-        local_device_(std::make_unique<LocalPcieModel>(&protocol_)),
+        local_device_(std::make_unique<LocalDeviceModel>(&protocol_)),
         architecture_impl_(create_architecture_implementation(tt::ARCH::WORMHOLE_B0)) {
         // Set up before anything below reads them: the remote communication and the firmware both
         // claim locks named after the device id when constructed.

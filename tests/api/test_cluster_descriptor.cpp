@@ -414,7 +414,10 @@ TEST(TestClusterDescriptor, TopologyDiscoveryFindsQuasarDevicesAsUnconnectedChip
     ASSERT_FALSE(devices.empty());
     EXPECT_EQ(cluster_desc->get_arch(), tt::ARCH::QUASAR);
     EXPECT_EQ(cluster_desc->get_chips_with_mmio().size(), devices.size());
-    EXPECT_TRUE(cluster_desc->get_ethernet_connections().empty());
+    for (auto chip_id : cluster_desc->get_all_chips()) {
+        EXPECT_TRUE(cluster_desc->get_ethernet_connections().at(chip_id).empty());
+    }
+    EXPECT_TRUE(cluster_desc->get_ethernet_connections_to_remote_devices().empty());
     // A device number tells devices apart within this run only, so it is not a chip identity.
     EXPECT_FALSE(cluster_desc->has_authentic_chip_unique_ids());
 }

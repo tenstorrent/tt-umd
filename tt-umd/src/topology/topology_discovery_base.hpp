@@ -10,6 +10,7 @@
 #include <memory>
 #include <optional>
 #include <set>
+#include <string>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -95,6 +96,9 @@ protected:
 
     // The ETH cores discovery reads from: all of the device's, or none where ethernet is not discoverable.
     std::vector<CoreCoord> get_discoverable_eth_cores(TTDevice* tt_device) const;
+
+    // The extended board ID the device's firmware reports, if any.
+    virtual std::optional<std::string> get_extended_board_id(TTDevice* tt_device);
 
     virtual uint64_t get_unconnected_device_id(TTDevice* tt_device) = 0;
 

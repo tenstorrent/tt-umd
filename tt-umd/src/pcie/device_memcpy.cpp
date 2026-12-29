@@ -52,8 +52,8 @@ const bool MEMCPY_TIMING_ENABLED = std::getenv("TT_UMD_MEMCPY_TIMING") != nullpt
 // which a check around a whole large transfer would exceed.
 constexpr std::size_t MAX_BYTES_PER_TIMEOUT_CHECK = 256;
 
-// Phases 2-5 of memcpy_to_device: the part of a transfer smaller than one bulk block. Deliberately has no
-// timeout checks between its stores; the caller times it as one unit (see MAX_BYTES_PER_TIMEOUT_CHECK).
+// Phases 2-5 of memcpy_to_device, for at most MAX_BYTES_PER_TIMEOUT_CHECK bytes. Deliberately has no timeout
+// checks between its stores; the caller times it as one unit.
 void write_tail(volatile std::uint8_t* d, const std::uint8_t* s, std::size_t size) {
 #if defined(__x86_64__) || defined(_M_X64)
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast).
@@ -374,11 +374,16 @@ void memcpy_to_device(volatile void* dest, const void* src, std::size_t size, co
     d = reinterpret_cast<volatile std::uint8_t*>(d_wide);
 #endif
 
-    // Phases 2-5: everything left after the bulk blocks.
-    if (size > 0) {
+    // Phases 2-5: everything left after the bulk blocks. That is a single group, except on architectures
+    // without a bulk path above, where it is the whole transfer.
+    while (size > 0) {
+        const std::size_t group_bytes = std::min(size, MAX_BYTES_PER_TIMEOUT_CHECK);
         auto t = std::chrono::steady_clock::now();
-        write_tail(d, s, size);
-        check(t, static_cast<std::uint32_t>(size));
+        write_tail(d, s, group_bytes);
+        check(t, static_cast<std::uint32_t>(group_bytes));
+        d += group_bytes;
+        s += group_bytes;
+        size -= group_bytes;
     }
 }
 

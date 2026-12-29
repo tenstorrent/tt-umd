@@ -21,6 +21,7 @@
 #include "tt-umd/arch/blackhole_implementation.hpp"
 #include "tt-umd/arch/wormhole_implementation.hpp"
 #include "tt-umd/cluster_descriptor.hpp"
+#include "tt-umd/io_window/io_window.hpp"
 #include "tt-umd/pcie/pci_device.hpp"
 #include "tt-umd/soc_descriptor.hpp"
 #include "tt-umd/topology/topology_discovery.hpp"
@@ -30,6 +31,7 @@
 #include "tt-umd/types/arch.hpp"
 #include "tt-umd/types/cluster_descriptor_types.hpp"
 #include "tt-umd/types/core_coordinates.hpp"
+#include "tt-umd/types/io_window_config.hpp"
 #include "tt-umd/types/noc_id.hpp"
 #include "tt-umd/types/xy_pair.hpp"
 #include "tt-umd/utils/error.hpp"
@@ -235,6 +237,49 @@ TEST_P(NocHangDetectionTest, PerOpTimeoutThrowsOnHungNoc) {
 
     // Restore the process-global default so the change doesn't leak into other tests.
     MmioTimeoutConfig::set_op_timeout(original_budget);
+}
+
+// Multi-word writes check the per-op MMIO timeout once per group of stores, so a stall is reported only after
+// the whole group. Verifies that this does not hold the caller for long on a hung NOC. PCIe writes are posted,
+// so the host may never stall: completing without an error is also accepted.
+TEST_P(NocHangDetectionTest, MultiWordWriteOnHungNocReturnsQuickly) {
+    NocId noc_to_hang = GetParam();
+
+    if (tt_device_->get_arch() == tt::ARCH::BLACKHOLE && noc_to_hang == NocId::NOC0) {
+        GTEST_SKIP()
+            << "BH: Hanging NOC0 on BH can prevent warm reset from working and a host reboot is then necessary.";
+    }
+
+    CoreCoord tensix_core = soc_desc_->get_cores(CoreType::TENSIX, CoordSystem::TRANSLATED)[0];
+    TargetIoWindowConfig target;
+    target.core_start = tt_xy_pair(tensix_core.x, tensix_core.y);
+    target.addr = 0x10000;
+    target.noc = noc_to_hang;
+    // On an uncached mapping every store is its own PCIe write, the most a group can stall for.
+    std::unique_ptr<IoWindow> window =
+        tt_device_->create_io_window(target, {.mapping = HostMemoryCaching::UC, .size = 4096});
+    const std::vector<uint32_t> data(256, 0x5a5a5a5a);
+
+    hang_noc(tensix_core, noc_to_hang);
+
+    const auto original_budget = MmioTimeoutConfig::get_op_timeout();
+    MmioTimeoutConfig::set_op_timeout(std::chrono::milliseconds(20));
+    bool timed_out = false;
+    const auto start = std::chrono::steady_clock::now();
+    try {
+        window->write_aligned(0, data.data(), data.size() * sizeof(uint32_t));
+    } catch (const error::UmdException<error::DeviceTimeoutError>&) {
+        timed_out = true;
+    }
+    const auto elapsed =
+        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start);
+    // Restore the process-global default so the change doesn't leak into other tests.
+    MmioTimeoutConfig::set_op_timeout(original_budget);
+
+    log_info(LogUMD, "Write on the hung NOC took {} ms, timed out: {}.", elapsed.count(), timed_out);
+    // Leaves room for one stalled access and the liveness probe (~700 ms each on WH), but not for a stall on
+    // every store of a group.
+    EXPECT_LT(elapsed, std::chrono::milliseconds(3000));
 }
 
 INSTANTIATE_TEST_SUITE_P(

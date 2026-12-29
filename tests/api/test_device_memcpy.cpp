@@ -151,11 +151,16 @@ INSTANTIATE_TEST_SUITE_P(
 class DeviceWriteWords : public ::testing::TestWithParam<size_t> {};
 
 TEST_P(DeviceWriteWords, Correctness) {
+    // The target is host memory, so an overrun can only be a scheduling stall (e.g. in an emulated VM).
+    const auto ignore_timeout = [] { return true; };
     check_memcpy(
         "write_words",
-        [](void* d, const void* s, size_t n) {
+        [&](void* d, const void* s, size_t n) {
             write_words_to_device(
-                static_cast<volatile uint32_t*>(d), static_cast<const uint32_t*>(s), n / sizeof(uint32_t));
+                static_cast<volatile uint32_t*>(d),
+                static_cast<const uint32_t*>(s),
+                n / sizeof(uint32_t),
+                ignore_timeout);
         },
         GetParam(),
         0,

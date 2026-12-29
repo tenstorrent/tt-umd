@@ -51,7 +51,6 @@
 #include "tt-umd/utils/timeouts.hpp"
 #include "tt_device/protocol/pcie_protocol.hpp"
 #include "tt_device/protocol/remote_protocol.hpp"
-#include "utils.hpp"
 
 namespace tt::umd {
 enum class RiscType : std::uint64_t;
@@ -251,7 +250,6 @@ void TTDevice::write_data(
 void TTDevice::read_ctrl(
     void *mem_ptr, CoreCoord core, uint64_t addr, size_t size, NocId noc, RegisterAccessWidth width) {
     ZoneScopedC(tracy::Color::Orange);
-    validate_register_access_width(get_arch(), width);
     const auto [xy, target] = resolve_target(core, addr, size, noc);
     get_device_protocol()->read_ctrl(mem_ptr, xy, target, size, noc, width);
 }
@@ -259,7 +257,6 @@ void TTDevice::read_ctrl(
 void TTDevice::write_ctrl(
     const void *mem_ptr, CoreCoord core, uint64_t addr, size_t size, NocId noc, RegisterAccessWidth width) {
     ZoneScopedC(tracy::Color::Orange);
-    validate_register_access_width(get_arch(), width);
     const auto [xy, target] = resolve_target(core, addr, size, noc);
     get_device_protocol()->write_ctrl(mem_ptr, xy, target, size, noc, width);
 }

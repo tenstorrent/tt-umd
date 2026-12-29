@@ -126,11 +126,17 @@ inline void validate_register_access(
     }
 }
 
-// Only Quasar has 64-bit registers; Wormhole and Blackhole accept nothing but 32-bit register accesses.
+// Wormhole and Blackhole registers are 32 bits wide, so their transports refuse 64-bit register accesses.
+inline void validate_32bit_register_access(RegisterAccessWidth width) {
+    if (width == RegisterAccessWidth::BITS64) {
+        UMD_THROW(error::RuntimeError, "64-bit register accesses are not supported on Wormhole or Blackhole.");
+    }
+}
+
+// Only Quasar has 64-bit registers.
 inline void validate_register_access_width(tt::ARCH arch, RegisterAccessWidth width) {
-    if (width == RegisterAccessWidth::BITS64 && arch != tt::ARCH::QUASAR) {
-        UMD_THROW(
-            error::RuntimeError, fmt::format("64-bit register accesses are not supported on {}.", arch_to_str(arch)));
+    if (arch != tt::ARCH::QUASAR) {
+        validate_32bit_register_access(width);
     }
 }
 

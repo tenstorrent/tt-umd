@@ -24,7 +24,7 @@ namespace tt::umd {
  * eliminating the need for out-parameters.
  */
 struct DeviceCommandResult {
-    uint32_t exit_code = 0;
+    uint32_t exit_code;
     std::vector<uint32_t> return_values;
 };
 

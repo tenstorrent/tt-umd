@@ -576,6 +576,11 @@ class TestTTDevice(unittest.TestCase):
 
         for pci_id in pci_ids:
             dev = tt_umd.TTDevice.create(pci_id)
+            # Blackhole translates coordinates on both NOCs alike, so no coordinate reaches a different
+            # core per NOC and the check could not tell which NOC carried the access.
+            if dev.get_arch() == tt_umd.ARCH.BLACKHOLE:
+                print(f"Skipping Blackhole device {pci_id}")
+                continue
             dev.set_power_state(tt_umd.TTDevice.PowerState.HIGH)
             dev.init_tt_device()
             soc_descriptor = tt_umd.SocDescriptor(dev)

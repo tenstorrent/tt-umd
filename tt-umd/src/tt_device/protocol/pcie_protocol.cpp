@@ -605,12 +605,11 @@ DmaTransferState PcieProtocol::dma_zero_copy_check(DmaDirection direction) {
     return DmaTransferState::ERROR;
 }
 
-std::unique_lock<MutexInterface> PcieProtocol::lock_dma_engine() {
+std::unique_lock<DeviceMutex> PcieProtocol::lock_dma_engine() {
     return std::unique_lock(device_locks_->get_mutex(MutexType::PCIE_DMA));
 }
 
-std::pair<std::unique_lock<std::mutex>, std::unique_lock<MutexInterface>>
-PcieProtocol::lock_dma_for_blocking_transfer() {
+std::pair<std::unique_lock<std::mutex>, std::unique_lock<DeviceMutex>> PcieProtocol::lock_dma_for_blocking_transfer() {
     std::unique_lock lock(dma_mutex_);
     if (in_flight_dma_.has_value() && in_flight_dma_->owner == std::this_thread::get_id()) {
         UMD_THROW(

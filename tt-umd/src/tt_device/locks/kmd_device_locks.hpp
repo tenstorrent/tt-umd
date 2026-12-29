@@ -5,6 +5,7 @@
 #pragma once
 
 #include "tt-umd/tt_device/device_locks.hpp"
+#include "tt_device/locks/device_mutex_registry.hpp"
 
 namespace tt::umd {
 
@@ -14,10 +15,11 @@ class KmdDeviceLocks : public DeviceLocks {
 public:
     explicit KmdDeviceLocks(int pci_device_num);
 
-    MutexInterface &get_mutex(MutexType mutex_type) override;
+    DeviceMutex &get_mutex(MutexType mutex_type) override;
 
 private:
     int pci_device_num_;
+    DeviceMutexRegistry mutexes_;
 };
 
 }  // namespace tt::umd

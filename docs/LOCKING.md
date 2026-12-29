@@ -57,7 +57,8 @@ a JTAG device use `RobustMutex`, since a KMD resource lock exists only per local
 ## Device locks
 
 Code working with a `TTDevice` takes that device's locks from its `DeviceLocks`
-(`TTDevice::get_device_locks()`), a component every `TTDeviceModel` provides. The model picks the
+(`TTDevice::get_device_locks()`), a component every `TTDeviceModel` provides. It hands them out as
+`DeviceMutex`, which has only the `Lockable` operations and lives as long as the device. The model picks the
 backend its device can hold locks in: a silicon PCIe device's locks are `KmdMutex`es, while a
 simulated device has no KMD device behind it and gets `RobustMutex`es. A remote device hands out the
 locks of the local device it is reached through, since that is where its traffic contends.

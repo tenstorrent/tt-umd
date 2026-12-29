@@ -26,7 +26,7 @@ namespace {
 // Serves no lock: the queries below take none, but every model has to have DeviceLocks.
 class NoLocks : public DeviceLocks {
 public:
-    MutexInterface &get_mutex(MutexType) override { throw std::runtime_error("No lock is served."); }
+    DeviceMutex &get_mutex(MutexType) override { throw std::runtime_error("No lock is served."); }
 };
 
 // A model with no components: enough for the queries TTDevice answers from the model alone.

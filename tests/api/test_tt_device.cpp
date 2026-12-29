@@ -414,13 +414,13 @@ TEST(ApiTTDeviceTest, RemoteDeviceTakesItsGatewaysLocks) {
     }
     const ChipId remote_chip_id = *cluster->get_target_remote_device_ids().begin();
     TTDevice* remote = cluster->get_chip(remote_chip_id)->get_tt_device();
-    TTDevice* gateway = remote->get_remote_communication()->get_local_device();
+    const int gateway_id = remote->get_remote_communication()->get_local_device()->get_communication_device_id();
 
     std::unique_lock lock(remote->get_device_locks()->get_mutex(MutexType::REMOTE_ARC_MSG));
-    EXPECT_TRUE(gateway->get_device_locks()->get_mutex(MutexType::REMOTE_ARC_MSG).probe().has_value());
+    EXPECT_TRUE(LockManager::probe_mutex(MutexType::REMOTE_ARC_MSG, gateway_id, IODeviceType::PCIe).has_value());
 
     lock.unlock();
-    EXPECT_FALSE(gateway->get_device_locks()->get_mutex(MutexType::REMOTE_ARC_MSG).probe().has_value());
+    EXPECT_FALSE(LockManager::probe_mutex(MutexType::REMOTE_ARC_MSG, gateway_id, IODeviceType::PCIe).has_value());
 }
 
 // A remote device has no host mapping into its own address space, so it cannot hand out an I/O window.

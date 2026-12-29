@@ -8,7 +8,9 @@
 #include <mutex>
 
 #include "tests/test_utils/protocol_mocks.hpp"
+#include "tt-umd/types/communication_protocol.hpp"
 #include "tt-umd/utils/error.hpp"
+#include "tt-umd/utils/lock_manager.hpp"
 #include "tt-umd/utils/mutex_type.hpp"
 #include "tt_device/locks/simulation_device_locks.hpp"
 
@@ -30,10 +32,12 @@ protected:
 
 TEST_F(SimulationDeviceLocksTest, LocksWithoutAKmdDevice) {
     std::unique_lock lock(device_locks_.get_mutex(MutexType::MEM_BARRIER));
-    EXPECT_TRUE(device_locks_.get_mutex(MutexType::MEM_BARRIER).probe().has_value());
+    EXPECT_TRUE(
+        LockManager::probe_mutex(MutexType::MEM_BARRIER, UNUSED_DEVICE_ID, IODeviceType::UNDEFINED).has_value());
 
     lock.unlock();
-    EXPECT_FALSE(device_locks_.get_mutex(MutexType::MEM_BARRIER).probe().has_value());
+    EXPECT_FALSE(
+        LockManager::probe_mutex(MutexType::MEM_BARRIER, UNUSED_DEVICE_ID, IODeviceType::UNDEFINED).has_value());
 }
 
 TEST_F(SimulationDeviceLocksTest, SystemWideTypeThrows) {

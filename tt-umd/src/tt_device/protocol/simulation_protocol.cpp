@@ -23,6 +23,7 @@
 #include "tt-umd/types/core_coordinates.hpp"
 #include "tt-umd/types/noc_id.hpp"
 #include "tt-umd/utils/error.hpp"
+#include "utils.hpp"
 
 namespace tt::umd {
 
@@ -184,11 +185,13 @@ void SimulationProtocol::write_data(
 
 void SimulationProtocol::read_ctrl(
     void* dst, tt_xy_pair core, uint64_t addr, size_t size, NocId noc_id, RegisterAccessWidth width) {
+    validate_register_access_width(arch_, width);
     read_registers_individually(*this, dst, core, addr, size, noc_id, width);
 }
 
 void SimulationProtocol::write_ctrl(
     const void* src, tt_xy_pair core, uint64_t addr, size_t size, NocId noc_id, RegisterAccessWidth width) {
+    validate_register_access_width(arch_, width);
     write_registers_individually(*this, src, core, addr, size, noc_id, width);
 }
 

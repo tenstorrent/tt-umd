@@ -20,6 +20,7 @@
 #include "tt-umd/types/arch.hpp"
 #include "tt-umd/types/noc_id.hpp"
 #include "tt-umd/utils/error.hpp"
+#include "utils.hpp"
 
 namespace tt::umd {
 
@@ -57,11 +58,13 @@ void RemoteProtocol::read_data(
 
 void RemoteProtocol::write_ctrl(
     const void* mem_ptr, tt_xy_pair core, uint64_t addr, size_t size, NocId noc_id, RegisterAccessWidth width) {
+    validate_32bit_register_access(width);
     write_registers_individually(*this, mem_ptr, core, addr, size, noc_id, width);
 }
 
 void RemoteProtocol::read_ctrl(
     void* mem_ptr, tt_xy_pair core, uint64_t addr, size_t size, NocId noc_id, RegisterAccessWidth width) {
+    validate_32bit_register_access(width);
     read_registers_individually(*this, mem_ptr, core, addr, size, noc_id, width);
 }
 

@@ -38,7 +38,8 @@ jobs:
             # - NOC 1: ttsim rejects a TLB window's noc_sel, so a test that transacts over NOC 1 ends QEMU: the *NOC1
             #   patterns, VerifyNocTranslationHostSide's ARC, PCIE and ROUTER_ONLY NOC0 cases (they read NODE_ID
             #   through both NOCs) and ApiNocCleanupWriteTest.WritesWhenDestroyed (its NOC 1 pass goes through
-            #   tt-kmd's TLB).
+            #   tt-kmd's TLB). MulticastWriteSubRectangleNoc1 ends with "UnsupportedFunctionality: tlb_translate:
+            #   tlb_cfg=0x25000492": https://github.com/tenstorrent/tt-umd/issues/4443.
             # - NOC_ID_LOGICAL over NOC 0: ttsim serves it on neither a Wormhole DRAM tile nor the PCIe tile (that
             #   read goes to the host window), so the DRAM and PCIE cases end QEMU. The ARC cases read back an
             #   untranslated coordinate and fail.
@@ -65,6 +66,7 @@ jobs:
               *VerifyNocTranslationHostSide/*_NOC1_Normal:\
               *VerifyNocTranslationHostSide/TENSIX_NOC1_Harvested:\
               *VerifyTranslatedRegisterMatchesCoordinate/*_NOC1:\
+              TestDeviceIOFixture.MulticastWriteSubRectangleNoc1:\
               ApiNocCleanupWriteTest.WritesWhenDestroyed:\
               *VerifyNocIdTranslatedCoordinatesMatch/DRAM_*:\
               *VerifyNocIdTranslatedCoordinatesMatch/PCIE_*:\
@@ -141,6 +143,8 @@ jobs:
             #   and Noc1 patterns, VerifyNocTranslationHostSide's ARC, PCIE and SECURITY NOC0 cases (they read NODE_ID
             #   through both NOCs) and ApiNocCleanupWriteTest's WritesWhenDestroyed and
             #   DramCoreWriteLandsWhenTheDeviceIsIdle (their NOC 1 passes go through tt-kmd's TLB).
+            #   MulticastWriteSubRectangleNoc1 ends with "UnsupportedFunctionality: tlb_translate: tlb_cfg2=0x248":
+            #   https://github.com/tenstorrent/tt-umd/issues/4443.
             # - VerifyNocIdTranslatedCoordinatesMatch's ARC cases over NOC 0 read an ARC tile address ttsim does not
             #   model, which ends QEMU.
             # - DMA: the transfer reads back a TLB config register (BAR0 0x1FC00024), which ttsim keeps write-only, so
@@ -169,6 +173,7 @@ jobs:
               *VerifyNocTranslationHostSide/TENSIX_NOC1_Harvested:\
               *VerifyNocTranslationHostSide/ETH_NOC1_Harvested:\
               TestNoc.BlackholeRouterOnlyNoc1*:\
+              TestDeviceIOFixture.MulticastWriteSubRectangleNoc1:\
               ApiNocCleanupWriteTest.WritesWhenDestroyed:\
               ApiNocCleanupWriteTest.DramCoreWriteLandsWhenTheDeviceIsIdle:\
               *VerifyNocIdTranslatedCoordinatesMatch/ARC_*:\

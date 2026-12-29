@@ -348,21 +348,28 @@ jobs:
           export TT_METAL_SIMULATOR=$(pwd)/sim_bh/libttsim.so
           TT_METAL_SLOW_DISPATCH_MODE=1 $TT_METAL_HOME/build/programming_examples/metal_example_add_2_integers_in_riscv
 
+      # MulticastWriteSubRectangleNoc1 is left out here and in the blackhole and x2 rows below: ttsim rejects a TLB
+      # window on NOC1 and ends the process, with "UnsupportedFunctionality: tlb_translate: tlb_cfg=0x1000492" on
+      # wormhole and "tlb_cfg2=0x8" on blackhole. Drop the exclusions once ttsim models it:
+      # https://github.com/tenstorrent/tt-umd/issues/4443
       - name: Run UMD device IO tests on tt-sim wormhole
         timeout-minutes: 1
         env:
           TT_UMD_SIMULATOR: ${{ github.workspace }}/sim_wh/libttsim.so
           DEVICE_IO_TESTS: "*TestDeviceIOFixture.*:*TestMulticastWriteFixture.*:TestDeviceIO.DMA*:\
-            SiliconAndSimulationCluster/ClusterReadWriteL1Test.*/Simulation:TestCluster.GetEthernetFirmware"
+            SiliconAndSimulationCluster/ClusterReadWriteL1Test.*/Simulation:TestCluster.GetEthernetFirmware\
+            -TestDeviceIOFixture.MulticastWriteSubRectangleNoc1"
         run: |
           tt-metal/tt_metal/third_party/umd/build/test/umd/api/api_tests --gtest_filter="$DEVICE_IO_TESTS"
 
+      # MulticastWriteSubRectangleNoc1: #4443, see the wormhole device IO step.
       - name: Run UMD device IO tests on tt-sim blackhole
         timeout-minutes: 1
         env:
           TT_UMD_SIMULATOR: ${{ github.workspace }}/sim_bh/libttsim.so
           DEVICE_IO_TESTS: "*TestDeviceIOFixture.*:*TestMulticastWriteFixture.*:TestDeviceIO.DMA*:\
-            SiliconAndSimulationCluster/ClusterReadWriteL1Test.*/Simulation"
+            SiliconAndSimulationCluster/ClusterReadWriteL1Test.*/Simulation\
+            -TestDeviceIOFixture.MulticastWriteSubRectangleNoc1"
         run: |
           tt-metal/tt_metal/third_party/umd/build/test/umd/api/api_tests --gtest_filter="$DEVICE_IO_TESTS"
 
@@ -521,12 +528,14 @@ jobs:
       # discovered rather than declared (see "Prepare sim paths"), so the standard device-IO fixtures
       # run across both MMIO chips and the simulated inter-chip eth links. The P300 host-DMA routing
       # programs the outbound iATU via BAR2, which the stable ttsim release models.
+      # MulticastWriteSubRectangleNoc1: #4443, see the wormhole device IO step.
       - name: Run UMD TestDeviceIOFixture on tt-sim blackhole x2
         timeout-minutes: 1
         env:
           TT_UMD_SIMULATOR: ${{ github.workspace }}/sim_bh_x2/libttsim.so
         run: |
-          tt-metal/tt_metal/third_party/umd/build/test/umd/api/api_tests --gtest_filter="TestDeviceIOFixture.*"
+          tt-metal/tt_metal/third_party/umd/build/test/umd/api/api_tests \
+            --gtest_filter="TestDeviceIOFixture.*-TestDeviceIOFixture.MulticastWriteSubRectangleNoc1"
 
       - name: Run UMD TTSimDeviceIOFixture on tt-sim blackhole x2
         timeout-minutes: 1
@@ -576,13 +585,14 @@ jobs:
       # Its topology is discovered rather than declared (see "Prepare sim paths"), so the standard
       # device-IO fixtures run across the gateway and the remote chip.
       # TestMulticastWriteFixture covers multicast to the Ethernet-reached chip, which only this image has.
+      # MulticastWriteSubRectangleNoc1: #4443, see the wormhole device IO step.
       - name: Run UMD TestDeviceIOFixture and TestMulticastWriteFixture on tt-sim wormhole x2
         timeout-minutes: 2
         env:
           TT_UMD_SIMULATOR: ${{ github.workspace }}/sim_wh_x2/libttsim.so
         run: |
           tt-metal/tt_metal/third_party/umd/build/test/umd/api/api_tests \
-            --gtest_filter="*TestDeviceIOFixture.*:*TestMulticastWriteFixture.*:TestCluster.GetEthernetFirmware"
+            --gtest_filter="*TestDeviceIOFixture.*:*TestMulticastWriteFixture.*:TestCluster.GetEthernetFirmware-TestDeviceIOFixture.MulticastWriteSubRectangleNoc1"
 
       # Broadcast writes and the start_device reset reach the Ethernet-reached chip like on an N300.
       - name: Run UMD cluster broadcast tests on tt-sim wormhole x2
@@ -765,21 +775,28 @@ jobs:
           cmake --preset simulation -DTT_UMD_ENABLE_UNITY_BUILD=ON
           cmake --build --preset simulation --target api_tests
 
+      # MulticastWriteSubRectangleNoc1 is left out here and in the blackhole and x2 rows below: ttsim rejects a TLB
+      # window on NOC1 and ends the process, with "UnsupportedFunctionality: tlb_translate: tlb_cfg=0x1000492" on
+      # wormhole and "tlb_cfg2=0x8" on blackhole. Drop the exclusions once ttsim models it:
+      # https://github.com/tenstorrent/tt-umd/issues/4443
       - name: Run UMD device IO tests on tt-sim wormhole
         timeout-minutes: 1
         env:
           TT_UMD_SIMULATOR: ${{ github.workspace }}/sim_wh/libttsim.so
           DEVICE_IO_TESTS: "*TestDeviceIOFixture.*:*TestMulticastWriteFixture.*:TestDeviceIO.DMA*:\
-            SiliconAndSimulationCluster/ClusterReadWriteL1Test.*/Simulation:TestCluster.GetEthernetFirmware"
+            SiliconAndSimulationCluster/ClusterReadWriteL1Test.*/Simulation:TestCluster.GetEthernetFirmware\
+            -TestDeviceIOFixture.MulticastWriteSubRectangleNoc1"
         run: |
           build/test/umd/api/api_tests --gtest_filter="$DEVICE_IO_TESTS"
 
+      # MulticastWriteSubRectangleNoc1: #4443, see the wormhole device IO step.
       - name: Run UMD device IO tests on tt-sim blackhole
         timeout-minutes: 1
         env:
           TT_UMD_SIMULATOR: ${{ github.workspace }}/sim_bh/libttsim.so
           DEVICE_IO_TESTS: "*TestDeviceIOFixture.*:*TestMulticastWriteFixture.*:TestDeviceIO.DMA*:\
-            SiliconAndSimulationCluster/ClusterReadWriteL1Test.*/Simulation"
+            SiliconAndSimulationCluster/ClusterReadWriteL1Test.*/Simulation\
+            -TestDeviceIOFixture.MulticastWriteSubRectangleNoc1"
         run: |
           build/test/umd/api/api_tests --gtest_filter="$DEVICE_IO_TESTS"
 
@@ -875,13 +892,14 @@ jobs:
       # Its topology is discovered rather than declared (see "Prepare sim paths"), so the standard
       # device-IO fixtures run across the gateway and the remote chip.
       # TestMulticastWriteFixture covers multicast to the Ethernet-reached chip, which only this image has.
+      # MulticastWriteSubRectangleNoc1: #4443, see the wormhole device IO step.
       - name: Run UMD TestDeviceIOFixture and TestMulticastWriteFixture on tt-sim wormhole x2
         timeout-minutes: 2
         env:
           TT_UMD_SIMULATOR: ${{ github.workspace }}/sim_wh_x2/libttsim.so
         run: |
           build/test/umd/api/api_tests \
-            --gtest_filter="*TestDeviceIOFixture.*:*TestMulticastWriteFixture.*:TestCluster.GetEthernetFirmware"
+            --gtest_filter="*TestDeviceIOFixture.*:*TestMulticastWriteFixture.*:TestCluster.GetEthernetFirmware-TestDeviceIOFixture.MulticastWriteSubRectangleNoc1"
 
       - name: Run UMD TTSimDeviceIOFixture on tt-sim wormhole x2
         timeout-minutes: 1

@@ -7,6 +7,7 @@
 #include <fmt/format.h>
 
 #include <algorithm>
+#include <cstdint>
 #include <ostream>
 
 #include "tt-umd/utils/common.hpp"
@@ -66,6 +67,13 @@ static inline std::string arch_to_str(const tt::ARCH arch) {
 static inline std::ostream &operator<<(std::ostream &out, const tt::ARCH &arch) { return out << arch_to_str(arch); }
 
 }  // namespace tt
+
+namespace tt::umd {
+
+// The architecture a Tenstorrent PCI device id names, or Invalid for an id UMD does not know.
+tt::ARCH arch_from_pci_device_id(uint16_t device_id);
+
+}  // namespace tt::umd
 
 namespace fmt {
 template <>

@@ -360,6 +360,13 @@ class TestTTDevice(unittest.TestCase):
                 f"Read value from device {chip}, core {tensix_core.x},{tensix_core.y} addr 0x0: {val}"
             )
 
+    def test_enumerated_devices_report_their_arch(self):
+        """Every enumerated device reports a known architecture without being opened."""
+        for device_number in tt_umd.enumerate_tt_devices():
+            self.assertNotEqual(
+                tt_umd.get_tt_device_arch(device_number), tt_umd.ARCH.Invalid
+            )
+
     def test_read_kmd_version(self):
         # Test reading KMD version
         kmd_version = tt_umd.PCIDevice.read_kmd_version()

@@ -203,10 +203,20 @@ TEST(TTDeviceWithoutComponents, MaxClockFreqIsZero) {
 
 // The bounce-buffer DMA calls fall back to regular IO instead, which needs a device that can do IO, so only the
 // zero-copy queries are pinned here.
-TEST(TTDeviceWithoutComponents, ZeroCopyQueriesReportNoDma) {
+TEST(TTDeviceWithoutComponents, WriteZeroCopyCheckReportsIdle) {
     TTDevice device(std::make_unique<EmptyModel>());
 
     EXPECT_EQ(device.dma_write_zero_copy_check(), DmaTransferState::IDLE);
+}
+
+TEST(TTDeviceWithoutComponents, ReadZeroCopyCheckReportsIdle) {
+    TTDevice device(std::make_unique<EmptyModel>());
+
     EXPECT_EQ(device.dma_read_zero_copy_check(), DmaTransferState::IDLE);
+}
+
+TEST(TTDeviceWithoutComponents, ZeroCopyMaxSizeIsZero) {
+    TTDevice device(std::make_unique<EmptyModel>());
+
     EXPECT_EQ(device.dma_zero_copy_max_size(0x0), 0);
 }

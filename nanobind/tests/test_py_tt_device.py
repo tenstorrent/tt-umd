@@ -563,6 +563,54 @@ class TestTTDevice(unittest.TestCase):
             )  # Restore
             dev.set_power_state(tt_umd.TTDevice.PowerState.LOW, noc_id=noc_id)
 
+    def test_omitted_noc_follows_thread_noc(self):
+        """Without noc_id, device access goes out on the NOC selected with set_thread_noc_id().
+
+        The access uses NOC1 coordinates, as tt-exalens does, so sending it over NOC0 would reach a
+        different core and the data would not match what was written over NOC0.
+        """
+        pci_ids = tt_umd.PCIDevice.enumerate_devices()
+        if len(pci_ids) == 0:
+            print("No PCI devices found. Skipping test.")
+            return
+
+        for pci_id in pci_ids:
+            dev = tt_umd.TTDevice.create(pci_id)
+            dev.init_tt_device()
+            soc_descriptor = tt_umd.SocDescriptor(dev)
+            core_noc0 = soc_descriptor.get_cores(
+                tt_umd.CoreType.TENSIX, tt_umd.CoordSystem.NOC0
+            )[0]
+            core_noc1 = soc_descriptor.translate_coord_to(
+                core_noc0, tt_umd.CoordSystem.NOC1
+            )
+            noc0 = tt_umd.NocId.NOC0
+
+            original_data = dev.noc_read(
+                core_noc0.x, core_noc0.y, 0x200, 16, noc_id=noc0
+            )
+            written_over_noc0 = bytes(b ^ 0x55 for b in original_data)
+            written_over_thread_noc = bytes(b ^ 0xAA for b in original_data)
+            dev.noc_write(
+                core_noc0.x, core_noc0.y, 0x200, written_over_noc0, noc_id=noc0
+            )
+
+            tt_umd.set_thread_noc_id(tt_umd.NocId.NOC1)
+            try:
+                read_over_thread_noc = dev.noc_read(core_noc1.x, core_noc1.y, 0x200, 16)
+                dev.noc_write(core_noc1.x, core_noc1.y, 0x200, written_over_thread_noc)
+            finally:
+                tt_umd.set_thread_noc_id(noc0)
+
+            read_over_noc0 = dev.noc_read(
+                core_noc0.x, core_noc0.y, 0x200, 16, noc_id=noc0
+            )
+            dev.noc_write(
+                core_noc0.x, core_noc0.y, 0x200, original_data, noc_id=noc0
+            )  # Restore
+            self.assertEqual(read_over_thread_noc, written_over_noc0)
+            self.assertEqual(read_over_noc0, written_over_thread_noc)
+
     def test_sigbus_exception_type_binding(self):
         """
         Verifies that the C++ SigbusError is correctly mapped to a Python type

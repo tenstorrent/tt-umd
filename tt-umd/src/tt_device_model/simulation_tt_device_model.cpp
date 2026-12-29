@@ -57,8 +57,8 @@ std::shared_ptr<SocArchDescriptor> resolve(
 }
 
 // A simulator cannot hang the way a bus can: an access either reaches it in-process or throws. So
-// reporting healthy is accurate rather than a stub, and a detector must exist because a device
-// serving a PcieInterface is asked for one during startup.
+// reporting healthy is accurate rather than a stub. The detector serves TTDevice's startup NOC
+// check and callers of is_noc_hung / is_bus_hung, which throw without one.
 class SimulationHangDetector final : public HangDetector {
 protected:
     uint32_t read_hang_check_reg_via_bus() override { return 0; }

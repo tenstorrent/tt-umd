@@ -261,16 +261,16 @@ bool LocalChip::is_mmio_capable() const { return true; }
 
 void LocalChip::start_device(uint32_t dram_membar_subchannel) {
     ZoneScopedC(tracy::Color::DarkGreen);
-    // A transport that reports no host memory channels has no sysmem to pin, and the barriers
-    // initialize_membars() resets live in core memory this path cannot reach yet. JTAG is in the
-    // same position, so both leave the device started with neither.
-    if (tt_device_->get_communication_device_type() == IODeviceType::JTAG || system_memory_allocator_ == nullptr) {
-        return;
-    }
-
     // TODO: acquire mutex should live in Chip class. Currently we don't have unique id for all chips.
     // The lock here should suffice since we have to open Local chip to have Remote chips initialized.
     chip_started_lock_.emplace(tt_device_->get_device_locks()->get_mutex(MutexType::CHIP_IN_USE));
+
+    // A device with no system memory allocator has no sysmem to pin, and the barriers
+    // initialize_membars() resets live in core memory this path cannot reach yet, so it is started
+    // holding the chip with neither.
+    if (system_memory_allocator_ == nullptr) {
+        return;
+    }
 
     // A failed start leaves the chip as if it was never started, so it can be closed or started again.
     try {

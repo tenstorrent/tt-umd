@@ -10,6 +10,8 @@
 #include <utility>
 
 #include "common/noc_address_space.hpp"
+#include "pcie/pcie_device_info_query.hpp"
+#include "pcie/power_state.hpp"
 #include "tt-umd/utils/error.hpp"
 
 namespace tt::umd {
@@ -99,5 +101,35 @@ bool KmdProtocol::write_to_core_range(
 }
 
 int KmdProtocol::get_mmio_id() { return mmio_id_; }
+
+void KmdProtocol::bar_write32(uint32_t addr, [[maybe_unused]] uint32_t data) {
+    UMD_THROW(error::RuntimeError, fmt::format("BAR register 0x{:x} is not host accessible on Quasar.", addr));
+}
+
+uint32_t KmdProtocol::bar_read32(uint32_t addr) {
+    UMD_THROW(error::RuntimeError, fmt::format("BAR register 0x{:x} is not host accessible on Quasar.", addr));
+}
+
+PcieDeviceInfo KmdProtocol::get_device_info() const { return query_pcie_device_info(*pci_device_); }
+
+int KmdProtocol::get_numa_node() const { return pci_device_->get_numa_node(); }
+
+std::optional<uint32_t> KmdProtocol::get_lane_count() const {
+    return pci_device_->get_device_info().get_current_link_width();
+}
+
+std::optional<int> KmdProtocol::get_physical_slot() const { return pci_device_->get_device_info().physical_slot; }
+
+// PCIDevice turns power requests into no-ops where the driver has no power management for the
+// architecture, which is the contract's behaviour for an unsupported device.
+void KmdProtocol::set_power_state(PowerState state) {
+    pci_device_->update_power_flags(BUSY_POWER_FLAGS, state == PowerState::HIGH ? BUSY_POWER_FLAGS : 0);
+}
+
+bool KmdProtocol::supports_power_state_requests() const { return pci_device_->supports_power_state_requests(); }
+
+void KmdProtocol::set_power_state(uint16_t flags, uint16_t valid_flags) {
+    pci_device_->update_power_flags(valid_flags, flags);
+}
 
 }  // namespace tt::umd

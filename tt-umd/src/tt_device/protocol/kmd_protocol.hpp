@@ -7,10 +7,14 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 
 #include "tt-umd/pcie/pci_device.hpp"
+#include "tt-umd/pcie/pcie_device_info.hpp"
 #include "tt-umd/tt_device/protocol/device_protocol.hpp"
+#include "tt-umd/tt_device/protocol/pcie_interface.hpp"
 #include "tt-umd/types/noc_id.hpp"
+#include "tt-umd/types/power_state.hpp"
 #include "tt-umd/types/register_access_width.hpp"
 #include "tt-umd/types/xy_pair.hpp"
 
@@ -28,8 +32,12 @@ namespace tt::umd {
  * destination here and only the origin is accepted. The NOC selects the address space instead:
  * the default one reaches ordinary targets, and the system NOC reaches the device-local space
  * where the translation and firewall configuration blocks live.
+ *
+ * The device is still a PCIe function, so this also reports its PCI identity and placement. Its BAR
+ * register accesses always throw, since no host-accessible BAR register space is defined for this
+ * path.
  */
-class KmdProtocol : public DeviceProtocol {
+class KmdProtocol : public DeviceProtocol, public PcieInterface {
 public:
     /**
      * An access is a driver round trip, so a large transfer is a correspondingly large amount of
@@ -54,6 +62,16 @@ public:
         const void* src, tt_xy_pair core_start, tt_xy_pair core_end, uint64_t addr, size_t size, NocId noc_id) override;
 
     int get_mmio_id() override;
+
+    void bar_write32(uint32_t addr, uint32_t data) override;
+    uint32_t bar_read32(uint32_t addr) override;
+    PcieDeviceInfo get_device_info() const override;
+    int get_numa_node() const override;
+    std::optional<uint32_t> get_lane_count() const override;
+    std::optional<int> get_physical_slot() const override;
+    void set_power_state(PowerState state) override;
+    bool supports_power_state_requests() const override;
+    void set_power_state(uint16_t flags, uint16_t valid_flags) override;
 
 private:
     /** Rejects a request the driver would refuse, naming what is wrong with it. */

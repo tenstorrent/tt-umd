@@ -14,6 +14,7 @@
 
 #include "register_access.hpp"
 #include "tt-umd/arch/wormhole_implementation.hpp"
+#include "tt-umd/soc_descriptor.hpp"
 #include "tt-umd/tt_device/ethernet_broadcast.hpp"
 #include "tt-umd/tt_device/remote_communication.hpp"
 #include "tt-umd/tt_device/tt_device.hpp"
@@ -104,7 +105,7 @@ bool RemoteProtocol::write_to_core_range(
     } else {
         // Translated coordinates only land correctly when NOC translation is enabled; otherwise the translated grid
         // is meaningless. Fall back to unicast rather than broadcasting to the wrong cores.
-        if (!remote_communication_->get_local_device()->get_noc_translation_enabled(noc_id)) {
+        if (!remote_communication_->get_local_device()->get_soc_descriptor().get_noc_translation_enabled()) {
             log_debug(
                 LogUMD,
                 "write_to_core_range: NOC translation is not enabled, translated ethernet broadcast not supported, "

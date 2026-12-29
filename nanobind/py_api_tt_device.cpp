@@ -240,6 +240,21 @@ void bind_tt_device(nb::module_ &m) {
             },
             release_gil());
 
+    m.def(
+        "enumerate_tt_devices",
+        &enumerate_tt_devices,
+        nb::arg("device_type") = IODeviceType::PCIe,
+        release_gil(),
+        "Device numbers of the locally attached devices, each one accepted by TTDevice.create().");
+
+    m.def(
+        "get_tt_device_arch",
+        &get_tt_device_arch,
+        nb::arg("device_number"),
+        nb::arg("device_type") = IODeviceType::PCIe,
+        release_gil(),
+        "Architecture of a locally attached device, read without opening it.");
+
     auto tt_device_class = nb::class_<TTDevice>(m, "TTDevice");
 
     nb::enum_<TTDevice::HangAction>(tt_device_class, "HangAction")

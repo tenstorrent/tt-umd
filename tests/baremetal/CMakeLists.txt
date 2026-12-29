@@ -24,6 +24,7 @@ set(BAREMETAL_TESTS_SRCS
     test_risc_reset.cpp
     test_tsc_risc_reset.cpp
     test_wormhole_arc_window.cpp
+    test_quasar_smc_telemetry_reader.cpp
     test_refclk_counter.cpp
     test_arc_core_coordinates.cpp
     test_extended_board_id.cpp

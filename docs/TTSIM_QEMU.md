@@ -46,6 +46,9 @@ docker run --rm -v "$PWD:$PWD" -w "$PWD" ghcr.io/tenstorrent/tt-umd/tt-umd-ci-tt
 
 Use `libttsim_bh.so` with `--bar4-size 32G` for a P150.
 
+CI tests against the ttsim release named in `.github/ttsim-version`; change the tag there to move to
+another release.
+
 CI runs `api_tests`, `unit_tests`, `unified_tests` and `test_pcie_device` on an N150 and a P150,
 filtered to the tests that pass in the VM; the workflow gives each excluded group its reason. Some
 fail, for example because ttsim's ARC runs no firmware, and some end QEMU rather than failing,

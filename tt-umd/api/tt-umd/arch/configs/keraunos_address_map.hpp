@@ -38,6 +38,9 @@ inline constexpr uint64_t TLB_WINDOW_SIZE = uint64_t{1} << TLB_WINDOW_SHIFT;
 /** Base of the system physical range the package occupies. */
 inline constexpr uint64_t SPA_BASE = 0x1200000000ULL;
 
+/** Base of the I/O chiplet's SMC register block. */
+inline constexpr uint64_t SMC_SPA_BASE = 0x1202000000ULL;
+
 /** One region, stated the way the table states it. */
 struct SpaRegion {
     const char* name;
@@ -58,7 +61,7 @@ struct SpaRegion {
 
 inline constexpr SpaRegion SPA_REGIONS[] = {
     {"SEP", 68, 2, 0x44000000, 0x1200000000ULL, 32 * 1024 * 1024ULL},
-    {"SMC", 70, 2, 0x46000000, 0x1202000000ULL, 32 * 1024 * 1024ULL},
+    {"SMC", 70, 2, 0x46000000, SMC_SPA_BASE, 32 * 1024 * 1024ULL},
     {"HSIO 0", 72, 4, 0x48000000, 0x1204000000ULL, 64 * 1024 * 1024ULL},
     {"HSIO 1", 76, 4, 0x4C000000, 0x1208000000ULL, 64 * 1024 * 1024ULL},
     {"HSIO 2", 80, 4, 0x50000000, 0x120C000000ULL, 64 * 1024 * 1024ULL},
@@ -74,7 +77,7 @@ inline constexpr SpaRegion SPA_REGIONS[] = {
  * Only the rows above are range-checked, so a hit means the address is inside a row the package
  * nominally covers, not that it reaches a remapped target.
  */
-inline constexpr const SpaRegion* find_region(uint64_t addr) {
+constexpr const SpaRegion* find_region(uint64_t addr) {
     for (const SpaRegion& region : SPA_REGIONS) {
         if (region.contains(addr)) {
             return &region;

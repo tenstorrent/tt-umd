@@ -240,8 +240,8 @@ TEST_P(NocHangDetectionTest, PerOpTimeoutThrowsOnHungNoc) {
 }
 
 // Multi-word writes check the per-op MMIO timeout once per group of stores, so a stall is reported only after
-// the whole group. Verifies that this does not hold the caller for long on a hung NOC. PCIe writes are posted,
-// so the host may never stall: completing without an error is also accepted.
+// the whole group. Verifies that this does not hold the caller for long on a hung NOC. PCIe writes are posted
+// and normally complete here without stalling the host, so the test does not expect a timeout.
 TEST_P(NocHangDetectionTest, MultiWordWriteOnHungNocReturnsQuickly) {
     NocId noc_to_hang = GetParam();
 
@@ -255,7 +255,7 @@ TEST_P(NocHangDetectionTest, MultiWordWriteOnHungNocReturnsQuickly) {
     target.core_start = tt_xy_pair(tensix_core.x, tensix_core.y);
     target.addr = 0x10000;
     target.noc = noc_to_hang;
-    // Large enough to fill the buffers that absorb posted writes, so that a stall can reach the host.
+    // Many groups of stores, to give a stall the chance to build up.
     const std::vector<uint32_t> data(16384, 0x5a5a5a5a);
     // On an uncached mapping every store is its own PCIe write, the most a group can stall for.
     std::unique_ptr<IoWindow> window = tt_device_->create_io_window(

@@ -31,11 +31,12 @@ namespace tt::umd {
  * sub-DWORD writes natively, so no read-modify-write is required).
  *
  * Transfers are bounded by a per-op timeout (MmioTimeoutConfig::get_op_timeout), where an op is a small group
- * of consecutive stores: a stall is reported once the group it hit completes. The optional on_timeout callback
- * is consulted only on an overrun: returning true marks the op a false alarm (healthy device) and the transfer
- * continues; returning false — or omitting the callback — confirms the overrun
- * and aborts with tt::umd::error::DeviceTimeoutError. on_timeout must not re-enter this path: it must not
- * re-take the I/O lock, and any device probe it issues must go through an independent window.
+ * of consecutive stores: a stall is reported once the group it hit completes. Writes are posted, so a transfer
+ * to a hung NOC can complete without stalling and return normally; success does not mean that the data arrived.
+ * The optional on_timeout callback is consulted only on an overrun: returning true marks the op a false alarm (healthy
+ * device) and the transfer continues; returning false — or omitting the callback — confirms the overrun and aborts with
+ * tt::umd::error::DeviceTimeoutError. on_timeout must not re-enter this path: it must not re-take the I/O lock, and any
+ * device probe it issues must go through an independent window.
  */
 void memcpy_to_device(
     volatile void* dest, const void* src, std::size_t size, const std::function<bool()>& on_timeout = {});

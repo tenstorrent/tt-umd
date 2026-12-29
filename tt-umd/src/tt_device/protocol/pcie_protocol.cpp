@@ -462,17 +462,16 @@ bool PcieProtocol::dma_transfer(void* buffer, size_t size, uint64_t addr, tlb_da
     const size_t dmabuf_size = dma_buffer.size;
     SiliconTlbWindow* tlb_window = get_cached_dma_tlb_window(config);
 
-    const auto tlb_window_addr_base = get_architecture_tlbs(pci_device_->get_arch())
-                                          .get_configuration(tlb_window->handle_ref().get_tlb_id())
-                                          .tlb_offset;
+    const auto tlb_window_addr_base =
+        get_architecture_tlbs(pci_device_->get_arch()).get_configuration(tlb_window->get_tlb_id()).tlb_offset;
 
-    const size_t tlb_handle_size = tlb_window->handle_ref().get_size();
+    const size_t dma_tlb_size = get_dma_tlb_size(pci_device_->get_arch());
 
     while (size > 0) {
         config.local_offset = addr;
         tlb_window->configure(config);
 
-        const auto tlb_window_addr = tlb_window_addr_base + (addr & (tlb_handle_size - 1));
+        const auto tlb_window_addr = tlb_window_addr_base + (addr & (dma_tlb_size - 1));
         const size_t transfer_size = std::min({size, tlb_window->get_size(), dmabuf_size});
 
         if (direction == DmaDirection::H2D) {
@@ -504,17 +503,16 @@ bool PcieProtocol::dma_transfer_zero_copy(
 
     SiliconTlbWindow* tlb_window = get_cached_dma_tlb_window(config);
 
-    const auto tlb_window_addr_base = get_architecture_tlbs(pci_device_->get_arch())
-                                          .get_configuration(tlb_window->handle_ref().get_tlb_id())
-                                          .tlb_offset;
+    const auto tlb_window_addr_base =
+        get_architecture_tlbs(pci_device_->get_arch()).get_configuration(tlb_window->get_tlb_id()).tlb_offset;
 
-    const size_t tlb_handle_size = tlb_window->handle_ref().get_size();
+    const size_t dma_tlb_size = get_dma_tlb_size(pci_device_->get_arch());
 
     while (size > 0) {
         config.local_offset = addr;
         tlb_window->configure(config);
 
-        const auto tlb_window_addr = tlb_window_addr_base + (addr & (tlb_handle_size - 1));
+        const auto tlb_window_addr = tlb_window_addr_base + (addr & (dma_tlb_size - 1));
         const size_t transfer_size = std::min(size, tlb_window->get_size());
 
         run_dma_transfer(direction, iova, static_cast<uint32_t>(tlb_window_addr), transfer_size);
@@ -561,10 +559,9 @@ bool PcieProtocol::dma_zero_copy_start(
     config.local_offset = addr;
     SiliconTlbWindow* tlb_window = get_cached_dma_tlb_window(config);
     tlb_window->configure(config);
-    const uint64_t tlb_window_addr = get_architecture_tlbs(pci_device_->get_arch())
-                                         .get_configuration(tlb_window->handle_ref().get_tlb_id())
-                                         .tlb_offset +
-                                     (addr & (tlb_window->handle_ref().get_size() - 1));
+    const uint64_t tlb_window_addr =
+        get_architecture_tlbs(pci_device_->get_arch()).get_configuration(tlb_window->get_tlb_id()).tlb_offset +
+        (addr & (get_dma_tlb_size(pci_device_->get_arch()) - 1));
     program_dma_engine(direction, iova, static_cast<uint32_t>(tlb_window_addr), size);
 
     in_flight_dma_ = InFlightDma{

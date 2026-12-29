@@ -92,7 +92,7 @@ void SiliconTlbWindow::update_io_timeout_callback() {
     // The live TLB config's noc_sel is whatever the last (re)configure selected, so it identifies the
     // in-flight op's NOC. is_false_alarm semantics (OpTimeoutGuard): healthy NOC => true (ignore the
     // overrun), hung NOC => false (confirm it and abort with DeviceTimeoutError).
-    const NocId noc = static_cast<NocId>(handle_ref().get_config().noc_sel);
+    const NocId noc = static_cast<NocId>(tlb_handle_->get_config().noc_sel);
     auto hang_check = hang_check_;
     io_timeout_callback_ = [hang_check, noc]() -> bool { return !hang_check(noc); };
 }
@@ -426,6 +426,10 @@ uint64_t SiliconTlbWindow::get_base_address() const {
     return tlb_handle_->get_config().local_offset + offset_from_aligned_addr_;
 }
 
+uint8_t *SiliconTlbWindow::get_host_base() const { return tlb_handle_->get_base() + offset_from_aligned_addr_; }
+
+int SiliconTlbWindow::get_tlb_id() const { return tlb_handle_->get_tlb_id(); }
+
 void SiliconTlbWindow::validate(uint64_t offset, size_t size) const {
     validate_tlb_window_range(offset, size, get_size());
 }
@@ -434,12 +438,12 @@ uint64_t SiliconTlbWindow::get_total_offset(uint64_t offset) const { return offs
 
 WindowFlags SiliconTlbWindow::supported_window_flags() const {
     // Snoop is not among the AXI transaction attributes the entries carry, so it is never advertised.
-    return get_architecture_tlbs(handle_ref().get_arch()).carries_axi_attributes ? WindowFlags::NonCacheable
+    return get_architecture_tlbs(tlb_handle_->get_arch()).carries_axi_attributes ? WindowFlags::NonCacheable
                                                                                  : WindowFlags::None;
 }
 
 bool SiliconTlbWindow::carries_ordering() const {
-    return get_architecture_tlbs(handle_ref().get_arch()).carries_ordering;
+    return get_architecture_tlbs(tlb_handle_->get_arch()).carries_ordering;
 }
 
 }  // namespace tt::umd

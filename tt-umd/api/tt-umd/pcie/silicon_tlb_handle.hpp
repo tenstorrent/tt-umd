@@ -21,6 +21,8 @@ class PCIDevice;
  * Hardware TLB Handle implementation that manages actual silicon TLBs.
  * This class handles allocation, mapping, and configuration of hardware TLBs
  * through the kernel mode driver (KMD).
+ *
+ * Deprecated: this header will be removed. Use SiliconTlbWindow, which owns its TLB.
  */
 class SiliconTlbHandle : public TlbHandle {
 public:

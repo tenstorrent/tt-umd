@@ -83,10 +83,21 @@ public:
     void configure(const tlb_data& new_config);
 
     // The TLB handle backing this window. The window owns it.
-    TlbHandle& handle_ref() const;
+    [[deprecated("Use get_host_base(), get_tlb_id() or get_base_address() instead.")]] TlbHandle& handle_ref() const;
 
     // Device address the window base maps to: the TLB entry's aligned address plus the offset into the mapping.
     uint64_t get_base_address() const;
+
+    // Host address of the window base: a load or store at get_host_base() + offset, for offset in
+    // [0, get_size()), reaches get_base_address() + offset on the device. Valid for the window's lifetime,
+    // but it moves whenever a configure() changes the window base's offset into the TLB mapping. Plain
+    // accesses through it get no range check, no IoSafety and no per-op timeout, and follow
+    // get_memory_caching_type().
+    uint8_t* get_host_base() const;
+
+    // Index of the TLB backing this window, as numbered in the architecture's TLB configuration. Fixed for
+    // the window's lifetime.
+    int get_tlb_id() const;
 
     // Installs (true) or removes (false) the process-wide SIGBUS handler that IoSafety::Enabled relies on.
     static void set_sigbus_safe_handler(bool set_safe_handler);

@@ -13,6 +13,7 @@
 #include <memory>
 #include <numeric>
 #include <stdexcept>
+#include <string>
 #include <vector>
 
 #include "pcie/io_window_reconfigure.hpp"
@@ -824,3 +825,87 @@ TEST_P(TestTlbRegisterReconfigure, L1RoundTrip) {
 
 INSTANTIATE_TEST_SUITE_P(
     Widths, TestTlbRegisterReconfigure, ::testing::Values(RegisterAccessWidth::BITS32, RegisterAccessWidth::BITS64));
+
+struct HostBaseCase {
+    // Tensix L1 address the window is configured at.
+    uint64_t target_addr;
+    // target_addr + kHostBaseAccessOffset, the device address an access at that window offset reaches.
+    uint64_t device_addr;
+    // Distinct per case, so a value one case leaves on the device cannot satisfy another case's readback.
+    uint32_t pattern;
+};
+
+// Window offset the host-base tests access at.
+constexpr uint64_t kHostBaseAccessOffset = 0x40;
+
+// A raw pointer from get_host_base() reaches the device address the window base maps to, both when the target is
+// TLB-size aligned and when configure() places the window base partway into the mapping. The device side is checked
+// through the cluster so the window's own read/write paths are not the reference.
+class TestTlbHostBase : public TestTlb, public ::testing::WithParamInterface<HostBaseCase> {
+protected:
+    void SetUp() override {
+        TestTlb::SetUp();
+        if (!is_kmd_version_good()) {
+            GTEST_SKIP() << "Skipping test because of old KMD version. Required version of KMD is 1.34 or higher.";
+        }
+        cluster_ = test_utils::make_default_test_cluster();
+        core_ = cluster_->get_soc_descriptor(kChip).get_cores(CoreType::TENSIX, CoordSystem::TRANSLATED)[0];
+        pci_device_ = std::make_unique<PCIDevice>(cluster_->get_tt_device(kChip)->get_communication_device_id());
+
+        // Default-programmed first, so the configure() below is what positions the window base.
+        window_ = std::make_unique<SiliconTlbWindow>(pci_device_->allocate_tlb(1 << 21, TlbMapping::UC));
+        tlb_data config;
+        config.local_offset = GetParam().target_addr;
+        config.x_end = core_.x;
+        config.y_end = core_.y;
+        config.ordering = tlb_data::Strict;
+        config.static_vc = 1;
+        window_->configure(config);
+    }
+
+    // Zeroes the target word and confirms it, so a pattern left by an earlier run cannot pass the readback.
+    void clear_device_word() {
+        const uint32_t zero = 0;
+        cluster_->write_to_device(&zero, sizeof(zero), kChip, core_, GetParam().device_addr);
+        uint32_t readback = 0xFFFFFFFF;
+        cluster_->read_from_device(&readback, kChip, core_, GetParam().device_addr, sizeof(readback));
+        ASSERT_EQ(readback, 0u);
+    }
+
+    volatile uint32_t* host_word() const {
+        return reinterpret_cast<volatile uint32_t*>(window_->get_host_base() + kHostBaseAccessOffset);
+    }
+
+    static constexpr ChipId kChip = 0;
+    std::unique_ptr<Cluster> cluster_;
+    CoreCoord core_;
+    std::unique_ptr<PCIDevice> pci_device_;
+    std::unique_ptr<SiliconTlbWindow> window_;
+};
+
+TEST_P(TestTlbHostBase, HostStoreReachesDevice) {
+    clear_device_word();
+
+    *host_word() = GetParam().pattern;
+
+    uint32_t readback = 0;
+    cluster_->read_from_device(&readback, kChip, core_, GetParam().device_addr, sizeof(readback));
+    EXPECT_EQ(readback, GetParam().pattern);
+}
+
+TEST_P(TestTlbHostBase, HostLoadSeesDeviceWrite) {
+    clear_device_word();
+
+    const uint32_t pattern = GetParam().pattern;
+    cluster_->write_to_device(&pattern, sizeof(pattern), kChip, core_, GetParam().device_addr);
+
+    EXPECT_EQ(*host_word(), GetParam().pattern);
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    Targets,
+    TestTlbHostBase,
+    ::testing::Values(HostBaseCase{0x0, 0x40, 0xA5A5C3C3}, HostBaseCase{0x10010, 0x10050, 0x5A5A3C3C}),
+    [](const ::testing::TestParamInfo<HostBaseCase>& info) {
+        return info.param.target_addr == 0 ? std::string("Aligned") : std::string("Unaligned");
+    });

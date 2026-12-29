@@ -399,6 +399,9 @@ TEST(ApiTTDeviceTest, RemoteDeviceDmaFallsBackToRegularIo) {
         const CoreCoord tensix_core =
             tt_device->get_soc_descriptor().get_cores(CoreType::TENSIX, CoordSystem::TRANSLATED)[0];
 
+        // Cleared first, so the readback cannot pass on data an earlier write left there.
+        const std::vector<uint8_t> zeros(data_write.size(), 0);
+        tt_device->write_data(zeros.data(), tensix_core, SAFE_IO_L1_ADDRESS, zeros.size());
         tt_device->dma_write(data_write.data(), SAFE_IO_L1_ADDRESS, data_write.size(), tensix_core);
         std::vector<uint8_t> readback(data_write.size());
         tt_device->dma_read(readback.data(), SAFE_IO_L1_ADDRESS, readback.size(), tensix_core);

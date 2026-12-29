@@ -736,6 +736,13 @@ Cluster::Cluster(ClusterOptions options) {
 #endif  // TT_UMD_BUILD_SIMULATION
 
     construct_cluster(options.num_host_mem_ch_per_mmio_device.value(), options.chip_type);
+    if (options.topology_discovery_options.low_power && options.chip_type == ChipType::SILICON) {
+        // Each LocalChip claims full power to wait for its chip's training. A low_power cluster gives those claims
+        // back once the chips are known ready, so it doesn't keep them powered for its whole lifetime.
+        for (ChipId chip_id : get_target_mmio_device_ids()) {
+            get_tt_device(chip_id)->set_power_state(PowerState::LOW);
+        }
+    }
     // Overwrite with the final (possibly mutated) options: soc_descriptor_path may have been
     // resolved and num_host_mem_ch_per_mmio_device auto-detected above.
     options_ = std::move(options);

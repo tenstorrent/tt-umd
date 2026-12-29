@@ -110,6 +110,7 @@ struct TopologyDiscoveryOptions {
 
     // Leave discovered devices in low-power mode. Blackhole devices are always opened power aware
     // (O_APPEND, KMD >= 2.6.0); unless this is set, discovery requests BUSY on each local device.
+    // A Cluster built with this set also gives up its local chips' power claims once they are ready.
     // When true, Tensix may be clock gated and must not be accessed until set_power_state(BUSY).
     bool low_power = false;
 

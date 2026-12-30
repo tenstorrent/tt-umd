@@ -33,4 +33,8 @@ if(TT_UMD_BUILD_EMULE)
     target_link_libraries(baremetal_tests PRIVATE tt-emule::headers)
 endif()
 
+if(TT_UMD_BUILD_SIMULATION)
+    target_sources(api_tests PRIVATE api/test_simulated_cluster_chips.cpp)
+endif()
+
 add_subdirectory(galaxy)

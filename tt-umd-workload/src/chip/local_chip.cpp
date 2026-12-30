@@ -18,6 +18,7 @@
 #include <utility>
 #include <vector>
 
+#include "simulation/simulation_backend.hpp"
 #include "system_memory/silicon_sysmem_manager.hpp"
 #include "tt-umd-utils/internal/polling.hpp"
 #include "tt-umd-utils/internal/tracy.hpp"
@@ -195,7 +196,9 @@ std::unique_ptr<LocalChip> LocalChip::create(std::unique_ptr<TTDevice> tt_device
         UMD_THROW(error::RuntimeError, "Cannot create LocalChip without a TTDevice.");
     }
 
-    if (SystemMemoryAllocator* allocator = tt_device->get_system_memory_allocator()) {
+    // A device that owns its host memory channels lends them to the chip, so the chip builds none.
+    SystemMemoryAllocator* allocator = tt_device->get_system_memory_allocator();
+    if (allocator != nullptr && simulation_backend().get_owned_host_mem_channels(*tt_device) == nullptr) {
         channel_plan = plan_host_mem_channels(
             *allocator, tt_device->get_arch(), num_host_mem_channels, tt_device->get_communication_device_id());
     }
@@ -208,6 +211,7 @@ LocalChip::LocalChip(
     std::unique_ptr<TTDevice> tt_device, uint32_t num_host_mem_channels, bool host_mem_in_single_buffer) :
     Chip(tt_device->get_chip_info(), tt_device->get_arch()),
     system_memory_allocator_(tt_device->get_system_memory_allocator()),
+    device_host_mem_channels_(simulation_backend().get_owned_host_mem_channels(*tt_device)),
     host_mem_channels_(num_host_mem_channels),
     host_mem_in_single_buffer_(host_mem_in_single_buffer),
     tt_device_(std::move(tt_device)) {
@@ -278,7 +282,9 @@ TTDevice* LocalChip::get_tt_device() { return tt_device_.get(); }
 
 SystemMemoryAllocator* LocalChip::get_system_memory_allocator() { return system_memory_allocator_; }
 
-const HostMemChannels* LocalChip::get_host_mem_channels() { return &host_mem_channels_; }
+const HostMemChannels* LocalChip::get_host_mem_channels() {
+    return device_host_mem_channels_ != nullptr ? device_host_mem_channels_ : &host_mem_channels_;
+}
 
 bool LocalChip::is_mmio_capable() const { return true; }
 
@@ -397,7 +403,7 @@ size_t LocalChip::get_num_host_channels() {
         return 0;
     }
 
-    return host_mem_channels_.get_num_channels();
+    return get_host_mem_channels()->get_num_channels();
 }
 
 size_t LocalChip::get_host_channel_size(std::uint32_t channel) {
@@ -416,7 +422,7 @@ size_t LocalChip::get_host_channel_size(std::uint32_t channel) {
         channel < get_num_host_channels(),
         error::RuntimeError,
         "Querying size for a host channel that does not exist.");
-    const size_t channel_size = host_mem_channels_.get_channel_size(channel);
+    const size_t channel_size = get_host_mem_channels()->get_channel_size(channel);
     UMD_ASSERT(
         channel_size, error::RuntimeError, "Host channel size can only be queried after the device has been started.");
     return channel_size;
@@ -433,7 +439,7 @@ void LocalChip::write_to_sysmem(uint16_t channel, const void* src, uint64_t sysm
             DeviceTypeToString.at(tt_device_->get_communication_device_type()));
         return;
     }
-    host_mem_channels_.write_to_channel(channel, src, sysmem_dest, size);
+    get_host_mem_channels()->write_to_channel(channel, src, sysmem_dest, size);
 }
 
 void LocalChip::read_from_sysmem(uint16_t channel, void* dest, uint64_t sysmem_src, uint32_t size) {
@@ -447,7 +453,7 @@ void LocalChip::read_from_sysmem(uint16_t channel, void* dest, uint64_t sysmem_s
             DeviceTypeToString.at(tt_device_->get_communication_device_type()));
         return;
     }
-    host_mem_channels_.read_from_channel(channel, dest, sysmem_src, size);
+    get_host_mem_channels()->read_from_channel(channel, dest, sysmem_src, size);
 }
 
 void LocalChip::write_to_device(CoreCoord core, const void* src, uint64_t l1_dest, size_t size, IoOrdering ordering) {

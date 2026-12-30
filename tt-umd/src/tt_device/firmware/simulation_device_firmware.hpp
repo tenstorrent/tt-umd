@@ -12,6 +12,7 @@
 #include "tt-umd/firmware/firmware_info_provider.hpp"
 #include "tt-umd/tt_device/firmware/device_firmware.hpp"
 #include "tt-umd/types/arch.hpp"
+#include "tt-umd/types/cluster_descriptor_types.hpp"
 #include "tt-umd/utils/error.hpp"
 
 namespace tt::umd {
@@ -108,10 +109,12 @@ public:
 class SimulationDeviceFirmware : public DeviceFirmware {
 public:
     /**
-     * @brief Builds firmware for a simulated device of the given architecture.
-     * @param arch Architecture being simulated; get_chip_info() reports harvesting per architecture.
+     * @brief Builds firmware for a simulated device.
+     * @param chip_info The chip the device was built as. A simulator publishes no chip info, so
+     * get_chip_info() and get_noc_translation_enabled() report this one, and initializing the device
+     * keeps the SoC descriptor it was built from.
      */
-    explicit SimulationDeviceFirmware(tt::ARCH arch) : arch_(arch) {}
+    explicit SimulationDeviceFirmware(const ChipInfo& chip_info) : chip_info_(chip_info) {}
 
     // A simulated device's firmware is ready by construction, so there is nothing to wait for.
     void init_firmware(
@@ -136,21 +139,11 @@ public:
     void set_power_state(
         [[maybe_unused]] PowerState state, [[maybe_unused]] NocId noc_id = NocId::DEFAULT_NOC) override {}
 
-    // Simulation backends operate on logical/virtual coordinates end-to-end; NOC translation is
-    // never applied.
-    bool get_noc_translation_enabled([[maybe_unused]] NocId noc_id = NocId::DEFAULT_NOC) override { return false; }
-
-    // A simulator publishes no chip info, so this reports defaults. A Blackhole
-    // SocDescriptor needs exactly 2 or 14 ETH channels harvested, so a value has to be assumed; this
-    // one serves simulators that can't report their own harvesting (RTL simulation). TTSim reads its
-    // harvesting through the architecture's firmware once its backend is up.
-    ChipInfo get_chip_info([[maybe_unused]] NocId noc_id = NocId::DEFAULT_NOC) override {
-        ChipInfo chip_info{};
-        if (arch_ == tt::ARCH::BLACKHOLE) {
-            chip_info.harvesting_masks.eth_harvesting_mask = 0x3000;
-        }
-        return chip_info;
+    bool get_noc_translation_enabled([[maybe_unused]] NocId noc_id = NocId::DEFAULT_NOC) override {
+        return chip_info_.noc_translation_enabled;
     }
+
+    ChipInfo get_chip_info([[maybe_unused]] NocId noc_id = NocId::DEFAULT_NOC) override { return chip_info_; }
 
     // A simulated device has no management firmware core; callers that need a coordinate get the origin.
     tt_xy_pair get_firmware_noc_coord([[maybe_unused]] NocId noc_id = NocId::DEFAULT_NOC) const override {
@@ -195,7 +188,7 @@ public:
     FirmwareInfoProvider* get_firmware_info_provider() { return &info_provider_; }
 
 private:
-    tt::ARCH arch_ = tt::ARCH::Invalid;
+    ChipInfo chip_info_;
     UnreportedFirmwareInfoProvider info_provider_;
 };
 

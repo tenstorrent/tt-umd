@@ -38,7 +38,6 @@ target_sources(
         src/cluster.cpp
         src/cluster_device_event_listener.cpp
         src/device_numbering.cpp
-        src/simulation/simulation_chip.cpp
 )
 
 target_include_directories(

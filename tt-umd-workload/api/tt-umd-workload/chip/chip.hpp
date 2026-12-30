@@ -136,6 +136,8 @@ public:
     virtual void deassert_risc_reset(const RiscType selected_riscs, bool staggered_start);
 
     void set_clock_state(DevicePowerState state);
+
+    // Current AICLK in MHz, or 0 for a chip whose device reports no AICLK telemetry.
     virtual int get_clock() = 0;
     virtual int get_numa_node() = 0;
 

@@ -26,6 +26,7 @@
 #include "simulation/simulation_client.hpp"
 #include "simulation/simulation_device_identity.hpp"
 #include "simulation/simulation_server_socket.hpp"
+#include "system_memory/simulation_sysmem_manager.hpp"
 #include "tt-umd/cluster_descriptor.hpp"
 #include "tt-umd/pcie/pci_device.hpp"
 #include "tt-umd/simulation/simulation_server_protocol.hpp"
@@ -303,6 +304,14 @@ public:
             return tt_sim_protocol->get_pci_bdf();
         }
         return std::nullopt;
+    }
+
+    const HostMemChannels* get_owned_host_mem_channels(TTDevice& tt_device) const override {
+        if (const auto* sysmem_manager =
+                dynamic_cast<const SimulationSysmemManager*>(tt_device.get_system_memory_allocator())) {
+            return sysmem_manager->get_host_mem_channels();
+        }
+        return nullptr;
     }
 
     std::optional<DeviceConnection> get_device_connection(TTDevice& tt_device) const override {

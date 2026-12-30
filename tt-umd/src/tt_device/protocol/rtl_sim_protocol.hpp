@@ -14,8 +14,8 @@
 #include <string>
 #include <vector>
 
+#include "simulation/rtl_sim_session.hpp"
 #include "tt-umd/coordinates/att/att_resolver.hpp"
-#include "tt-umd/simulation/rtl_sim_session.hpp"
 #include "tt-umd/soc_descriptor.hpp"
 #include "tt-umd/topology/ip_block_layout.hpp"
 #include "tt_device/protocol/simulation_protocol.hpp"

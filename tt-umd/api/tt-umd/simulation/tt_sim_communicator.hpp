@@ -19,6 +19,10 @@ namespace tt::umd {
 
 // Thin C++ wrapper around the libttsim.so dynamic library.
 // Handles dlopen/dlsym and thread-safe I/O.
+//
+// Deprecated as public API: it stays installed only so tt-metal's
+// get_platform_architecture.hpp keeps building until it moves to get_simulator_arch()
+// (tt-umd/simulation/simulator_info.hpp). Do not use it outside UMD.
 class TTSimCommunicator final {
 public:
     /**

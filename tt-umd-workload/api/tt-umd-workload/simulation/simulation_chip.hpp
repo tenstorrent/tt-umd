@@ -36,6 +36,7 @@ class SocDescriptor;
 // in the held TTDevice subtype, not in this class.
 class SimulationChip : public Chip {
 public:
+    // Opens chip_id on the simulator. Throws error::RuntimeError in a UMD built without simulation support.
     static std::unique_ptr<SimulationChip> create(
         const std::filesystem::path& simulator_directory,
         const SocDescriptor& soc_descriptor,

@@ -7,16 +7,20 @@
 #include <fmt/format.h>
 #include <fmt/ranges.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <map>
 #include <memory>
+#include <optional>
 #include <set>
 #include <tt-logger/tt-logger.hpp>
 #include <tuple>
 #include <unordered_map>
 #include <vector>
 
+#include "simulation/simulation_backend.hpp"
 #include "tt-umd/arch/wormhole_implementation.hpp"
+#include "tt-umd/simulation/simulation_server_protocol.hpp"
 #include "tt-umd/tt_device/remote_communication.hpp"
 #include "tt-umd/types/arch.hpp"
 #include "tt-umd/types/cluster_descriptor_types.hpp"
@@ -24,6 +28,17 @@
 #include "tt-umd/utils/error.hpp"
 
 namespace tt::umd {
+
+// TTSim's Wormhole Ethernet base firmware (ttsim fw/eth/eth_fw.c) differs between releases. Up to v1.17 it ignores the
+// broadcast header and writes the whole Tensix grid of the gateway chip and of each chip it tunnels to. From v1.18.0
+// it honors the header but aborts the simulation on a translated broadcast whose rows reach a targeted chip's harvested
+// rows, which EthernetBroadcast cannot tell. So behind it only a NOC0 broadcast to every chip and precisely the Tensix
+// grid is delivered exactly: releases that ignore the header write exactly that, and those that honor it accept it.
+static bool delivers_only_whole_tensix_grid_broadcasts(TTDevice& gateway) {
+    const std::optional<SimulationBackend::DeviceConnection> connection =
+        simulation_backend().get_device_connection(gateway);
+    return connection.has_value() && connection->backend == SimulationBackendType::TTSIM;
+}
 
 static bool tensix_or_eth_in_broadcast(const std::set<size_t>& cols_to_exclude) {
     bool found_tensix_or_eth = false;
@@ -273,7 +288,50 @@ void EthernetBroadcast::adjust_coordinates_for_ethernet_broadcast(
     }
 }
 
+bool EthernetBroadcast::firmware_delivers_exactly(
+    const std::set<ChipId>& chips_to_exclude,
+    const std::set<size_t>& rows_to_exclude_virtual,
+    const std::set<size_t>& cols_to_exclude_virtual,
+    bool use_translated_coords) const {
+    const bool limited_to_whole_tensix_grid =
+        std::any_of(mmio_remote_comms_.begin(), mmio_remote_comms_.end(), [](const auto& gateway) {
+            return delivers_only_whole_tensix_grid_broadcasts(*gateway.second->get_local_device());
+        });
+    if (!limited_to_whole_tensix_grid) {
+        return true;
+    }
+    // The header names chips by their Ethernet coordinates, so a cluster whose chips report the same coordinates (wh_x8
+    // on TTSim v1.19.0) cannot have each of them named: the firmware then leaves one unwritten without aborting.
+    std::set<EthCoord> distinct_locations;
+    for (const auto& [chip, location] : chip_locations_) {
+        distinct_locations.insert(location);
+    }
+    const bool chips_named_apart = distinct_locations.size() == chip_locations_.size();
+    // The non-Tensix rows and columns of the Wormhole grid in virtual coordinates.
+    const std::set<size_t> non_tensix_rows = {0, 6};
+    const std::set<size_t> non_tensix_cols = {0, 5};
+    return chips_named_apart && !use_translated_coords && !single_remote_chip_ && chips_to_exclude.empty() &&
+           rows_to_exclude_virtual == non_tensix_rows && cols_to_exclude_virtual == non_tensix_cols;
+}
+
 void EthernetBroadcast::broadcast_write_to_cluster(
+    const void* mem_ptr,
+    size_t size_in_bytes,
+    uint64_t address,
+    const std::set<ChipId>& chips_to_exclude,
+    std::set<size_t>& rows_to_exclude,
+    std::set<size_t>& columns_to_exclude,
+    bool use_translated_coords) {
+    const bool delivered = try_broadcast_write_to_cluster(
+        mem_ptr, size_in_bytes, address, chips_to_exclude, rows_to_exclude, columns_to_exclude, use_translated_coords);
+    UMD_ASSERT(
+        delivered,
+        error::RuntimeError,
+        "The Ethernet firmware of the gateway chips cannot deliver this broadcast to exactly the requested chips and "
+        "cores.");
+}
+
+bool EthernetBroadcast::try_broadcast_write_to_cluster(
     const void* mem_ptr,
     size_t size_in_bytes,
     uint64_t address,
@@ -294,12 +352,29 @@ void EthernetBroadcast::broadcast_write_to_cluster(
     adjust_coordinates_for_ethernet_broadcast(
         rows_to_exclude, columns_to_exclude, use_translated_coords, rows_to_exclude_virtual, cols_to_exclude_virtual);
 
-    if (cols_to_exclude_virtual.find(0) == cols_to_exclude_virtual.end() or
-        cols_to_exclude_virtual.find(5) == cols_to_exclude_virtual.end()) {
+    // Every request is validated before deciding who delivers it, so a cluster behind any firmware refuses the same
+    // requests.
+    const bool dram_columns_in_broadcast = cols_to_exclude_virtual.find(0) == cols_to_exclude_virtual.end() or
+                                           cols_to_exclude_virtual.find(5) == cols_to_exclude_virtual.end();
+    if (dram_columns_in_broadcast) {
         UMD_ASSERT(
             !tensix_or_eth_in_broadcast(cols_to_exclude_virtual),
             error::RuntimeError,
             "Cannot broadcast to tensix/ethernet and DRAM simultaneously on Wormhole.");
+    } else {
+        UMD_ASSERT(
+            use_translated_coords || valid_tensix_broadcast_grid(rows_to_exclude_virtual, cols_to_exclude_virtual),
+            error::RuntimeError,
+            "Must broadcast to all tensix rows when using noc0 coordinates.");
+    }
+
+    if (!firmware_delivers_exactly(
+            chips_to_exclude, rows_to_exclude_virtual, cols_to_exclude_virtual, use_translated_coords)) {
+        log_debug(LogUMD, "EthernetBroadcast: the Ethernet firmware cannot deliver this broadcast exactly.");
+        return false;
+    }
+
+    if (dram_columns_in_broadcast) {
         if (cols_to_exclude_virtual.find(0) == cols_to_exclude_virtual.end()) {
             // When broadcast includes column zero Exclude PCIe, ARC and router cores from broadcast explictly,
             // since writing to these is unsafe ERISC FW does not exclude these.
@@ -330,10 +405,6 @@ void EthernetBroadcast::broadcast_write_to_cluster(
                 false);
         }
     } else {
-        UMD_ASSERT(
-            use_translated_coords || valid_tensix_broadcast_grid(rows_to_exclude_virtual, cols_to_exclude_virtual),
-            error::RuntimeError,
-            "Must broadcast to all tensix rows when using noc0 coordinates.");
         ethernet_broadcast_write(
             mem_ptr,
             size_in_bytes,
@@ -343,6 +414,7 @@ void EthernetBroadcast::broadcast_write_to_cluster(
             cols_to_exclude_virtual,
             use_translated_coords);
     }
+    return true;
 }
 
 }  // namespace tt::umd

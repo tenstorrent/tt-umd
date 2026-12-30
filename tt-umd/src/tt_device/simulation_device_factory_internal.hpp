@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <map>
 #include <memory>
 #include <optional>
 
@@ -22,6 +23,23 @@ class SocDescriptor;
 class TTDevice;
 class TTSimProtocol;
 struct RtlSimDeviceAccess;
+
+/**
+ * The simulator-backed implementations of create_simulation_tt_device and create_local_simulation_tt_devices of
+ * tt-umd/tt_device/simulation_device_factory.hpp, with their contracts.
+ */
+std::unique_ptr<TTDevice> open_simulation_tt_device(
+    const std::filesystem::path &simulator_path, int num_host_mem_channels);
+
+std::unique_ptr<TTDevice> open_simulation_tt_device(
+    const std::filesystem::path &simulator_directory,
+    const SocDescriptor &soc_descriptor,
+    ChipId chip_id,
+    size_t num_chips,
+    int num_host_mem_channels);
+
+std::map<ChipId, std::unique_ptr<TTDevice>> open_local_simulation_tt_devices(
+    const std::filesystem::path &simulator_path, int num_host_mem_channels);
 
 /**
  * A TTSim chip brought up in this process: chip_id's endpoint of the image at simulator_path, one of num_chips opened

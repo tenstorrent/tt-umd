@@ -269,6 +269,18 @@ jobs:
           cmake --build ${{ env.BUILD_OUTPUT_DIR }}
           echo "Compile complete."
 
+      # The release preset is the only build with Python bindings and no simulation support, and it is
+      # what release.yml ships: check there that the simulation bindings exist and refuse every call
+      # that needs a simulator, while the server-directory calls work. No card is needed.
+      - name: Run Python tests without simulation support
+        if: ${{ matrix.image.use_release_flags && matrix.image.distro == 'ubuntu-24.04' }}
+        run: |
+          cd ${{ env.TT_UMD_DIR_SHELL }}/nanobind/tests
+          PYTHONPATH=${{ env.TT_UMD_DIR_SHELL }}/build/nanobind python3 -m unittest -v \
+            test_py_simulation_connector.TestSimulationConnectorWithoutSimulationSupport \
+            test_py_simulation_connector.TestSimulationConnector \
+            test_py_simulator_info.TestSimulatorArch
+
       # Upload compile_commands.json for debugging and IDE integration.
       # This file contains exact compilation flags used during the build,
       # enabling developers to reproduce the analysis locally and troubleshoot issues.

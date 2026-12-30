@@ -32,6 +32,7 @@
 #include <utility>
 #include <vector>
 
+#include "pcie/device_order_barrier.hpp"
 #include "pcie/power_state.hpp"
 #include "pcie/sysfs.hpp"
 #include "tt-kmd-lib/pci_ids.h"
@@ -915,9 +916,14 @@ void PCIDevice::configure_tlb(
     const std::array<uint32_t, 3> config_words = {
         static_cast<uint32_t>(lower_64), static_cast<uint32_t>(lower_64 >> 32), static_cast<uint32_t>(upper_64)};
     const size_t num_config_words = (arch == tt::ARCH::BLACKHOLE) ? 3 : 2;
+
+    // The window may be mapped write-combined, which a weakly ordered host does not order against these uncached
+    // registers. Accesses already made through the window must reach its old target, and later ones its new target.
+    device_order_barrier();
     for (size_t i = 0; i < num_config_words; i++) {
         tlb_reg_ptr[i] = config_words[i];
     }
+    device_order_barrier();
 
     // MMIO writes are posted, so read the low 64 bits back to prove the mapping is live before
     // anything uses it. Costs a PCIe round trip, hence opt-in.

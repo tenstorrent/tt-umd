@@ -34,8 +34,7 @@ void WormholeDmaTransfer::d2h_start(
     static constexpr uint64_t DMA_DAR_HIGH_OFF_WRCH_0 = 0x218;
     static constexpr uint64_t DMA_WRITE_DOORBELL_OFF = 0x10;
 
-    volatile uint32_t* completion = reinterpret_cast<volatile uint32_t*>(dma_buffer.completion);
-    *completion = 0;
+    clear_dma_completion_flag(dma_buffer);
 
     auto write_reg = [&](uint64_t offset, uint32_t value) {
         *reinterpret_cast<volatile uint32_t*>(bar2 + offset) = value;
@@ -78,8 +77,7 @@ void WormholeDmaTransfer::h2d_start(
     static constexpr uint64_t DMA_DAR_HIGH_OFF_RDCH_0 = 0x318;
     static constexpr uint64_t DMA_READ_DOORBELL_OFF = 0x30;
 
-    volatile uint32_t* completion = reinterpret_cast<volatile uint32_t*>(dma_buffer.completion);
-    *completion = 0;
+    clear_dma_completion_flag(dma_buffer);
 
     auto write_reg = [&](uint64_t offset, uint32_t value) {
         *reinterpret_cast<volatile uint32_t*>(bar2 + offset) = value;

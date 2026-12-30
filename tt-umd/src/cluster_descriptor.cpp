@@ -1026,6 +1026,7 @@ IODeviceType parse_io_device_type(const std::string &name) {
     }
     UMD_THROW(error::RuntimeError, fmt::format("Unknown io_device_type '{}' in the cluster descriptor YAML.", name));
 }
+}  // namespace
 
 ClusterDescription parse_cluster_description_yaml(const std::string &cluster_descriptor_file_content) {
     ClusterDescription description;
@@ -1051,8 +1052,6 @@ ClusterDescription parse_cluster_description_yaml(const std::string &cluster_des
 
     return description;
 }
-
-}  // namespace
 
 std::unique_ptr<ClusterDescriptor> ClusterDescriptor::create_from_yaml_content(
     const std::string &cluster_descriptor_file_content) {

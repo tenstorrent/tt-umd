@@ -99,12 +99,26 @@ public:
         std::string cluster_descriptor_yaml,
         std::function<void()> shutdown_handler = {});
 
+    // Whether this protocol drives a chip another process hosts, over that host's socket, rather than a simulator of
+    // its own. The two roles are disjoint.
+    bool client_mode() const { return client_ != nullptr; }
+
+    // The simulator behind the chip: the build this process opened or, in client mode, the build the host reports it
+    // runs (empty for a host that does not report it).
+    const std::filesystem::path& simulator_path() const { return simulator_directory_; }
+
+    // The socket this chip is served on to other processes (empty when it is not served) or, in client mode, reaches
+    // its host through.
+    std::filesystem::path socket_path() const;
+
 protected:
     // Host mode: the simulator runs in this process, from simulator_directory.
     SimulationProtocol(tt::ARCH arch, std::filesystem::path simulator_directory);
 
     // Client mode: this process owns no simulator; every access is forwarded to the host over client.
-    SimulationProtocol(tt::ARCH arch, std::unique_ptr<SimulationClient> client);
+    // simulator_directory is the simulator the host reports it runs, kept only to say what backs the chip.
+    SimulationProtocol(
+        tt::ARCH arch, std::filesystem::path simulator_directory, std::unique_ptr<SimulationClient> client);
 
     // Attach to / detach from the remote host in client mode.
     void attach_client();
@@ -176,10 +190,6 @@ private:
     // serialized. The socket layer stays protocol-agnostic; this is where the protocol is (de)serialized.
     std::vector<uint8_t> handle_request(
         const std::vector<uint8_t>& request_bytes, const std::function<void()>& shutdown_handler);
-
-    // The protocol serves one of two disjoint roles; read_data/write_data dispatch on this rather than a bare client_
-    // null-check so the intent is named at the call site.
-    bool client_mode() const { return client_ != nullptr; }
 
     // Client-mode device memory access: send the encoded request to the host over client_, and apply the decoded
     // reply. The host runs the access against the real backend and answers (see handle_request). Serialized by

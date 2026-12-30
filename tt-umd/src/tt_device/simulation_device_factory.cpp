@@ -93,7 +93,7 @@ std::unique_ptr<TTDevice> create_tt_sim_client_tt_device(
     const SocDescriptor soc_descriptor = build_soc_descriptor(device_info);
     return with_soc_descriptor_on_protocol(create_tt_device_with_soc_descriptor(
         std::make_unique<SimulationTTDeviceModel>(
-            std::make_unique<TTSimProtocol>(soc_descriptor.get_arch(), std::move(client)),
+            std::make_unique<TTSimProtocol>(soc_descriptor.get_arch(), device_info.simulator_path, std::move(client)),
             soc_descriptor,
             /*sysmem_manager=*/nullptr),
         soc_descriptor));
@@ -143,7 +143,7 @@ std::unique_ptr<TTDevice> create_rtl_sim_client_tt_device(
     // to pick this device); build the SoC descriptor from it -- a client does not read a local build.
     const SocDescriptor soc_descriptor = build_soc_descriptor(device_info);
     return create_rtl_sim_tt_device(
-        std::make_unique<RtlSimProtocol>(soc_descriptor, std::move(client)),
+        std::make_unique<RtlSimProtocol>(soc_descriptor, device_info.simulator_path, std::move(client)),
         soc_descriptor,
         /*sysmem_manager=*/nullptr);
 }

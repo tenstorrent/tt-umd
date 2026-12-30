@@ -8,11 +8,16 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
+#include <system_error>
 #include <tt-logger/tt-logger.hpp>
+#include <utility>
 #include <vector>
 
 #include "simulation/rtl_sim_ip_block_layout.hpp"
 #include "simulation/rtl_sim_ip_layout_devices.hpp"
+#include "simulation/simulation_server_socket.hpp"
+#include "tt-umd/cluster_descriptor.hpp"
 #include "tt-umd/pcie/pci_device.hpp"
 #include "tt-umd/simulation/simulator_info.hpp"
 #include "tt-umd/simulation/simulator_paths.hpp"
@@ -21,6 +26,7 @@
 #include "tt-umd/tt_device/simulation_device_factory.hpp"
 #include "tt-umd/tt_device/tt_device.hpp"
 #include "tt-umd/utils/error.hpp"
+#include "tt_device/protocol/simulation_protocol.hpp"
 #include "tt_device/protocol/tt_sim_protocol.hpp"
 #include "tt_device/simulation_device_factory_internal.hpp"
 
@@ -30,6 +36,24 @@ namespace {
 
 class AvailableSimulationBackend final : public SimulationBackend {
 public:
+    // Stale sockets count too, so that a server directory whose host is gone is reported as such rather than taken for
+    // a simulator.
+    bool is_server_directory(const std::filesystem::path& simulator_path) const override {
+        std::error_code ec;
+        if (!std::filesystem::is_directory(simulator_path, ec)) {
+            return false;
+        }
+        SimulationServerSocket::assert_directory_readable(simulator_path);
+        return !SimulationServerSocket::sockets_in_directory(simulator_path).empty();
+    }
+
+    AttachedServer attach_to_server(const std::filesystem::path& server_directory) const override {
+        SimulationConnectorOptions connector_options;
+        connector_options.simulator_directory = server_directory;
+        SimulationConnector::Result attached = SimulationConnector::discover(connector_options);
+        return {attached.cluster_descriptor->serialize(), std::move(attached.devices)};
+    }
+
     // A libttsim image without a SoC descriptor is told apart by the PCI device id it reports, the way KMD tells
     // silicon apart.
     tt::ARCH get_simulator_arch(const std::filesystem::path& simulator_path) const override {
@@ -127,6 +151,20 @@ public:
             return tt_sim_protocol->get_pci_bdf();
         }
         return std::nullopt;
+    }
+
+    std::optional<DeviceConnection> get_device_connection(TTDevice& tt_device) const override {
+        const auto* simulation_protocol = dynamic_cast<const SimulationProtocol*>(tt_device.get_device_protocol());
+        if (simulation_protocol == nullptr) {
+            return std::nullopt;
+        }
+        DeviceConnection connection;
+        connection.role =
+            simulation_protocol->client_mode() ? SimulationConnector::Role::Client : SimulationConnector::Role::Host;
+        connection.simulator = simulation_protocol->simulator_path();
+        connection.backend = simulation_protocol->backend_type();
+        connection.socket = simulation_protocol->socket_path();
+        return connection;
     }
 };
 

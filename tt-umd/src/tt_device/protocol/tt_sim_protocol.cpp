@@ -47,8 +47,9 @@ TTSimProtocol::TTSimProtocol(
     teardown_ = [this] { communicator_->shutdown(); };
 }
 
-TTSimProtocol::TTSimProtocol(tt::ARCH arch, std::unique_ptr<SimulationClient> client) :
-    SimulationProtocol(arch, std::move(client)) {
+TTSimProtocol::TTSimProtocol(
+    tt::ARCH arch, const std::filesystem::path& simulator_directory, std::unique_ptr<SimulationClient> client) :
+    SimulationProtocol(arch, simulator_directory, std::move(client)) {
     // Client mode: the lifecycle drives the remote host over the socket.
     setup_ = [this] { attach_client(); };
     teardown_ = [this] { detach_client(); };

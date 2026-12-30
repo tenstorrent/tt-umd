@@ -36,6 +36,7 @@
 using namespace tt::umd;
 using namespace tt::umd::test_utils;
 using ::testing::_;
+using ::testing::AnyNumber;
 using ::testing::NiceMock;
 using ::testing::Return;
 
@@ -223,8 +224,15 @@ public:
 
     std::shared_ptr<SocArchDescriptor> get_shared_soc_arch_descriptor() override { return nullptr; }
 
-    // Fails the test on any access to the device over NOC0, through any protocol entry point.
+    // Fails the test on any access to the device over NOC0, through any protocol entry point. Other
+    // accesses stay allowed, served by the fake ARC: once a method has an expectation, gmock fails any
+    // call to it that matches none.
     void expect_no_noc0_access() {
+        EXPECT_CALL(protocol_, read_data(_, _, _, _, _, _)).Times(AnyNumber());
+        EXPECT_CALL(protocol_, write_data(_, _, _, _, _, _)).Times(AnyNumber());
+        EXPECT_CALL(protocol_, read_ctrl(_, _, _, _, _, _)).Times(AnyNumber());
+        EXPECT_CALL(protocol_, write_ctrl(_, _, _, _, _, _)).Times(AnyNumber());
+        EXPECT_CALL(protocol_, write_to_core_range(_, _, _, _, _, _)).Times(AnyNumber());
         EXPECT_CALL(protocol_, read_data(_, _, _, _, NocId::NOC0, _)).Times(0);
         EXPECT_CALL(protocol_, write_data(_, _, _, _, NocId::NOC0, _)).Times(0);
         EXPECT_CALL(protocol_, read_ctrl(_, _, _, _, NocId::NOC0, _)).Times(0);

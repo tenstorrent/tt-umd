@@ -9,7 +9,7 @@
 // What is measured, per mechanism:
 //   - Initialize        : construct + initialize() + destroy.
 //   - LockUnlock         : uncontended lock() + unlock() on one thread.
-//   - ProbeContended     : probe_lock() cost when the lock is already held (returns "busy").
+//   - ProbeContended     : probe() cost when the lock is already held.
 //   - LockUnlockThreads  : aggregate lock()/unlock() throughput under N contending threads.
 //
 // KmdMutex benchmarks are skipped when no /dev/tenstorrent device is present. They use a high
@@ -171,7 +171,7 @@ TEST(MicrobenchmarkLocks, LockUnlock) {
     std::cout << std::endl;
 }
 
-// probe_lock() cost when the lock is already held by another instance (returns "busy", no acquire).
+// probe() cost when the lock is already held by another instance.
 TEST(MicrobenchmarkLocks, ProbeContended) {
     std::optional<int> device_num = first_device();
 
@@ -182,7 +182,7 @@ TEST(MicrobenchmarkLocks, ProbeContended) {
         auto prober = make_robust();
         holder.lock();
         bench.name("RobustMutex").run([&] {
-            auto owner = prober.probe_lock(std::chrono::seconds(0));
+            auto owner = prober.probe();
             ankerl::nanobench::doNotOptimizeAway(owner);
         });
         holder.unlock();
@@ -192,7 +192,7 @@ TEST(MicrobenchmarkLocks, ProbeContended) {
         auto prober = make_kmd(*device_num);
         holder.lock();
         bench.name("KmdMutex").run([&] {
-            auto owner = prober.probe_lock(std::chrono::seconds(0));
+            auto owner = prober.probe();
             ankerl::nanobench::doNotOptimizeAway(owner);
         });
         holder.unlock();

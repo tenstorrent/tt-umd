@@ -106,7 +106,7 @@ public:
     SystemMemoryAllocator *get_system_memory_allocator();
 
     DeviceProtocol *get_device_protocol();
-    // Null when the device is not reached over PCIe.
+    // Each of these is null when the device is not reached over that transport.
     PcieInterface *get_pcie_interface();
     JtagInterface *get_jtag_interface();
     RemoteInterface *get_remote_interface();
@@ -125,8 +125,8 @@ public:
      * Check if the bus communication is hung.
      *
      * Reads a known register over BAR and compares the result against the hang
-     * signature. If the device is not locally accessible (e.g. JTAG or remote),
-     * the check is skipped and false is returned.
+     * signature. If the device is not locally accessible (e.g. JTAG or remote), or its
+     * model has no HangDetector, the check is skipped and false is returned.
      *
      * @param data_read  Value to compare against the hang signature. Defaults to
      *                   HANG_READ_VALUE so callers can simply invoke is_bus_hung()
@@ -142,7 +142,8 @@ public:
      *
      * Sends a read over the specified NOC and compares the result against the
      * hang signature. Only meaningful for locally accessible devices; on remote
-     * devices the check is skipped and false is returned.
+     * devices, or when the model has no HangDetector, the check is skipped and false
+     * is returned.
      *
      * @param noc     NOC to check (NOC0 or NOC1).
      * @param action  What to do when a hang is confirmed. Defaults to Throw.
@@ -190,7 +191,8 @@ public:
      * @brief Executes a Host-to-Device (H2D) DMA transfer using an internal bounce buffer.
      *
      * Copies from the user-provided buffer into an internal pinned staging buffer
-     * before issuing the hardware DMA to the device.
+     * before issuing the hardware DMA to the device. Falls back to write_data() when DMA is
+     * unavailable (no DmaInterface, or it cannot carry the transfer).
      *
      * @param src Pointer to the user-provided buffer containing the data to send.
      * @param dst_addr Destination address on the target device core.
@@ -204,7 +206,8 @@ public:
      * @brief Executes a Device-to-Host (D2H) DMA transfer using an internal bounce buffer.
      *
      * DMAs data into an internal pinned staging buffer and then copies it into the
-     * user-provided buffer.
+     * user-provided buffer. Falls back to read_data() when DMA is unavailable (no DmaInterface,
+     * or it cannot carry the transfer).
      *
      * @param dst Pointer to the user-provided buffer where data will be received.
      * @param src_addr Source address on the target device core.
@@ -219,6 +222,8 @@ public:
      *
      * Broadcasts data to a rectangular grid of cores via the internal staging buffer. Cores must be
      * specified in the translated coordinate system so that the write lands on the intended cores.
+     * Falls back to write_to_core_range() when DMA is unavailable (no DmaInterface, or it cannot
+     * carry the transfer).
      *
      * @param src Pointer to the user-provided buffer containing the data to send.
      * @param dst_addr Destination address on the target device cores.
@@ -321,7 +326,7 @@ public:
      * and later checks return IDLE. Any other thread of this process gets IN_PROGRESS while a Host-to-Device
      * transfer, or a blocking transfer in either direction, is in flight and IDLE otherwise. Transfers started by other
      * processes are not reported; whether the device is free is told by the return value of
-     * dma_write_zero_copy_start().
+     * dma_write_zero_copy_start(). A device without DMA always reports IDLE.
      */
     [[nodiscard]] DmaTransferState dma_write_zero_copy_check();
 
@@ -335,6 +340,7 @@ public:
      * direction.
      *
      * @param device_addr Address on the device core the transfer starts at.
+     * @return The size in bytes, 0 on a device without DMA.
      */
     [[nodiscard]] size_t dma_zero_copy_max_size(uint64_t device_addr) const;
 
@@ -366,9 +372,10 @@ public:
      */
     void write_to_core_range(const void *src, size_t size, uint64_t addr, NocId noc = NocId::DEFAULT_NOC);
 
-    ChipInfo get_chip_info([[maybe_unused]] NocId noc = NocId::DEFAULT_NOC);
+    ChipInfo get_chip_info(NocId noc = NocId::DEFAULT_NOC);
 
-    FirmwareBundleVersion get_firmware_version([[maybe_unused]] NocId noc = NocId::DEFAULT_NOC);
+    // A default-constructed version when the device has no firmware info provider.
+    FirmwareBundleVersion get_firmware_version(NocId noc = NocId::DEFAULT_NOC);
 
     /**
      * @brief Waits for the device's management firmware to signal that it is fully initialized and operational.
@@ -432,8 +439,10 @@ public:
         const std::chrono::milliseconds timeout_ms = timeout::DRAM_TRAINING_TIMEOUT,
         NocId noc = NocId::DEFAULT_NOC);
 
+    // Null when the device has none, which includes before init_device() has run.
     FirmwareTelemetryReader *get_firmware_telemetry_reader() const;
 
+    // Null when the device has none, which includes before init_device() has run.
     FirmwareInfoProvider *get_firmware_info_provider() const;
 
     /**
@@ -471,13 +480,13 @@ public:
     /**
      * @brief Retrieves the current AICLK frequency, read from the telemetry the firmware publishes.
      *
-     * @return uint32_t Current AICLK frequency in MHz.
-     * @throws error::UninitializedDeviceError before init_device() has run.
-     * @throws error::RuntimeError if the firmware publishes no AICLK telemetry.
+     * @return uint32_t Current AICLK frequency in MHz, or 0 if the device has no firmware info provider or its
+     * firmware publishes no AICLK telemetry.
      */
-    uint32_t get_clock_freq([[maybe_unused]] NocId noc = NocId::DEFAULT_NOC) const;
+    uint32_t get_clock_freq(NocId noc = NocId::DEFAULT_NOC) const;
 
-    uint32_t get_max_clock_freq([[maybe_unused]] NocId noc = NocId::DEFAULT_NOC) const;
+    // 0 when the device has no firmware info provider.
+    uint32_t get_max_clock_freq(NocId noc = NocId::DEFAULT_NOC) const;
 
     /**
      * @brief Retrieves the minimum supported clock frequency of the device.
@@ -495,15 +504,19 @@ public:
     // background thread.
     void advance_device_execution();
 
+    // 0 when the device has no firmware info provider.
     uint64_t get_board_id() const;
 
+    // 0 when the device has no firmware info provider.
     uint8_t get_asic_location() const;
 
+    // CUSTOM_BOARD when the device has no firmware info provider.
     BoardType get_board_type() const;
 
-    bool get_noc_translation_enabled([[maybe_unused]] NocId noc = NocId::DEFAULT_NOC) const;
+    bool get_noc_translation_enabled(NocId noc = NocId::DEFAULT_NOC) const;
 
-    double get_asic_temperature([[maybe_unused]] NocId noc = NocId::DEFAULT_NOC) const;
+    // 0 when the device has no firmware info provider.
+    double get_asic_temperature(NocId noc = NocId::DEFAULT_NOC) const;
 
     /**
      * @brief Blocks until all in-flight, non-MMIO data writes have reached their destination.
@@ -517,10 +530,9 @@ public:
     bool is_remote() const;
 
     void init_device(
-        std::chrono::milliseconds timeout_ms = timeout::FIRMWARE_STARTUP_TIMEOUT,
-        [[maybe_unused]] NocId noc = NocId::DEFAULT_NOC);
+        std::chrono::milliseconds timeout_ms = timeout::FIRMWARE_STARTUP_TIMEOUT, NocId noc = NocId::DEFAULT_NOC);
 
-    uint64_t get_refclk_counter([[maybe_unused]] NocId noc = NocId::DEFAULT_NOC) const;
+    uint64_t get_refclk_counter(NocId noc = NocId::DEFAULT_NOC) const;
 
     int get_communication_device_id() const;
 

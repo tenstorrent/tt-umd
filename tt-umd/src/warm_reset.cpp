@@ -427,7 +427,7 @@ bool WarmReset::warm_reset_wormhole_legacy(std::vector<int> pci_device_ids, bool
     for (auto& i : pci_device_ids) {
         auto tt_device = create_tt_device(i);
         try {
-            tt_device->init_firmware(timeout::FIRMWARE_LONG_POST_RESET_TIMEOUT);
+            tt_device->init_firmware(timeout::FIRMWARE_LONG_POST_RESET_TIMEOUT, get_selected_noc_id());
         } catch (error::UmdException<error::FirmwareStartupError>& err) {
             // A chip whose firmware doesn't come back is skipped so the remaining chips still get reset.
             log_warning(LogUMD, err.message());
@@ -437,14 +437,14 @@ bool WarmReset::warm_reset_wormhole_legacy(std::vector<int> pci_device_ids, bool
     }
 
     for (auto& tt_device : tt_devices) {
-        tt_device->init_device();
+        tt_device->init_device(timeout::FIRMWARE_STARTUP_TIMEOUT, get_selected_noc_id());
     }
 
     std::vector<uint64_t> refclk_values_old;
     refclk_values_old.reserve(pci_device_ids.size());
 
     for (const auto& tt_device : tt_devices) {
-        refclk_values_old.emplace_back(tt_device->get_refclk_counter());
+        refclk_values_old.emplace_back(tt_device->get_refclk_counter(get_selected_noc_id()));
     }
 
     for (const auto& tt_device : tt_devices) {
@@ -477,7 +477,7 @@ bool WarmReset::warm_reset_wormhole_legacy(std::vector<int> pci_device_ids, bool
     PCIDevice::send_reset_ioctl_to_devices(pci_device_ids_set, TenstorrentResetDevice::RESTORE_STATE);
 
     for (const auto& tt_device : tt_devices) {
-        refclk_current.emplace_back(tt_device->get_refclk_counter());
+        refclk_current.emplace_back(tt_device->get_refclk_counter(get_selected_noc_id()));
     }
 
     for (int i = 0; i < refclk_values_old.size(); i++) {

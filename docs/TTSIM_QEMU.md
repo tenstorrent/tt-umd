@@ -19,10 +19,11 @@ run-in-ttsim-vm --lib <libttsim.so> --bar4-size <size> -- <command> [args...]
 ```
 
 `--bar4-size` is the chip's BAR4 size: `32M` for Wormhole, `32G` for Blackhole and Quasar.
-The Quasar model's own BAR4 is 512 GiB, but that collides with tt-kmd's mmap layout: tt-kmd serves an
-uncached BAR4 mapping from offset `4<<36` for the BAR's whole length, so a BAR4 over 64 GiB overlaps the
-write-combined BAR4 mapping at `5<<36`, and one over 128 GiB the TLB windows at `6<<36`. A TLB mmap that
-lands in BAR4 aborts the model with `tlb_in: entry=336` -- an entry at or above 320 is the tell.
+The Quasar model's own BAR4 is 512 GiB, but tt-kmd's mmap decode breaks for any BAR4 over 64 GiB
+([tt-kmd#364](https://github.com/tenstorrent/tt-kmd/issues/364)): each mapping gets a fixed 64 GiB offset
+slot, yet BAR4 is matched for its whole length, so TLB window mmaps and partial write-combined BAR4
+mmaps silently map the wrong part of BAR4. A TLB mmap that lands in BAR4 aborts the model with
+`tlb_in: entry=336` -- an entry at or above 320 is the tell.
 
 The runner gives the guest a fixed 64 GiB 64-bit PCI hole, which holds a 32 GiB BAR4 next to the other
 BARs at their natural alignment. A BAR4 over 32 GiB needs a bigger hole and a wider guest physical
@@ -45,6 +46,9 @@ docker run --rm -v "$PWD:$PWD" -w "$PWD" ghcr.io/tenstorrent/tt-umd/tt-umd-ci-tt
 ```
 
 Use `libttsim_bh.so` with `--bar4-size 32G` for a P150.
+
+CI tests against the ttsim release named in `.github/ttsim-version`; change the tag there to move to
+another release.
 
 CI runs `api_tests`, `unit_tests`, `unified_tests` and `test_pcie_device` on an N150 and a P150,
 filtered to the tests that pass in the VM; the workflow gives each excluded group its reason. Some

@@ -32,6 +32,7 @@
 #include <utility>
 #include <vector>
 
+#include "pcie/device_order_barrier.hpp"
 #include "pcie/power_state.hpp"
 #include "pcie/sysfs.hpp"
 #include "tt-kmd-lib/pci_ids.h"
@@ -40,7 +41,6 @@
 #include "tt-umd-utils/internal/string_utils.hpp"
 #include "tt-umd-utils/internal/tracy.hpp"
 #include "tt-umd/arch/architecture_tlbs.hpp"
-#include "tt-umd/driver_atomics.hpp"
 #include "tt-umd/pcie/silicon_tlb_handle.hpp"
 #include "tt-umd/types/arch.hpp"
 #include "tt-umd/utils/error.hpp"
@@ -919,11 +919,11 @@ void PCIDevice::configure_tlb(
 
     // The window may be mapped write-combined, which a weakly ordered host does not order against these uncached
     // registers. Accesses already made through the window must reach its old target, and later ones its new target.
-    tt_driver_atomics::device_order_barrier();
+    device_order_barrier();
     for (size_t i = 0; i < num_config_words; i++) {
         tlb_reg_ptr[i] = config_words[i];
     }
-    tt_driver_atomics::device_order_barrier();
+    device_order_barrier();
 
     // MMIO writes are posted, so read the low 64 bits back to prove the mapping is live before
     // anything uses it. Costs a PCIe round trip, hence opt-in.

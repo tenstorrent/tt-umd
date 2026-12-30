@@ -10,9 +10,9 @@
 #include <cstring>
 #include <functional>
 
+#include "pcie/device_order_barrier.hpp"
 #include "pcie/memcpy_timing_recorder.hpp"
 #include "tt-umd-utils/op_timeout_guard.hpp"
-#include "tt-umd/driver_atomics.hpp"
 #include "tt-umd/utils/error.hpp"
 #include "tt-umd/utils/mmio_timeout_config.hpp"
 
@@ -333,7 +333,7 @@ void memcpy_to_device(volatile void* dest, const void* src, std::size_t size, co
     // Order the whole copy before anything the caller writes next, such as a doorbell through an
     // uncached mapping. A C++ release fence is not enough: it is DMB ISH on AArch64, and the
     // device is outside the inner shareable domain.
-    tt_driver_atomics::device_order_barrier();
+    device_order_barrier();
 }
 
 void memcpy_from_device(

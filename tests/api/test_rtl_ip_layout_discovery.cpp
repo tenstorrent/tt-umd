@@ -42,6 +42,17 @@ using tt::umd::test_utils::MockRemote;
 using tt::umd::test_utils::simulation_discovery_options;
 using tt::umd::test_utils::SimulatorLayout;
 
+// Two sockets pinned to one port cannot both listen. A thousand draws make a repeat all but certain if the helper hands
+// out whatever port the kernel offers.
+TEST(FreeLocalPortTest, NeverRepeatsAPort) {
+    std::set<int> ports;
+    for (int draw = 0; draw < 1000; draw++) {
+        ports.insert(test_utils::free_local_port());
+    }
+
+    EXPECT_EQ(ports.size(), 1000u);
+}
+
 // A build whose layout has two devices on IP blocks of their own, each on its own socket and with its own SoC
 // descriptor: device 0 is quasar_simulation_1x3.yaml (1 Tensix core), device 1 quasar_simulation_2x3.yaml (2 Tensix
 // cores). The build's own soc_descriptor.yaml, quasar_simulation_9x4.yaml, has 32, so a device built from it rather

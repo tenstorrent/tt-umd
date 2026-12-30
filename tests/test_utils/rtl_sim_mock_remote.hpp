@@ -18,6 +18,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <set>
 #include <string>
 #include <thread>
 #include <vector>
@@ -26,20 +27,30 @@
 
 namespace tt::umd::test_utils {
 
-// A local port nothing listens on, to pin an RTL simulation socket to (NNG_SOCKET_LOCAL_PORT_<name>).
+// A local port nothing listens on, to pin an RTL simulation socket to (NNG_SOCKET_LOCAL_PORT_<name>). Every call in a
+// process returns a different port.
 inline int free_local_port() {
-    const int sock = ::socket(AF_INET, SOCK_STREAM, 0);
-    sockaddr_in addr{};
-    addr.sin_family = AF_INET;
-    // Checked on every interface, since that is where a host without TT_SIMULATOR_LOCALHOST listens.
-    addr.sin_addr.s_addr = htonl(INADDR_ANY);
-    addr.sin_port = 0;
-    socklen_t len = sizeof(addr);
-    const bool ok = ::bind(sock, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == 0 &&
-                    ::getsockname(sock, reinterpret_cast<sockaddr*>(&addr), &len) == 0;
-    ::close(sock);
-    EXPECT_TRUE(ok) << "could not reserve a local port";
-    return ntohs(addr.sin_port);
+    // A returned port is free again, so the kernel may offer it to a later call before its user listens on it.
+    static std::set<int> handed_out;
+    for (int attempt = 0; attempt < 1000; attempt++) {
+        const int sock = ::socket(AF_INET, SOCK_STREAM, 0);
+        sockaddr_in addr{};
+        addr.sin_family = AF_INET;
+        // Checked on every interface, since that is where a host without TT_SIMULATOR_LOCALHOST listens.
+        addr.sin_addr.s_addr = htonl(INADDR_ANY);
+        addr.sin_port = 0;
+        socklen_t len = sizeof(addr);
+        const bool ok = ::bind(sock, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == 0 &&
+                        ::getsockname(sock, reinterpret_cast<sockaddr*>(&addr), &len) == 0;
+        ::close(sock);
+        EXPECT_TRUE(ok) << "could not reserve a local port";
+        const int port = ntohs(addr.sin_port);
+        if (!ok || handed_out.insert(port).second) {
+            return port;
+        }
+    }
+    ADD_FAILURE() << "no local port left that this process has not been given yet";
+    return 0;
 }
 
 // What MockRemote answers a read of the word at @p addr on core (@p x, @p y): unique per core and word, so a response

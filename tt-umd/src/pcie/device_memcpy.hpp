@@ -30,11 +30,13 @@ namespace tt::umd {
  * written as individual byte-wide PCIe transactions (the Blackhole PCIe controller supports
  * sub-DWORD writes natively, so no read-modify-write is required).
  *
- * Each TLB-touching op is bounded by a per-op timeout (MmioTimeoutConfig::get_op_timeout). The optional
- * on_timeout callback is consulted only on an overrun: returning true marks the op a false alarm (healthy
- * device) and the transfer continues; returning false — or omitting the callback — confirms the overrun
- * and aborts with tt::umd::error::DeviceTimeoutError. on_timeout must not re-enter this path: it must not
- * re-take the I/O lock, and any device probe it issues must go through an independent window.
+ * Transfers are bounded by a per-op timeout (MmioTimeoutConfig::get_op_timeout), where an op is a small group
+ * of consecutive stores: a stall is reported once the group it hit completes. Writes are posted, so a transfer
+ * to a hung NOC can complete without stalling and return normally; success does not mean that the data arrived.
+ * The optional on_timeout callback is consulted only on an overrun: returning true marks the op a false alarm (healthy
+ * device) and the transfer continues; returning false — or omitting the callback — confirms the overrun and aborts with
+ * tt::umd::error::DeviceTimeoutError. on_timeout must not re-enter this path: it must not re-take the I/O lock, and any
+ * device probe it issues must go through an independent window.
  */
 void memcpy_to_device(
     volatile void* dest, const void* src, std::size_t size, const std::function<bool()>& on_timeout = {});
@@ -55,6 +57,19 @@ void memcpy_to_device(
  */
 void memcpy_from_device(
     void* dest, const volatile void* src, std::size_t size, const std::function<bool()>& on_timeout = {});
+
+/**
+ * Writes word_count 32-bit words to consecutive device addresses, in order, each as one 4-byte store.
+ *
+ * For targets that require 4-byte accesses, where memcpy_to_device may use wider ones. dest must be 4-byte
+ * aligned. The timeout budget applies to groups of consecutive stores rather than to each store; the
+ * on_timeout contract matches memcpy_to_device.
+ */
+void write_words_to_device(
+    volatile std::uint32_t* dest,
+    const std::uint32_t* src,
+    std::size_t word_count,
+    const std::function<bool()>& on_timeout = {});
 
 /**
  * Single-DWORD/word scalar transfers to/from TLB-mapped device memory. Each carries the same optional

@@ -70,9 +70,10 @@ public:
     void write_register(uint64_t offset, const void* data, size_t size);
     void read_register(uint64_t offset, void* data, size_t size);
 
-    // Wires the per-op MMIO timeout: on a single-op overrun hang_check is consulted for the window's
-    // currently configured NOC. Returning true means that NOC is hung (the transfer aborts with
-    // DeviceTimeoutError); false means it is healthy (a slow-but-completing op is not a false positive).
+    // Wires the per-op MMIO timeout, where an op is a single access or a small group of consecutive ones:
+    // on an op overrun hang_check is consulted for the window's currently configured NOC. Returning true
+    // means that NOC is hung (the transfer aborts with DeviceTimeoutError); false means it is healthy
+    // (a slow-but-completing op is not a false positive).
     // When empty (the default), overruns are treated as false alarms and never abort on time alone.
     void set_io_timeout_hang_check(const std::function<bool(NocId)>& hang_check);
 
@@ -123,8 +124,6 @@ private:
     static void memcpy_to_device(
         void* dest, const void* src, std::size_t num_bytes, const std::function<bool()>& on_timeout);
 
-    void write_regs(
-        volatile uint32_t* dest, const uint32_t* src, size_t word_len, const std::function<bool()>& on_timeout);
     void read_regs(void* src_reg, size_t word_len, void* data, const std::function<bool()>& on_timeout);
 
     template <typename Func, typename... Args>

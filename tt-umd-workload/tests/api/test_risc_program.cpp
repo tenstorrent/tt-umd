@@ -7,8 +7,10 @@
 #include <gtest/gtest.h>
 
 #include <array>
+#include <chrono>
 #include <cstdint>
 #include <cstring>
+#include <functional>
 #include <iterator>
 #include <memory>
 #include <numeric>
@@ -23,6 +25,7 @@
 #include "test_utils/setup_risc_cores.hpp"
 #include "tests/test_utils/device_test_utils.hpp"
 #include "tests/test_utils/test_api_common.hpp"
+#include "tt-umd-utils/internal/polling.hpp"
 #include "tt-umd-workload/cluster.hpp"
 #include "tt-umd/arch/architecture_implementation.hpp"
 #include "tt-umd/cluster_descriptor.hpp"
@@ -36,17 +39,60 @@
 
 using namespace tt::umd;
 
+namespace {
+
+// A released RISC runs asynchronously to the host, so its effects are polled for rather than read once.
+constexpr auto RISC_PROGRESS_TIMEOUT = std::chrono::seconds(10);
+
+// Reads the word at address until done(value) holds or the timeout expires. The read is part of every check because
+// in-process TTSim advances its clock on NOC reads, not with wall time.
+bool poll_word_until(
+    Cluster& cluster,
+    ChipId chip_id,
+    const CoreCoord& core,
+    uint64_t address,
+    const std::function<bool(uint32_t)>& done) {
+    return utils::poll_until(
+        [&]() {
+            uint32_t value = 0;
+            cluster.read_from_device(&value, chip_id, core, address, sizeof(value));
+            return done(value);
+        },
+        RISC_PROGRESS_TIMEOUT,
+        /*busy_poll_window=*/std::chrono::milliseconds(1),
+        /*poll_interval=*/std::chrono::microseconds(100));
+}
+
+bool wait_for_value(Cluster& cluster, ChipId chip_id, const CoreCoord& core, uint64_t address, uint32_t expected) {
+    return poll_word_until(cluster, chip_id, core, address, [expected](uint32_t value) { return value == expected; });
+}
+
+bool counter_advances(Cluster& cluster, ChipId chip_id, const CoreCoord& core, uint64_t counter_address) {
+    uint32_t first_value = 0;
+    cluster.read_from_device(&first_value, chip_id, core, counter_address, sizeof(first_value));
+    return poll_word_until(
+        cluster, chip_id, core, counter_address, [first_value](uint32_t value) { return value != first_value; });
+}
+
+bool has_tensix_brisc(Cluster& cluster) {
+    const tt::ARCH arch = cluster.get_tt_device(0)->get_arch();
+    return arch == tt::ARCH::WORMHOLE_B0 || arch == tt::ARCH::BLACKHOLE;
+}
+
+}  // namespace
+
 // This test uses the machine instructions from the header file assembly_programs_for_tests.hpp. How to generate
 // this program is explained in the GENERATE_ASSEMBLY_FOR_TESTS.md file.
 TEST(TestRiscProgram, DeassertResetBrisc) {
     // The test has large transfers to remote chip, so system memory significantly speeds up the test.
     std::unique_ptr<Cluster> cluster = test_utils::make_default_test_cluster(ClusterOptions{}, /*needs_sysmem=*/true);
+    if (!has_tensix_brisc(*cluster)) {
+        GTEST_SKIP() << "The BRISC programs are Wormhole and Blackhole machine code.";
+    }
 
     constexpr uint32_t a_variable_value = 0x87654000;
     constexpr uint64_t a_variable_address = 0x10000;
     constexpr uint64_t brisc_code_address = 0x20;
-
-    uint32_t readback = 0;
 
     auto tensix_l1_size = cluster->get_soc_descriptor(0).get_worker_l1_size();
 
@@ -82,9 +128,7 @@ TEST(TestRiscProgram, DeassertResetBrisc) {
 
             cluster->l1_membar(chip_id, {tensix_core});
 
-            cluster->read_from_device(&readback, chip_id, tensix_core, a_variable_address, sizeof(readback));
-
-            EXPECT_EQ(a_variable_value, readback)
+            EXPECT_TRUE(wait_for_value(*cluster, chip_id, tensix_core, a_variable_address, a_variable_value))
                 << "chip_id: " << chip_id << ", x: " << tensix_core.x << ", y: " << tensix_core.y << "\n";
         }
     }
@@ -93,6 +137,9 @@ TEST(TestRiscProgram, DeassertResetBrisc) {
 TEST(TestRiscProgram, DeassertResetWithCounterBrisc) {
     // The test has large transfers to remote chip, so system memory significantly speeds up the test.
     std::unique_ptr<Cluster> cluster = test_utils::make_default_test_cluster(ClusterOptions{}, /*needs_sysmem=*/true);
+    if (!has_tensix_brisc(*cluster)) {
+        GTEST_SKIP() << "The BRISC programs are Wormhole and Blackhole machine code.";
+    }
 
     // TODO: remove this check when it is figured out what is happening with Blackhole version of this test.
     if (cluster->get_tt_device(0)->get_arch() == tt::ARCH::BLACKHOLE) {
@@ -133,15 +180,8 @@ TEST(TestRiscProgram, DeassertResetWithCounterBrisc) {
 
             cluster->deassert_risc_reset(chip_id, tensix_core, RiscType::BRISC);
 
-            cluster->read_from_device(
-                &first_readback_value, chip_id, tensix_core, counter_address, sizeof(first_readback_value));
-
-            cluster->read_from_device(
-                &second_readback_value, chip_id, tensix_core, counter_address, sizeof(second_readback_value));
-
-            // Since we expect BRISC to work and constantly increment counter in L1, we expect values to be different on
-            // two reads from device
-            EXPECT_NE(second_readback_value, first_readback_value);
+            // A running BRISC keeps incrementing the counter in L1.
+            EXPECT_TRUE(counter_advances(*cluster, chip_id, tensix_core, counter_address));
 
             cluster->l1_membar(chip_id, {tensix_core});
 
@@ -176,7 +216,7 @@ TEST_P(ClusterAssertDeassertRiscsTest, TriscNcriscAssertDeassertTest) {
     }
 
     auto get_brisc_configuration_program_for_chip = [](Cluster* cluster,
-                                                       ChipId chip_id) -> std::optional<std::array<uint32_t, 14>> {
+                                                       ChipId chip_id) -> std::optional<std::array<uint32_t, 17>> {
         switch (cluster->get_cluster_description()->get_arch(chip_id)) {
             case tt::ARCH::WORMHOLE_B0:
                 return std::make_optional(wh_brisc_configuration_program);
@@ -238,6 +278,10 @@ TEST_P(ClusterAssertDeassertRiscsTest, TriscNcriscAssertDeassertTest) {
 
             cluster->deassert_risc_reset(chip_id, tensix_core, RiscType::BRISC);
 
+            // Releasing the other RISCs before BRISC has set their reset PCs would start them in zeroed L1.
+            ASSERT_TRUE(wait_for_value(*cluster, chip_id, tensix_core, BRISC_CONFIGURATION_DONE_ADDRESS, 1))
+                << "BRISC did not finish configuring the reset PCs on " << tensix_core.str();
+
             for (const auto& configuration_of_risc_core : configurations_of_risc_cores) {
                 auto& [code_address, counter_address, code_program, risc_core] = configuration_of_risc_core;
                 risc_cores = risc_cores | risc_core;
@@ -253,13 +297,7 @@ TEST_P(ClusterAssertDeassertRiscsTest, TriscNcriscAssertDeassertTest) {
             for (const auto& configuration_of_risc_core : configurations_of_risc_cores) {
                 auto& [code_address, counter_address, code_program, risc_core] = configuration_of_risc_core;
 
-                cluster->read_from_device(
-                    &first_readback_value, chip_id, tensix_core, counter_address, sizeof(first_readback_value));
-
-                cluster->read_from_device(
-                    &second_readback_value, chip_id, tensix_core, counter_address, sizeof(second_readback_value));
-
-                EXPECT_NE(first_readback_value, second_readback_value);
+                EXPECT_TRUE(counter_advances(*cluster, chip_id, tensix_core, counter_address)) << risc_core;
             }
 
             cluster->l1_membar(chip_id, {tensix_core});
@@ -416,16 +454,17 @@ TEST(TestRiscProgram, ClusterDestructorClosesDevice) {
         << "Tensix RISCs still out of reset after the Cluster was destroyed";
 }
 
-// Basic write/read loopback on the first TENSIX core followed by assert/deassert
-// of a variety of RiscType masks (ALL_TENSIX, ALL_NEO_DMS, BRISC, custom DM bitmask).
-// Sim-only: silicon liveness validation would require an arch-specific RISC program;
-// this only confirms the API accepts the masks without throwing.
+// On simulated Quasar: write/read loopback on the first Tensix core, then assert/deassert ALL_NEO_DMS and a
+// custom DM mask. Checks only that the masks are accepted, not that the released DMs run anything.
 TEST(TestRiscProgram, SimpleApiTest) {
     if (!is_simulation_test()) {
         GTEST_SKIP() << "SimpleApiTest is currently sim-only.";
     }
 
     std::unique_ptr<Cluster> cluster = test_utils::make_default_test_cluster();
+    if (cluster->get_tt_device(0)->get_arch() != tt::ARCH::QUASAR) {
+        GTEST_SKIP() << "SimpleApiTest releases NEO data movement cores, which only Quasar has.";
+    }
 
     for (auto chip_id : cluster->get_target_device_ids()) {
         const SocDescriptor& soc_desc = cluster->get_soc_descriptor(chip_id);
@@ -438,9 +477,7 @@ TEST(TestRiscProgram, SimpleApiTest) {
         cluster->read_from_device(rdata.data(), chip_id, core, 0x100, rdata.size() * sizeof(uint32_t));
         ASSERT_EQ(wdata, rdata);
 
-        cluster->assert_risc_reset(chip_id, core, RiscType::ALL_TENSIX);
         cluster->assert_risc_reset(chip_id, core, RiscType::ALL_NEO_DMS);
-        cluster->deassert_risc_reset(chip_id, core, RiscType::BRISC, /*staggered_start=*/true);
         cluster->deassert_risc_reset(chip_id, core, RiscType::ALL_NEO_DMS, /*staggered_start=*/true);
 
         const RiscType example_dm_cores = RiscType::DM0 | RiscType::DM1 | RiscType::DM7;

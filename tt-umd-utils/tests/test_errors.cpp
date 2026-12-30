@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-#include <fmt/base.h>
+#include <fmt/format.h>
 #include <gtest/gtest.h>
 
 #include <cstdint>

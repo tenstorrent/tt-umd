@@ -103,7 +103,22 @@ endif()
 # fmt : https://github.com/fmtlib/fmt
 ###################################################################################################################
 
-CPMAddPackage(NAME fmt GITHUB_REPOSITORY fmtlib/fmt GIT_TAG 11.1.4 SYSTEM YES FIND_PACKAGE_ARGUMENTS GLOBAL)
+CPMAddPackage(
+    NAME fmt
+    GITHUB_REPOSITORY fmtlib/fmt
+    GIT_TAG 11.1.4
+    SYSTEM YES
+    OPTIONS
+        "BUILD_SHARED_LIBS OFF"
+    FIND_PACKAGE_ARGUMENTS GLOBAL
+)
+
+# spdlog and tt-logger have to use the same fmt target as UMD.
+if(TT_UMD_FMT_HEADER_ONLY)
+    set(TT_UMD_SPDLOG_FMT_OPTION "SPDLOG_FMT_EXTERNAL_HO ON")
+else()
+    set(TT_UMD_SPDLOG_FMT_OPTION "SPDLOG_FMT_EXTERNAL ON")
+endif()
 
 ###################################################################################################################
 # nanobench (for microbenchmarks)
@@ -121,7 +136,7 @@ CPMAddPackage(
     SYSTEM YES
     OPTIONS
         "CMAKE_MESSAGE_LOG_LEVEL NOTICE"
-        "SPDLOG_FMT_EXTERNAL_HO ON"
+        "${TT_UMD_SPDLOG_FMT_OPTION}"
         "SPDLOG_INSTALL ON"
         "BUILD_SHARED_LIBS OFF"
     FIND_PACKAGE_ARGUMENTS GLOBAL
@@ -134,7 +149,11 @@ CPMAddPackage(
     NAME tt-logger
     GITHUB_REPOSITORY tenstorrent/tt-logger
     VERSION 1.1.8
+    GIT_TAG
+        c67268988f6577890dcceff41fcafc1d22573ab4 # tenstorrent/tt-logger#33, not released yet
     SYSTEM YES
+    OPTIONS
+        "TT_LOGGER_FMT_HEADER_ONLY ${TT_UMD_FMT_HEADER_ONLY}"
     FIND_PACKAGE_ARGUMENTS GLOBAL
 )
 

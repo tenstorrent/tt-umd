@@ -13,7 +13,7 @@ target_link_libraries(
     PRIVATE
         umd::tt-umd
         gtest
-        fmt::fmt-header-only
+        ${TT_UMD_FMT_TARGET}
         nanobench
 )
 target_include_directories(

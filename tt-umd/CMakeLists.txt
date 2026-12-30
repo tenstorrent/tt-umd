@@ -354,7 +354,7 @@ target_include_directories(
 target_link_libraries(
     tt-umd-base
     PUBLIC
-        fmt::fmt-header-only
+        ${TT_UMD_FMT_TARGET}
     PRIVATE
         hwloc
         rt

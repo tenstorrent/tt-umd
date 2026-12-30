@@ -18,7 +18,7 @@ target_include_directories(
 target_link_libraries(
     tt-umd-utils
     PUBLIC
-        fmt::fmt-header-only
+        ${TT_UMD_FMT_TARGET}
     PRIVATE
         rt
         tt-logger::tt-logger
@@ -37,7 +37,7 @@ target_include_directories(
 target_link_libraries(
     tt-umd-utils-internal
     INTERFACE
-        fmt::fmt-header-only
+        ${TT_UMD_FMT_TARGET}
         tt-logger::tt-logger
 )
 

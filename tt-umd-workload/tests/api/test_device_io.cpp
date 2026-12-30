@@ -280,14 +280,13 @@ TEST_F(TestDeviceIOFixture, TestDmaMulticastWrite) {
     }
 }
 
-// A multicast to the Tensix rectangle from logical (0,0) to (1,1) writes all four of its cores, and none of the Tensix
-// cores just past it in x, in y, or on both axes.
-TEST_F(TestDeviceIOFixture, MulticastWriteSubRectangle) {
-    std::unique_ptr<Cluster> cluster = test_utils::make_default_test_cluster();
-    test_utils::safe_test_cluster_start(cluster.get());
-    const ChipId chip = *cluster->get_target_device_ids().begin();
-    TTDevice* tt_device = cluster->get_chip(chip)->get_tt_device();
-    const SocDescriptor& soc = cluster->get_soc_descriptor(chip);
+// Multicasts over noc from logical Tensix core start to logical Tensix core end, which must be opposite corners of the
+// rectangle (0,0)-(1,1) in the order that NOC needs. Checks that all four of its cores are written, and none of the
+// Tensix cores just past it in x, in y, or on both axes, which a multicast that wraps around the grid would reach.
+static void check_multicast_to_sub_rectangle(Cluster& cluster, NocId noc, tt_xy_pair start, tt_xy_pair end) {
+    const ChipId chip = *cluster.get_target_mmio_device_ids().begin();
+    TTDevice* tt_device = cluster.get_chip(chip)->get_tt_device();
+    const SocDescriptor& soc = cluster.get_soc_descriptor(chip);
 
     auto tensix = [&soc](size_t x, size_t y) {
         return soc.translate_coord_to(CoreCoord(x, y, CoreType::TENSIX, CoordSystem::LOGICAL), CoordSystem::TRANSLATED);
@@ -300,26 +299,44 @@ TEST_F(TestDeviceIOFixture, MulticastWriteSubRectangle) {
     const std::vector<uint32_t> data = {0xCAFE0001, 0xCAFE0002, 0xCAFE0003, 0xCAFE0004};
     const size_t size = data.size() * sizeof(uint32_t);
 
+    // Clearing and reading back use the multicast's NOC, as accesses on different NOCs are not ordered.
     for (const CoreCoord& core : inside) {
-        tt_device->write_data(zeros.data(), core, address, size);
+        tt_device->write_data(zeros.data(), core, address, size, noc);
     }
     for (const CoreCoord& core : outside) {
-        tt_device->write_data(zeros.data(), core, address, size);
+        tt_device->write_data(zeros.data(), core, address, size, noc);
     }
-    tt_device->wait_for_non_mmio_flush();
 
-    tt_device->write_to_core_range(data.data(), size, tensix(0, 0), tensix(1, 1), address);
-    tt_device->wait_for_non_mmio_flush();
+    tt_device->write_to_core_range(data.data(), size, tensix(start.x, start.y), tensix(end.x, end.y), address, noc);
 
     std::vector<uint32_t> readback(4);
     for (const CoreCoord& core : inside) {
-        tt_device->read_data(readback.data(), core, address, size);
+        tt_device->read_data(readback.data(), core, address, size, noc);
         EXPECT_EQ(readback, data) << "Tensix core " << core.str() << " inside the rectangle was not written.";
     }
     for (const CoreCoord& core : outside) {
-        tt_device->read_data(readback.data(), core, address, size);
+        tt_device->read_data(readback.data(), core, address, size, noc);
         EXPECT_EQ(readback, zeros) << "Tensix core " << core.str() << " outside the rectangle was written.";
     }
+}
+
+// NOC0 multicasts from the top-left corner to the bottom-right one.
+TEST_F(TestDeviceIOFixture, MulticastWriteSubRectangle) {
+    std::unique_ptr<Cluster> cluster = test_utils::make_default_test_cluster();
+    test_utils::safe_test_cluster_start(cluster.get());
+
+    check_multicast_to_sub_rectangle(*cluster, NocId::NOC0, {0, 0}, {1, 1});
+}
+
+// NOC1 runs the other way, so it multicasts from the bottom-right corner to the top-left one.
+TEST_F(TestDeviceIOFixture, MulticastWriteSubRectangleNoc1) {
+    std::unique_ptr<Cluster> cluster = test_utils::make_default_test_cluster();
+    if (cluster->get_soc_descriptor(0).get_arch() == tt::ARCH::QUASAR) {
+        GTEST_SKIP() << "Quasar has no NOC1.";
+    }
+    test_utils::safe_test_cluster_start(cluster.get());
+
+    check_multicast_to_sub_rectangle(*cluster, NocId::NOC1, {1, 1}, {0, 0});
 }
 
 // A multicast to the whole Tensix grid leaves every DRAM and ETH core untouched, including those inside its span.

@@ -160,6 +160,50 @@ TEST_F(TTSimDeviceFixture, CreateIoWindowWithSnoopThrows) {
         tt_device->create_io_window({.core_start = core, .addr = 0x300, .flags = WindowFlags::Snoop}, {.size = 4096}));
 }
 
+// TTSim ends the process with UndefinedBehavior on a multicast rectangle outside its contract, so
+// these run as death tests. The threadsafe style re-runs the test in a fresh process that opens its
+// own simulator, instead of forking the parent's live one.
+class TTSimMulticastRectangleDeathTest : public TTSimDeviceFixtureBase {
+protected:
+    void SetUp() override {
+        GTEST_FLAG_SET(death_test_style, "threadsafe");
+        TTSimDeviceFixtureBase::SetUp();
+        if (IsSkipped()) {
+            return;
+        }
+        if (tt_device->get_soc_descriptor().get_arch() == tt::ARCH::QUASAR) {
+            GTEST_SKIP() << "Quasar multicast is sent as unicast writes, so it never reaches TTSim's rectangle checks.";
+        }
+    }
+
+    CoreCoord translated(size_t x, size_t y, CoreType type) const {
+        return tt_device->get_soc_descriptor().translate_coord_to(
+            CoreCoord(x, y, type, CoordSystem::LOGICAL), CoordSystem::TRANSLATED);
+    }
+
+    void write_to_core_range(const CoreCoord& start, const CoreCoord& end) {
+        const uint32_t data = 0xCAFEF00D;
+        tt_device->write_to_core_range(&data, sizeof(data), start, end, 0x100);
+    }
+};
+
+// TTSim rejects a rectangle whose start lies past its end.
+TEST_F(TTSimMulticastRectangleDeathTest, InvertedRectangleAborts) {
+    EXPECT_EXIT(
+        write_to_core_range(translated(1, 1, CoreType::TENSIX), translated(0, 0, CoreType::TENSIX)),
+        ::testing::ExitedWithCode(1),
+        "UndefinedBehavior: .*multicast start .* past end");
+}
+
+// TTSim rejects a rectangle that reaches past the Tensix grid, such as one on a DRAM core.
+TEST_F(TTSimMulticastRectangleDeathTest, RectangleOutsideTensixGridAborts) {
+    const CoreCoord dram = translated(0, 0, CoreType::DRAM);
+    EXPECT_EXIT(
+        write_to_core_range(dram, dram),
+        ::testing::ExitedWithCode(1),
+        "UndefinedBehavior: .*multicast rectangle not within Tensix grid");
+}
+
 // The simulator has no ordering to give up, so every ordering is accepted.
 class TTSimIoWindowOrdering : public TTSimDeviceFixtureBase, public ::testing::WithParamInterface<IoOrdering> {};
 

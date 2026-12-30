@@ -451,8 +451,11 @@ void bind_tt_device(nb::module_ &m) {
             nb::arg("noc_id") = NocId::DEFAULT_NOC,
             nb::sig("def write_to_core_range(self, start_x: int, start_y: int, end_x: int, end_y: int, addr: int, "
                     "data: bytes | bytearray | memoryview, noc_id: NocId = ...) -> None"),
-            "Multicast data to every core in the rectangle [start, end] at the specified address. Cores are in "
-            "translated coordinates, and the device needs NOC translation enabled.")
+            "Multicast data to every Tensix core in the inclusive rectangle [start, end] at the specified address. "
+            "Cores are in translated coordinates, and the device needs NOC translation enabled. Both corners must be "
+            "Tensix cores: start is the top-left corner on NOC0 and the bottom-right one on NOC1, end the opposite "
+            "corner. Any other rectangle is undefined behaviour. The NOC is the one selected with set_thread_noc_id(); "
+            "noc_id is not honored yet.")
         .def(
             "write_to_core_range",
             [](TTDevice &self, uint64_t addr, nb::handle data, [[maybe_unused]] NocId noc_id) -> void {

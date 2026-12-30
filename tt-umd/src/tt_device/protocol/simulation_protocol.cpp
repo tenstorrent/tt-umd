@@ -5,6 +5,7 @@
 #include "tt_device/protocol/simulation_protocol.hpp"
 
 #include <fmt/format.h>
+#include <unistd.h>
 
 #include <cstdint>
 #include <cstring>
@@ -101,7 +102,17 @@ bool SimulationProtocol::write_to_core_range(
     return false;
 }
 
-int SimulationProtocol::get_mmio_id() { return -1; }
+int SimulationProtocol::get_mmio_id() { return mmio_id_; }
+
+void SimulationProtocol::resolve_mmio_id(int chip_id) { mmio_id_ = process_local_mmio_id(chip_id); }
+
+/* static */ int SimulationProtocol::process_local_mmio_id(int chip_id) {
+    UMD_ASSERT(
+        chip_id >= 0 && chip_id < 32,
+        error::RuntimeError,
+        fmt::format("A simulated chip id has to fit the 5 bits it takes in a communication id; got {}.", chip_id));
+    return (static_cast<int>(getpid()) << 5) | chip_id;
+}
 
 bool SimulationProtocol::uses_cached_tlb_window() {
     return cached_tlb_window_ != nullptr && should_use_cached_tlb_window();

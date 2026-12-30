@@ -145,10 +145,12 @@ tt_xy_pair smn_target(
 }
 }  // namespace
 
-RtlSimProtocol::RtlSimProtocol(const std::filesystem::path& simulator_directory, const SocDescriptor& soc_descriptor) :
+RtlSimProtocol::RtlSimProtocol(
+    const std::filesystem::path& simulator_directory, const SocDescriptor& soc_descriptor, ChipId chip_id) :
     RtlSimProtocol(
         simulator_directory,
         soc_descriptor,
+        chip_id,
         std::nullopt,
         std::nullopt,
         std::make_unique<RtlSimCommunicator>(simulator_directory)) {}
@@ -157,24 +159,33 @@ RtlSimProtocol::RtlSimProtocol(
     const std::shared_ptr<RtlSimSession>& session,
     const RtlSimDeviceAccess& layout_device,
     const std::filesystem::path& simulator_directory,
-    const SocDescriptor& soc_descriptor) :
+    const SocDescriptor& soc_descriptor,
+    ChipId chip_id) :
     RtlSimProtocol(
         RtlSimSocket(session, io_access_point(layout_device).host_access),
         layout_device,
         simulator_directory,
-        soc_descriptor) {}
+        soc_descriptor,
+        chip_id) {}
 
 RtlSimProtocol::RtlSimProtocol(
     const RtlSimSocket& socket,
     const RtlSimDeviceAccess& layout_device,
     const std::filesystem::path& simulator_directory,
-    const SocDescriptor& soc_descriptor) :
+    const SocDescriptor& soc_descriptor,
+    ChipId chip_id) :
     RtlSimProtocol(
-        simulator_directory, soc_descriptor, socket, layout_device, std::make_unique<RtlSimCommunicator>(socket)) {}
+        simulator_directory,
+        soc_descriptor,
+        chip_id,
+        socket,
+        layout_device,
+        std::make_unique<RtlSimCommunicator>(socket)) {}
 
 RtlSimProtocol::RtlSimProtocol(
     const std::filesystem::path& simulator_directory,
     const SocDescriptor& soc_descriptor,
+    ChipId chip_id,
     std::optional<RtlSimSocket> socket,
     std::optional<RtlSimDeviceAccess> layout_device,
     std::unique_ptr<RtlSimCommunicator> communicator) :
@@ -182,6 +193,7 @@ RtlSimProtocol::RtlSimProtocol(
     soc_descriptor_(soc_descriptor),
     session_socket_(std::move(socket)),
     communicator_(std::move(communicator)),
+    chip_id_(chip_id),
     layout_device_(std::move(layout_device)) {
     setup_noc_address_resolver();
     // Host/local mode: the lifecycle drives the in-process RTL backend (the communicator).
@@ -379,6 +391,10 @@ void RtlSimProtocol::initialize_backend() {
 
     init_tlb_allocator(/*bar0_base=*/0, /*bar4_base=*/0);
     setup_cached_tlb_window();
+
+    // Only this process serves the simulator this device talks to, so the id its cross-process locks
+    // are named after has to be unique to this process.
+    resolve_mmio_id(chip_id_);
 }
 
 std::unique_ptr<IoWindow> RtlSimProtocol::create_tlb_window(int tlb_index, size_t size, TlbMapping mapping) {

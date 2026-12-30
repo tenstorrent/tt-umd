@@ -544,7 +544,7 @@ jobs:
         timeout-minutes: 4
         run: |
           tt-metal/tt_metal/third_party/umd/build/test/umd/api/api_tests \
-            --gtest_filter="RtlIpLayoutDiscovery.*:RtlOneChipDiscovery.*"
+            --gtest_filter="FreeLocalPortTest.*:RtlIpLayoutDiscovery.*:RtlOneChipDiscovery.*"
 
       - name: Run UMD TTSimDeviceIOFixture on tt-sim quasar
         timeout-minutes: 1

@@ -113,9 +113,8 @@ private:
     // decodes the whole window, so a BAR offset is added to this base directly.
     uint64_t bar0_base();
 
-    // TTSim's simulated-iATU programming, used by its own sysmem setup: iATU register writes via BAR2, the silicon
-    // way. The simulator decodes these into its iATU model and honors them at DMA egress, so the chip's DMA resolves to
-    // this chip's distinct host base (configured as the region target) purely by address.
+    // Program one outbound iATU region of this chip so its NOC-to-host traffic reaches this chip's host base (the
+    // region target) by address alone. Used by this backend's sysmem setup.
     void configure_iatu_region(size_t region, uint64_t target, size_t region_size);
     void configure_iatu_region_at(size_t region, uint64_t base, uint64_t target, size_t region_size);
 

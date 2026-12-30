@@ -26,8 +26,10 @@
 #include "tt-umd/arch/wormhole_implementation.hpp"
 #include "tt-umd/soc_descriptor.hpp"
 #include "tt-umd/tt_device/ethernet_broadcast.hpp"
+#include "tt-umd/tt_device/protocol/pcie_interface.hpp"
 #include "tt-umd/tt_device/tt_device.hpp"
 #include "tt-umd/types/cluster_descriptor_types.hpp"
+#include "tt-umd/types/communication_protocol.hpp"
 #include "tt-umd/types/core_coordinates.hpp"
 #include "tt-umd/types/wormhole_l1.hpp"
 #include "tt-umd/types/xy_pair.hpp"
@@ -122,7 +124,8 @@ TEST(ClusterWH, HarvestingRuntime) {
 
     for (auto chip_id : cluster.get_target_device_ids()) {
         std::uint32_t address = tt::umd::wormhole::NCRISC_FIRMWARE_BASE;
-        std::uint32_t dynamic_write_address = 0x40000000;
+        // L1 past the first 1 MiB, so the two addresses are not served by the same TLB window.
+        std::uint32_t dynamic_write_address = 0x100000;
         for (int loop = 0; loop < 100;
              loop++) {  // Write to each core a 100 times at different statically mapped addresses
             for (const CoreCoord& core : cluster.get_soc_descriptor(chip_id).get_cores(CoreType::TENSIX)) {
@@ -299,6 +302,7 @@ TEST(ClusterWH, MultiThreadedMemBar) {
     auto cluster_ptr = test_utils::make_default_test_cluster();
     Cluster& cluster = *cluster_ptr;
     set_barrier_params(cluster);
+    test_utils::safe_test_cluster_start(&cluster);
 
     std::vector<uint32_t> readback_membar_vec = {};
     for (const CoreCoord& core : cluster.get_soc_descriptor(0).get_cores(CoreType::TENSIX)) {
@@ -960,8 +964,13 @@ TEST(ClusterWH, LargeAddressTlb) {
     uint32_t value0 = 0;
     uint32_t value1 = 0;
 
+    TTDevice* tt_device = cluster.get_chip(0)->get_tt_device();
+    if (tt_device->get_communication_device_type() != IODeviceType::PCIe) {
+        GTEST_SKIP() << "ClusterWH.LargeAddressTlb skipped: chip 0 is not reached over PCIe, so it has no BAR0";
+    }
+
     // Read the scratch register via BAR0:
-    value0 = cluster.get_chip(0)->get_tt_device()->get_pcie_interface()->bar_read32(0x1ff30060);
+    value0 = tt_device->get_pcie_interface()->bar_read32(0x1ff30060);
 
     // Read the scratch register via a dynamically mapped TLB:
     cluster.read_from_device(&value1, 0, ARC_CORE, addr, sizeof(uint32_t));

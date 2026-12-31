@@ -22,7 +22,7 @@ GrendelTTDeviceModel::GrendelTTDeviceModel(
     architecture_impl_(create_architecture_implementation(tt::ARCH::QUASAR)),
     pci_device_(pci_device.get()),
     protocol_(std::make_unique<KmdProtocol>(std::move(pci_device), mmio_id)),
-    device_firmware_(std::make_unique<GrendelDeviceFirmware>()),
+    device_firmware_(std::make_unique<GrendelDeviceFirmware>(protocol_.get())),
     // The I/O chiplet's SMC: its firmware publishes the package's telemetry.
     telemetry_reader_(std::make_unique<QuasarSmcTelemetryReader>(protocol_.get(), keraunos::SMC_SPA_BASE)) {}
 

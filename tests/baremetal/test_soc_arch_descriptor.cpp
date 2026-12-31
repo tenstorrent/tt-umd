@@ -85,6 +85,14 @@ TEST(SocArchDescriptor, QuasarFromArch) {
     EXPECT_EQ(desc.get_dram_bank_size(), grendel::DRAM_BANK_SIZE);
 }
 
+// Quasar has no NOC1, so its descriptor carries no NOC0 to NOC1 tables.
+TEST(SocArchDescriptor, QuasarFromArchHasNoNoc1Mapping) {
+    auto desc = SocArchDescriptor(tt::ARCH::QUASAR);
+
+    EXPECT_TRUE(desc.get_noc0_x_to_noc1_x().empty());
+    EXPECT_TRUE(desc.get_noc0_y_to_noc1_y().empty());
+}
+
 // Test SocArchDescriptor creation from YAML for Wormhole.
 TEST(SocArchDescriptor, WormholeFromYaml) {
     auto desc = SocArchDescriptor(test_utils::get_soc_desc_path("wormhole_b0_8x10.yaml"));

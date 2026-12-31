@@ -126,3 +126,8 @@ TEST(TensixSoftResetLayout, ThrowsForAnArchitectureWithoutOne) {
 }
 
 }  // namespace
+
+TEST(RiscTypeToStringTest, IncludesNeo3Trisc3) {
+    EXPECT_EQ(RiscTypeToString(RiscType::NEO3_TRISC3), "NEO3_TRISC3");
+    EXPECT_EQ(RiscTypeToString(RiscType::NEO3_TRISC2 | RiscType::NEO3_TRISC3), "NEO3_TRISC2 | NEO3_TRISC3");
+}

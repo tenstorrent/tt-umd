@@ -43,7 +43,7 @@ bool BlackholeDmaTransfer::d2h_is_complete(const DmaBuffer& /*dma_buffer*/) {
 
 void BlackholeDmaTransfer::h2d_start(
     volatile uint8_t* bar2, DmaBuffer& dma_buffer, uint32_t dst, uint64_t src, size_t size) {
-    *reinterpret_cast<volatile uint32_t*>(dma_buffer.completion) = 0;
+    clear_dma_completion_flag(dma_buffer);
 
     auto write_reg = [&](uint32_t offset, uint32_t value) {
         *reinterpret_cast<volatile uint32_t*>(bar2 + offset) = value;

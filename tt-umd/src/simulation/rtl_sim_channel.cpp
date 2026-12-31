@@ -9,6 +9,7 @@
 #include <fmt/format.h>
 #include <nng/nng.h>
 
+#include <cstring>
 #include <exception>
 #include <tt-logger/tt-logger.hpp>
 #include <utility>
@@ -39,7 +40,81 @@ flatbuffers::FlatBufferBuilder create_message(
 
 }  // namespace
 
-RtlSimChannel::RtlSimChannel(SimulationHost &host) : host_(host) {}
+RtlSimChannel::CancellableRecv::CancellableRecv(SimulationHost &host) : host_(host) {
+    const int rv = nng_aio_alloc(&aio_, nullptr, nullptr);
+    UMD_ASSERT(rv == 0, error::RuntimeError, fmt::format("Failed to allocate NNG AIO: {}", nng_strerror(rv)));
+}
+
+RtlSimChannel::CancellableRecv::~CancellableRecv() {
+    if (aio_ != nullptr) {
+        nng_aio_stop(aio_);
+        nng_aio_free(aio_);
+    }
+}
+
+size_t RtlSimChannel::CancellableRecv::recv(void **data_ptr) {
+    *data_ptr = nullptr;
+    {
+        // Serialize submission against cancel() so a cancellation arriving between the cancelled_
+        // check and nng_recv_aio() cannot be missed.
+        std::lock_guard<std::mutex> lock(state_mutex_);
+        if (cancelled_) {
+            return 0;
+        }
+        nng_aio_set_timeout(aio_, NNG_DURATION_INFINITE);
+        nng_recv_aio(*host_.host_socket, aio_);
+    }
+
+    nng_aio_wait(aio_);
+
+    const int rv = nng_aio_result(aio_);
+    if (rv == NNG_ECANCELED) {
+        log_debug(tt::LogEmulationDriver, "Receive canceled.");
+        return 0;
+    }
+    if (rv != 0) {
+        log_info(tt::LogEmulationDriver, "Failed to receive message from remote: {}", nng_strerror(rv));
+        return 0;
+    }
+
+    nng_msg *msg = nng_aio_get_msg(aio_);
+    nng_aio_set_msg(aio_, nullptr);
+    if (msg == nullptr) {
+        return 0;
+    }
+
+    const size_t data_size = nng_msg_len(msg);
+    if (data_size == 0) {
+        nng_msg_free(msg);
+        return 0;
+    }
+
+    void *buf = nng_alloc(data_size);
+    if (buf == nullptr) {
+        log_error(tt::LogEmulationDriver, "Failed to allocate {} bytes for received message.", data_size);
+        nng_msg_free(msg);
+        return 0;
+    }
+
+    std::memcpy(buf, nng_msg_body(msg), data_size);
+    nng_msg_free(msg);
+    *data_ptr = buf;
+    log_debug(tt::LogEmulationDriver, "Message received.");
+    return data_size;
+}
+
+void RtlSimChannel::CancellableRecv::cancel() {
+    std::lock_guard<std::mutex> lock(state_mutex_);
+    cancelled_ = true;
+    nng_aio_cancel(aio_);
+}
+
+void RtlSimChannel::CancellableRecv::reset() {
+    std::lock_guard<std::mutex> lock(state_mutex_);
+    cancelled_ = false;
+}
+
+RtlSimChannel::RtlSimChannel(SimulationHost &host) : host_(host), receiver_(host) {}
 
 RtlSimChannel::~RtlSimChannel() {
     stop_receiving();
@@ -71,6 +146,7 @@ void RtlSimChannel::attach() {
 
 void RtlSimChannel::start_receiving() {
     log_info(tt::LogEmulationDriver, "Starting notification handler thread.");
+    receiver_.reset();
     receiving_.store(true);
     receive_thread_ = std::thread(&RtlSimChannel::receive_loop, this);
 }
@@ -93,7 +169,9 @@ void RtlSimChannel::detach(bool send_exit) {
 bool RtlSimChannel::sent_exit() const { return sent_exit_.load(); }
 
 void RtlSimChannel::stop_receiving() {
-    if (receiving_.exchange(false)) {
+    const bool was_receiving = receiving_.exchange(false);
+    receiver_.cancel();
+    if (was_receiving) {
         responses_cv_.notify_all();
     }
     if (receive_thread_.joinable()) {
@@ -153,7 +231,7 @@ void RtlSimChannel::receive_loop() {
         size_t buf_size = 0;
 
         try {
-            buf_size = host_.recv_from_device(&buf_ptr, 5000);
+            buf_size = receiver_.recv(&buf_ptr);
             if (buf_size == 0 || buf_ptr == nullptr) {
                 continue;
             }

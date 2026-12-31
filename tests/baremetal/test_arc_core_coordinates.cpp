@@ -50,10 +50,10 @@ TEST_P(ArcCoreCoordinatesTest, SocDescriptorMatchesDeviceFirmware) {
     std::unique_ptr<DeviceFirmware> firmware;
     if (arch == tt::ARCH::WORMHOLE_B0) {
         firmware = std::make_unique<WormholeDeviceFirmware>(
-            &protocol, &pcie, nullptr, architecture_impl.get(), /*kmd_lock_available=*/false);
+            &protocol, &pcie, nullptr, architecture_impl.get(), /*shared_across_processes=*/false);
     } else {
         firmware = std::make_unique<BlackholeDeviceFirmware>(
-            &protocol, &pcie, architecture_impl.get(), /*kmd_lock_available=*/false);
+            &protocol, &pcie, architecture_impl.get(), /*shared_across_processes=*/false);
     }
 
     tt::ChipInfo chip_info;

@@ -17,3 +17,7 @@ class TestBasicTypes(unittest.TestCase):
         for arch in tt_umd.ARCH:
             self.assertEqual(arch, tt_umd.ARCH.from_str(str(arch)))
         self.assertEqual(str(tt_umd.ARCH.WORMHOLE_B0), "wormhole_b0")
+
+    def test_noc_id_noc_is_noc0(self):
+        self.assertEqual(tt_umd.NocId.NOC.value, 0)
+        self.assertEqual(tt_umd.NocId.NOC.value, tt_umd.NocId.NOC0.value)

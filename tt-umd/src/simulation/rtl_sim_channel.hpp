@@ -17,6 +17,8 @@
 #include "tt-umd/simulation/rtl_sim_communicator.hpp"
 #include "tt-umd/simulation/simulation_host.hpp"
 
+typedef struct nng_aio nng_aio;
+
 namespace tt::umd {
 
 /**
@@ -84,6 +86,29 @@ public:
     void clear_ram_callbacks(const RtlSimCommunicator *owner);
 
 private:
+    // Single-consumer cancellable receiver for receive_loop(). host_ must outlive it, and the
+    // receiving thread must finish before destruction.
+    class CancellableRecv {
+    public:
+        explicit CancellableRecv(SimulationHost &host);
+        ~CancellableRecv();
+
+        CancellableRecv(const CancellableRecv &) = delete;
+        CancellableRecv &operator=(const CancellableRecv &) = delete;
+
+        // Returns payload size with *data_ptr allocated via nng_alloc (caller frees with
+        // nng_free), or 0 if cancelled or on error.
+        size_t recv(void **data_ptr);
+        void cancel();
+        void reset();
+
+    private:
+        SimulationHost &host_;
+        std::mutex state_mutex_;
+        bool cancelled_ = false;
+        nng_aio *aio_ = nullptr;
+    };
+
     // Called with users_mutex_ held.
     void start_receiving();
     void receive_loop();
@@ -92,6 +117,7 @@ private:
     void stop_receiving();
 
     SimulationHost &host_;
+    CancellableRecv receiver_;
 
     // Serializes sends: requests, and the receive thread's answers to host memory reads.
     std::mutex send_mutex_;

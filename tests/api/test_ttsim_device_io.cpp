@@ -9,10 +9,13 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
+#include <future>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -28,6 +31,8 @@
 #include "tt-umd/types/core_coordinates.hpp"
 #include "tt-umd/types/io_window_config.hpp"
 #include "tt-umd/types/noc_id.hpp"
+#include "tt-umd/types/register_access_width.hpp"
+#include "tt-umd/types/risc_type.hpp"
 #include "tt-umd/types/xy_pair.hpp"
 #include "tt_device/protocol/tt_sim_protocol.hpp"
 #include "tt_device/simulation_device_factory_internal.hpp"
@@ -107,7 +112,21 @@ protected:
 class TTSimTlbWindowFixture : public TTSimDeviceFixtureBase {};
 
 // For the tests of the device's own components, which every simulated architecture provides.
-class TTSimDeviceFixture : public TTSimDeviceFixtureBase {};
+class TTSimDeviceFixture : public TTSimDeviceFixtureBase {
+protected:
+    CoreCoord first_tensix_core() {
+        return tt_device->get_soc_descriptor().get_cores(CoreType::TENSIX, CoordSystem::TRANSLATED).at(0);
+    }
+
+    /**
+     * Puts a jump to itself at L1 address 0, which keeps a core that starts there off everything else.
+     * TTSim starts the DM cores there.
+     */
+    void write_jump_to_self(const CoreCoord& core) {
+        constexpr uint32_t jump_to_self = 0x0000006F;
+        tt_device->write_data(&jump_to_self, core, 0, sizeof(jump_to_self));
+    }
+};
 
 // A simulated device reaches host memory, so it has an allocator.
 TEST_F(TTSimDeviceFixture, HasSystemMemoryAllocator) {
@@ -158,6 +177,126 @@ TEST_F(TTSimDeviceFixture, CreateIoWindowWithSnoopThrows) {
 
     EXPECT_ANY_THROW(
         tt_device->create_io_window({.core_start = core, .addr = 0x300, .flags = WindowFlags::Snoop}, {.size = 4096}));
+}
+
+// Quasar's TRISC resets are not in the register that holds the DM resets, so holding the TRISCs leaves
+// released DM cores running.
+TEST_F(TTSimDeviceFixture, QuasarHoldingTriscsLeavesDmCoresReleased) {
+    if (tt_device->get_arch() != tt::ARCH::QUASAR) {
+        GTEST_SKIP() << "Checks the resets of a Quasar tile.";
+    }
+    const CoreCoord core = first_tensix_core();
+    tt_device->assert_risc_reset(core, RiscType::ALL_NEO_DMS);
+    write_jump_to_self(core);
+    tt_device->deassert_risc_reset(core, RiscType::ALL_NEO_DMS);
+
+    tt_device->assert_risc_reset(core, RiscType::ALL_NEO_TRISCS);
+
+    EXPECT_EQ(tt_device->get_risc_reset_state(core) & RiscType::ALL_NEO, RiscType::ALL_NEO_TRISCS);
+    tt_device->assert_risc_reset(core, RiscType::ALL_NEO_DMS);
+}
+
+TEST_F(TTSimDeviceFixture, QuasarReleasesAndHoldsOneTrisc) {
+    if (tt_device->get_arch() != tt::ARCH::QUASAR) {
+        GTEST_SKIP() << "Checks the resets of a Quasar tile.";
+    }
+    const CoreCoord core = first_tensix_core();
+    tt_device->assert_risc_reset(core, RiscType::ALL_NEO);
+    write_jump_to_self(core);
+    // Makes TRISC1 of Neo 2 start at that jump.
+    constexpr uint64_t neo2_trisc1_reset_pc = 0x01820104;
+    constexpr uint64_t neo2_trisc_reset_pc_override = 0x01820110;
+    constexpr uint32_t start_address = 0;
+    constexpr uint32_t override_trisc1 = 0x2;
+    tt_device->write_ctrl(&start_address, core, neo2_trisc1_reset_pc, sizeof(start_address));
+    tt_device->write_ctrl(&override_trisc1, core, neo2_trisc_reset_pc_override, sizeof(override_trisc1));
+
+    tt_device->deassert_risc_reset(core, RiscType::NEO2_TRISC1);
+    EXPECT_EQ(tt_device->get_risc_reset_state(core) & RiscType::ALL_NEO, RiscType::ALL_NEO & ~RiscType::NEO2_TRISC1);
+
+    tt_device->assert_risc_reset(core, RiscType::NEO2_TRISC1);
+    EXPECT_EQ(tt_device->get_risc_reset_state(core) & RiscType::ALL_NEO, RiscType::ALL_NEO);
+}
+
+TEST_F(TTSimDeviceFixture, QuasarReleasesAndHoldsOneDmCore) {
+    if (tt_device->get_arch() != tt::ARCH::QUASAR) {
+        GTEST_SKIP() << "Checks the resets of a Quasar tile.";
+    }
+    const CoreCoord core = first_tensix_core();
+    tt_device->assert_risc_reset(core, RiscType::ALL_NEO);
+    write_jump_to_self(core);
+
+    tt_device->deassert_risc_reset(core, RiscType::DM2);
+    EXPECT_EQ(tt_device->get_risc_reset_state(core) & RiscType::ALL_NEO, RiscType::ALL_NEO & ~RiscType::DM2);
+
+    tt_device->assert_risc_reset(core, RiscType::DM2);
+    EXPECT_EQ(tt_device->get_risc_reset_state(core) & RiscType::ALL_NEO, RiscType::ALL_NEO);
+}
+
+// The second thread stands in for the simulator's other users, such as the thread serving an attached client's
+// accesses, which take the device lock.
+TEST_F(TTSimDeviceFixture, QuasarDmResetKeepsChangesMadeUnderTheDeviceLock) {
+    if (tt_device->get_arch() != tt::ARCH::QUASAR) {
+        GTEST_SKIP() << "Checks the resets of a Quasar tile.";
+    }
+    const CoreCoord core = first_tensix_core();
+    tt_device->assert_risc_reset(core, RiscType::ALL_NEO_DMS);
+    write_jump_to_self(core);
+
+    std::future<int> lost_changes = std::async(std::launch::async, [&] {
+        constexpr uint64_t tile_reset = 0x030179B0;
+        constexpr uint64_t dm1_released = 0x0200;
+        TTSimProtocol* protocol = get_tt_sim_protocol(*tt_device);
+        uint64_t last_written = 0;
+        int lost = 0;
+        for (int i = 0; i < 1000; i++) {
+            const std::lock_guard<std::recursive_mutex> lock(protocol->get_device_lock());
+            uint64_t value = 0;
+            protocol->read_ctrl(
+                &value, core.to_pair(), tile_reset, sizeof(value), NocId::NOC0, RegisterAccessWidth::BITS64);
+            if ((value & dm1_released) != last_written) {
+                lost++;
+            }
+            value ^= dm1_released;
+            protocol->write_ctrl(
+                &value, core.to_pair(), tile_reset, sizeof(value), NocId::NOC0, RegisterAccessWidth::BITS64);
+            last_written = value & dm1_released;
+        }
+        return lost;
+    });
+    while (lost_changes.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
+        tt_device->deassert_risc_reset(core, RiscType::DM0);
+        tt_device->assert_risc_reset(core, RiscType::DM0);
+    }
+
+    EXPECT_EQ(lost_changes.get(), 0);
+    tt_device->assert_risc_reset(core, RiscType::ALL_NEO_DMS);
+}
+
+// TTSim ends the process when the DM uncore is put into reset, so a caller's uncore flags do nothing.
+TEST_F(TTSimDeviceFixture, QuasarUncoreResetHasNoEffect) {
+    if (tt_device->get_arch() != tt::ARCH::QUASAR) {
+        GTEST_SKIP() << "Checks the resets of a Quasar tile.";
+    }
+    const CoreCoord core = first_tensix_core();
+
+    tt_device->assert_risc_reset(core, RiscType::ALL_NEO_DMS_UNCORE);
+
+    EXPECT_EQ(tt_device->get_risc_reset_state(core) & RiscType::NEO_DM_UNCORE, RiscType::NONE);
+}
+
+TEST_F(TTSimDeviceFixture, QuasarAssertAllHoldsEveryCoreButNotTheUncore) {
+    if (tt_device->get_arch() != tt::ARCH::QUASAR) {
+        GTEST_SKIP() << "Checks the resets of a Quasar tile.";
+    }
+    const CoreCoord core = first_tensix_core();
+    tt_device->assert_risc_reset(core, RiscType::ALL_NEO_DMS);
+    write_jump_to_self(core);
+    tt_device->deassert_risc_reset(core, RiscType::ALL_NEO_DMS);
+
+    tt_device->assert_risc_reset(core, RiscType::ALL);
+
+    EXPECT_EQ(tt_device->get_risc_reset_state(core) & (RiscType::ALL_NEO | RiscType::NEO_DM_UNCORE), RiscType::ALL_NEO);
 }
 
 // The simulator has no ordering to give up, so every ordering is accepted.

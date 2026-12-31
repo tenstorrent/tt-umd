@@ -14,15 +14,13 @@ class DeviceProtocol;
 struct TensixSoftResetLayout;
 
 /**
- * @brief RiscReset for a TTSim device: a read-modify-write of the soft-reset register, inverted and
- * widened to 64 bits on Quasar, whose DM cores hold the opposite reset polarity.
+ * @brief RiscReset for a Wormhole or Blackhole TTSim device: a read-modify-write of the tile's soft-reset register.
  *
  * The protocol is owned by the model and must outlive this object.
  */
 class TTSimRiscReset : public RiscReset {
 public:
-    TTSimRiscReset(
-        DeviceProtocol* protocol, tt::ARCH arch, bool inverted_reset_polarity, std::recursive_mutex& device_lock);
+    TTSimRiscReset(DeviceProtocol* protocol, tt::ARCH arch, std::recursive_mutex& device_lock);
 
     void assert_risc_reset(tt_xy_pair core, RiscType selected_riscs, NocId noc_id = NocId::DEFAULT_NOC) override;
 
@@ -37,7 +35,6 @@ private:
 
     DeviceProtocol* protocol_ = nullptr;
     const TensixSoftResetLayout& soft_reset_layout_;
-    bool inverted_reset_polarity_ = false;
     std::recursive_mutex& device_lock_;
 };
 

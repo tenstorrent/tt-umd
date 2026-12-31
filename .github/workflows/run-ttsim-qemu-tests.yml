@@ -249,9 +249,14 @@ jobs:
           # A future suite that drives the host window (a DMA loopback) needs a negative pattern here until
           # the model routes that window: an unrouted access aborts the simulator, which takes the whole
           # job down rather than failing the case.
+          #
+          # GrendelRiscResetTest stays out for that reason: it reaches Tensix tile registers through the
+          # NOC's per-tile config window (0x18_0000_0000), which ttsim's D2D address translation table has
+          # no entry for ("att_translate: d2d0 att: no match for addr=0x18018000b8"). Drop the negative
+          # pattern once ttsim programs that window; #4432 tracks it.
           - {card: grendel, binary: api/api_tests, lib: libttsim_qsr.so, bar4-size: 32G,
              vm-opts: "--bar0-size 4G --kmd-module /opt/tenstorrent-keraunos.ko",
-             tests: "Grendel*:*Quasar*:*QuasarIoWindow*"}
+             tests: "Grendel*:*Quasar*:*QuasarIoWindow*-GrendelRiscResetTest.*"}
     # QEMU emulates the guest in software (TCG), so a standard runner without virtualization support works.
     runs-on: ubuntu-22.04
     container:

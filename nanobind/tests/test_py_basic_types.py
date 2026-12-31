@@ -17,3 +17,7 @@ class TestBasicTypes(unittest.TestCase):
         for arch in tt_umd.ARCH:
             self.assertEqual(arch, tt_umd.ARCH.from_str(str(arch)))
         self.assertEqual(str(tt_umd.ARCH.WORMHOLE_B0), "wormhole_b0")
+
+    def test_risc_type_dm_uncore(self):
+        self.assertEqual(int(tt_umd.RiscType.ALL_NEO_DMS_UNCORE), 0x100000000)
+        self.assertEqual(int(tt_umd.RiscType.NEO_DM_UNCORE), 0x200000000)

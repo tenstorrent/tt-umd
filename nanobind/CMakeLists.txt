@@ -101,7 +101,6 @@ target_link_libraries(
     nanobind_tt_umd
     PRIVATE
         umd::tt-umd
-        fmt::fmt-header-only
         tt-logger::tt-logger
 )
 

@@ -115,6 +115,17 @@ if(TT_UMD_ENABLE_LOGGING)
     add_compile_definitions(SPDLOG_ACTIVE_LEVEL=SPDLOG_LEVEL_TRACE)
 endif()
 
+option(
+    TT_UMD_FMT_HEADER_ONLY
+    "Use fmt in header-only mode. When OFF, links against the compiled fmt library for faster build times."
+    ON
+)
+if(TT_UMD_FMT_HEADER_ONLY)
+    set(TT_UMD_FMT_TARGET fmt::fmt-header-only)
+else()
+    set(TT_UMD_FMT_TARGET fmt::fmt)
+endif()
+
 add_subdirectory(third_party)
 
 option(TT_UMD_ENABLE_UNITY_BUILD "Batch UMD sources into unity translation units" OFF)
@@ -252,6 +263,7 @@ set(_umd_summary_vars
     TT_UMD_ENABLE_LOGGING
     TT_UMD_ENABLE_TRACY
     TT_UMD_ENABLE_UNITY_BUILD
+    TT_UMD_FMT_HEADER_ONLY
     TT_UMD_UNITY_BUILD_BATCH_SIZE
 )
 message(STATUS "")

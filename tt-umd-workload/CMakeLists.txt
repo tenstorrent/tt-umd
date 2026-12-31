@@ -56,7 +56,7 @@ target_link_libraries(
     tt-umd
     PUBLIC
         $<BUILD_INTERFACE:tt-umd-base>
-        fmt::fmt-header-only
+        ${TT_UMD_FMT_TARGET}
     PRIVATE
         spdlog::spdlog_header_only
         tt-logger::tt-logger

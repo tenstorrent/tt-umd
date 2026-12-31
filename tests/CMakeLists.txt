@@ -9,7 +9,7 @@ target_link_libraries(
         gmock
         pthread
         spdlog::spdlog_header_only
-        fmt::fmt-header-only
+        ${TT_UMD_FMT_TARGET}
         tt-logger::tt-logger
         $<$<BOOL:${TT_UMD_BUILD_SIMULATION}>:nng>
 )

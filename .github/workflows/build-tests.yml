@@ -38,7 +38,8 @@ on:
         default: false
         description: >-
           When true, the build job runs an additional matrix entry with
-          TT_UMD_ENABLE_TRACY=ON. The Tracy artifact uses a -tracy suffix.
+          TT_UMD_ENABLE_TRACY=ON and TT_UMD_FMT_HEADER_ONLY=OFF. The Tracy
+          artifact uses a -tracy suffix.
       use-sccache:
         required: false
         type: boolean
@@ -160,8 +161,11 @@ jobs:
           echo "Compiling the code..."
           # Unity build on to match build-device: one compilation mode across CI, so a
           # batching-only failure surfaces here on the PR rather than in the merge queue.
+          # The Tracy entry also builds with compiled fmt (TT_UMD_FMT_HEADER_ONLY=OFF), the mode
+          # tt-metal uses. Header-only fmt hides missing fmt includes, so this catches them here.
           cmake --preset tests -B ${{ env.BUILD_OUTPUT_DIR }} \
             -DTT_UMD_ENABLE_TRACY=${{ matrix.use_tracy && 'ON' || 'OFF' }} \
+            -DTT_UMD_FMT_HEADER_ONLY=${{ matrix.use_tracy && 'OFF' || 'ON' }} \
             -DTT_UMD_ENABLE_LOGGING=${{ secrets.ACTIONS_RUNNER_DEBUG == 'true' && 'ON' || 'OFF' }} \
             -DTT_UMD_ENABLE_SCCACHE=${{ inputs.use-sccache && 'ON' || 'OFF' }} \
             -DTT_UMD_ENABLE_UNITY_BUILD=ON \

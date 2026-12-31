@@ -72,7 +72,7 @@ WormholeDeviceFirmware::WormholeDeviceFirmware(
     // Two local chips reaching the same remote chip would not be serialized against each other, since each would hold
     // a different device's lock. That does not arise as the code is written - a remote chip is only ever reached
     // through its own local counterpart - and UMD assumes it stays that way.
-    // Claimed up front because acquire_mutex() throws unless the lock was initialized first.
+    // Set up front, before the lock's first use would pick a KMD lock regardless of kmd_lock_available.
     // The type has to describe the same device as device_id_, which for a remote device is the local one the messages
     // travel through. get_io_device_type() answers for this device instead, and calls it PCIe, which over a simulated
     // gateway would name the lock after PCIe device -1.

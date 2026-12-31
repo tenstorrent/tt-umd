@@ -145,11 +145,12 @@ private:
     // max-arbiter clamp, and a staleness hint when the timeout is within the telemetry update
     // interval.
     void log_aiclk_timeout_warning(
-        uint32_t target_aiclk, uint32_t observed_aiclk, std::chrono::milliseconds timeout_ms);
+        uint32_t target_aiclk, uint32_t observed_aiclk, std::chrono::milliseconds timeout_ms, NocId noc_id);
 
     // Polls AICLK until it is within tolerance of target_aiclk. Logs and returns if it does not
     // settle, rather than throwing.
-    void wait_for_aiclk_value(uint32_t target_aiclk, std::chrono::milliseconds timeout_ms = timeout::AICLK_TIMEOUT);
+    void wait_for_aiclk_value(
+        uint32_t target_aiclk, NocId noc_id, std::chrono::milliseconds timeout_ms = timeout::AICLK_TIMEOUT);
 
     // All non-owning; they belong to the object that owns this one and must outlive it.
     DeviceProtocol* device_protocol_ = nullptr;

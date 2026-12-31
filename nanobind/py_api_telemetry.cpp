@@ -34,6 +34,29 @@ using release_gil = nb::call_guard<nb::gil_scoped_release>;
 
 using namespace tt::umd;
 
+// Wraps a method whose last parameter is a NocId so that omitting noc_id from Python routes on the
+// thread-selected NOC (set_thread_noc_id()), which Python callers rely on until they pass it
+// explicitly. Leading lists the parameters before the NocId.
+template <typename... Leading>
+struct OnThreadNocByDefault {
+    template <typename Class, typename Ret>
+    auto operator()(Ret (Class::*method)(Leading..., NocId)) const {
+        return [method](Class& self, Leading... args, std::optional<NocId> noc_id) {
+            return (self.*method)(args..., noc_id.value_or(get_selected_noc_id()));
+        };
+    }
+
+    template <typename Class, typename Ret>
+    auto operator()(Ret (Class::*method)(Leading..., NocId) const) const {
+        return [method](const Class& self, Leading... args, std::optional<NocId> noc_id) {
+            return (self.*method)(args..., noc_id.value_or(get_selected_noc_id()));
+        };
+    }
+};
+
+template <typename... Leading>
+constexpr OnThreadNocByDefault<Leading...> on_thread_noc_by_default{};
+
 void bind_telemetry(nb::module_& m) {
     // Create a submodule for wormhole, so that we can expose telemetry through it.
     // The submodule matches namespace used in C++.
@@ -197,56 +220,59 @@ void bind_telemetry(nb::module_& m) {
     nb::class_<FirmwareTelemetryReader>(m, "FirmwareTelemetryReader")
         .def(
             "read_entry",
-            &FirmwareTelemetryReader::read_entry,
+            on_thread_noc_by_default<uint8_t>(&FirmwareTelemetryReader::read_entry),
             nb::arg("telemetry_tag"),
-            nb::arg("noc_id") = NocId::DEFAULT_NOC,
+            nb::arg("noc_id") = nb::none(),
             release_gil())
         .def(
             "is_entry_available",
-            &FirmwareTelemetryReader::is_entry_available,
+            on_thread_noc_by_default<uint8_t>(&FirmwareTelemetryReader::is_entry_available),
             nb::arg("telemetry_tag"),
-            nb::arg("noc_id") = NocId::DEFAULT_NOC,
+            nb::arg("noc_id") = nb::none(),
             release_gil());
 
     nb::class_<ArcTelemetryReader, FirmwareTelemetryReader>(m, "ArcTelemetryReader")
         .def(
             "read_entry",
-            &ArcTelemetryReader::read_entry,
+            on_thread_noc_by_default<uint8_t>(&ArcTelemetryReader::read_entry),
             nb::arg("telemetry_tag"),
-            nb::arg("noc_id") = NocId::DEFAULT_NOC,
+            nb::arg("noc_id") = nb::none(),
             release_gil())
         .def(
             "is_entry_available",
-            &ArcTelemetryReader::is_entry_available,
+            on_thread_noc_by_default<uint8_t>(&ArcTelemetryReader::is_entry_available),
             nb::arg("telemetry_tag"),
-            nb::arg("noc_id") = NocId::DEFAULT_NOC,
+            nb::arg("noc_id") = nb::none(),
             release_gil());
 
     // SmBusArcTelemetryReader binding - for direct instantiation when SMBUS telemetry is needed.
     nb::class_<SmBusArcTelemetryReader, ArcTelemetryReader>(m, "SmBusArcTelemetryReader")
         .def(
             "__init__",
-            [](SmBusArcTelemetryReader* self, TTDevice* tt_device) {
+            [](SmBusArcTelemetryReader* self, TTDevice* tt_device, std::optional<NocId> noc_id) {
                 const SocDescriptor& soc_descriptor = tt_device->get_soc_descriptor();
                 const CoreCoord arc_core = soc_descriptor.get_cores(tt::CoreType::ARC).at(0);
                 new (self) SmBusArcTelemetryReader(
                     tt_device->get_device_protocol(),
                     soc_descriptor.translate_chip_coord_to_translated(arc_core, NocId::NOC0),
-                    soc_descriptor.translate_chip_coord_to_translated(arc_core, NocId::NOC1));
+                    soc_descriptor.translate_chip_coord_to_translated(arc_core, NocId::NOC1),
+                    SmBusArcTelemetryReader::DEFAULT_TELEMETRY_NOC_ADDR,
+                    noc_id.value_or(get_selected_noc_id()));
             },
             nb::arg("tt_device"),
+            nb::arg("noc_id") = nb::none(),
             release_gil())
         .def(
             "read_entry",
-            &SmBusArcTelemetryReader::read_entry,
+            on_thread_noc_by_default<uint8_t>(&SmBusArcTelemetryReader::read_entry),
             nb::arg("telemetry_tag"),
-            nb::arg("noc_id") = NocId::DEFAULT_NOC,
+            nb::arg("noc_id") = nb::none(),
             release_gil())
         .def(
             "is_entry_available",
-            &SmBusArcTelemetryReader::is_entry_available,
+            on_thread_noc_by_default<uint8_t>(&SmBusArcTelemetryReader::is_entry_available),
             nb::arg("telemetry_tag"),
-            nb::arg("noc_id") = NocId::DEFAULT_NOC,
+            nb::arg("noc_id") = nb::none(),
             release_gil());
 
     nb::enum_<tt::DramTrainingStatus>(m, "DramTrainingStatus")
@@ -259,123 +285,155 @@ void bind_telemetry(nb::module_& m) {
     nb::class_<FirmwareInfoProvider>(m, "FirmwareInfoProvider")
         .def(
             "get_firmware_version",
-            &FirmwareInfoProvider::get_firmware_version,
-            nb::arg("noc_id") = NocId::DEFAULT_NOC,
+            on_thread_noc_by_default<>(&FirmwareInfoProvider::get_firmware_version),
+            nb::arg("noc_id") = nb::none(),
             release_gil())
-        .def("get_board_id", &FirmwareInfoProvider::get_board_id, nb::arg("noc_id") = NocId::DEFAULT_NOC, release_gil())
+        .def(
+            "get_board_id",
+            on_thread_noc_by_default<>(&FirmwareInfoProvider::get_board_id),
+            nb::arg("noc_id") = nb::none(),
+            release_gil())
         .def(
             "get_extended_board_id",
-            &FirmwareInfoProvider::get_extended_board_id,
-            nb::arg("noc_id") = NocId::DEFAULT_NOC,
+            on_thread_noc_by_default<>(&FirmwareInfoProvider::get_extended_board_id),
+            nb::arg("noc_id") = nb::none(),
             release_gil())
         .def(
             "get_eth_fw_version",
-            &FirmwareInfoProvider::get_eth_fw_version_semver,
-            nb::arg("noc_id") = NocId::DEFAULT_NOC,
+            on_thread_noc_by_default<>(&FirmwareInfoProvider::get_eth_fw_version_semver),
+            nb::arg("noc_id") = nb::none(),
             release_gil())
         .def(
             "get_asic_location",
-            &FirmwareInfoProvider::get_asic_location,
-            nb::arg("noc_id") = NocId::DEFAULT_NOC,
+            on_thread_noc_by_default<>(&FirmwareInfoProvider::get_asic_location),
+            nb::arg("noc_id") = nb::none(),
             release_gil())
-        .def("get_aiclk", &FirmwareInfoProvider::get_aiclk, nb::arg("noc_id") = NocId::DEFAULT_NOC, release_gil())
-        .def("get_axiclk", &FirmwareInfoProvider::get_axiclk, nb::arg("noc_id") = NocId::DEFAULT_NOC, release_gil())
-        .def("get_arcclk", &FirmwareInfoProvider::get_arcclk, nb::arg("noc_id") = NocId::DEFAULT_NOC, release_gil())
+        .def(
+            "get_aiclk",
+            on_thread_noc_by_default<>(&FirmwareInfoProvider::get_aiclk),
+            nb::arg("noc_id") = nb::none(),
+            release_gil())
+        .def(
+            "get_axiclk",
+            on_thread_noc_by_default<>(&FirmwareInfoProvider::get_axiclk),
+            nb::arg("noc_id") = nb::none(),
+            release_gil())
+        .def(
+            "get_arcclk",
+            on_thread_noc_by_default<>(&FirmwareInfoProvider::get_arcclk),
+            nb::arg("noc_id") = nb::none(),
+            release_gil())
         .def(
             "get_fan_speeds",
-            &FirmwareInfoProvider::get_fan_speeds,
-            nb::arg("noc_id") = NocId::DEFAULT_NOC,
+            on_thread_noc_by_default<>(&FirmwareInfoProvider::get_fan_speeds),
+            nb::arg("noc_id") = nb::none(),
             release_gil())
-        .def("get_fan_rpms", &FirmwareInfoProvider::get_fan_rpms, nb::arg("noc_id") = NocId::DEFAULT_NOC, release_gil())
-        .def("get_tdp", &FirmwareInfoProvider::get_tdp, nb::arg("noc_id") = NocId::DEFAULT_NOC, release_gil())
-        .def("get_tdc", &FirmwareInfoProvider::get_tdc, nb::arg("noc_id") = NocId::DEFAULT_NOC, release_gil())
-        .def("get_vcore", &FirmwareInfoProvider::get_vcore, nb::arg("noc_id") = NocId::DEFAULT_NOC, release_gil())
+        .def(
+            "get_fan_rpms",
+            on_thread_noc_by_default<>(&FirmwareInfoProvider::get_fan_rpms),
+            nb::arg("noc_id") = nb::none(),
+            release_gil())
+        .def(
+            "get_tdp",
+            on_thread_noc_by_default<>(&FirmwareInfoProvider::get_tdp),
+            nb::arg("noc_id") = nb::none(),
+            release_gil())
+        .def(
+            "get_tdc",
+            on_thread_noc_by_default<>(&FirmwareInfoProvider::get_tdc),
+            nb::arg("noc_id") = nb::none(),
+            release_gil())
+        .def(
+            "get_vcore",
+            on_thread_noc_by_default<>(&FirmwareInfoProvider::get_vcore),
+            nb::arg("noc_id") = nb::none(),
+            release_gil())
         .def(
             "get_board_temperature",
-            &FirmwareInfoProvider::get_board_temperature,
-            nb::arg("noc_id") = NocId::DEFAULT_NOC,
+            on_thread_noc_by_default<>(&FirmwareInfoProvider::get_board_temperature),
+            nb::arg("noc_id") = nb::none(),
             release_gil())
         .def(
             "get_dram_training_status",
-            &FirmwareInfoProvider::get_dram_training_status,
+            on_thread_noc_by_default<uint32_t>(&FirmwareInfoProvider::get_dram_training_status),
             nb::arg("num_dram_channels"),
-            nb::arg("noc_id") = NocId::DEFAULT_NOC,
+            nb::arg("noc_id") = nb::none(),
             release_gil())
         .def(
             "get_max_clock_freq",
-            &FirmwareInfoProvider::get_max_clock_freq,
-            nb::arg("noc_id") = NocId::DEFAULT_NOC,
+            on_thread_noc_by_default<>(&FirmwareInfoProvider::get_max_clock_freq),
+            nb::arg("noc_id") = nb::none(),
             release_gil())
         .def(
             "get_asic_location",
-            &FirmwareInfoProvider::get_asic_location,
-            nb::arg("noc_id") = NocId::DEFAULT_NOC,
+            on_thread_noc_by_default<>(&FirmwareInfoProvider::get_asic_location),
+            nb::arg("noc_id") = nb::none(),
             release_gil())
         .def(
             "get_heartbeat",
-            &FirmwareInfoProvider::get_heartbeat,
-            nb::arg("noc_id") = NocId::DEFAULT_NOC,
+            on_thread_noc_by_default<>(&FirmwareInfoProvider::get_heartbeat),
+            nb::arg("noc_id") = nb::none(),
             release_gil())
         .def(
             "get_aggregated_dram_telemetry",
-            &FirmwareInfoProvider::get_aggregated_dram_telemetry,
-            nb::arg("noc_id") = NocId::DEFAULT_NOC,
+            on_thread_noc_by_default<>(&FirmwareInfoProvider::get_aggregated_dram_telemetry),
+            nb::arg("noc_id") = nb::none(),
             release_gil())
         .def(
             "get_dram_telemetry",
-            &FirmwareInfoProvider::get_dram_telemetry,
+            on_thread_noc_by_default<GddrModule>(&FirmwareInfoProvider::get_dram_telemetry),
             nb::arg("gddr_module"),
-            nb::arg("noc_id") = NocId::DEFAULT_NOC,
+            nb::arg("noc_id") = nb::none(),
             release_gil())
         .def(
             "get_dram_speed",
-            &FirmwareInfoProvider::get_dram_speed,
-            nb::arg("noc_id") = NocId::DEFAULT_NOC,
+            on_thread_noc_by_default<>(&FirmwareInfoProvider::get_dram_speed),
+            nb::arg("noc_id") = nb::none(),
             release_gil())
         .def(
             "get_current_max_dram_temperature",
-            &FirmwareInfoProvider::get_current_max_dram_temperature,
-            nb::arg("noc_id") = NocId::DEFAULT_NOC,
+            on_thread_noc_by_default<>(&FirmwareInfoProvider::get_current_max_dram_temperature),
+            nb::arg("noc_id") = nb::none(),
             release_gil())
         .def(
             "get_thm_limit_shutdown",
-            &FirmwareInfoProvider::get_thm_limit_shutdown,
-            nb::arg("noc_id") = NocId::DEFAULT_NOC,
+            on_thread_noc_by_default<>(&FirmwareInfoProvider::get_thm_limit_shutdown),
+            nb::arg("noc_id") = nb::none(),
             release_gil())
         .def(
             "get_tdp_limit",
-            &FirmwareInfoProvider::get_tdp_limit,
-            nb::arg("noc_id") = NocId::DEFAULT_NOC,
+            on_thread_noc_by_default<>(&FirmwareInfoProvider::get_tdp_limit),
+            nb::arg("noc_id") = nb::none(),
             release_gil())
         .def(
             "get_board_power_limit",
-            &FirmwareInfoProvider::get_board_power_limit,
-            nb::arg("noc_id") = NocId::DEFAULT_NOC,
+            on_thread_noc_by_default<>(&FirmwareInfoProvider::get_board_power_limit),
+            nb::arg("noc_id") = nb::none(),
             release_gil())
         .def(
             "get_thm_limit_throttle",
-            &FirmwareInfoProvider::get_thm_limit_throttle,
-            nb::arg("noc_id") = NocId::DEFAULT_NOC,
+            on_thread_noc_by_default<>(&FirmwareInfoProvider::get_thm_limit_throttle),
+            nb::arg("noc_id") = nb::none(),
             release_gil())
         .def(
             "get_therm_trip_count",
-            &FirmwareInfoProvider::get_therm_trip_count,
-            nb::arg("noc_id") = NocId::DEFAULT_NOC,
+            on_thread_noc_by_default<>(&FirmwareInfoProvider::get_therm_trip_count),
+            nb::arg("noc_id") = nb::none(),
             release_gil())
         .def(
             "get_eth_heartbeat_status_per_core",
-            &FirmwareInfoProvider::get_eth_heartbeat_status_per_core,
-            nb::arg("noc_id") = NocId::DEFAULT_NOC,
+            on_thread_noc_by_default<>(&FirmwareInfoProvider::get_eth_heartbeat_status_per_core),
+            nb::arg("noc_id") = nb::none(),
             release_gil())
         .def(
             "get_eth_retrain_status_per_core",
-            &FirmwareInfoProvider::get_eth_retrain_status_per_core,
-            nb::arg("noc_id") = NocId::DEFAULT_NOC,
+            on_thread_noc_by_default<>(&FirmwareInfoProvider::get_eth_retrain_status_per_core),
+            nb::arg("noc_id") = nb::none(),
             release_gil())
         .def(
             "get_eth_link_status_per_core",
-            &FirmwareInfoProvider::get_eth_link_status_per_core,
-            nb::arg("noc_id") = NocId::DEFAULT_NOC,
+            on_thread_noc_by_default<>(&FirmwareInfoProvider::get_eth_link_status_per_core),
+            nb::arg("noc_id") = nb::none(),
             release_gil())
         .def_static(
             "create_firmware_info_provider",

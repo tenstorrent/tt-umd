@@ -19,6 +19,7 @@
 #include "tt-kmd-lib/tt_kmd_lib.h"
 #include "tt-umd/firmware/firmware_info_provider.hpp"
 #include "tt-umd/tt_device/tt_device.hpp"
+#include "tt-umd/types/noc_id.hpp"
 #include "tt-umd/types/telemetry.hpp"
 #include "tt-umd/utils/error.hpp"
 
@@ -39,7 +40,8 @@ void warn_if_firmware_events_unattached(DeviceEventKey key, const TTDevice& devi
         return;
     }
 
-    if (info_provider->is_capability_enabled(FirmwareCapability::DEVICE_EVENTS).value_or(false)) {
+    if (info_provider->is_capability_enabled(FirmwareCapability::DEVICE_EVENTS, get_selected_noc_id())
+            .value_or(false)) {
         log_warning(
             tt::LogUMD,
             "Firmware publishes device events for key {}, but KMD has not attached to them, so only KMD's own "

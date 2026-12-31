@@ -316,7 +316,7 @@ uint64_t TTDevice::get_refclk_counter(NocId noc) const { return get_device_firmw
 
 uint64_t TTDevice::get_board_id() const {
     FirmwareInfoProvider *info_provider = get_firmware_info_provider();
-    return info_provider != nullptr ? info_provider->get_board_id().value_or(0) : 0;
+    return info_provider != nullptr ? info_provider->get_board_id(get_selected_noc_id()).value_or(0) : 0;
 }
 
 double TTDevice::get_asic_temperature(NocId noc) const {
@@ -326,7 +326,7 @@ double TTDevice::get_asic_temperature(NocId noc) const {
 
 uint8_t TTDevice::get_asic_location() const {
     FirmwareInfoProvider *info_provider = get_firmware_info_provider();
-    return info_provider != nullptr ? info_provider->get_asic_location().value_or(0) : 0;
+    return info_provider != nullptr ? info_provider->get_asic_location(get_selected_noc_id()).value_or(0) : 0;
 }
 
 ChipInfo TTDevice::get_chip_info(NocId noc) { return get_device_firmware()->get_chip_info(noc); }

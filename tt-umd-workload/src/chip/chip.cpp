@@ -24,6 +24,7 @@
 #include "tt-umd/types/noc_id.hpp"
 #include "tt-umd/types/xy_pair.hpp"
 #include "tt-umd/utils/error.hpp"
+#include "tt-umd/utils/timeouts.hpp"
 
 namespace tt::umd {
 
@@ -72,7 +73,7 @@ void Chip::wait_eth_cores_training(const std::chrono::milliseconds timeout_ms) {
     TTDevice* tt_device = get_tt_device();
     for (const CoreCoord& eth_core : eth_cores) {
         const auto start = std::chrono::steady_clock::now();
-        tt_device->wait_eth_core_training(eth_core, timeout_left);
+        tt_device->wait_eth_core_training(eth_core, timeout_left, get_selected_noc_id());
         timeout_left -= std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start);
     }
 }
@@ -89,7 +90,8 @@ void Chip::wait_dram_cores_training(const std::chrono::milliseconds timeout_ms) 
         if (dram_harvesting_mask & (size_t{1} << dram_channel)) {
             continue;
         }
-        tt_device->wait_dram_channel_training(static_cast<uint32_t>(dram_channel));
+        tt_device->wait_dram_channel_training(
+            static_cast<uint32_t>(dram_channel), timeout::DRAM_TRAINING_TIMEOUT, get_selected_noc_id());
     }
 }
 
@@ -160,7 +162,8 @@ void Chip::advance_device_execution() {
 
 void Chip::set_clock_state(DevicePowerState state) {
     if (auto* tt_device = get_tt_device()) {
-        tt_device->set_clock_state(state == DevicePowerState::BUSY ? ClockState::BUSY : ClockState::IDLE);
+        tt_device->set_clock_state(
+            state == DevicePowerState::BUSY ? ClockState::BUSY : ClockState::IDLE, get_selected_noc_id());
     }
 }
 

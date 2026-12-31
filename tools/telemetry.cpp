@@ -111,10 +111,11 @@ int main(int argc, char* argv[]) {
                 } else {
                     UMD_THROW(error::RuntimeError, "Unsupported device architecture.");
                 }
-            } else {
-                uint32_t telemetry_value =
-                    tt_device->get_firmware_telemetry_reader()->read_entry(telemetry_tag.value());
+            } else if (FirmwareTelemetryReader* telemetry_reader = tt_device->get_firmware_telemetry_reader()) {
+                uint32_t telemetry_value = telemetry_reader->read_entry(telemetry_tag.value());
                 telemetry_message = fmt::format("Chip ID {} - Telemetry value: 0x{:x}", chip_id, telemetry_value);
+            } else {
+                telemetry_message = fmt::format("Could not get information for chip ID {}.", chip_id);
             }
             if (output_file.is_open()) {
                 auto timestamp = std::chrono::system_clock::now();

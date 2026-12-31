@@ -134,7 +134,7 @@ void SiliconTlbWindow::write_register_impl(uint64_t offset, const void *data, si
 
     validate(offset, size);
 
-    write_regs(dst, src, n, io_timeout_callback_);
+    write_words_to_device(dst, src, n, io_timeout_callback_);
 }
 
 void SiliconTlbWindow::read_register_impl(uint64_t offset, void *data, size_t size) {
@@ -269,13 +269,6 @@ void SiliconTlbWindow::memcpy_to_device(
         memcpy(&tmp, sp, trailing_len);
 
         umd::memcpy_to_device(dp, &tmp, sizeof(tmp), on_timeout);
-    }
-}
-
-void SiliconTlbWindow::write_regs(
-    volatile uint32_t *dest, const uint32_t *src, size_t word_len, const std::function<bool()> &on_timeout) {
-    while (word_len-- != 0) {
-        write32_to_device(dest++, *src++, on_timeout);
     }
 }
 

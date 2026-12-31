@@ -61,6 +61,8 @@ public:
     // Returns the coordinates to use for device access over the NOC identified by noc_id. Note that the returned
     // CoordSystem is not necessarily TRANSLATED — architecture-specific fixups (e.g. Wormhole DRAM/ARC/PCIe cores,
     // Blackhole ROUTER_ONLY and harvested ETH cores on NOC1) may produce NOC0/NOC1 coordinates instead.
+    // Omitting noc_id means NocId::DEFAULT_NOC (NOC0), whatever set_thread_noc_id() selected, so a caller accessing
+    // the device over the thread's NOC passes that NOC explicitly.
     tt_xy_pair translate_chip_coord_to_translated(const CoreCoord core, const NocId noc_id = NocId::DEFAULT_NOC) const;
     CoreCoord translate_chip_coord_to_translated_coord(
         const CoreCoord core, const NocId noc_id = NocId::DEFAULT_NOC) const;

@@ -26,6 +26,7 @@
 #include "tt-umd/types/arch.hpp"
 #include "tt-umd/types/cluster_descriptor_types.hpp"
 #include "tt-umd/types/core_coordinates.hpp"
+#include "tt-umd/types/noc_id.hpp"
 #include "tt-umd/types/xy_pair.hpp"
 #include "tt-umd/utils/common.hpp"
 
@@ -919,13 +920,17 @@ INSTANTIATE_TEST_SUITE_P(
         BoundingRectangleCase{"Column9RowsZeroOneElevenHarvested", 1 << 4}),
     [](const ::testing::TestParamInfo<BoundingRectangleCase>& info) { return info.param.name; });
 
-// The base API spec lets callers omit the NOC when translating; a literal core passes through unchanged.
-TEST(SocDescriptor, TranslateChipCoordWithoutNocId) {
+// The base API spec lets callers omit the NOC when translating, and the omitted NOC is NOC0 whatever
+// set_thread_noc_id() selected. Without translation the NOC0 and NOC1 coordinates of a Tensix core differ, so
+// selecting NOC1 for the thread shows which NOC the default picks.
+TEST(SocDescriptor, TranslateChipCoordWithoutNocIdUsesNoc0WhateverThreadNoc) {
     const SocDescriptor soc_desc(
         std::make_shared<SocArchDescriptor>(test_utils::get_soc_desc_path("wormhole_b0_8x10.yaml")),
-        {.noc_translation_enabled = true});
-    const CoreCoord literal_core(1, 2);
+        {.noc_translation_enabled = false});
+    const CoreCoord logical_tensix(0, 0, CoreType::TENSIX, CoordSystem::LOGICAL);
+    const NocIdSwitcher noc1_for_this_scope(NocId::NOC1);
 
-    EXPECT_EQ(soc_desc.translate_chip_coord_to_translated(literal_core), tt_xy_pair(1, 2));
-    EXPECT_EQ(soc_desc.translate_chip_coord_to_translated_coord(literal_core), literal_core);
+    EXPECT_EQ(soc_desc.translate_chip_coord_to_translated(logical_tensix), tt_xy_pair(1, 1));
+    // Only x and y: the returned CoordSystem is not guaranteed to be TRANSLATED.
+    EXPECT_EQ(soc_desc.translate_chip_coord_to_translated_coord(logical_tensix), tt_xy_pair(1, 1));
 }

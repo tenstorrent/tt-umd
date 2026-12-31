@@ -148,9 +148,7 @@ CPMAddPackage(
 CPMAddPackage(
     NAME tt-logger
     GITHUB_REPOSITORY tenstorrent/tt-logger
-    VERSION 1.1.8
-    GIT_TAG
-        c67268988f6577890dcceff41fcafc1d22573ab4 # tenstorrent/tt-logger#33, not released yet
+    VERSION 1.1.10
     SYSTEM YES
     OPTIONS
         "TT_LOGGER_FMT_HEADER_ONLY ${TT_UMD_FMT_HEADER_ONLY}"

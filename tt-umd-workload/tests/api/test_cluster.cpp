@@ -183,6 +183,27 @@ TEST(TestCluster, TestDifferentPowerModes) {
     }
 }
 
+// A low_power cluster holds no power claim on its chips, so it claims a chip before touching its Tensix cores.
+TEST(TestCluster, LowPowerClusterClaimsChipBeforeAccess) {
+    if (PCIDevice::get_pcie_arch() != tt::ARCH::BLACKHOLE) {
+        GTEST_SKIP() << "Power claims are supported only for Blackhole.";
+    }
+    ClusterOptions options;
+    options.topology_discovery_options.low_power = true;
+    std::unique_ptr<Cluster> cluster = test_utils::make_default_test_cluster(options);
+    const ChipId chip = *cluster->get_target_mmio_device_ids().begin();
+    const CoreCoord core = cluster->get_soc_descriptor(chip).get_cores(CoreType::TENSIX).front();
+
+    cluster->get_tt_device(chip)->set_power_state(PowerState::HIGH);
+    const std::vector<uint32_t> written = {0x12345678, 0x9abcdef0};
+    cluster->write_to_device(written.data(), written.size() * sizeof(uint32_t), chip, core, SAFE_IO_L1_ADDRESS);
+    std::vector<uint32_t> read_back(written.size(), 0);
+    cluster->read_from_device(read_back.data(), chip, core, SAFE_IO_L1_ADDRESS, read_back.size() * sizeof(uint32_t));
+    cluster->get_tt_device(chip)->set_power_state(PowerState::LOW);
+
+    EXPECT_EQ(read_back, written);
+}
+
 // Host memory channels as tt-metal uses them: a started cluster with one channel per MMIO chip.
 class ApiClusterHostMemChannels : public ::testing::Test {
 protected:

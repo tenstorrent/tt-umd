@@ -285,6 +285,7 @@ jobs:
       # be running, so a crash is retried once rather than block the merge queue; any other exit code fails
       # at once. TODO(#4407): remove the retry once the crash is diagnosed.
       - name: Run the tests this card covers
+        shell: bash
         run: |
           run_tests() {
               run-in-ttsim-vm --lib "$PWD/ttsim/${{ matrix.lib }}" --bar4-size ${{ matrix.bar4-size }} \

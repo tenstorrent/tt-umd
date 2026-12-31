@@ -241,8 +241,13 @@ void SimulationProtocol::noc_read_translated(tt_xy_pair core, uint64_t addr, voi
     after_read();
 }
 
-void SimulationProtocol::client_write(tt_xy_pair core, uint64_t addr, const void* mem_ptr, size_t size) {
+tt_xy_pair SimulationProtocol::client_request_core(tt_xy_pair core) {
     require_client_access_on_noc0();
+    return core;
+}
+
+void SimulationProtocol::client_write(tt_xy_pair core, uint64_t addr, const void* mem_ptr, size_t size) {
+    const tt_xy_pair request_core = client_request_core(core);
     // Serialized against the host's own access and other clients sharing the one socket.
     std::lock_guard<std::recursive_mutex> lock(device_lock_);
     // The wire protocol carries size as uint32; reject a transfer that would truncate rather than
@@ -253,8 +258,8 @@ void SimulationProtocol::client_write(tt_xy_pair core, uint64_t addr, const void
         fmt::format("Remote write size {} exceeds the protocol maximum of {} bytes", size, UINT32_MAX));
     SimulationServerRequest request;
     request.command = SimulationServerCommand::WRITE;
-    request.x = static_cast<uint32_t>(core.x);
-    request.y = static_cast<uint32_t>(core.y);
+    request.x = static_cast<uint32_t>(request_core.x);
+    request.y = static_cast<uint32_t>(request_core.y);
     request.address = addr;
     request.size = static_cast<uint32_t>(size);
     const auto* bytes = static_cast<const uint8_t*>(mem_ptr);
@@ -268,7 +273,7 @@ void SimulationProtocol::client_write(tt_xy_pair core, uint64_t addr, const void
 }
 
 void SimulationProtocol::client_read(tt_xy_pair core, uint64_t addr, void* mem_ptr, size_t size) {
-    require_client_access_on_noc0();
+    const tt_xy_pair request_core = client_request_core(core);
     // Serialized against the host's own access and other clients sharing the one socket.
     std::lock_guard<std::recursive_mutex> lock(device_lock_);
     // The wire protocol carries size as uint32; reject a read that would truncate it.
@@ -278,8 +283,8 @@ void SimulationProtocol::client_read(tt_xy_pair core, uint64_t addr, void* mem_p
         fmt::format("Remote read size {} exceeds the protocol maximum of {} bytes", size, UINT32_MAX));
     SimulationServerRequest request;
     request.command = SimulationServerCommand::READ;
-    request.x = static_cast<uint32_t>(core.x);
-    request.y = static_cast<uint32_t>(core.y);
+    request.x = static_cast<uint32_t>(request_core.x);
+    request.y = static_cast<uint32_t>(request_core.y);
     request.address = addr;
     request.size = static_cast<uint32_t>(size);
 

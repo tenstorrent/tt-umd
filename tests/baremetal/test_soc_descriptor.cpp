@@ -14,6 +14,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -26,6 +27,7 @@
 #include "tt-umd/types/arch.hpp"
 #include "tt-umd/types/cluster_descriptor_types.hpp"
 #include "tt-umd/types/core_coordinates.hpp"
+#include "tt-umd/types/noc_id.hpp"
 #include "tt-umd/types/xy_pair.hpp"
 #include "tt-umd/utils/common.hpp"
 
@@ -929,3 +931,67 @@ TEST(SocDescriptor, TranslateChipCoordWithoutNocId) {
     EXPECT_EQ(soc_desc.translate_chip_coord_to_translated(literal_core), tt_xy_pair(1, 2));
     EXPECT_EQ(soc_desc.translate_chip_coord_to_translated_coord(literal_core), literal_core);
 }
+
+// A Blackhole YAML without NOC1 tables translates to NOC1 like the built-in Blackhole descriptor.
+TEST(SocDescriptor, BlackholeYamlWithoutNoc1TablesTranslatesToNoc1) {
+    // A full Blackhole always has two ETH cores harvested; nothing else is.
+    const ChipInfo chip_info = {.harvesting_masks = {.eth_harvesting_mask = example_eth_harvest_mask}};
+    const SocDescriptor soc_desc_yaml(
+        std::make_shared<SocArchDescriptor>(test_utils::get_soc_desc_path("blackhole_140_arch_no_noc1.yaml")),
+        chip_info);
+    const SocDescriptor soc_desc_arch(std::make_shared<SocArchDescriptor>(tt::ARCH::BLACKHOLE), chip_info);
+
+    EXPECT_EQ(
+        soc_desc_yaml.get_cores(CoreType::TENSIX, CoordSystem::NOC1),
+        soc_desc_arch.get_cores(CoreType::TENSIX, CoordSystem::NOC1));
+    EXPECT_EQ(
+        soc_desc_yaml.translate_coord_to(CoreCoord(1, 2, CoreType::TENSIX, CoordSystem::NOC0), CoordSystem::NOC1),
+        CoreCoord(15, 9, CoreType::TENSIX, CoordSystem::NOC1));
+}
+
+// The one-Tensix Wormhole YAML has a 2x2 grid but names tiles of a real Wormhole chip, so its Tensix at NOC0 (1, 1)
+// sits at the chip's NOC1 (9 - 1, 11 - 1), not at a position mirrored within the 2x2 grid.
+TEST(SocDescriptor, OneTensixWormholeYamlUsesTheChipsNoc1Coordinates) {
+    const SocDescriptor soc_desc(std::make_shared<SocArchDescriptor>(
+        test_utils::get_soc_desc_path("wormhole_b0_one_dram_one_tensix_no_eth.yaml")));
+
+    EXPECT_EQ(
+        soc_desc.translate_coord_to(CoreCoord(1, 1, CoreType::TENSIX, CoordSystem::NOC0), CoordSystem::NOC1),
+        CoreCoord(8, 10, CoreType::TENSIX, CoordSystem::NOC1));
+}
+
+// The Tensix cores of a 2x2 Blackhole simulator grid whose YAML has no NOC1 tables, as the RTL simulator's does:
+// each NOC0 coordinate and the same tile's NOC1 coordinate.
+class SocDescriptorSimulatorNoc1Test : public ::testing::TestWithParam<std::tuple<tt_xy_pair, tt_xy_pair>> {
+protected:
+    const SocDescriptor soc_desc{
+        std::make_shared<SocArchDescriptor>(test_utils::get_soc_desc_path("blackhole_simulation_1x2_no_noc1.yaml"))};
+};
+
+TEST_P(SocDescriptorSimulatorNoc1Test, Noc0ToNoc1) {
+    const auto [noc0, noc1] = GetParam();
+    EXPECT_EQ(
+        soc_desc.translate_coord_to(CoreCoord(noc0, CoreType::TENSIX, CoordSystem::NOC0), CoordSystem::NOC1),
+        CoreCoord(noc1, CoreType::TENSIX, CoordSystem::NOC1));
+}
+
+TEST_P(SocDescriptorSimulatorNoc1Test, Noc1ToNoc0) {
+    const auto [noc0, noc1] = GetParam();
+    EXPECT_EQ(
+        soc_desc.translate_coord_to(CoreCoord(noc1, CoreType::TENSIX, CoordSystem::NOC1), CoordSystem::NOC0),
+        CoreCoord(noc0, CoreType::TENSIX, CoordSystem::NOC0));
+}
+
+// Without NOC translation, the coordinate a NOC1 access targets is the tile's NOC1 coordinate.
+TEST_P(SocDescriptorSimulatorNoc1Test, ChipCoordToTranslatedOnNoc1) {
+    const auto [noc0, noc1] = GetParam();
+    EXPECT_EQ(
+        soc_desc.translate_chip_coord_to_translated(CoreCoord(noc0, CoreType::TENSIX, CoordSystem::NOC0), NocId::NOC1),
+        noc1);
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    BlackholeSimulation2x2,
+    SocDescriptorSimulatorNoc1Test,
+    ::testing::Values(
+        std::make_tuple(tt_xy_pair(0, 1), tt_xy_pair(1, 0)), std::make_tuple(tt_xy_pair(1, 1), tt_xy_pair(0, 0))));

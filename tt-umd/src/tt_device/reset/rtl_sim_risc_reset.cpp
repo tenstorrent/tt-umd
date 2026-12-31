@@ -34,6 +34,8 @@ void RtlSimRiscReset::assert_risc_reset(tt_xy_pair core, RiscType selected_riscs
     UMD_ASSERT(
         communicator_ != nullptr, error::RuntimeError, "RISC reset is not available for a client-mode RTL device.");
     std::lock_guard<std::recursive_mutex> lock(device_lock_);
+    // Unlike I/O, the coordinate is sent as resolved for noc_id, without mapping a NOC1 one to NOC0: Quasar
+    // has no NOC1, and the Blackhole simulator resets every Tensix tile whatever coordinate it is sent.
     const auto x = static_cast<uint32_t>(core.x);
     const auto y = static_cast<uint32_t>(core.y);
     log_debug(tt::LogEmulationDriver, "Sending 'assert_risc_reset' signal for risc_type {}.", selected_riscs);

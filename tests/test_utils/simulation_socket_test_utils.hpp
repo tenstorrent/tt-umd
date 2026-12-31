@@ -14,10 +14,12 @@
 
 #include <cerrno>
 #include <csignal>
+#include <cstdlib>
 #include <cstring>
 #include <exception>
 #include <filesystem>
 #include <functional>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <system_error>
@@ -166,6 +168,47 @@ public:
     const std::filesystem::path& path() const { return directory_; }
 
 private:
+    std::filesystem::path directory_;
+};
+
+// Points TMPDIR at a fresh directory for the scope, so the per-user simulation server namespace
+// (which lives in the temp dir) holds only what this test puts there: a concurrent UMD process's
+// sweep or allocation cannot reach it. Children forked or spawned in the scope inherit it. The
+// directory is 0755, not mkdtemp's 0700, so a check that drops to another user (holds_as_nobody)
+// can still reach the server directories inside. Restores TMPDIR and removes the directory at the
+// end of the scope; hold it as a fixture member so it outlives everything a test creates in it.
+class IsolatedTempDirectory {
+public:
+    IsolatedTempDirectory() {
+        if (const char* previous = std::getenv("TMPDIR")) {
+            previous_ = previous;
+        }
+        std::string name_template = (std::filesystem::temp_directory_path() / "tt-umd-test-XXXXXX").string();
+        if (::mkdtemp(name_template.data()) == nullptr) {
+            const int mkdtemp_errno = errno;
+            throw std::system_error(mkdtemp_errno, std::generic_category(), "mkdtemp failed for " + name_template);
+        }
+        directory_ = name_template;
+        std::filesystem::permissions(directory_, std::filesystem::perms(0755));
+        ::setenv("TMPDIR", directory_.c_str(), 1);
+    }
+
+    IsolatedTempDirectory(const IsolatedTempDirectory&) = delete;
+    IsolatedTempDirectory& operator=(const IsolatedTempDirectory&) = delete;
+
+    // Cleanup is best-effort and non-throwing, as in ScopedServerDirectory.
+    ~IsolatedTempDirectory() {
+        if (previous_.has_value()) {
+            ::setenv("TMPDIR", previous_->c_str(), 1);
+        } else {
+            ::unsetenv("TMPDIR");
+        }
+        std::error_code ec;
+        std::filesystem::remove_all(directory_, ec);
+    }
+
+private:
+    std::optional<std::string> previous_;
     std::filesystem::path directory_;
 };
 

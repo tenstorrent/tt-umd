@@ -30,6 +30,10 @@ public:
     // returned by enumerate_tt_devices(), i.e. the N of the driver's character device).
     // These are equivalent to chip_id values from Cluster::get_target_mmio_device_ids().
     // This differs from warm_reset() which takes raw PCI device IDs directly.
+    //
+    // Device selection, shared with warm_reset_pci_bdfs(): an empty list resets every device. Entries that name no
+    // device (a negative or out-of-range chip ID, a BDF no device has) are skipped. A non-empty list in which no entry
+    // names a device resets nothing and returns false.
     static bool warm_reset_chip_id(
         const std::vector<int>& chip_ids = {},
         bool reset_m3 = false,
@@ -37,6 +41,8 @@ public:
         std::chrono::milliseconds m3_delay = timeout::WARM_RESET_M3_TIMEOUT,
         NocId noc_id = NocId::DEFAULT_NOC);
 
+    // Resets devices identified by their PCI BDF, written as lowercase hex "domain:bus:device.function" (e.g.
+    // "0000:01:00.0"), selected as warm_reset_chip_id() describes.
     static bool warm_reset_pci_bdfs(
         const std::vector<std::string>& pci_bdfs = {},
         bool reset_m3 = false,

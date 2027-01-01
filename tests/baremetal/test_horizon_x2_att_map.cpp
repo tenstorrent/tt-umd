@@ -26,20 +26,21 @@ using namespace tt::umd;
 namespace {
 
 // The horizon_x2 tables by access point, as horizon_x2's ip_layout.yaml orders them, and the device
-// each one reaches.
+// and NOC2AXI whose tables each one transcribes.
 struct AccessPointMap {
     const att::MapData* map;
     int device;
+    int noc2axi;
 };
 
 const AccessPointMap ACCESS_POINT_MAPS[] = {
-    {&att::HORIZON_X2_DEV0_NOC2AXI0_MAP, 0},
-    {&att::HORIZON_X2_DEV0_NOC2AXI1_MAP, 0},
-    {&att::HORIZON_X2_DEV1_NOC2AXI0_MAP, 1},
-    {&att::HORIZON_X2_DEV1_NOC2AXI1_MAP, 1},
+    {&att::HORIZON_X2_DEV0_NOC2AXI0_MAP, 0, 0},
+    {&att::HORIZON_X2_DEV0_NOC2AXI1_MAP, 0, 1},
+    {&att::HORIZON_X2_DEV1_NOC2AXI0_MAP, 1, 0},
+    {&att::HORIZON_X2_DEV1_NOC2AXI1_MAP, 1, 1},
 };
 
-// Device @p device's tables in the snapshot the testbench programs.
+// The tables device @p device's Tensix and Dispatch tiles carry in the snapshot the testbench programs.
 YAML::Node device_tables(int device) {
     const YAML::Node tables = YAML::LoadFile(test_utils::get_descriptor_path("att_maps/horizon_x2_per_noc2axi.yaml"));
     for (const auto& entry : tables["devices"]) {
@@ -66,21 +67,34 @@ const ColumnMap COLUMN_MAPS[] = {
     {&att::HORIZON_X2_DEV1_COLUMN1_MAP, 1, 1},
 };
 
-// The tables of NOC2AXI (@p column, 2) of device @p device in the column snapshot.
-YAML::Node column_noc2axi_tables(int device, int column) {
-    const YAML::Node tables = YAML::LoadFile(test_utils::get_descriptor_path("att_maps/horizon_x2_columns.yaml"));
+// The tables of NOC2AXI (@p column, 2) of device @p device in @p snapshot: its own, or the device's
+// defaults for a table it doesn't list, as the testbench reads them.
+YAML::Node noc2axi_tables(const std::string& snapshot, int device, int column) {
+    const YAML::Node tables = YAML::LoadFile(test_utils::get_descriptor_path("att_maps/" + snapshot));
     for (const auto& entry : tables["devices"]) {
         if (entry["id"].as<int>() != device) {
             continue;
         }
         for (const auto& tile : entry["tiles"]) {
             if (tile["tile"][0].as<int>() == column && tile["tile"][1].as<int>() == 2) {
-                return tile;
+                YAML::Node noc2axi;
+                for (const char* table : {"mask_table", "noc_endpoint_table"}) {
+                    noc2axi[table] = tile[table] ? tile[table] : entry["defaults"][table];
+                }
+                return noc2axi;
             }
         }
     }
-    ADD_FAILURE() << "the column snapshot has no NOC2AXI (" << column << ", 2) on device " << device;
+    ADD_FAILURE() << snapshot << " has no NOC2AXI (" << column << ", 2) on device " << device;
     return {};
+}
+
+YAML::Node access_point_tables(const AccessPointMap& entry) {
+    return noc2axi_tables("horizon_x2_per_noc2axi.yaml", entry.device, entry.noc2axi);
+}
+
+YAML::Node column_tables(const ColumnMap& entry) {
+    return noc2axi_tables("horizon_x2_columns.yaml", entry.device, entry.column);
 }
 
 // The mask entry whose window starts at @p compare.
@@ -132,6 +146,13 @@ att::MapData atomic_window_map(const att::MapData& map) {
     return atomic;
 }
 
+// @p map with its WORKER window moved to the snoop base: the snoop window it describes.
+att::MapData snoop_window_map(const att::MapData& map) {
+    att::MapData snoop = map;
+    snoop.windows[static_cast<size_t>(att::WindowClass::WORKER)].compare = map.worker_snoop_compare;
+    return snoop;
+}
+
 }  // namespace
 
 // The maps are transcriptions, so they are checked against the tables they were transcribed from:
@@ -141,7 +162,7 @@ class HorizonX2RebasedWindow : public ::testing::TestWithParam<std::tuple<size_t
 TEST_P(HorizonX2RebasedWindow, MatchesTheTables) {
     const auto [access_point, window_class] = GetParam();
     const AccessPointMap& entry = ACCESS_POINT_MAPS[access_point];
-    expect_window_matches(*entry.map, window_class, device_tables(entry.device));
+    expect_window_matches(*entry.map, window_class, access_point_tables(entry));
 }
 
 INSTANTIATE_TEST_SUITE_P(
@@ -155,13 +176,24 @@ class HorizonX2AtomicWindow : public ::testing::TestWithParam<size_t> {};
 
 TEST_P(HorizonX2AtomicWindow, MatchesTheTables) {
     const AccessPointMap& entry = ACCESS_POINT_MAPS[GetParam()];
-    expect_window_matches(atomic_window_map(*entry.map), att::WindowClass::WORKER, device_tables(entry.device));
+    expect_window_matches(atomic_window_map(*entry.map), att::WindowClass::WORKER, access_point_tables(entry));
 }
 
 INSTANTIATE_TEST_SUITE_P(PerAccessPoint, HorizonX2AtomicWindow, ::testing::Values(0, 1, 2, 3));
 
-// The tables hold each DRAM bank as its own pass-through window; the maps fold the two into one
-// window with a one-bit selector, which must give the same addresses and reach the same NOC2AXI tiles.
+// Each access point's snoop window is the L1 window at the snoop base, in the same tables.
+class HorizonX2SnoopWindow : public ::testing::TestWithParam<size_t> {};
+
+TEST_P(HorizonX2SnoopWindow, MatchesTheTables) {
+    const AccessPointMap& entry = ACCESS_POINT_MAPS[GetParam()];
+    expect_window_matches(snoop_window_map(*entry.map), att::WindowClass::WORKER, access_point_tables(entry));
+}
+
+INSTANTIATE_TEST_SUITE_P(PerAccessPoint, HorizonX2SnoopWindow, ::testing::Values(0, 1, 2, 3));
+
+// The device's tiles hold each DRAM bank as its own pass-through window (the NOC2AXIs hold none, as the
+// host reaches DRAM straight through the crossbar); the maps fold the two into one window with a one-bit
+// selector, which must give the same addresses and reach the same NOC2AXI tiles.
 class HorizonX2DramBank : public ::testing::TestWithParam<std::tuple<size_t, uint32_t>> {};
 
 TEST_P(HorizonX2DramBank, MatchesTheTables) {
@@ -234,7 +266,7 @@ class HorizonX2ColumnWindow : public ::testing::TestWithParam<std::tuple<size_t,
 TEST_P(HorizonX2ColumnWindow, MatchesTheNoc2AxiTables) {
     const auto [map_index, window_class] = GetParam();
     const ColumnMap& entry = COLUMN_MAPS[map_index];
-    expect_window_matches(*entry.map, window_class, column_noc2axi_tables(entry.device, entry.column));
+    expect_window_matches(*entry.map, window_class, column_tables(entry));
 }
 
 INSTANTIATE_TEST_SUITE_P(
@@ -248,11 +280,20 @@ class HorizonX2ColumnAtomicWindow : public ::testing::TestWithParam<size_t> {};
 
 TEST_P(HorizonX2ColumnAtomicWindow, MatchesTheNoc2AxiTables) {
     const ColumnMap& entry = COLUMN_MAPS[GetParam()];
-    expect_window_matches(
-        atomic_window_map(*entry.map), att::WindowClass::WORKER, column_noc2axi_tables(entry.device, entry.column));
+    expect_window_matches(atomic_window_map(*entry.map), att::WindowClass::WORKER, column_tables(entry));
 }
 
 INSTANTIATE_TEST_SUITE_P(PerColumn, HorizonX2ColumnAtomicWindow, ::testing::Values(0, 1, 2, 3));
+
+// Each column's snoop window is its L1 window at the snoop base, in the same NOC2AXI tables.
+class HorizonX2ColumnSnoopWindow : public ::testing::TestWithParam<size_t> {};
+
+TEST_P(HorizonX2ColumnSnoopWindow, MatchesTheNoc2AxiTables) {
+    const ColumnMap& entry = COLUMN_MAPS[GetParam()];
+    expect_window_matches(snoop_window_map(*entry.map), att::WindowClass::WORKER, column_tables(entry));
+}
+
+INSTANTIATE_TEST_SUITE_P(PerColumn, HorizonX2ColumnSnoopWindow, ::testing::Values(0, 1, 2, 3));
 
 // Each column device's addresses: those aether's AttConfig resolver gives for horizon_x2_columns.yaml
 // through the column's NOC2AXI, and for DRAM the crossbar's dram_P range.

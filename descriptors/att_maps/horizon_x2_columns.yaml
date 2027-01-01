@@ -19,6 +19,7 @@ devices:
         mask_table:
           - {index: 0, compare: '0x1040000000', mask: 24, ep_idx: 22, ep_id_size: 2, table_offset: 1, translate_addr: 1, bar: 0}
           - {index: 2, compare: '0x104c000000', mask: 24, ep_idx: 22, ep_id_size: 2, table_offset: 1, translate_addr: 1, bar: 0}   # posted atomic
+          - {index: 3, compare: '0x1048000000', mask: 24, ep_idx: 22, ep_id_size: 2, table_offset: 1, translate_addr: 1, bar: 0}   # snoop
           - {index: 1, compare: '0x1080000000', mask: 29, ep_idx: 27, ep_id_size: 2, table_offset: 1, translate_addr: 1, bar: 0}
         noc_endpoint_table:
           - {index: 0, local: true}
@@ -54,6 +55,7 @@ devices:
         mask_table:
           - {index: 0, compare: '0x1140000000', mask: 24, ep_idx: 22, ep_id_size: 2, table_offset: 1, translate_addr: 1, bar: 0}
           - {index: 2, compare: '0x114c000000', mask: 24, ep_idx: 22, ep_id_size: 2, table_offset: 1, translate_addr: 1, bar: 0}   # posted atomic
+          - {index: 3, compare: '0x1148000000', mask: 24, ep_idx: 22, ep_id_size: 2, table_offset: 1, translate_addr: 1, bar: 0}   # snoop
           - {index: 1, compare: '0x1180000000', mask: 29, ep_idx: 27, ep_id_size: 2, table_offset: 1, translate_addr: 1, bar: 0}
         noc_endpoint_table:
           - {index: 0, local: true}
@@ -91,6 +93,7 @@ devices:
         mask_table:
           - {index: 0, compare: '0x2040000000', mask: 24, ep_idx: 22, ep_id_size: 2, table_offset: 1, translate_addr: 1, bar: 0}
           - {index: 2, compare: '0x204c000000', mask: 24, ep_idx: 22, ep_id_size: 2, table_offset: 1, translate_addr: 1, bar: 0}   # posted atomic
+          - {index: 3, compare: '0x2048000000', mask: 24, ep_idx: 22, ep_id_size: 2, table_offset: 1, translate_addr: 1, bar: 0}   # snoop
           - {index: 1, compare: '0x2080000000', mask: 29, ep_idx: 27, ep_id_size: 2, table_offset: 1, translate_addr: 1, bar: 0}
         noc_endpoint_table:
           - {index: 0, local: true}
@@ -126,6 +129,7 @@ devices:
         mask_table:
           - {index: 0, compare: '0x2140000000', mask: 24, ep_idx: 22, ep_id_size: 2, table_offset: 1, translate_addr: 1, bar: 0}
           - {index: 2, compare: '0x214c000000', mask: 24, ep_idx: 22, ep_id_size: 2, table_offset: 1, translate_addr: 1, bar: 0}   # posted atomic
+          - {index: 3, compare: '0x2148000000', mask: 24, ep_idx: 22, ep_id_size: 2, table_offset: 1, translate_addr: 1, bar: 0}   # snoop
           - {index: 1, compare: '0x2180000000', mask: 29, ep_idx: 27, ep_id_size: 2, table_offset: 1, translate_addr: 1, bar: 0}
         noc_endpoint_table:
           - {index: 0, local: true}

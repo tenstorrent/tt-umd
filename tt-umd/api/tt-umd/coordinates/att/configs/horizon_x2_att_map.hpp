@@ -14,8 +14,7 @@ namespace tt::umd::att {
  * Two whole Horizon 2x3 devices behind linked crossbars (aether horizon_x2), with each device's
  * NOC2AXI tiles reaching the whole device, each in its own crossbar range: device d's NOC2AXI n
  * fronts ((d + 1) << 36) + (n << 32). Transcribed from descriptors/att_maps/horizon_x2_per_noc2axi.yaml,
- * the tables the testbench programs into every NOC2AXI and tile of a device (AETHER_ATT_CONFIG), and
- * checked against it.
+ * the tables the testbench programs (AETHER_ATT_CONFIG), and checked against it.
  *
  * Endpoint words are (y << 6) | x in the device's frame, the whole 2x3 grid: Tensix (0,0), (1,0);
  * Dispatch (0,1), (1,1); NOC2AXI (0,2), (1,2), which front DRAM banks 0 and 1. Words are per
@@ -133,6 +132,7 @@ inline constexpr MapData HORIZON_X2_DEV0_NOC2AXI0_MAP{
     .package_offset_x = 0,
     .package_offset_y = 0,
     .worker_atomic_compare = 0x10'4C00'0000,
+    .worker_snoop_compare = 0x10'4800'0000,
 };
 
 inline constexpr MapData HORIZON_X2_DEV0_NOC2AXI1_MAP{
@@ -141,6 +141,7 @@ inline constexpr MapData HORIZON_X2_DEV0_NOC2AXI1_MAP{
     .package_offset_x = 0,
     .package_offset_y = 0,
     .worker_atomic_compare = 0x11'4C00'0000,
+    .worker_snoop_compare = 0x11'4800'0000,
 };
 
 inline constexpr MapData HORIZON_X2_DEV1_NOC2AXI0_MAP{
@@ -149,6 +150,7 @@ inline constexpr MapData HORIZON_X2_DEV1_NOC2AXI0_MAP{
     .package_offset_x = 0,
     .package_offset_y = 0,
     .worker_atomic_compare = 0x20'4C00'0000,
+    .worker_snoop_compare = 0x20'4800'0000,
 };
 
 inline constexpr MapData HORIZON_X2_DEV1_NOC2AXI1_MAP{
@@ -157,6 +159,7 @@ inline constexpr MapData HORIZON_X2_DEV1_NOC2AXI1_MAP{
     .package_offset_x = 0,
     .package_offset_y = 0,
     .worker_atomic_compare = 0x21'4C00'0000,
+    .worker_snoop_compare = 0x21'4800'0000,
 };
 
 }  // namespace tt::umd::att

@@ -165,10 +165,11 @@ std::optional<uint64_t> resolve_io_window(
     WindowFlags flags,
     IoOrdering /*ordering*/,
     uint64_t offset) {
-    // Currently unicast, and atomic writes to a worker's L1, in any ordering.
+    // Currently unicast, and atomic and snoop writes to a worker's L1, in any ordering.
     const WindowFlags direction = flags & WindowFlags::DirectionMask;
     const WindowFlags type = flags & ~WindowFlags::DirectionMask;
-    if (direction == WindowFlags::MulticastWrite || (type != WindowFlags::None && type != WindowFlags::Atomic)) {
+    if (direction == WindowFlags::MulticastWrite ||
+        (type != WindowFlags::None && type != WindowFlags::Atomic && type != WindowFlags::Snoop)) {
         return std::nullopt;
     }
     const uint64_t address = resolve_core(resolver, soc_descriptor, core, offset, /*size=*/1);
@@ -177,11 +178,13 @@ std::optional<uint64_t> resolve_io_window(
     }
     const MapData& map = resolver.map();
     const Window& worker = map.windows[static_cast<size_t>(WindowClass::WORKER)];
-    if (direction == WindowFlags::UnicastRead || offset % ATOMIC_ALIGNMENT != 0 || map.worker_atomic_compare == 0 ||
-        !worker.matches(address)) {
+    const bool atomic = type == WindowFlags::Atomic;
+    const uint64_t compare = atomic ? map.worker_atomic_compare : map.worker_snoop_compare;
+    const bool misaligned_atomic = atomic && offset % ATOMIC_ALIGNMENT != 0;
+    if (direction == WindowFlags::UnicastRead || misaligned_atomic || compare == 0 || !worker.matches(address)) {
         return std::nullopt;
     }
-    return map.worker_atomic_compare + (address - worker.compare);
+    return compare + (address - worker.compare);
 }
 
 uint64_t resolve_translated(

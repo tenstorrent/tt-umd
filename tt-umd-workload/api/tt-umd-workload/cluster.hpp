@@ -252,11 +252,13 @@ public:
      * Naming a second corner makes the window a multicast grid, which requires NOC translation.
      *
      * @param chip Device to target.
-     * @param core_start Core to map, or a corner of a multicast grid (top-left on NOC0, bottom-right on NOC1; follows the thread's selected NOC when @p noc is nullopt).
+     * @param core_start Core to map, or a corner of a multicast grid (top-left on NOC0, bottom-right on NOC1; follows
+     * the thread's selected NOC when @p noc is nullopt).
      * @param addr Address on the core(s) the window is anchored at.
      * @param host Host-side window properties (caching strategy and requested size).
      * @param ordering Transaction ordering mode to apply to the mapping.
-     * @param core_end Opposite corner of a multicast grid (bottom-right on NOC0, top-left on NOC1), or nullopt for unicast.
+     * @param core_end Opposite corner of a multicast grid (bottom-right on NOC0, top-left on NOC1), or nullopt for
+     * unicast.
      * @param flags Transaction attributes.
      * @param noc Routing selection, or nullopt to route over the NOC selected for this thread.
      */

@@ -53,6 +53,11 @@ const bool MEMCPY_TIMING_ENABLED = std::getenv("TT_UMD_MEMCPY_TIMING") != nullpt
 // which a check around a whole large transfer would exceed.
 constexpr std::size_t MAX_BYTES_PER_TIMEOUT_CHECK = 256;
 
+// Bulk x86 AVX2 write loops check the per-op timeout once per 4 KB (16 x 256-byte blocks).
+// Even on the slowest healthy path (STRICT ordering at ~128 MB/s), 4 KB completes in ~31 us —
+// well under the 2 ms default budget — while eliminating 16x steady_clock::now() overhead.
+constexpr std::size_t MAX_BULK_BYTES_PER_TIMEOUT_CHECK = 4096;
+
 // Phases 2-5 of memcpy_to_device, for at most MAX_BYTES_PER_TIMEOUT_CHECK bytes. Deliberately has no timeout
 // checks between its stores; the caller times it as one unit.
 void write_tail(volatile std::uint8_t* d, const std::uint8_t* s, std::size_t size) {
@@ -215,37 +220,45 @@ void memcpy_to_device(volatile void* dest, const void* src, std::size_t size, co
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast).
     auto* d_simd = const_cast<std::uint8_t*>(static_cast<const volatile std::uint8_t*>(d));
 
-    // Phase 1: Bulk 256-byte blocks (8 x 32-byte AVX2 unaligned stores).
+    // Phase 1: Bulk 256-byte blocks (8 x 32-byte AVX2 unaligned stores), timed in up to 4 KB chunks.
+    // Signal fences after each store keep the compiler from reordering the stores out of address order
+    // (required for strictly ordered mappings and to fill 64-byte write-combining lines in order).
     // After this loop, 0 <= size < 256; remaining bytes are handled by Phases 2-5.
     while (size >= 256) {
-        // Loads are from host memory (s) — no TLB access, not instrumented.
-        __m256i v0 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(s));
-        __m256i v1 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(s + 32));
-        __m256i v2 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(s + 64));
-        __m256i v3 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(s + 96));
-        __m256i v4 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(s + 128));
-        __m256i v5 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(s + 160));
-        __m256i v6 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(s + 192));
-        __m256i v7 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(s + 224));
-
-        // All 8 stores go to TLB-mapped device memory. One timeout check after the
-        // whole 256-byte block keeps the AVX2 store pipeline intact while still
-        // detecting any stall — a single posted-write pile-up will stall the CPU
-        // mid-block and the check fires once the block completes.
+        const std::size_t chunk_bytes = std::min(size & ~std::size_t{255}, MAX_BULK_BYTES_PER_TIMEOUT_CHECK);
         auto t = std::chrono::steady_clock::now();
-        _mm256_storeu_si256(reinterpret_cast<__m256i*>(d_simd), v0);
-        _mm256_storeu_si256(reinterpret_cast<__m256i*>(d_simd + 32), v1);
-        _mm256_storeu_si256(reinterpret_cast<__m256i*>(d_simd + 64), v2);
-        _mm256_storeu_si256(reinterpret_cast<__m256i*>(d_simd + 96), v3);
-        _mm256_storeu_si256(reinterpret_cast<__m256i*>(d_simd + 128), v4);
-        _mm256_storeu_si256(reinterpret_cast<__m256i*>(d_simd + 160), v5);
-        _mm256_storeu_si256(reinterpret_cast<__m256i*>(d_simd + 192), v6);
-        _mm256_storeu_si256(reinterpret_cast<__m256i*>(d_simd + 224), v7);
-        check(t, 256);
+        for (std::size_t off = 0; off < chunk_bytes; off += 256) {
+            __m256i v0 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(s + off));
+            __m256i v1 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(s + off + 32));
+            __m256i v2 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(s + off + 64));
+            __m256i v3 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(s + off + 96));
+            __m256i v4 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(s + off + 128));
+            __m256i v5 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(s + off + 160));
+            __m256i v6 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(s + off + 192));
+            __m256i v7 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(s + off + 224));
 
-        d_simd += 256;
-        s += 256;
-        size -= 256;
+            _mm256_storeu_si256(reinterpret_cast<__m256i*>(d_simd + off), v0);
+            std::atomic_signal_fence(std::memory_order_seq_cst);
+            _mm256_storeu_si256(reinterpret_cast<__m256i*>(d_simd + off + 32), v1);
+            std::atomic_signal_fence(std::memory_order_seq_cst);
+            _mm256_storeu_si256(reinterpret_cast<__m256i*>(d_simd + off + 64), v2);
+            std::atomic_signal_fence(std::memory_order_seq_cst);
+            _mm256_storeu_si256(reinterpret_cast<__m256i*>(d_simd + off + 96), v3);
+            std::atomic_signal_fence(std::memory_order_seq_cst);
+            _mm256_storeu_si256(reinterpret_cast<__m256i*>(d_simd + off + 128), v4);
+            std::atomic_signal_fence(std::memory_order_seq_cst);
+            _mm256_storeu_si256(reinterpret_cast<__m256i*>(d_simd + off + 160), v5);
+            std::atomic_signal_fence(std::memory_order_seq_cst);
+            _mm256_storeu_si256(reinterpret_cast<__m256i*>(d_simd + off + 192), v6);
+            std::atomic_signal_fence(std::memory_order_seq_cst);
+            _mm256_storeu_si256(reinterpret_cast<__m256i*>(d_simd + off + 224), v7);
+            std::atomic_signal_fence(std::memory_order_seq_cst);
+        }
+        check(t, static_cast<std::uint32_t>(chunk_bytes));
+
+        d_simd += chunk_bytes;
+        s += chunk_bytes;
+        size -= chunk_bytes;
     }
 
     d = reinterpret_cast<volatile std::uint8_t*>(d_simd);

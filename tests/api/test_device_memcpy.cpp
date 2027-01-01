@@ -127,6 +127,8 @@ static const MemcpyParam kCases[] = {
     {64,   1, 3}, {256,  3, 1}, {1024, 2, 3},
     // --- Both 16-byte-misaligned ---
     {256,  4, 8}, {1024, 8, 4},
+    // --- Multi-chunk (>= 4 KB) bulk timeout boundaries ---
+    {4096, 4, 0}, {4352, 0, 0}, {8192, 0, 0}, {8256, 4, 12},
 };
 // clang-format on
 

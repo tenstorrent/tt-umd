@@ -40,7 +40,9 @@
 #include "tt-umd/types/core_coordinates.hpp"
 #include "tt-umd/types/io_window_config.hpp"
 #include "tt-umd/types/noc_id.hpp"
+#include "tt-umd/types/risc_type.hpp"
 #include "tt-umd/types/xy_pair.hpp"
+#include "tt-umd/utils/error.hpp"
 #include "tt_device/protocol/rtl_sim_protocol.hpp"
 #include "tt_device/simulation_device_factory_internal.hpp"
 
@@ -123,16 +125,38 @@ public:
         return command;
     }
 
-    std::string receive() {
+    struct ReceivedCommand {
+        DEVICE_COMMAND command;
+        uint64_t dm_index = 0;
+
+        bool operator==(const ReceivedCommand& other) const {
+            return command == other.command && dm_index == other.dm_index;
+        }
+    };
+
+    std::string receive(int timeout_ms = 5000) {
         void* buf = nullptr;
         size_t size = 0;
-        nng_socket_set_ms(socket_, NNG_OPT_RECVTIMEO, 5000);
+        nng_socket_set_ms(socket_, NNG_OPT_RECVTIMEO, timeout_ms);
         if (nng_recv(socket_, &buf, &size, NNG_FLAG_ALLOC) != 0) {
             return "";
         }
         std::string message(static_cast<char*>(buf), size);
         nng_free(buf, size);
         return message;
+    }
+
+    std::optional<ReceivedCommand> receive_command(int timeout_ms = 5000) {
+        const std::string message = receive(timeout_ms);
+        if (message.empty()) {
+            return std::nullopt;
+        }
+        const DeviceRequestResponse* request = GetDeviceRequestResponse(message.data());
+        const uint64_t dm_index = (request->command() == DEVICE_COMMAND_NEO_DM_RESET_ASSERT ||
+                                   request->command() == DEVICE_COMMAND_NEO_DM_RESET_DEASSERT)
+                                      ? request->address()
+                                      : 0;
+        return ReceivedCommand{request->command(), dm_index};
     }
 
 private:
@@ -714,5 +738,146 @@ INSTANTIATE_TEST_SUITE_P(
     ::testing::Values(
         std::make_tuple("grendel_qsr1", tt_xy_pair(2, 3), uint32_t{0x2300'1000}),
         std::make_tuple(nullptr, tt_xy_pair(0, 1), uint32_t{0x0100'1000})));
+
+struct QuasarResetCase {
+    RiscType riscs;
+    std::vector<MockRemote::ReceivedCommand> expected_assert;
+    std::vector<MockRemote::ReceivedCommand> expected_deassert;
+};
+
+class RtlSimQuasarResetTest : public RtlSimSessionTest, public ::testing::WithParamInterface<QuasarResetCase> {};
+
+TEST_P(RtlSimQuasarResetTest, SendsExpectedCommandsInOrder) {
+    const std::string address = add_socket("ut_a");
+    auto session = std::make_shared<RtlSimSession>(dir_, std::vector<std::string>{}, /*launch_simulator=*/false);
+    const SocDescriptor soc_descriptor(
+        std::make_shared<SocArchDescriptor>(test_utils::get_soc_desc_path("quasar_simulation_1x3.yaml")));
+    std::unique_ptr<MockRemote> remote;
+    const std::unique_ptr<TTDevice> device =
+        create_rtl_sim_tt_device(session, {IpDeviceId{0}, {{AccessPointId{0}, "ut_a"}}}, dir_, soc_descriptor, 0);
+    std::thread dialer([&] { remote = std::make_unique<MockRemote>(address, DEVICE_COMMAND_EXIT); });
+    session->start(std::chrono::milliseconds(10'000));
+    dialer.join();
+    const CoreCoord tensix(0, 1, CoreType::TENSIX, CoordSystem::NOC0);
+
+    auto collect = [&](size_t count) {
+        std::vector<MockRemote::ReceivedCommand> received;
+        received.reserve(count);
+        for (size_t i = 0; i < count; ++i) {
+            const std::optional<MockRemote::ReceivedCommand> cmd = remote->receive_command(5000);
+            if (!cmd.has_value()) {
+                break;
+            }
+            received.push_back(*cmd);
+        }
+        return received;
+    };
+
+    device->assert_risc_reset(tensix, GetParam().riscs);
+    EXPECT_EQ(collect(GetParam().expected_assert.size()), GetParam().expected_assert);
+    EXPECT_EQ(remote->receive_command(100), std::nullopt);
+
+    device->deassert_risc_reset(tensix, GetParam().riscs);
+    EXPECT_EQ(collect(GetParam().expected_deassert.size()), GetParam().expected_deassert);
+    EXPECT_EQ(remote->receive_command(100), std::nullopt);
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    CombinedMasks,
+    RtlSimQuasarResetTest,
+    ::testing::Values(
+        QuasarResetCase{
+            RiscType::ALL_NEO_DMS | RiscType::ALL_NEO_DMS_UNCORE,
+            {{DEVICE_COMMAND_ALL_NEO_DMS_RESET_ASSERT}, {DEVICE_COMMAND_ALL_NEO_DMS_UNCORE_RESET_ASSERT}},
+            {{DEVICE_COMMAND_ALL_NEO_DMS_UNCORE_RESET_DEASSERT}, {DEVICE_COMMAND_ALL_NEO_DMS_RESET_DEASSERT}},
+        },
+        QuasarResetCase{
+            RiscType::NEO_DM_UNCORE | RiscType::DM0 | RiscType::DM3 | RiscType::ALL_NEO_TRISCS,
+            {
+                {DEVICE_COMMAND_ALL_TENSIX_RESET_ASSERT},
+                {DEVICE_COMMAND_NEO_DM_RESET_ASSERT, 0},
+                {DEVICE_COMMAND_NEO_DM_RESET_ASSERT, 3},
+                {DEVICE_COMMAND_NEO_DM_UNCORE_RESET_ASSERT},
+            },
+            {
+                {DEVICE_COMMAND_NEO_DM_UNCORE_RESET_DEASSERT},
+                {DEVICE_COMMAND_NEO_DM_RESET_DEASSERT, 0},
+                {DEVICE_COMMAND_NEO_DM_RESET_DEASSERT, 3},
+                {DEVICE_COMMAND_ALL_TENSIX_RESET_DEASSERT},
+            },
+        },
+        QuasarResetCase{
+            RiscType::ALL,
+            {
+                {DEVICE_COMMAND_ALL_TENSIX_RESET_ASSERT},
+                {DEVICE_COMMAND_ALL_NEO_DMS_RESET_ASSERT},
+                {DEVICE_COMMAND_ALL_NEO_DMS_UNCORE_RESET_ASSERT},
+            },
+            {
+                {DEVICE_COMMAND_ALL_NEO_DMS_UNCORE_RESET_DEASSERT},
+                {DEVICE_COMMAND_ALL_NEO_DMS_RESET_DEASSERT},
+                {DEVICE_COMMAND_ALL_TENSIX_RESET_DEASSERT},
+            },
+        },
+        QuasarResetCase{
+            RiscType::ALL_NEO,
+            {
+                {DEVICE_COMMAND_ALL_TENSIX_RESET_ASSERT},
+                {DEVICE_COMMAND_ALL_NEO_DMS_RESET_ASSERT},
+            },
+            {
+                {DEVICE_COMMAND_ALL_NEO_DMS_RESET_DEASSERT},
+                {DEVICE_COMMAND_ALL_TENSIX_RESET_DEASSERT},
+            },
+        },
+        QuasarResetCase{
+            RiscType::ALL_TRISCS | RiscType::ALL_DATA_MOVEMENT,
+            {
+                {DEVICE_COMMAND_ALL_TENSIX_RESET_ASSERT},
+                {DEVICE_COMMAND_ALL_NEO_DMS_RESET_ASSERT},
+            },
+            {
+                {DEVICE_COMMAND_ALL_NEO_DMS_RESET_DEASSERT},
+                {DEVICE_COMMAND_ALL_TENSIX_RESET_DEASSERT},
+            },
+        },
+        QuasarResetCase{
+            RiscType::ALL_NEO_DMS_UNCORE | RiscType::NEO_DM_UNCORE,
+            {{DEVICE_COMMAND_ALL_NEO_DMS_UNCORE_RESET_ASSERT}},
+            {{DEVICE_COMMAND_ALL_NEO_DMS_UNCORE_RESET_DEASSERT}},
+        },
+        QuasarResetCase{RiscType::NONE, {}, {}}));
+
+class RtlSimQuasarPartialTriscResetTest : public RtlSimSessionTest, public ::testing::WithParamInterface<RiscType> {};
+
+TEST_P(RtlSimQuasarPartialTriscResetTest, ThrowsWithoutSendingAnyCommand) {
+    const std::string address = add_socket("ut_a");
+    auto session = std::make_shared<RtlSimSession>(dir_, std::vector<std::string>{}, /*launch_simulator=*/false);
+    const SocDescriptor soc_descriptor(
+        std::make_shared<SocArchDescriptor>(test_utils::get_soc_desc_path("quasar_simulation_1x3.yaml")));
+    std::unique_ptr<MockRemote> remote;
+    const std::unique_ptr<TTDevice> device =
+        create_rtl_sim_tt_device(session, {IpDeviceId{0}, {{AccessPointId{0}, "ut_a"}}}, dir_, soc_descriptor, 0);
+    std::thread dialer([&] { remote = std::make_unique<MockRemote>(address, DEVICE_COMMAND_EXIT); });
+    session->start(std::chrono::milliseconds(10'000));
+    dialer.join();
+    const CoreCoord tensix(0, 1, CoreType::TENSIX, CoordSystem::NOC0);
+    const std::string expected_mask = RiscTypeToString(GetParam());
+
+    EXPECT_THAT(
+        [&] { device->assert_risc_reset(tensix, GetParam()); },
+        ::testing::ThrowsMessage<error::UmdException<error::RuntimeError>>(::testing::HasSubstr(expected_mask)));
+    EXPECT_EQ(remote->receive_command(100), std::nullopt);
+
+    EXPECT_THAT(
+        [&] { device->deassert_risc_reset(tensix, GetParam()); },
+        ::testing::ThrowsMessage<error::UmdException<error::RuntimeError>>(::testing::HasSubstr(expected_mask)));
+    EXPECT_EQ(remote->receive_command(100), std::nullopt);
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    PartialTriscMasks,
+    RtlSimQuasarPartialTriscResetTest,
+    ::testing::Values(RiscType::NEO0_TRISC0 | RiscType::DM0, RiscType::ALL_NEO0_TRISCS | RiscType::NEO_DM_UNCORE));
 
 }  // namespace

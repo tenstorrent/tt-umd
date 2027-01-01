@@ -17,7 +17,9 @@ class RtlSimCommunicator;
  * than as a register write, with separate commands for Quasar's NEO, DM and uncore groups.
  *
  * The communicator is owned by the backend and must outlive this object. A device that only talks
- * to a remote host has none, and every operation then reports itself unwired.
+ * to a remote host has none, and every operation then reports itself unwired. On Quasar, passing a
+ * partial NEO TRISC mask throws error::RuntimeError rather than silently resetting every TRISC on
+ * the tile.
  */
 class RtlSimRiscReset : public RiscReset {
 public:

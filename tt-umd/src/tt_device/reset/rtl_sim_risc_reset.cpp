@@ -4,6 +4,8 @@
 
 #include "tt_device/reset/rtl_sim_risc_reset.hpp"
 
+#include <fmt/format.h>
+
 #include <array>
 #include <cstdint>
 #include <tt-logger/tt-logger.hpp>
@@ -28,12 +30,17 @@ constexpr std::array<RiscType, 8> RISC_TYPES_DMS = {
 
 struct QuasarResetPlan {
     bool all_triscs = false;
-    bool all_dms = false;
-    uint8_t dm_mask = 0;
+    RiscType dms = RiscType::NONE;
     bool all_uncore = false;
     bool core_uncore = false;
 };
 
+// Decomposes a Quasar reset mask before issuing any simulator command:
+// - Partial NEO TRISC masks are refused because the simulator only exposes a tile-wide all-TRISCs
+//   reset command; accepting a subset would silently reset unselected TRISCs.
+// - Assert runs TRISCs -> DM cores -> uncore and deassert runs the reverse so cores are held before
+//   their uncore is reset and released only after the uncore and DM infrastructure are out of reset.
+// - ALL_NEO_DMS_UNCORE makes NEO_DM_UNCORE redundant because it resets uncore across every tile.
 QuasarResetPlan plan_quasar_reset(RiscType selected_riscs) {
     const bool all = (selected_riscs & RiscType::ALL) != RiscType::NONE;
     const RiscType trisc_bits = selected_riscs & RiscType::ALL_NEO_TRISCS;
@@ -42,23 +49,18 @@ QuasarResetPlan plan_quasar_reset(RiscType selected_riscs) {
     UMD_ASSERT(
         all_triscs || trisc_bits == RiscType::NONE,
         error::RuntimeError,
-        "RtlSimRiscReset does not support resetting individual Quasar TRISC cores; select all NEO TRISCs or none.");
+        fmt::format(
+            "RtlSimRiscReset does not support resetting individual Quasar TRISC cores; select all NEO TRISCs or none. "
+            "Got {}.",
+            selected_riscs));
 
     const RiscType dm_bits = selected_riscs & RiscType::ALL_NEO_DMS;
-    const bool all_dms =
-        all || (selected_riscs & RiscType::ALL_DATA_MOVEMENT) != RiscType::NONE || dm_bits == RiscType::ALL_NEO_DMS;
-    uint8_t dm_mask = 0;
-    if (!all_dms) {
-        for (uint32_t i = 0; i < RISC_TYPES_DMS.size(); ++i) {
-            if ((dm_bits & RISC_TYPES_DMS[i]) != RiscType::NONE) {
-                dm_mask |= static_cast<uint8_t>(1u << i);
-            }
-        }
-    }
+    const RiscType dms =
+        (all || (selected_riscs & RiscType::ALL_DATA_MOVEMENT) != RiscType::NONE) ? RiscType::ALL_NEO_DMS : dm_bits;
 
     const bool all_uncore = all || (selected_riscs & RiscType::ALL_NEO_DMS_UNCORE) != RiscType::NONE;
     const bool core_uncore = !all_uncore && (selected_riscs & RiscType::NEO_DM_UNCORE) != RiscType::NONE;
-    return {all_triscs, all_dms, dm_mask, all_uncore, core_uncore};
+    return {all_triscs, dms, all_uncore, core_uncore};
 }
 
 }  // namespace
@@ -78,11 +80,11 @@ void RtlSimRiscReset::assert_risc_reset(tt_xy_pair core, RiscType selected_riscs
         if (plan.all_triscs) {
             communicator_->all_tensix_reset_assert(x, y);
         }
-        if (plan.all_dms) {
+        if (plan.dms == RiscType::ALL_NEO_DMS) {
             communicator_->all_neo_dms_reset_assert(x, y);
         } else {
             for (uint32_t i = 0; i < RISC_TYPES_DMS.size(); ++i) {
-                if ((plan.dm_mask & (1u << i)) != 0) {
+                if ((plan.dms & RISC_TYPES_DMS[i]) != RiscType::NONE) {
                     communicator_->neo_dm_reset_assert(x, y, i);
                 }
             }
@@ -114,11 +116,11 @@ void RtlSimRiscReset::deassert_risc_reset(
         } else if (plan.core_uncore) {
             communicator_->neo_dm_uncore_reset_deassert(x, y);
         }
-        if (plan.all_dms) {
+        if (plan.dms == RiscType::ALL_NEO_DMS) {
             communicator_->all_neo_dms_reset_deassert(x, y);
         } else {
             for (uint32_t i = 0; i < RISC_TYPES_DMS.size(); ++i) {
-                if ((plan.dm_mask & (1u << i)) != 0) {
+                if ((plan.dms & RISC_TYPES_DMS[i]) != RiscType::NONE) {
                     communicator_->neo_dm_reset_deassert(x, y, i);
                 }
             }

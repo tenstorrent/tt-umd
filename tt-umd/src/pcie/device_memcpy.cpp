@@ -54,9 +54,8 @@ const bool MEMCPY_TIMING_ENABLED = std::getenv("TT_UMD_MEMCPY_TIMING") != nullpt
 constexpr std::size_t MAX_BYTES_PER_TIMEOUT_CHECK = 256;
 
 // Bulk x86 AVX2 write loops check the per-op timeout once per 4 KB (16 x 256-byte blocks).
-// Even on the slowest healthy path (STRICT ordering at ~256 MB/s), 4 KB completes in ~15 us —
-// well under the 2 ms default budget — while eliminating 16x steady_clock::now() overhead that
-// otherwise halves RELAXED write-combining bandwidth (~3.9 GB/s -> ~7.6 GB/s on Blackhole p150a).
+// Even on the slowest healthy path (STRICT ordering at ~128 MB/s), 4 KB completes in ~31 us —
+// well under the 2 ms default budget — while eliminating 16x steady_clock::now() overhead.
 constexpr std::size_t MAX_BULK_BYTES_PER_TIMEOUT_CHECK = 4096;
 
 // Phases 2-5 of memcpy_to_device, for at most MAX_BYTES_PER_TIMEOUT_CHECK bytes. Deliberately has no timeout
@@ -196,7 +195,6 @@ void memcpy_to_device(volatile void* dest, const void* src, std::size_t size, co
     auto* d = static_cast<volatile std::uint8_t*>(dest);
     auto* s = static_cast<const std::uint8_t*>(src);
 
-    const bool check_timeout = (MmioTimeoutConfig::get_op_timeout().count() != 0) || MEMCPY_TIMING_ENABLED;
     auto timer = make_mmio_timeout_guard("store", original_size, size, on_timeout);
     MemcpyTimingRecorder recorder("memcpy_to_device", original_size, MEMCPY_TIMING_ENABLED);
     auto check = [&recorder, &timer](std::chrono::steady_clock::time_point t, std::uint32_t bytes) {
@@ -206,99 +204,61 @@ void memcpy_to_device(volatile void* dest, const void* src, std::size_t size, co
 
     // Phase 0: Align device destination to 4 bytes using byte-wide volatile stores.
     while (size > 0 && (reinterpret_cast<std::uintptr_t>(d) % 4) != 0) {
-        if (check_timeout) {
-            auto t = std::chrono::steady_clock::now();
-            *d++ = *s++;
-            size--;
-            check(t, 1);
-        } else {
-            *d++ = *s++;
-            size--;
-        }
+        auto t = std::chrono::steady_clock::now();
+        *d++ = *s++;
+        size--;
+        check(t, 1);
     }
 
 #if defined(__x86_64__) || defined(_M_X64)
-    // Peel unaligned head up to a 64-byte cache-line boundary before AVX2 bulk stores so
-    // write-combining stores never split 64-byte lines across PCIe transactions.
-    if (size >= 256) {
-        const std::size_t misalign = reinterpret_cast<std::uintptr_t>(d) & 63u;
-        if (misalign != 0) {
-            const std::size_t peel = 64u - misalign;
-            if (check_timeout) {
-                auto t = std::chrono::steady_clock::now();
-                write_tail(d, s, peel);
-                check(t, static_cast<std::uint32_t>(peel));
-            } else {
-                write_tail(d, s, peel);
-            }
-            d += peel;
-            s += peel;
-            size -= peel;
-        }
-    }
-
-    // The AVX2 intrinsics below are not themselves volatile. Signal fences bound compiler
-    // reordering within each 256-byte block and prevent lowering to libc memcpy.
+    // The AVX2 intrinsics below are not themselves volatile. Each record_and_check() call
+    // is an opaque function call and therefore acts as a compiler barrier — it prevents
+    // the compiler from reordering the volatile-conceptual SIMD store around it. The
+    // bulk loop checks the timeout once per 256-byte block (after all 8 unrolled AVX2
+    // stores), keeping the store pipeline intact within a block. The explicit volatile
+    // loops in Phases 0/4/5 still bound the ordering for the byte/word tails.
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast).
     auto* d_simd = const_cast<std::uint8_t*>(static_cast<const volatile std::uint8_t*>(d));
 
-    // Phase 1: Bulk 256-byte blocks (8 x 32-byte AVX2 stores).
+    // Phase 1: Bulk 256-byte blocks (8 x 32-byte AVX2 unaligned stores), timed in up to 4 KB chunks.
+    // Signal fences after each store keep the compiler from reordering the stores out of address order
+    // (required for strictly ordered mappings and to fill 64-byte write-combining lines in order).
     // After this loop, 0 <= size < 256; remaining bytes are handled by Phases 2-5.
-    if (!check_timeout) {
-        while (size >= 256) {
-            __m256i v0 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(s));
-            __m256i v1 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(s + 32));
-            __m256i v2 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(s + 64));
-            __m256i v3 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(s + 96));
-            __m256i v4 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(s + 128));
-            __m256i v5 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(s + 160));
-            __m256i v6 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(s + 192));
-            __m256i v7 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(s + 224));
+    while (size >= 256) {
+        const std::size_t chunk_bytes = std::min(size & ~std::size_t{255}, MAX_BULK_BYTES_PER_TIMEOUT_CHECK);
+        auto t = std::chrono::steady_clock::now();
+        for (std::size_t off = 0; off < chunk_bytes; off += 256) {
+            __m256i v0 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(s + off));
+            __m256i v1 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(s + off + 32));
+            __m256i v2 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(s + off + 64));
+            __m256i v3 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(s + off + 96));
+            __m256i v4 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(s + off + 128));
+            __m256i v5 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(s + off + 160));
+            __m256i v6 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(s + off + 192));
+            __m256i v7 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(s + off + 224));
 
-            _mm256_storeu_si256(reinterpret_cast<__m256i*>(d_simd), v0);
-            _mm256_storeu_si256(reinterpret_cast<__m256i*>(d_simd + 32), v1);
-            _mm256_storeu_si256(reinterpret_cast<__m256i*>(d_simd + 64), v2);
-            _mm256_storeu_si256(reinterpret_cast<__m256i*>(d_simd + 96), v3);
-            _mm256_storeu_si256(reinterpret_cast<__m256i*>(d_simd + 128), v4);
-            _mm256_storeu_si256(reinterpret_cast<__m256i*>(d_simd + 160), v5);
-            _mm256_storeu_si256(reinterpret_cast<__m256i*>(d_simd + 192), v6);
-            _mm256_storeu_si256(reinterpret_cast<__m256i*>(d_simd + 224), v7);
+            _mm256_storeu_si256(reinterpret_cast<__m256i*>(d_simd + off), v0);
             std::atomic_signal_fence(std::memory_order_seq_cst);
-
-            d_simd += 256;
-            s += 256;
-            size -= 256;
+            _mm256_storeu_si256(reinterpret_cast<__m256i*>(d_simd + off + 32), v1);
+            std::atomic_signal_fence(std::memory_order_seq_cst);
+            _mm256_storeu_si256(reinterpret_cast<__m256i*>(d_simd + off + 64), v2);
+            std::atomic_signal_fence(std::memory_order_seq_cst);
+            _mm256_storeu_si256(reinterpret_cast<__m256i*>(d_simd + off + 96), v3);
+            std::atomic_signal_fence(std::memory_order_seq_cst);
+            _mm256_storeu_si256(reinterpret_cast<__m256i*>(d_simd + off + 128), v4);
+            std::atomic_signal_fence(std::memory_order_seq_cst);
+            _mm256_storeu_si256(reinterpret_cast<__m256i*>(d_simd + off + 160), v5);
+            std::atomic_signal_fence(std::memory_order_seq_cst);
+            _mm256_storeu_si256(reinterpret_cast<__m256i*>(d_simd + off + 192), v6);
+            std::atomic_signal_fence(std::memory_order_seq_cst);
+            _mm256_storeu_si256(reinterpret_cast<__m256i*>(d_simd + off + 224), v7);
+            std::atomic_signal_fence(std::memory_order_seq_cst);
         }
-    } else {
-        while (size >= 256) {
-            const std::size_t chunk_bytes = std::min(size & ~std::size_t{255}, MAX_BULK_BYTES_PER_TIMEOUT_CHECK);
-            auto t = std::chrono::steady_clock::now();
-            for (std::size_t off = 0; off < chunk_bytes; off += 256) {
-                __m256i v0 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(s + off));
-                __m256i v1 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(s + off + 32));
-                __m256i v2 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(s + off + 64));
-                __m256i v3 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(s + off + 96));
-                __m256i v4 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(s + off + 128));
-                __m256i v5 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(s + off + 160));
-                __m256i v6 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(s + off + 192));
-                __m256i v7 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(s + off + 224));
+        check(t, static_cast<std::uint32_t>(chunk_bytes));
 
-                _mm256_storeu_si256(reinterpret_cast<__m256i*>(d_simd + off), v0);
-                _mm256_storeu_si256(reinterpret_cast<__m256i*>(d_simd + off + 32), v1);
-                _mm256_storeu_si256(reinterpret_cast<__m256i*>(d_simd + off + 64), v2);
-                _mm256_storeu_si256(reinterpret_cast<__m256i*>(d_simd + off + 96), v3);
-                _mm256_storeu_si256(reinterpret_cast<__m256i*>(d_simd + off + 128), v4);
-                _mm256_storeu_si256(reinterpret_cast<__m256i*>(d_simd + off + 160), v5);
-                _mm256_storeu_si256(reinterpret_cast<__m256i*>(d_simd + off + 192), v6);
-                _mm256_storeu_si256(reinterpret_cast<__m256i*>(d_simd + off + 224), v7);
-                std::atomic_signal_fence(std::memory_order_seq_cst);
-            }
-            check(t, static_cast<std::uint32_t>(chunk_bytes));
-
-            d_simd += chunk_bytes;
-            s += chunk_bytes;
-            size -= chunk_bytes;
-        }
+        d_simd += chunk_bytes;
+        s += chunk_bytes;
+        size -= chunk_bytes;
     }
 
     d = reinterpret_cast<volatile std::uint8_t*>(d_simd);
@@ -426,13 +386,9 @@ void memcpy_to_device(volatile void* dest, const void* src, std::size_t size, co
     // without a bulk path above, where it is the whole transfer.
     while (size > 0) {
         const std::size_t group_bytes = std::min(size, MAX_BYTES_PER_TIMEOUT_CHECK);
-        if (check_timeout) {
-            auto t = std::chrono::steady_clock::now();
-            write_tail(d, s, group_bytes);
-            check(t, static_cast<std::uint32_t>(group_bytes));
-        } else {
-            write_tail(d, s, group_bytes);
-        }
+        auto t = std::chrono::steady_clock::now();
+        write_tail(d, s, group_bytes);
+        check(t, static_cast<std::uint32_t>(group_bytes));
         d += group_bytes;
         s += group_bytes;
         size -= group_bytes;

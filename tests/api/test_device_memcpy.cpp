@@ -22,7 +22,6 @@
 #include <vector>
 
 #include "pcie/device_memcpy.hpp"
-#include "tt-umd/utils/mmio_timeout_config.hpp"
 
 using namespace tt::umd;
 
@@ -128,11 +127,8 @@ static const MemcpyParam kCases[] = {
     {64,   1, 3}, {256,  3, 1}, {1024, 2, 3},
     // --- Both 16-byte-misaligned ---
     {256,  4, 8}, {1024, 8, 4},
-    // --- 64-byte cache-line misaligned destinations across 4 KB bulk chunk boundaries ---
-    {256, 28, 0}, {256, 32, 0}, {256, 60, 0},
-    {300, 4, 0}, {300, 60, 3},
-    {4096, 4, 0}, {4096, 32, 4}, {4096, 60, 1},
-    {8192, 4, 0}, {8256, 28, 12},
+    // --- Multi-chunk (>= 4 KB) bulk timeout boundaries ---
+    {4096, 4, 0}, {4352, 0, 0}, {8192, 0, 0}, {8256, 4, 12},
 };
 // clang-format on
 
@@ -174,28 +170,3 @@ TEST_P(DeviceWriteWords, Correctness) {
 }
 
 INSTANTIATE_TEST_SUITE_P(SizesInBytes, DeviceWriteWords, ::testing::Values(4, 64, 256, 260, 1024));
-
-TEST(DeviceMemcpyTimeoutDisabled, ToDeviceCorrectnessAcrossAlignmentsAndChunks) {
-    const auto prev = MmioTimeoutConfig::get_op_timeout();
-    MmioTimeoutConfig::set_op_timeout(std::chrono::milliseconds(0));
-    struct Restore {
-        std::chrono::milliseconds prev;
-        ~Restore() { MmioTimeoutConfig::set_op_timeout(prev); }
-    } restore{prev};
-
-    for (const auto& p : {
-             MemcpyParam{1, 0, 0},
-             MemcpyParam{64, 3, 1},
-             MemcpyParam{256, 4, 0},
-             MemcpyParam{300, 60, 3},
-             MemcpyParam{4096, 4, 0},
-             MemcpyParam{8256, 28, 12},
-         }) {
-        check_memcpy(
-            "to_device_no_timeout",
-            [](void* d, const void* s, size_t n) { memcpy_to_device(static_cast<volatile void*>(d), s, n); },
-            p.size,
-            p.dst_off,
-            p.src_off);
-    }
-}

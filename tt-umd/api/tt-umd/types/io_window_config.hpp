@@ -106,12 +106,14 @@ constexpr WindowFlags& operator&=(WindowFlags& lhs, WindowFlags rhs) noexcept {
  * @brief Device-side target for an IoWindow: core(s), address, optional NOC, and transaction flags.
  */
 struct TargetIoWindowConfig {
-    tt_xy_pair core_start;  ///< Target core, or upper-left corner of a multicast grid.
-    std::optional<tt_xy_pair> core_end =
-        std::nullopt;                         ///< Lower-right corner of a multicast grid, or nullopt for unicast.
-    uint64_t addr;                            ///< Destination address on the target core(s).
-    std::optional<NocId> noc = std::nullopt;  ///< Optional routing selection.
-    WindowFlags flags = WindowFlags::None;    ///< Transaction attributes, including the direction field.
+    /// Target core, or a corner of a multicast grid (top-left on NOC0, bottom-right on NOC1).
+    tt_xy_pair core_start;
+    /// Opposite corner of a multicast grid (bottom-right on NOC0, top-left on NOC1), or nullopt for unicast.
+    std::optional<tt_xy_pair> core_end = std::nullopt;
+    uint64_t addr;  ///< Destination address on the target core(s).
+    /// Routing selection, or nullopt to route over the NOC selected for this thread.
+    std::optional<NocId> noc = std::nullopt;
+    WindowFlags flags = WindowFlags::None;  ///< Transaction attributes, including the direction field.
 };
 
 /**

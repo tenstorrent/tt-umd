@@ -84,6 +84,9 @@ std::string RiscTypeToString(RiscType value) {
     if ((value & RiscType::NEO3_TRISC2) != RiscType::NONE) {
         output += "NEO3_TRISC2 | ";
     }
+    if ((value & RiscType::NEO3_TRISC3) != RiscType::NONE) {
+        output += "NEO3_TRISC3 | ";
+    }
 
     // Check NEO Tensix Data Movement cores.
     if ((value & RiscType::DM0) != RiscType::NONE) {

@@ -10,6 +10,7 @@
 #include "arch/tensix_soft_reset_layout.hpp"
 #include "tests/test_utils/protocol_mocks.hpp"
 #include "tt-umd/types/arch.hpp"
+#include "tt-umd/types/risc_type.hpp"
 #include "tt-umd/utils/error.hpp"
 #include "tt_device/reset/classic_tile_risc_reset.hpp"
 
@@ -125,9 +126,9 @@ TEST(TensixSoftResetLayout, ThrowsForAnArchitectureWithoutOne) {
     EXPECT_THROW(get_tensix_soft_reset_layout(tt::ARCH::Invalid), error::UmdException<error::RuntimeError>);
 }
 
-}  // namespace
-
 TEST(RiscTypeToStringTest, IncludesNeo3Trisc3) {
     EXPECT_EQ(RiscTypeToString(RiscType::NEO3_TRISC3), "NEO3_TRISC3");
     EXPECT_EQ(RiscTypeToString(RiscType::NEO3_TRISC2 | RiscType::NEO3_TRISC3), "NEO3_TRISC2 | NEO3_TRISC3");
 }
+
+}  // namespace

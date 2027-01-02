@@ -305,8 +305,8 @@ public:
      *
      * @param device_params Object specifying initialization configuration.
      * @throws error::RuntimeError if a chip's host memory channels cannot be allocated or are not bound at their
-     * expected NOC addresses. The chip that failed is left as if it was never started; chips started before it stay
-     * started until close_device().
+     * expected NOC addresses. On failure, any chips already started are closed before rethrowing, leaving the whole
+     * cluster as if start_device() was never called so it can be retried without calling close_device() first.
      */
     void start_device(const DeviceParams& device_params);
 

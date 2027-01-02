@@ -55,8 +55,7 @@ std::vector<uint8_t> encode(const SimulationServerResponse& response) {
     auto data = builder.CreateVector(response.data);
     const bool has_state = response.risc_reset_state.has_value();
     const uint64_t state_bits = has_state ? static_cast<uint64_t>(*response.risc_reset_state) : 0;
-    builder.Finish(
-        wire::CreateSimulationServerResponse(builder, response.status, data, has_state, state_bits));
+    builder.Finish(wire::CreateSimulationServerResponse(builder, response.status, data, has_state, state_bits));
     return to_bytes(builder);
 }
 

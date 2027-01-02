@@ -9,6 +9,8 @@
 #include <string>
 #include <vector>
 
+#include "tt-umd/types/noc_id.hpp"
+
 namespace tt::umd {
 
 // The one place that defines the UMD <-> simulation host wire protocol: the messages a UMD
@@ -42,7 +44,7 @@ enum class SimulationBackendType : int8_t {
     RTL = 1,
 };
 
-// A device-memory access request addressed by (core x/y, address, size).
+// A device-memory access request addressed by (core x/y, address, size) on noc_id.
 struct SimulationServerRequest {
     SimulationServerCommand command = SimulationServerCommand::READ;
     uint32_t x = 0;
@@ -51,6 +53,9 @@ struct SimulationServerRequest {
     uint32_t size = 0;
     // Bytes to write (length == size) for Write; empty for Read.
     std::vector<uint8_t> data;
+    // NOC on which the host should issue the access. Defaults to NOC0 so older clients that do not
+    // carry a NOC id remain wire-compatible.
+    NocId noc_id = NocId::NOC0;
 };
 
 // The response to a SimulationServerRequest.

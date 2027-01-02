@@ -26,18 +26,6 @@
 
 namespace tt::umd {
 
-namespace {
-
-// A client request carries no NOC and the host serves it on NOC0, so a NOC1 access would reach the mirrored core.
-void require_client_access_on_noc0() {
-    UMD_ASSERT(
-        get_selected_noc_id() == NocId::NOC0,
-        error::RuntimeError,
-        "A simulation client can access the device over NOC0 only.");
-}
-
-}  // namespace
-
 SimulationProtocol::SimulationProtocol(tt::ARCH arch, std::filesystem::path simulator_directory) :
     arch_(arch), simulator_directory_(std::move(simulator_directory)) {}
 
@@ -112,7 +100,7 @@ std::vector<uint8_t> SimulationProtocol::handle_request(
     }
 
     // The client already translated the coordinate (translation is stateless and client-side), so
-    // it is passed through verbatim, on the NOC this serving thread has selected.
+    // it is passed through verbatim, on the NOC carried in the request.
     const tt_xy_pair core{request.x, request.y};
 
     SimulationServerResponse response;
@@ -121,12 +109,7 @@ std::vector<uint8_t> SimulationProtocol::handle_request(
             case SimulationServerCommand::READ:
                 response.data.resize(request.size);
                 read_data(
-                    response.data.data(),
-                    core,
-                    request.address,
-                    request.size,
-                    get_selected_noc_id(),
-                    IoOrdering::STRICT);
+                    response.data.data(), core, request.address, request.size, request.noc_id, IoOrdering::STRICT);
                 break;
             case SimulationServerCommand::WRITE:
                 UMD_ASSERT(
@@ -137,12 +120,7 @@ std::vector<uint8_t> SimulationProtocol::handle_request(
                         request.data.size(),
                         request.size));
                 write_data(
-                    request.data.data(),
-                    core,
-                    request.address,
-                    request.size,
-                    get_selected_noc_id(),
-                    IoOrdering::STRICT);
+                    request.data.data(), core, request.address, request.size, request.noc_id, IoOrdering::STRICT);
                 break;
             default:
                 UMD_THROW(
@@ -242,7 +220,6 @@ void SimulationProtocol::noc_read_translated(tt_xy_pair core, uint64_t addr, voi
 }
 
 void SimulationProtocol::client_write(tt_xy_pair core, uint64_t addr, const void* mem_ptr, size_t size) {
-    require_client_access_on_noc0();
     // Serialized against the host's own access and other clients sharing the one socket.
     std::lock_guard<std::recursive_mutex> lock(device_lock_);
     // The wire protocol carries size as uint32; reject a transfer that would truncate rather than
@@ -257,6 +234,7 @@ void SimulationProtocol::client_write(tt_xy_pair core, uint64_t addr, const void
     request.y = static_cast<uint32_t>(core.y);
     request.address = addr;
     request.size = static_cast<uint32_t>(size);
+    request.noc_id = get_selected_noc_id();
     const auto* bytes = static_cast<const uint8_t*>(mem_ptr);
     request.data.assign(bytes, bytes + size);
 
@@ -268,7 +246,6 @@ void SimulationProtocol::client_write(tt_xy_pair core, uint64_t addr, const void
 }
 
 void SimulationProtocol::client_read(tt_xy_pair core, uint64_t addr, void* mem_ptr, size_t size) {
-    require_client_access_on_noc0();
     // Serialized against the host's own access and other clients sharing the one socket.
     std::lock_guard<std::recursive_mutex> lock(device_lock_);
     // The wire protocol carries size as uint32; reject a read that would truncate it.
@@ -282,6 +259,7 @@ void SimulationProtocol::client_read(tt_xy_pair core, uint64_t addr, void* mem_p
     request.y = static_cast<uint32_t>(core.y);
     request.address = addr;
     request.size = static_cast<uint32_t>(size);
+    request.noc_id = get_selected_noc_id();
 
     const SimulationServerResponse response = decode_response(client_->transact(encode(request)));
     UMD_ASSERT(

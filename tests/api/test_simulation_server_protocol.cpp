@@ -182,3 +182,38 @@ TEST(SimulationServerProtocol, ShutdownRequestRoundTrip) {
     const SimulationServerRequest decoded = decode_request(encode(request));
     EXPECT_EQ(decoded.command, SimulationServerCommand::SHUTDOWN);
 }
+
+// noc_id round-trips for every valid NOC on both READ and WRITE requests, and defaults to NOC0 so
+// messages from older clients that do not write the field remain wire-compatible.
+TEST(SimulationServerProtocol, RequestNocIdRoundTrip) {
+    for (const NocId noc : {NocId::NOC0, NocId::NOC1, NocId::SYSTEM_NOC}) {
+        SimulationServerRequest read_req;
+        read_req.command = SimulationServerCommand::READ;
+        read_req.x = 2;
+        read_req.y = 4;
+        read_req.address = 0x1000;
+        read_req.size = 16;
+        read_req.noc_id = noc;
+        EXPECT_EQ(decode_request(encode(read_req)).noc_id, noc);
+
+        SimulationServerRequest write_req;
+        write_req.command = SimulationServerCommand::WRITE;
+        write_req.x = 2;
+        write_req.y = 4;
+        write_req.address = 0x2000;
+        write_req.data = {0xAA, 0xBB, 0xCC, 0xDD};
+        write_req.size = static_cast<uint32_t>(write_req.data.size());
+        write_req.noc_id = noc;
+        EXPECT_EQ(decode_request(encode(write_req)).noc_id, noc);
+    }
+
+    SimulationServerRequest default_req;
+    EXPECT_EQ(decode_request(encode(default_req)).noc_id, NocId::NOC0);
+}
+
+// Out-of-range NOC values are rejected rather than silently cast on encode.
+TEST(SimulationServerProtocol, InvalidNocIdThrows) {
+    SimulationServerRequest bad_req;
+    bad_req.noc_id = static_cast<NocId>(99);
+    EXPECT_THROW(encode(bad_req), std::exception);
+}

@@ -34,9 +34,10 @@ enum SimulationBackendType : byte {
     RTL = 1,
 }
 
-// A device-memory access addressed by (core x/y, address, size). For WRITE, `data` carries the
-// bytes to write (length == size); for READ it is empty (the size field states how many bytes to
-// read back).
+// A device-memory access addressed by (core x/y, address, size) on `noc_id`. For WRITE, `data`
+// carries the bytes to write (length == size); for READ it is empty (the size field states how
+// many bytes to read back). `noc_id` is appended last with default 0 (NOC0) so requests from older
+// clients that omit it still decode as NOC0.
 table SimulationServerRequest {
     command : SimulationServerCommand;
     x : uint32;
@@ -44,6 +45,7 @@ table SimulationServerRequest {
     address : uint64;
     size : uint32;
     data : [ubyte];
+    noc_id : ubyte = 0;
 }
 
 // The matching response. `status` is 0 on success and nonzero on a host-side failure. For READ,

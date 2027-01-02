@@ -469,3 +469,37 @@ TEST_F(ApiClusterFailedStart, FailedStartCanBeRetriedOnceChannelZeroIsFree) {
     EXPECT_NO_THROW(test_utils::safe_test_cluster_start(cluster_.get()));
     cluster_->close_device();
 }
+
+// On a multi-MMIO host, failing on a chip after the first must roll back the chips that already started;
+// otherwise retrying start_device() without close_device() deadlocks waiting on a CHIP_IN_USE lock the
+// process already holds.
+TEST(ApiClusterMultiMmioFailedStart, LaterChipFailureRollsBackEarlierChipsAndCanBeRetried) {
+    if (PCIDevice::enumerate_devices().size() < 2) {
+        GTEST_SKIP() << "Requires a host with at least two MMIO PCI devices.";
+    }
+    std::unique_ptr<Cluster> cluster =
+        test_utils::make_default_test_cluster(ClusterOptions{.num_host_mem_ch_per_mmio_device = 1});
+    const std::set<ChipId> mmio_chips = cluster->get_target_mmio_device_ids();
+    if (mmio_chips.size() < 2) {
+        GTEST_SKIP() << "Requires a cluster with at least two MMIO chips.";
+    }
+
+    // Block only the last MMIO chip (highest ChipId in ascending start order) so earlier MMIO chip(s)
+    // succeed before start_device() fails.
+    const ChipId last_mmio_chip = *mmio_chips.rbegin();
+    std::unique_ptr<SystemMemoryBuffer> blocker;
+    try {
+        blocker = cluster->get_chip(last_mmio_chip)
+                      ->get_system_memory_allocator()
+                      ->allocate_buffer(4096, /*bind_to_noc=*/true);
+    } catch (const std::exception& e) {
+        GTEST_SKIP() << "Cannot take a NOC-bound buffer to occupy channel 0's NOC address: " << e.what();
+    }
+
+    ASSERT_THROW(cluster->start_device({}), std::runtime_error);
+
+    blocker.reset();
+
+    EXPECT_NO_THROW(test_utils::safe_test_cluster_start(cluster.get()));
+    cluster->close_device();
+}

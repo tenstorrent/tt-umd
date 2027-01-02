@@ -1353,12 +1353,42 @@ void Cluster::start_device(const DeviceParams& device_params) {
     ZoneScopedC(tracy::Color::DarkGreen);
     log_info(LogUMD, "Starting devices in cluster");
     if (device_params.init_device) {
-        needs_close_ = true;
-        for (auto chip_id : all_chip_ids_) {
-            get_chip(chip_id)->start_device(device_params.dram_membar_subchannel);
-        }
+        std::vector<ChipId> started_chips;
+        started_chips.reserve(all_chip_ids_.size());
+        try {
+            for (auto chip_id : all_chip_ids_) {
+                get_chip(chip_id)->start_device(device_params.dram_membar_subchannel);
+                started_chips.push_back(chip_id);
+            }
 
-        deassert_resets_and_set_clock_state();
+            deassert_resets_and_set_clock_state();
+            needs_close_ = true;
+        } catch (...) {
+            // Roll back chips that already started so a failed start leaves the cluster as if it was never
+            // started (matching LocalChip::start_device). Close remote chips before local chips so gateway
+            // PCIe devices stay active while remote chips reset, matching close_device().
+            auto rollback_chip = [this](ChipId chip_id) {
+                try {
+                    get_chip(chip_id)->close_device();
+                } catch (const std::exception& e) {
+                    log_warning(LogUMD, "Failed to close chip {} during start_device rollback: {}", chip_id, e.what());
+                } catch (...) {
+                    log_warning(LogUMD, "Failed to close chip {} during start_device rollback.", chip_id);
+                }
+            };
+            for (auto it = started_chips.rbegin(); it != started_chips.rend(); ++it) {
+                if (remote_chip_ids_.count(*it) > 0) {
+                    rollback_chip(*it);
+                }
+            }
+            for (auto it = started_chips.rbegin(); it != started_chips.rend(); ++it) {
+                if (remote_chip_ids_.count(*it) == 0) {
+                    rollback_chip(*it);
+                }
+            }
+            needs_close_ = false;
+            throw;
+        }
     }
     log_info(LogUMD, "Starting devices in cluster completed.");
 }

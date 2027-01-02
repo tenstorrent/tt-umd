@@ -20,9 +20,11 @@
 #include <vector>
 
 #include "simulation/simulation_server_socket.hpp"
+#include "tests/test_utils/fetch_local_files.hpp"
 #include "tt-umd/simulation/simulation_client.hpp"
 #include "tt-umd/simulation/simulation_device_identity.hpp"
 #include "tt-umd/simulation/simulation_server_protocol.hpp"
+#include "tt-umd/soc_arch_descriptor.hpp"
 #include "tt-umd/soc_descriptor.hpp"
 #include "tt-umd/tt_device/reset/risc_reset.hpp"
 #include "tt-umd/tt_device/tt_device.hpp"
@@ -153,6 +155,12 @@ protected:
         return create_rtl_sim_client_tt_device(/*chip_id=*/0, std::move(client), info);
     }
 
+    static SocDescriptor make_quasar_soc() {
+        return SocDescriptor(
+            std::make_shared<SocArchDescriptor>(test_utils::get_soc_desc_path("quasar_simulation_1x1.yaml")),
+            {.noc_translation_enabled = false});
+    }
+
     std::filesystem::path socket_path_ =
         std::filesystem::temp_directory_path() / ("tt-umd-sim-reset-test-" + std::to_string(::getpid()) + ".sock");
 };
@@ -164,7 +172,7 @@ TEST_F(SimulationClientRiscResetTest, ClientForwardsAssertAndDeassertToHostReset
     FakeRtlHostProtocol host(tt::ARCH::QUASAR);
     RecordingRiscReset host_reset(std::nullopt);
     host.set_host_risc_reset(&host_reset);
-    SocDescriptor soc(tt::ARCH::QUASAR, /*noc_translation_enabled=*/false);
+    SocDescriptor soc = make_quasar_soc();
     host.adopt_socket(SimulationServerSocket::create(socket_path_), soc, /*cluster_descriptor_yaml=*/"");
 
     std::unique_ptr<TTDevice> client_dev = connect_client();
@@ -198,7 +206,7 @@ TEST_F(SimulationClientRiscResetTest, ClientDrivesHostTscReadModifyWriteReset) {
     FakeRtlHostProtocol host(tt::ARCH::QUASAR);
     TscRiscReset tsc_reset(&host, HORIZON_TSC_RESET);
     host.set_host_risc_reset(&tsc_reset);
-    SocDescriptor soc(tt::ARCH::QUASAR, /*noc_translation_enabled=*/false);
+    SocDescriptor soc = make_quasar_soc();
     host.adopt_socket(SimulationServerSocket::create(socket_path_), soc, /*cluster_descriptor_yaml=*/"");
 
     const CoreCoord tensix = soc.get_cores(CoreType::TENSIX).at(0);
@@ -234,7 +242,7 @@ TEST_F(SimulationClientRiscResetTest, ResetIsSerializedAgainstConcurrentClientIo
     FakeRtlHostProtocol host(tt::ARCH::QUASAR);
     TscRiscReset tsc_reset(&host, HORIZON_TSC_RESET);
     host.set_host_risc_reset(&tsc_reset);
-    SocDescriptor soc(tt::ARCH::QUASAR, /*noc_translation_enabled=*/false);
+    SocDescriptor soc = make_quasar_soc();
     host.adopt_socket(SimulationServerSocket::create(socket_path_), soc, /*cluster_descriptor_yaml=*/"");
 
     const CoreCoord tensix = soc.get_cores(CoreType::TENSIX).at(0);

@@ -38,6 +38,7 @@
 #include "tt_device/reset/tsc_risc_reset.hpp"
 #include "tt_device/simulation_device_factory_internal.hpp"
 
+using namespace tt;
 using namespace tt::umd;
 
 namespace {
@@ -276,7 +277,7 @@ TEST_F(SimulationClientRiscResetTest, ResetIsSerializedAgainstConcurrentClientIo
         std::this_thread::yield();
     }
     uint32_t marker = 0xCAFEBABE;
-    client2->write_to_device(&marker, tensix, OTHER_ADDR, sizeof(marker));
+    client2->write_data(&marker, tensix, OTHER_ADDR, sizeof(marker));
     t1.join();
 
     EXPECT_FALSE(io_interleaved.load());

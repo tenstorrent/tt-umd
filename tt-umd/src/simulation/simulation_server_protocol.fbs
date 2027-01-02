@@ -25,6 +25,9 @@ enum SimulationServerCommand : byte {
     GET_DEVICE_INFO = 2,
     GET_CLUSTER_DESCRIPTOR = 3,
     SHUTDOWN = 4,
+    ASSERT_RISC_RESET = 5,
+    DEASSERT_RISC_RESET = 6,
+    GET_RISC_RESET_STATE = 7,
 }
 
 // Which simulator the host runs; served in the device identity so a client can build the matching
@@ -34,9 +37,10 @@ enum SimulationBackendType : byte {
     RTL = 1,
 }
 
-// A device-memory access addressed by (core x/y, address, size). For WRITE, `data` carries the
-// bytes to write (length == size); for READ it is empty (the size field states how many bytes to
-// read back).
+// A device-memory access addressed by (core x/y, address, size), or a RISC reset operation
+// addressed by (core x/y, selected_riscs, staggered_start). For WRITE, `data` carries the bytes to
+// write (length == size); for READ it is empty (the size field states how many bytes to read back).
+// Reset fields are appended last with zero defaults so requests from older clients still decode.
 table SimulationServerRequest {
     command : SimulationServerCommand;
     x : uint32;
@@ -44,13 +48,19 @@ table SimulationServerRequest {
     address : uint64;
     size : uint32;
     data : [ubyte];
+    selected_riscs : uint64 = 0;
+    staggered_start : bool = false;
 }
 
 // The matching response. `status` is 0 on success and nonzero on a host-side failure. For READ,
-// `data` carries the bytes read (length == size on success); for WRITE it is empty.
+// `data` carries the bytes read (length == size on success); for WRITE it is empty. For
+// GET_RISC_RESET_STATE, `has_risc_reset_state` indicates whether the host's RiscReset could report
+// a state, with `risc_reset_state` carrying the RiscType bitmask when true.
 table SimulationServerResponse {
     status : int32;
     data : [ubyte];
+    has_risc_reset_state : bool = false;
+    risc_reset_state : uint64 = 0;
 }
 
 // Device identity served in response to a GET_DEVICE_INFO request. Carries everything a client

@@ -44,14 +44,18 @@ std::vector<uint8_t> encode(const SimulationServerRequest& request) {
         request.y,
         request.address,
         request.size,
-        data));
+        data,
+        static_cast<uint64_t>(request.selected_riscs),
+        request.staggered_start));
     return to_bytes(builder);
 }
 
 std::vector<uint8_t> encode(const SimulationServerResponse& response) {
     flatbuffers::FlatBufferBuilder builder;
     auto data = builder.CreateVector(response.data);
-    builder.Finish(wire::CreateSimulationServerResponse(builder, response.status, data));
+    const bool has_state = response.risc_reset_state.has_value();
+    const uint64_t state_bits = has_state ? static_cast<uint64_t>(*response.risc_reset_state) : 0;
+    builder.Finish(wire::CreateSimulationServerResponse(builder, response.status, data, has_state, state_bits));
     return to_bytes(builder);
 }
 
@@ -97,6 +101,8 @@ SimulationServerRequest decode_request(const uint8_t* data, size_t size) {
     if (fb->data() != nullptr) {
         request.data.assign(fb->data()->begin(), fb->data()->end());
     }
+    request.selected_riscs = static_cast<RiscType>(fb->selected_riscs());
+    request.staggered_start = fb->staggered_start();
     return request;
 }
 
@@ -106,6 +112,9 @@ SimulationServerResponse decode_response(const uint8_t* data, size_t size) {
     response.status = fb->status();
     if (fb->data() != nullptr) {
         response.data.assign(fb->data()->begin(), fb->data()->end());
+    }
+    if (fb->has_risc_reset_state()) {
+        response.risc_reset_state = static_cast<RiscType>(fb->risc_reset_state());
     }
     return response;
 }

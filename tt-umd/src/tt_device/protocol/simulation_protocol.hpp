@@ -21,14 +21,17 @@
 #include "tt-umd/tt_device/protocol/device_protocol.hpp"
 #include "tt-umd/types/arch.hpp"
 #include "tt-umd/types/io_window_config.hpp"
+#include "tt-umd/types/risc_type.hpp"
 #include "tt-umd/types/tlb.hpp"
 #include "tt-umd/types/xy_pair.hpp"
 #include "tt_device/protocol/io_window_factory.hpp"
 
 namespace tt::umd {
 
+class RiscReset;
 class SimulationClient;
 class SimulationServerSocket;
+class SimulationTTDeviceModel;
 class SimulationTlbAllocator;
 
 /**
@@ -80,6 +83,19 @@ public:
     // across all three.
     std::recursive_mutex& get_device_lock() { return device_lock_; }
 
+    // Whether this protocol talks to a remote host over a socket instead of driving a local backend.
+    bool is_client_mode() const { return client_ != nullptr; }
+
+    // Registers the host-side RiscReset that serves remote ASSERT_RISC_RESET / DEASSERT_RISC_RESET /
+    // GET_RISC_RESET_STATE requests. Must be called before adopt_socket() starts serving, and the
+    // caller must stop serving (via stop_serving()) before destroying the RiscReset.
+    void set_host_risc_reset(RiscReset* risc_reset) { host_risc_reset_ = risc_reset; }
+
+    // Client-mode RISC reset forwarding over the simulation server socket.
+    void client_assert_risc_reset(tt_xy_pair core, RiscType selected_riscs, NocId noc_id);
+    void client_deassert_risc_reset(tt_xy_pair core, RiscType selected_riscs, bool staggered_start, NocId noc_id);
+    std::optional<RiscType> client_get_risc_reset_state(tt_xy_pair core, NocId noc_id);
+
     // Takes ownership of the serving socket that exposes this chip (created by discovery) and begins serving.
     // soc_descriptor is the device's, served to every client that asks for the device identity. cluster_descriptor_yaml
     // is the host's own topology, served verbatim to every client that asks, so a client sees exactly the cluster the
@@ -112,6 +128,7 @@ protected:
 
     // Stops serving remote clients, whose requests run through this protocol. A backend stops serving before it tears
     // itself down.
+    friend class SimulationTTDeviceModel;
     void stop_serving();
 
     // Build tlb_allocator_ once the backend knows its BAR bases (0 for RTL, PCI-probed for TTSim). BAR4 carries the
@@ -192,6 +209,10 @@ private:
 
     // Set only in client mode: the remote host this protocol talks to, instead of a local backend. Null in host mode.
     std::unique_ptr<SimulationClient> client_;
+
+    // Non-owning pointer to the host's RiscReset, set before serving starts and cleared/joined by
+    // stop_serving() before the owner destroys the RiscReset.
+    RiscReset* host_risc_reset_ = nullptr;
 
     // The device identity and host topology, as handed to adopt_socket(). Set before serving starts and never changed
     // afterwards, so the serving threads read them without locking. Copied rather than referenced, so a request that

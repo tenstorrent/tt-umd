@@ -6,8 +6,11 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
+
+#include "tt-umd/types/risc_type.hpp"
 
 namespace tt::umd {
 
@@ -33,6 +36,10 @@ enum class SimulationServerCommand : int8_t {
     // Asks the host to shut down gracefully; the host acks with a SimulationServerResponse then tears
     // down (closing every client connection). A host that didn't opt in acks as a no-op.
     SHUTDOWN = 4,
+    // Forwards RiscReset operations to the host's RiscReset under the host's device lock.
+    ASSERT_RISC_RESET = 5,
+    DEASSERT_RISC_RESET = 6,
+    GET_RISC_RESET_STATE = 7,
 };
 
 // Which simulator the host runs; mirrors wire::SimulationBackendType. Served as part of the device
@@ -42,7 +49,7 @@ enum class SimulationBackendType : int8_t {
     RTL = 1,
 };
 
-// A device-memory access request addressed by (core x/y, address, size).
+// A device-memory access or RISC reset request addressed by core (x, y).
 struct SimulationServerRequest {
     SimulationServerCommand command = SimulationServerCommand::READ;
     uint32_t x = 0;
@@ -51,6 +58,10 @@ struct SimulationServerRequest {
     uint32_t size = 0;
     // Bytes to write (length == size) for Write; empty for Read.
     std::vector<uint8_t> data;
+    // RISC selection bitmask for ASSERT_RISC_RESET / DEASSERT_RISC_RESET.
+    RiscType selected_riscs = RiscType::NONE;
+    // Staggered-start flag for DEASSERT_RISC_RESET.
+    bool staggered_start = false;
 };
 
 // The response to a SimulationServerRequest.
@@ -59,6 +70,8 @@ struct SimulationServerResponse {
     int32_t status = 0;
     // Bytes read (length == size on success) for Read; empty for Write.
     std::vector<uint8_t> data;
+    // Populated for GET_RISC_RESET_STATE when the host's RiscReset reports a state; nullopt otherwise.
+    std::optional<RiscType> risc_reset_state;
 };
 
 // Device identity a host serves in reply to a GetDeviceInfo request; mirrors

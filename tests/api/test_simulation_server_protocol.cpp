@@ -182,3 +182,57 @@ TEST(SimulationServerProtocol, ShutdownRequestRoundTrip) {
     const SimulationServerRequest decoded = decode_request(encode(request));
     EXPECT_EQ(decoded.command, SimulationServerCommand::SHUTDOWN);
 }
+
+// RISC reset requests carry 64-bit RiscType masks (including bit 32+ uncore flags) and staggered_start.
+TEST(SimulationServerProtocol, RiscResetRequestsRoundTrip) {
+    SimulationServerRequest assert_req;
+    assert_req.command = SimulationServerCommand::ASSERT_RISC_RESET;
+    assert_req.x = 2;
+    assert_req.y = 3;
+    assert_req.selected_riscs = RiscType::DM0 | RiscType::ALL_NEO_DMS_UNCORE;
+    const SimulationServerRequest decoded_assert = decode_request(encode(assert_req));
+    EXPECT_EQ(decoded_assert.command, SimulationServerCommand::ASSERT_RISC_RESET);
+    EXPECT_EQ(decoded_assert.x, 2u);
+    EXPECT_EQ(decoded_assert.y, 3u);
+    EXPECT_EQ(decoded_assert.selected_riscs, assert_req.selected_riscs);
+    EXPECT_FALSE(decoded_assert.staggered_start);
+
+    SimulationServerRequest deassert_req;
+    deassert_req.command = SimulationServerCommand::DEASSERT_RISC_RESET;
+    deassert_req.x = 4;
+    deassert_req.y = 5;
+    deassert_req.selected_riscs = RiscType::ALL_TRISCS | RiscType::NEO_DM_UNCORE;
+    deassert_req.staggered_start = true;
+    const SimulationServerRequest decoded_deassert = decode_request(encode(deassert_req));
+    EXPECT_EQ(decoded_deassert.command, SimulationServerCommand::DEASSERT_RISC_RESET);
+    EXPECT_EQ(decoded_deassert.x, 4u);
+    EXPECT_EQ(decoded_deassert.y, 5u);
+    EXPECT_EQ(decoded_deassert.selected_riscs, deassert_req.selected_riscs);
+    EXPECT_TRUE(decoded_deassert.staggered_start);
+
+    SimulationServerRequest state_req;
+    state_req.command = SimulationServerCommand::GET_RISC_RESET_STATE;
+    state_req.x = 1;
+    state_req.y = 2;
+    const SimulationServerRequest decoded_state = decode_request(encode(state_req));
+    EXPECT_EQ(decoded_state.command, SimulationServerCommand::GET_RISC_RESET_STATE);
+    EXPECT_EQ(decoded_state.x, 1u);
+    EXPECT_EQ(decoded_state.y, 2u);
+}
+
+// GET_RISC_RESET_STATE responses preserve both present RiscType masks and std::nullopt.
+TEST(SimulationServerProtocol, RiscResetStateResponseRoundTrip) {
+    SimulationServerResponse with_state;
+    with_state.status = 0;
+    with_state.risc_reset_state = RiscType::DM1 | RiscType::NEO0_TRISC0 | RiscType::NEO_DM_UNCORE;
+    const SimulationServerResponse decoded_with = decode_response(encode(with_state));
+    EXPECT_EQ(decoded_with.status, 0);
+    ASSERT_TRUE(decoded_with.risc_reset_state.has_value());
+    EXPECT_EQ(*decoded_with.risc_reset_state, *with_state.risc_reset_state);
+
+    SimulationServerResponse without_state;
+    without_state.status = 0;
+    const SimulationServerResponse decoded_without = decode_response(encode(without_state));
+    EXPECT_EQ(decoded_without.status, 0);
+    EXPECT_FALSE(decoded_without.risc_reset_state.has_value());
+}

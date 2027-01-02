@@ -20,6 +20,7 @@
 #include "simulation/simulation_server_socket.hpp"
 #include "tt-umd/simulation/simulation_client.hpp"
 #include "tt-umd/simulation/simulation_device_identity.hpp"
+#include "tt-umd/tt_device/reset/risc_reset.hpp"
 #include "tt-umd/types/core_coordinates.hpp"
 #include "tt-umd/types/noc_id.hpp"
 #include "tt-umd/utils/error.hpp"
@@ -144,6 +145,36 @@ std::vector<uint8_t> SimulationProtocol::handle_request(
                     get_selected_noc_id(),
                     IoOrdering::STRICT);
                 break;
+            case SimulationServerCommand::ASSERT_RISC_RESET: {
+                // Hold device_lock_ across the entire reset call so both direct communicator resets
+                // and read-modify-write resets (TscRiscReset) stay serialized against other clients' I/O.
+                std::lock_guard<std::recursive_mutex> lock(device_lock_);
+                UMD_ASSERT(
+                    host_risc_reset_ != nullptr,
+                    error::RuntimeError,
+                    "Simulation host has no RiscReset configured to serve client reset requests.");
+                host_risc_reset_->assert_risc_reset(core, request.selected_riscs, get_selected_noc_id());
+                break;
+            }
+            case SimulationServerCommand::DEASSERT_RISC_RESET: {
+                std::lock_guard<std::recursive_mutex> lock(device_lock_);
+                UMD_ASSERT(
+                    host_risc_reset_ != nullptr,
+                    error::RuntimeError,
+                    "Simulation host has no RiscReset configured to serve client reset requests.");
+                host_risc_reset_->deassert_risc_reset(
+                    core, request.selected_riscs, request.staggered_start, get_selected_noc_id());
+                break;
+            }
+            case SimulationServerCommand::GET_RISC_RESET_STATE: {
+                std::lock_guard<std::recursive_mutex> lock(device_lock_);
+                UMD_ASSERT(
+                    host_risc_reset_ != nullptr,
+                    error::RuntimeError,
+                    "Simulation host has no RiscReset configured to serve client reset requests.");
+                response.risc_reset_state = host_risc_reset_->get_risc_reset_state(core, get_selected_noc_id());
+                break;
+            }
             default:
                 UMD_THROW(
                     error::RuntimeError,
@@ -295,6 +326,65 @@ void SimulationProtocol::client_read(tt_xy_pair core, uint64_t addr, void* mem_p
     if (size > 0) {
         std::memcpy(mem_ptr, response.data.data(), size);
     }
+}
+
+void SimulationProtocol::client_assert_risc_reset(tt_xy_pair core, RiscType selected_riscs, NocId noc_id) {
+    NocIdSwitcher noc_switcher(noc_id);
+    require_client_access_on_noc0();
+    UMD_ASSERT(client_mode(), error::RuntimeError, "client_assert_risc_reset requires client mode.");
+    std::lock_guard<std::recursive_mutex> lock(device_lock_);
+
+    SimulationServerRequest request;
+    request.command = SimulationServerCommand::ASSERT_RISC_RESET;
+    request.x = static_cast<uint32_t>(core.x);
+    request.y = static_cast<uint32_t>(core.y);
+    request.selected_riscs = selected_riscs;
+
+    const SimulationServerResponse response = decode_response(client_->transact(encode(request)));
+    UMD_ASSERT(
+        response.status == 0,
+        error::RuntimeError,
+        fmt::format("Remote simulation host failed assert_risc_reset (status {})", response.status));
+}
+
+void SimulationProtocol::client_deassert_risc_reset(
+    tt_xy_pair core, RiscType selected_riscs, bool staggered_start, NocId noc_id) {
+    NocIdSwitcher noc_switcher(noc_id);
+    require_client_access_on_noc0();
+    UMD_ASSERT(client_mode(), error::RuntimeError, "client_deassert_risc_reset requires client mode.");
+    std::lock_guard<std::recursive_mutex> lock(device_lock_);
+
+    SimulationServerRequest request;
+    request.command = SimulationServerCommand::DEASSERT_RISC_RESET;
+    request.x = static_cast<uint32_t>(core.x);
+    request.y = static_cast<uint32_t>(core.y);
+    request.selected_riscs = selected_riscs;
+    request.staggered_start = staggered_start;
+
+    const SimulationServerResponse response = decode_response(client_->transact(encode(request)));
+    UMD_ASSERT(
+        response.status == 0,
+        error::RuntimeError,
+        fmt::format("Remote simulation host failed deassert_risc_reset (status {})", response.status));
+}
+
+std::optional<RiscType> SimulationProtocol::client_get_risc_reset_state(tt_xy_pair core, NocId noc_id) {
+    NocIdSwitcher noc_switcher(noc_id);
+    require_client_access_on_noc0();
+    UMD_ASSERT(client_mode(), error::RuntimeError, "client_get_risc_reset_state requires client mode.");
+    std::lock_guard<std::recursive_mutex> lock(device_lock_);
+
+    SimulationServerRequest request;
+    request.command = SimulationServerCommand::GET_RISC_RESET_STATE;
+    request.x = static_cast<uint32_t>(core.x);
+    request.y = static_cast<uint32_t>(core.y);
+
+    const SimulationServerResponse response = decode_response(client_->transact(encode(request)));
+    UMD_ASSERT(
+        response.status == 0,
+        error::RuntimeError,
+        fmt::format("Remote simulation host failed get_risc_reset_state (status {})", response.status));
+    return response.risc_reset_state;
 }
 
 std::unique_ptr<IoWindow> SimulationProtocol::create_io_window(

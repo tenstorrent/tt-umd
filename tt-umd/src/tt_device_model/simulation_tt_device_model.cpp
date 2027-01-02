@@ -79,16 +79,42 @@ constexpr VariantTileReset TILE_RESETS[] = {
     {tt::IpVariant::HORIZON, &HORIZON_TSC_RESET},
 };
 
-// The RiscReset of an RTL simulation chip: the tile reset of the IP variant the SoC descriptor names, when this
-// build knows one, and otherwise the testbench's reset commands. A client-mode chip drives no backend of its own, so
-// it has no communicator to reset through.
+// Client-mode RiscReset: forwards assert, deassert and state queries to the simulation host over
+// the server socket so they run on the host's RiscReset (RtlSimRiscReset or TscRiscReset) under
+// the host's device lock.
+class SimulationClientRiscReset final : public RiscReset {
+public:
+    explicit SimulationClientRiscReset(SimulationProtocol *protocol) : protocol_(protocol) {}
+
+    void assert_risc_reset(tt_xy_pair core, RiscType selected_riscs, NocId noc_id) override {
+        protocol_->client_assert_risc_reset(core, selected_riscs, noc_id);
+    }
+
+    void deassert_risc_reset(tt_xy_pair core, RiscType selected_riscs, bool staggered_start, NocId noc_id) override {
+        protocol_->client_deassert_risc_reset(core, selected_riscs, staggered_start, noc_id);
+    }
+
+    std::optional<RiscType> get_risc_reset_state(tt_xy_pair core, NocId noc_id) override {
+        return protocol_->client_get_risc_reset_state(core, noc_id);
+    }
+
+private:
+    SimulationProtocol *protocol_ = nullptr;
+};
+
+// The RiscReset of an RTL simulation chip: in client mode, forward requests to the host over the
+// server socket; in host mode, use the tile reset of the IP variant the SoC descriptor names when
+// this build knows one, and otherwise the testbench's reset commands.
 std::unique_ptr<RiscReset> make_rtl_sim_risc_reset(RtlSimProtocol &protocol, const SocDescriptor &soc_descriptor) {
+    if (protocol.is_client_mode()) {
+        return std::make_unique<SimulationClientRiscReset>(&protocol);
+    }
     const std::optional<tt::IpVariant> variant = soc_descriptor.get_arch_descriptor().get_ip_variant();
     const auto *const known =
         std::find_if(std::begin(TILE_RESETS), std::end(TILE_RESETS), [&](const VariantTileReset &reset) {
             return variant == reset.variant;
         });
-    if (protocol.get_communicator() == nullptr || known == std::end(TILE_RESETS)) {
+    if (known == std::end(TILE_RESETS)) {
         return std::make_unique<RtlSimRiscReset>(
             protocol.get_communicator(), soc_descriptor.get_arch(), protocol.get_device_lock());
     }
@@ -118,6 +144,9 @@ SimulationTTDeviceModel::SimulationTTDeviceModel(
     const bool inverted_reset_polarity = arch == tt::ARCH::QUASAR;
     risc_reset_ =
         std::make_unique<TTSimRiscReset>(protocol.get(), arch, inverted_reset_polarity, protocol->get_device_lock());
+    if (!protocol->is_client_mode()) {
+        protocol->set_host_risc_reset(risc_reset_.get());
+    }
     TTSimProtocol &tt_sim_protocol = *protocol;
     protocol_ = std::move(protocol);
     tt_sim_protocol.start(*this);
@@ -132,6 +161,9 @@ SimulationTTDeviceModel::SimulationTTDeviceModel(
         std::move(sysmem_manager),
         resolve(soc_descriptor, /*soc_arch_descriptor=*/nullptr)) {
     risc_reset_ = make_rtl_sim_risc_reset(*protocol, soc_descriptor);
+    if (!protocol->is_client_mode()) {
+        protocol->set_host_risc_reset(risc_reset_.get());
+    }
     rtl_sim_protocol_ = protocol.get();
     protocol_ = std::move(protocol);
     rtl_sim_protocol_->start(sysmem_manager_.get());
@@ -148,9 +180,13 @@ SimulationTTDeviceModel::SimulationTTDeviceModel(
     hang_detector_(std::make_unique<SimulationHangDetector>()),
     device_firmware_(std::make_unique<SimulationDeviceFirmware>(arch)) {}
 
-// Out-of-line: the unique_ptr members hold forward-declared types, whose deleters need a
-// complete type where the destructor is instantiated.
-SimulationTTDeviceModel::~SimulationTTDeviceModel() = default;
+// Stop serving remote clients before destroying risc_reset_ (declared after protocol_, so it
+// would otherwise be torn down while serving threads could still dispatch reset requests to it).
+SimulationTTDeviceModel::~SimulationTTDeviceModel() {
+    if (protocol_) {
+        protocol_->stop_serving();
+    }
+}
 
 std::unique_ptr<IoWindow> SimulationTTDeviceModel::create_io_window(
     TargetIoWindowConfig target, HostIoWindowConfig host, IoOrdering ordering) {

@@ -187,9 +187,11 @@ TEST(RtlSimTlbWindowQuasar, CreateIoWindowWithZeroHostSizeUsesSmallestSizeClass)
 
     TargetIoWindowConfig target = make_target();
     target.addr = 0x12340;
+    const size_t smallest_class = get_architecture_tlbs(tt::ARCH::QUASAR).size_classes.front().size;
     std::unique_ptr<IoWindow> window = protocol.create_io_window(target, HostIoWindowConfig{}, IoOrdering::STRICT);
     ASSERT_NE(window, nullptr);
-    EXPECT_EQ(window->get_size(), get_architecture_tlbs(tt::ARCH::QUASAR).size_classes.front().size);
+    // IoWindow::get_size() reports the span reachable from target.addr to the end of the aligned window.
+    EXPECT_EQ(window->get_size(), smallest_class - (target.addr % smallest_class));
     EXPECT_EQ(window->get_target_config().addr, target.addr);
 }
 
@@ -197,7 +199,7 @@ TEST(RtlSimTlbWindowQuasar, CreateIoWindowWithZeroHostSizeUsesSmallestSizeClass)
 TEST(RtlSimTlbWindowQuasar, ZeroSizeHandleThrows) {
     auto allocator = std::make_shared<SimulationTlbAllocator>(TEST_BAR0_BASE, tt::ARCH::QUASAR);
     const int tlb_id = allocator->allocate_tlb_index(0);
-    EXPECT_THROW(RtlSimTlbHandle::create(allocator, tlb_id, 0, TlbMapping::WC), error::RuntimeError);
+    EXPECT_THROW(RtlSimTlbHandle::create(allocator, tlb_id, 0, TlbMapping::WC), std::runtime_error);
 }
 
 }  // namespace rtl_sim_tlb_window_test

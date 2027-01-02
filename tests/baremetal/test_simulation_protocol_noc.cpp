@@ -15,8 +15,10 @@
 #include <vector>
 
 #include "simulation/simulation_server_socket.hpp"
+#include "tests/test_utils/fetch_local_files.hpp"
 #include "tt-umd/simulation/simulation_client.hpp"
 #include "tt-umd/simulation/simulation_server_protocol.hpp"
+#include "tt-umd/soc_arch_descriptor.hpp"
 #include "tt-umd/soc_descriptor.hpp"
 #include "tt-umd/types/arch.hpp"
 #include "tt-umd/types/noc_id.hpp"
@@ -106,7 +108,9 @@ protected:
 // their NocId intact and are issued on that exact NOC by the host.
 TEST_F(SimulationProtocolNocTest, ClientReadAndWriteReachHostOnRequestedNoc) {
     RecordingHostSimulationProtocol host(tt::ARCH::QUASAR);
-    SocDescriptor soc(tt::ARCH::QUASAR, /*noc_translation_enabled=*/false);
+    SocDescriptor soc(
+        std::make_shared<SocArchDescriptor>(test_utils::get_soc_desc_path("quasar_simulation_1x1.yaml")),
+        {.noc_translation_enabled = false});
     host.adopt_socket(SimulationServerSocket::create(socket_path_), soc, /*cluster_descriptor_yaml=*/"");
 
     ClientSimulationProtocol client(tt::ARCH::QUASAR, std::make_unique<SimulationClient>(socket_path_));

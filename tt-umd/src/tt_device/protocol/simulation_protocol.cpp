@@ -18,6 +18,7 @@
 #include "pcie/simulation_tlb_allocator.hpp"
 #include "register_access.hpp"
 #include "simulation/simulation_server_socket.hpp"
+#include "tt-umd/arch/architecture_tlbs.hpp"
 #include "tt-umd/simulation/simulation_client.hpp"
 #include "tt-umd/simulation/simulation_device_identity.hpp"
 #include "tt-umd/types/core_coordinates.hpp"
@@ -346,9 +347,12 @@ std::unique_ptr<IoWindow> SimulationProtocol::allocate_tlb_window(size_t size, T
     if (tlb_index == -1) {
         UMD_THROW(error::RuntimeError, "No available TLB of requested size.");
     }
-    // QUASAR bypasses the bitmap allocator (pools are empty by design); pass the requested size
-    // through, since get_tlb_size_from_index has no pool to look up for the bypass index.
-    size_t actual_size = (arch_ == tt::ARCH::QUASAR) ? size : tlb_allocator_->get_tlb_size_from_index(tlb_index);
+    // QUASAR bypasses the bitmap allocator (pools are empty by design); resolve a delegated size
+    // (0) to the architecture's smallest size class, matching what the pooled allocator picks on
+    // Wormhole and Blackhole, so the TLB handle never divides by zero.
+    size_t actual_size = (arch_ == tt::ARCH::QUASAR)
+                             ? (size == 0 ? get_architecture_tlbs(arch_).size_classes.front().size : size)
+                             : tlb_allocator_->get_tlb_size_from_index(tlb_index);
     return create_tlb_window(tlb_index, actual_size, mapping);
 }
 

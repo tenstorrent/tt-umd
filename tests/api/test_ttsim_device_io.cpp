@@ -130,6 +130,22 @@ TEST_F(TTSimDeviceFixture, CreateIoWindowWithoutOrderingReadsAndWrites) {
     EXPECT_EQ(window->read32(0), 0xCAFEF00D);
 }
 
+// HostIoWindowConfig{} leaves host.size == 0 (delegating window size selection to the backend); every
+// simulated architecture, including Quasar whose allocator has no pools, must resolve a real size and
+// serve reads and writes through the window.
+TEST_F(TTSimDeviceFixture, CreateIoWindowWithDefaultHostConfigReadsAndWrites) {
+    const SocDescriptor& soc = tt_device->get_soc_descriptor();
+    const tt_xy_pair core =
+        soc.translate_coord_to(soc.get_cores(CoreType::TENSIX).at(0), CoordSystem::TRANSLATED).to_pair();
+
+    std::unique_ptr<IoWindow> window = tt_device->create_io_window({.core_start = core, .addr = 0x140}, {});
+    ASSERT_NE(window, nullptr);
+    EXPECT_GT(window->get_size(), 0u);
+
+    window->write32(0, 0xCAFEBABE);
+    EXPECT_EQ(window->read32(0), 0xCAFEBABEu);
+}
+
 // A write-combined window of the requested size is served on every simulated architecture.
 TEST_F(TTSimDeviceFixture, CreateWriteCombinedIoWindowReadsAndWrites) {
     const SocDescriptor& soc = tt_device->get_soc_descriptor();

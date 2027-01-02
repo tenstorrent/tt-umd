@@ -17,6 +17,7 @@
 #include "tt-umd/simulation/tt_sim_communicator.hpp"
 #include "tt-umd/types/arch.hpp"
 #include "tt-umd/types/tlb.hpp"
+#include "tt-umd/utils/error.hpp"
 
 namespace tt::umd {
 
@@ -27,6 +28,7 @@ TTSimTlbHandle::TTSimTlbHandle(
     size_t size,
     const TlbMapping tlb_mapping) :
     allocator_(std::move(allocator)), sim_communicator_(communicator) {
+    UMD_ASSERT(size > 0, error::RuntimeError, "Simulation TLB window size must be non-zero.");
     tlb_id_ = tlb_id;
     tlb_size_ = size;
     tlb_mapping_ = tlb_mapping;

@@ -12,12 +12,14 @@
 #include "pcie/simulation_tlb_allocator.hpp"
 #include "tt-umd/types/arch.hpp"
 #include "tt-umd/types/tlb.hpp"
+#include "tt-umd/utils/error.hpp"
 
 namespace tt::umd {
 
 RtlSimTlbHandle::RtlSimTlbHandle(
     std::shared_ptr<SimulationTlbAllocator> allocator, int tlb_id, size_t size, TlbMapping mapping) :
     allocator_(std::move(allocator)) {
+    UMD_ASSERT(size > 0, error::RuntimeError, "Simulation TLB window size must be non-zero.");
     tlb_id_ = tlb_id;
     tlb_size_ = size;
     tlb_mapping_ = mapping;

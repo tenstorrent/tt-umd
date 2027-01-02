@@ -11,6 +11,7 @@
 #include "pcie/rtl_sim_tlb_handle.hpp"
 #include "pcie/rtl_sim_tlb_window.hpp"
 #include "pcie/simulation_tlb_allocator.hpp"
+#include "tt-umd/arch/architecture_tlbs.hpp"
 #include "tt-umd/coordinates/att/att_resolver.hpp"
 #include "tt-umd/coordinates/att/configs/grendel_qsr1_att_map.hpp"
 #include "tt-umd/io_window/io_window.hpp"
@@ -19,6 +20,8 @@
 #include "tt-umd/types/noc_id.hpp"
 #include "tt-umd/types/tlb.hpp"
 #include "tt-umd/types/xy_pair.hpp"
+#include "tt-umd/utils/error.hpp"
+#include "tt_device/protocol/simulation_protocol.hpp"
 
 using namespace tt;
 using namespace tt::umd;
@@ -152,5 +155,49 @@ INSTANTIATE_TEST_SUITE_P(
     RtlSimTlbWindowFlags,
     ::testing::Values(tt::ARCH::BLACKHOLE, tt::ARCH::QUASAR),
     [](const ::testing::TestParamInfo<tt::ARCH>& info) { return std::string(tt::arch_to_str(info.param)); });
+
+// Minimal host SimulationProtocol for testing create_io_window() sizing without a simulator process.
+class FakeSimulationProtocol : public SimulationProtocol {
+public:
+    explicit FakeSimulationProtocol(tt::ARCH arch) : SimulationProtocol(arch, std::filesystem::path{}) {
+        init_tlb_allocator(TEST_BAR0_BASE, /*bar4_base=*/0);
+    }
+
+    SimulationBackendType backend_type() const override { return SimulationBackendType::RTL; }
+
+protected:
+    std::unique_ptr<IoWindow> create_tlb_window(int tlb_index, size_t size, TlbMapping mapping) override {
+        return std::make_unique<RtlSimTlbWindow>(
+            RtlSimTlbHandle::create(tlb_allocator_, tlb_index, size, mapping),
+            /*communicator=*/nullptr,
+            /*resolver=*/nullptr,
+            /*soc_descriptor=*/nullptr);
+    }
+
+    void tile_read_bytes(tt_xy_pair, uint64_t, void*, size_t) override {}
+
+    void tile_write_bytes(tt_xy_pair, uint64_t, const void*, size_t) override {}
+};
+
+// HostIoWindowConfig{} leaves host.size == 0 (delegate size selection to the backend). On Quasar
+// simulation, SimulationTlbAllocator has no pools, so SimulationProtocol must resolve 0 to Quasar's
+// smallest TLB size class rather than dividing by zero in handle->configure().
+TEST(RtlSimTlbWindowQuasar, CreateIoWindowWithZeroHostSizeUsesSmallestSizeClass) {
+    FakeSimulationProtocol protocol(tt::ARCH::QUASAR);
+
+    TargetIoWindowConfig target = make_target();
+    target.addr = 0x12340;
+    std::unique_ptr<IoWindow> window = protocol.create_io_window(target, HostIoWindowConfig{}, IoOrdering::STRICT);
+    ASSERT_NE(window, nullptr);
+    EXPECT_EQ(window->get_size(), get_architecture_tlbs(tt::ARCH::QUASAR).size_classes.front().size);
+    EXPECT_EQ(window->get_target_config().addr, target.addr);
+}
+
+// Constructing a handle directly with size 0 must fail loudly instead of raising SIGFPE in configure().
+TEST(RtlSimTlbWindowQuasar, ZeroSizeHandleThrows) {
+    auto allocator = std::make_shared<SimulationTlbAllocator>(TEST_BAR0_BASE, tt::ARCH::QUASAR);
+    const int tlb_id = allocator->allocate_tlb_index(0);
+    EXPECT_THROW(RtlSimTlbHandle::create(allocator, tlb_id, 0, TlbMapping::WC), error::RuntimeError);
+}
 
 }  // namespace rtl_sim_tlb_window_test

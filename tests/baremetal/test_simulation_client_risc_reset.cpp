@@ -175,7 +175,7 @@ TEST_F(SimulationClientRiscResetTest, ClientForwardsAssertAndDeassertToHostReset
     const RiscType deassert_mask = RiscType::ALL_TRISCS | RiscType::NEO_DM_UNCORE;
     client_dev->assert_risc_reset(tensix, assert_mask);
     client_dev->deassert_risc_reset(tensix, deassert_mask, /*staggered_start=*/true);
-    EXPECT_THROW(client_dev->get_risc_reset_state(tensix), error::RuntimeError);
+    EXPECT_THROW(client_dev->get_risc_reset_state(tensix), std::runtime_error);
 
     ASSERT_EQ(host_reset.calls.size(), 3u);
     EXPECT_EQ(host_reset.calls[0].kind, ResetCall::Kind::Assert);

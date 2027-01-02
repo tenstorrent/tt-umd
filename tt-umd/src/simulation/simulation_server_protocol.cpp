@@ -32,9 +32,23 @@ std::vector<uint8_t> to_bytes(const flatbuffers::FlatBufferBuilder& builder) {
     return std::vector<uint8_t>(builder.GetBufferPointer(), builder.GetBufferPointer() + builder.GetSize());
 }
 
+NocId decode_noc_id(uint8_t raw_noc_id) {
+    switch (static_cast<NocId>(raw_noc_id)) {
+        case NocId::NOC0:
+        case NocId::NOC1:
+        case NocId::SYSTEM_NOC:
+            return static_cast<NocId>(raw_noc_id);
+    }
+    UMD_THROW(
+        error::RuntimeError,
+        fmt::format("Invalid NOC id {} in simulation server protocol request", static_cast<unsigned>(raw_noc_id)));
+}
+
 }  // namespace
 
 std::vector<uint8_t> encode(const SimulationServerRequest& request) {
+    // Reject out-of-range NocId values on encode too so a corrupt value never hits the wire.
+    const uint8_t noc_id = static_cast<uint8_t>(decode_noc_id(static_cast<uint8_t>(request.noc_id)));
     flatbuffers::FlatBufferBuilder builder;
     auto data = builder.CreateVector(request.data);
     builder.Finish(wire::CreateSimulationServerRequest(
@@ -44,7 +58,8 @@ std::vector<uint8_t> encode(const SimulationServerRequest& request) {
         request.y,
         request.address,
         request.size,
-        data));
+        data,
+        noc_id));
     return to_bytes(builder);
 }
 
@@ -97,6 +112,7 @@ SimulationServerRequest decode_request(const uint8_t* data, size_t size) {
     if (fb->data() != nullptr) {
         request.data.assign(fb->data()->begin(), fb->data()->end());
     }
+    request.noc_id = decode_noc_id(fb->noc_id());
     return request;
 }
 
